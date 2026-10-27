@@ -150,5 +150,32 @@ describe("grade-plan panel markup", () => {
     expect(approvedMarkup).toContain("Chest");
     expect(approvedMarkup).toContain("S change from base");
     expect(approvedMarkup).toContain("value=\"-2\"");
+    expect(approvedMarkup).toContain("measurement · base 96.0 cm");
+  });
+
+  it("reads the base label at 0.1 cm while inputs and the record keep exact values", () => {
+    const approved = completePlan();
+    const exactBase = 16.00781059358212;
+    const plan: GradePlanRecord = {
+      ...approved,
+      targets: [
+        { ...approved.targets[0]!, baseValue: exactBase, deltas: [
+          { sizeLabel: "S", deltaFromBase: -0.123456789 },
+          { sizeLabel: "M", deltaFromBase: 0 },
+          { sizeLabel: "L", deltaFromBase: 2.25 },
+        ] },
+        { ...approved.targets[0]!, targetId: "option.apex", kind: "option", label: "Apex", unit: "%", baseValue: 55.25 },
+      ],
+    };
+    const markup = gradePlanPanelMarkup(model(plan));
+
+    expect(markup).toContain("measurement · base 16.0 cm");
+    expect(markup).not.toContain(String(exactBase));
+    expect(markup).toContain('data-target-id="measurement.chest" data-size-label="S" value="-0.123456789"');
+    expect(markup).toContain('data-target-id="measurement.chest" data-size-label="M" value="0" readonly');
+    expect(markup).toContain('data-target-id="measurement.chest" data-size-label="L" value="2.25"');
+    // A non-centimetre unit is neither converted nor rounded.
+    expect(markup).toContain("option · base 55.25 %");
+    expect(plan.targets[0]!.baseValue).toBe(exactBase);
   });
 });

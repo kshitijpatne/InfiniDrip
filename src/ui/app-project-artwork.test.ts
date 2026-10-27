@@ -2058,8 +2058,10 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(saveFile.mock.calls[1]![1]).toContain("Tee - M - Pattern Piece Overview \\(1/1\\)");
       expect(saveFile.mock.calls[1]![1]).toContain("Digital draft only; physical fit has not been validated.");
       expect(saveFile.mock.calls[1]![1]).not.toContain("Tee - S - Pattern Piece Overview");
-      const exactBaseShoulder = String(recipe.poms.find((pom) => pom.label === "Shoulder seam")!.measure(sourceBlock));
-      expect(saveFile.mock.calls[1]![1]).toContain(`(${exactBaseShoulder} cm) Tj`);
+      const exactBaseShoulder = recipe.poms.find((pom) => pom.label === "Shoulder seam")!.measure(sourceBlock);
+      expect(saveFile.mock.calls[1]![1]).toContain(`(${exactBaseShoulder.toFixed(1)} cm) Tj`);
+      expect(saveFile.mock.calls[1]![1]).not.toContain(`(${String(exactBaseShoulder)} cm) Tj`);
+      expect(storedApprovedPlan.targets).toEqual((await workflow.loadGradePlan("tee"))!.targets);
       root.querySelector<HTMLButtonElement>("#export-projector")!.click();
       await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(3));
       expect(saveFile.mock.calls[2]![0]).toBe("tee-projector.svg");

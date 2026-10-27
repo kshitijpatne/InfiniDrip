@@ -45,6 +45,8 @@ import {
 } from "../drafting";
 import { flattenPiece, layoutPieces, polylineBounds } from "./layout";
 import { assemblePdf, pt, PAGE_A4, PageSize } from "./pdf";
+import { pdfAscii, wrapHelvetica } from "./pdf-text";
+import { formatMeasurementValue } from "../measurement-display";
 import type { ArtworkPlacement } from "../surface/placement";
 import { effectiveSize, placementError } from "../surface/placement";
 import { surfacePlaceable } from "../surface/store";
@@ -59,18 +61,11 @@ const M = 1.5; // cm page margin, all four sides
  * ASCII, and replace anything else outside printable ASCII with `?`.
  */
 export function pdfString(s: string): string {
-  let out = "";
-  for (const ch of s) {
-    if (ch === "\\" || ch === "(" || ch === ")") out += "\\" + ch;
-    else if (ch === "–" || ch === "—") out += "-"; // en / em dash
-    else if (ch === "×") out += "x"; // multiplication sign
-    else {
-      const code = ch.charCodeAt(0);
-      out += code < 32 || code > 126 ? "?" : ch;
-    }
-  }
-  return out;
+  return pdfAscii(s).replace(/[\\()]/g, "\\$&");
 }
+
+/** Readable centimetre text, shared with the on-screen measurement labels. */
+const cm = (value: number): string => formatMeasurementValue(value, "cm");
 
 /** One line of left-set text at (xCm, yCm-from-top), in pt, PDF coords. */
 function text(xCm: number, yTopCm: number, size: number, str: string, page: PageSize): string {
@@ -243,8 +238,8 @@ function tableStream(
   y += 0.6;
   for (const row of rows) {
     lines.push(text(M, y, 9, row.label, page));
-    if (toleranceColumn) lines.push(text(tolX, y, 9, row.tolerance === undefined ? "-" : row.tolerance.toFixed(1), page));
-    row.values.forEach((v, i) => lines.push(text(colX(i), y, 9, v.toFixed(1), page)));
+    if (toleranceColumn) lines.push(text(tolX, y, 9, row.tolerance === undefined ? "-" : cm(row.tolerance), page));
+    row.values.forEach((v, i) => lines.push(text(colX(i), y, 9, cm(v), page)));
     y += 0.62;
   }
   return lines.join("\n");
@@ -355,10 +350,10 @@ function gradePlanTableStreams(
       y += 0.6;
       for (const row of rowGroup) {
         lines.push(text(M, y, 8, row.label, page));
-        if (toleranceColumn) lines.push(text(M + labelW, y, 8, row.tolerance === undefined ? "-" : row.tolerance.toFixed(1), page));
+        if (toleranceColumn) lines.push(text(M + labelW, y, 8, row.tolerance === undefined ? "-" : cm(row.tolerance), page));
         labels.forEach((_, index) => {
           const value = row.values[sizeStart + index];
-          const rawValue = value === null ? "N/A" : exactValues ? String(value) : value.toFixed(1);
+          const rawValue = value === null ? "N/A" : exactValues ? String(value) : cm(value);
           // Keep exact raw values legible without letting a full-precision
           // number intrude into the adjacent size column. A conservative
           // 0.6-em-per-character bound covers digits, decimal points and an
@@ -561,12 +556,12 @@ function fitRecordStream(
 
   for (const p of predicted) {
     lines.push(text(M, y, 9, p.label, page));
-    if (toleranceColumn) lines.push(text(M + labelW, y, 9, p.tolerance === undefined ? "-" : p.tolerance.toFixed(1), page));
+    if (toleranceColumn) lines.push(text(M + labelW, y, 9, p.tolerance === undefined ? "-" : cm(p.tolerance), page));
     if (p.value === null) {
       lines.push(text(M + labelW + tolW, y, 9, "N/A", page));
       lines.push(text(actualX, y, 8, "Not applicable", page));
     } else {
-      lines.push(text(M + labelW + tolW, y, 9, `${exactValues ? String(p.value) : p.value.toFixed(1)} cm`, page));
+      lines.push(text(M + labelW + tolW, y, 9, `${exactValues ? String(p.value) : cm(p.value)} cm`, page));
       // Actual + Pass?: blank ruled space, not a computed value — nothing here is
       // invented, matching the tolerance column's own "don't guess" rule.
       const ruleY = pt(page.height - y + 0.15);
@@ -593,7 +588,7 @@ function surfaceSpecStreams(
     const error = placementError(p);
     const raw = p as unknown as Record<string, unknown>;
     const dims = surfacePlaceable(p)
-      ? (() => { const s = effectiveSize(p); return `${s.widthCm.toFixed(1)} x ${s.heightCm.toFixed(1)} cm`; })()
+      ? (() => { const s = effectiveSize(p); return `${cm(s.widthCm)} x ${cm(s.heightCm)} cm`; })()
       : `${String(raw.widthCm)} x ${String(raw.heightCm)} cm`;
     const t = p.transform as unknown as { dx: unknown; dy: unknown; scale: unknown; rotationDeg: unknown } | null;
     const pose = t !== null && typeof t === "object" && !Array.isArray(t)
@@ -603,20 +598,52 @@ function surfaceSpecStreams(
     return `#${index + 1} ${String(p.id)} (${String(p.kind)}) - piece ${String(p.pieceRole)} - ` +
       `${dims} ${pose} stack ${String(p.zOrder)}${source}` + (error ? ` INVALID: ${error}` : "");
   });
-  const perPage = Math.max(1, Math.floor((page.height - M - 1.5 - 3.5) / 0.62));
-  const pages: string[] = [];
-  for (let start = 0; start < rows.length; start += perPage) {
-    const lines: string[] = [
-      text(M, M + 1, 13, `Artwork placement - ${styleLabel}`, page),
-      text(M, M + 2.2, 9, "True scale artwork space. Shared across graded sizes.", page),
-    ];
-    let y = M + 3.5;
-    for (const row of rows.slice(start, start + perPage)) {
-      lines.push(text(M, y, 9, row, page));
-      y += 0.62;
-    }
-    pages.push(lines.join("\n"));
+  if (rows.length === 0) return [];
+  // Every line is wrapped to the real Helvetica width between the margins and
+  // nothing is dropped or shrunk. A row that fits on one line keeps the
+  // original position and pitch, and a row moves whole to the next page unless
+  // it is taller than a page by itself; only then does it continue, behind a
+  // marker naming the row.
+  const width = pt(page.width - 2 * M);
+  const indent = 0.4; // hanging indent for a row's continuation lines
+  const rowPitch = 0.62; // baseline to the next row, and the room a row's last line needs
+  const linePitch = 0.42;
+  let title = wrapHelvetica(`Artwork placement - ${styleLabel}`, 13, width);
+  const extendedTitle = title.length > 4;
+  if (extendedTitle) {
+    title = ["Artwork placement"];
+    rows.unshift(`Style: ${styleLabel}`);
   }
+  const headerShift = (title.length - 1) * 0.6;
+  const top = M + 3.5 + headerShift;
+  const bottom = page.height - M + 1e-9;
+  const pages: string[] = [];
+  let lines: string[] = [];
+  let y = top;
+  const newPage = (): void => {
+    if (lines.length) pages.push(lines.join("\n"));
+    lines = [
+      ...title.map((line, index) => text(M, M + 1 + index * 0.6, 13, line, page)),
+      text(M, M + 2.2 + headerShift, 9, "True scale artwork space. Shared across graded sizes.", page),
+    ];
+    y = top;
+  };
+  newPage();
+  rows.forEach((row, rowIndex) => {
+    const wrapped = wrapHelvetica(row, 9, width, width - pt(indent));
+    if (y > top && y + (wrapped.length - 1) * linePitch + rowPitch > bottom) newPage();
+    wrapped.forEach((line, lineIndex) => {
+      if (lineIndex > 0 && y + rowPitch > bottom) {
+        newPage();
+        const reference = extendedTitle && rowIndex === 0 ? "style name" : `row #${rowIndex + (extendedTitle ? 0 : 1)}`;
+        lines.push(text(M, y, 8, `(${reference} continued)`, page));
+        y += linePitch;
+      }
+      lines.push(text(lineIndex === 0 ? M : M + indent, y, 9, line, page));
+      y += lineIndex === wrapped.length - 1 ? rowPitch : linePitch;
+    });
+  });
+  pages.push(lines.join("\n"));
   return pages;
 }
 

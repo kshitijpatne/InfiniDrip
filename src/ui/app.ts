@@ -6469,7 +6469,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       block: blockAtSize!,
     };
     const output = exportTechPackV2ForSelectedSize(
-      recipeForCurrentOutputs(), size, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, planSize !== null,
+      recipeForCurrentOutputs(), size, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, false,
     );
     download(`${exportRecipeName()}-${size.label}-selected-techpack.pdf`, output, "application/pdf");
   }, () => supportsTeeVBand(recipe) && (recipe.name === "tee" || hasActiveVBand(recipe, recipeOptions())
@@ -6491,7 +6491,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         options: vNeckActive ? { ...size.options!, ...currentTeeNeckbandOptions() } : size.options!,
         block: size.block!,
       })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-        pomExceptionRows(planRun), starterOutputStatusNote())
+        pomExceptionRows(planRun), starterOutputStatusNote(), false)
       : exportTechPackV2(recipeForCurrentOutputs(), measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
         starterOutputStatusNote());
     download(`${exportRecipeName()}-techpack.pdf`, output, "application/pdf");
@@ -6965,7 +6965,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             options: vNeckActive && !vNeckConflict ? { ...size.options!, ...liveBandOptions } : size.options!,
             block: size.block!,
           })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-            pomExceptionRows(customRun), starterOutputStatusNote())
+            pomExceptionRows(customRun), starterOutputStatusNote(), false)
           : exportTechPackV2(currentRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
             starterOutputStatusNote());
         const artifacts = [
@@ -6987,7 +6987,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             measurements: selectedPlanSize?.measurements ?? gradeMeasurements(measurements, currentRecipe.grade, selectedOutputStep()),
             options: selectedBandOptions,
             block: selectedBlock,
-          }, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, selectedPlanSize !== null);
+          }, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, false);
           artifacts.push(
             { artifactId: "selected-size-vneck-band-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}-vneck-band.svg`, mediaType: "image/svg+xml", content: teeVNeckbandTemplateSvg(pieces, frozenBandSettings.lengthPercent, frozenBandSettings.finishedWidthCm, teeVBandFamilyLabel(currentRecipe)) },
             { artifactId: "selected-size-vneck-band-tech-pack-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}-vneck-band-techpack.pdf`, mediaType: "application/pdf", content: selectedBandTechPack },

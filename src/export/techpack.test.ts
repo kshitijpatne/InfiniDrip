@@ -785,7 +785,9 @@ describe("readable draft tech pack", () => {
     expect(placementPages).toHaveLength(2);
     const pagesText = placementPages.map((stream) => shownText(stream));
     expect(pagesText[0]).toContain("True scale artwork space. Shared across graded sizes.");
-    const allPlacementText = pagesText.flat().join(" ");
+    // Wrapped rows keep their break space at a line end, so the shown lines
+    // concatenate back to the exact row text.
+    const allPlacementText = pagesText.flat().join("");
     expect(allPlacementText).toContain("#1 surface-1 (print) - piece front - 10.0 x 12.5 cm at (1, 2) scale 1 rot 0 deg stack 0 - logo.png");
     expect(allPlacementText).toContain("#39 bad-dimensions (print) - piece front - 0 x 12.5 cm at (1, 2) scale 1 rot 0 deg stack 0 - logo.png INVALID: Placement widthCm: enter a number above 0.");
     expect(allPlacementText).toContain("#40 null-transform (print) - piece front - 10 x 12.5 cm unmeasurable pose stack 0 - logo.png INVALID: Placement transform: Transform must be an object.");

@@ -1,3 +1,4 @@
+import { formatMeasurementValue } from "../measurement-display";
 import { gradePlanCompletionIssues, type GradePlanRecord } from "./grade-plan";
 
 export interface GradePlanPanelModel {
@@ -58,7 +59,7 @@ function targetRows(plan: GradePlanRecord): string {
         `<label>Reason for ${escapeHtml(size.label)} <textarea data-grade-plan-exception-reason data-target-id="${escapeHtml(target.targetId)}"` +
         ` data-size-label="${escapeHtml(size.label)}" maxlength="240"${isBase ? " disabled" : ""}>${escapeHtml(exception?.reason ?? "")}</textarea></label></td>`;
     }).join("");
-    return `<tr><th scope="row"><strong>${escapeHtml(target.label)}</strong><span>${escapeHtml(target.kind)} · base ${target.baseValue} ${escapeHtml(target.unit)}</span></th>${cells}</tr>`;
+    return `<tr><th scope="row"><strong>${escapeHtml(target.label)}</strong><span>${escapeHtml(target.kind)} · base ${formatMeasurementValue(target.baseValue, target.unit)} ${escapeHtml(target.unit)}</span></th>${cells}</tr>`;
   }).join("");
   return `<p class="grade-plan-scroll-hint">On narrow screens, scroll horizontally to review every size.</p>` +
     `<div class="grade-plan-table-wrap" role="region" aria-label="Grade plan target and size matrix" tabindex="0"><table class="grade-plan-table"><thead><tr><th scope="col">Target and current base</th>${columns}</tr></thead>` +
