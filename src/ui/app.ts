@@ -1,6 +1,7 @@
 // The thin DOM glue: mount the shell, then on every measurement (or fabric)
 // change re-draft, re-render the canvas, garment, guidance, and style. All real
 // logic lives in the pure modules.
+import { activateModalFocus } from "./modal-focus";
 
 import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, fabricEaseNote, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, optionalOptionStatusMessage, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance } from "../drafting";
 import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
@@ -4604,6 +4605,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   let flushPendingFieldObservations: (() => Promise<void>) | undefined;
   const fieldHistoryDialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
+  const closeFieldHistory = (): void => {
+    if (typeof fieldHistoryDialog.close === "function") fieldHistoryDialog.close();
+    else fieldHistoryDialog.removeAttribute("open");
+    fieldHistorySelection = null;
+  };
+  registerMountCleanup(() => { if (fieldHistoryDialog.open) closeFieldHistory(); });
   const syncFieldSourceSummaries = (): void => {
     const record = activeFieldObservations();
     root.querySelectorAll<HTMLButtonElement>("button[data-open-field-history]").forEach((button) => {
@@ -4648,6 +4655,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         page: 0,
       };
       const showFieldHistory = (): void => {
+        if (!isCurrentMount() || pendingLoad) return;
         renderFieldHistory();
         if (!fieldHistoryDialog.open) {
           if (typeof fieldHistoryDialog.showModal === "function") fieldHistoryDialog.showModal();
@@ -4675,9 +4683,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return;
     }
     if (target.closest("button[data-close-field-history]")) {
-      if (typeof fieldHistoryDialog.close === "function") fieldHistoryDialog.close();
-      else fieldHistoryDialog.removeAttribute("open");
-      fieldHistorySelection = null;
+      closeFieldHistory();
     }
   });
   root.addEventListener("input", (event) => {
@@ -4992,7 +4998,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     measurementRoute = "editor";
     const previousRecipe = recipe.name;
     const previousConstruction = teeConstruction;
-    teeConstruction = name === "tee" ? nextTeeConstruction : teeConstruction;
+    teeConstruction = nextTeeConstruction;
     recipe = garmentForConstruction(name, teeConstruction);
     if (previousRecipe !== recipe.name || previousConstruction !== teeConstruction) starterOrigin = null;
     if (!materialSelectionExplicit) {
@@ -6154,13 +6160,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const confirmHost = root.querySelector<HTMLElement>("#workspace-confirm")!;
   const confirmCancel = root.querySelector<HTMLButtonElement>("#workspace-confirm-cancel")!;
   const confirmAccept = root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!;
+  let disposeLoadFocus: (() => void) | null = null;
   const closeLoadConfirmation = (): void => {
     pendingLoad = null;
     confirmHost.hidden = true;
-    const focus = pendingLoadFocus;
+    disposeLoadFocus?.();
+    disposeLoadFocus = null;
     pendingLoadFocus = null;
-    focus?.focus();
   };
+  registerMountCleanup(closeLoadConfirmation);
   const applyLoaded = (
     loaded: Omit<SaveFile, "v">,
     recovery: RecoveryPayload | null = null,
@@ -6212,6 +6220,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     flash("Loaded ✓", "#2E9B63");
   };
   const requestLoad = (loaded: Omit<SaveFile, "v">): void => {
+    if (!isCurrentMount() || pendingLoad || fieldHistoryDialog.open) return;
     if (outputRevision === savedRevision) {
       applyLoaded(loaded);
       return;
@@ -6219,7 +6228,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     pendingLoad = loaded;
     pendingLoadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     confirmHost.hidden = false;
-    confirmAccept.focus();
+    disposeLoadFocus = activateModalFocus({
+      panel: confirmHost, root, initialFocus: confirmCancel,
+      returnFocus: pendingLoadFocus, onCancel: closeLoadConfirmation,
+    });
   };
   confirmCancel.addEventListener("click", closeLoadConfirmation);
   confirmAccept.addEventListener("click", () => {
@@ -6228,13 +6240,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       closeLoadConfirmation();
       return;
     }
-    pendingLoad = null;
-    pendingLoadFocus = null;
-    confirmHost.hidden = true;
+    closeLoadConfirmation();
     applyLoaded(loaded);
-  });
-  confirmHost.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeLoadConfirmation();
   });
   const completeExport = (): void => {
     journey = { ...journey, step: "output", exported: true };

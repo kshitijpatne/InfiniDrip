@@ -328,6 +328,27 @@ describe("C03 field definitions and append-only observations", () => {
     expect(parseFieldObservationRecord(observations).ok).toBe(true);
   });
 
+  it("stores converted capture values in the field-history unit and retains original readings", () => {
+    const base = styleFor("tee");
+    const style = { ...base, design: { ...base.design, measurements: { ...base.design.measurements, chest: 101.6 } } };
+    let session = createMeasurementCaptureSession("3f0c6a2e-8d1b-4c5e-9a7f-2b6d8e1c4a90", "tee", TIME, style.id);
+    getCaptureFieldDefinitions("tee").forEach((definition, index) => {
+      const chest = definition.inputKey === "chest";
+      session = addCaptureReadingForField(session, definition.id, {
+        id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        rawValue: chest ? "40" : String(definition.defaultValue), enteredUnit: chest ? "in" : definition.unit,
+        provenance: chest ? "USER_CAPTURED" : "PRESET", evidenceStatus: "UNCONFIRMED",
+        sourceLabel: chest ? "Entered in inches" : "Digital preset", captureMethod: null, capturedAt: null, measurer: null,
+      }, TIME);
+    });
+    const record = createFieldObservationRecordFromCapture(style, TIME, session);
+    expect(parseFieldObservationRecord(record).ok).toBe(true);
+    expect(currentFieldObservation(record, getFieldDefinition("tee", "chest")!)).toMatchObject({
+      rawValue: "101.6", canonicalValue: 101.6, unit: "cm", provenance: "USER_CAPTURED", sourceLabel: "Entered in inches",
+    });
+    expect(session.fields[0]!.readings[0]).toMatchObject({ rawValue: "40", enteredUnit: "in", canonicalValue: 101.6 });
+  });
+
   it("rejects capture history with an unresolved session, wrong recipe, or values that differ from the saved style", () => {
     const woven = styleFor("woven-shirt");
     const empty = createMeasurementCaptureSession("3f0c6a2e-8d1b-4c5e-9a7f-2b6d8e1c4a90", "woven-shirt", TIME, woven.id);

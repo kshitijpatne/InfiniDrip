@@ -560,7 +560,9 @@ export function createFieldObservationRecordFromCapture(
     return makeObservation(
       definition,
       index + 1,
-      reading.rawValue,
+      // Field history stores numbers in its declared canonical unit. The capture
+      // retains the exact entered value and unit (for example 40 in = 101.6 cm).
+      reading.enteredUnit === definition.unit ? reading.rawValue : String(reading.canonicalValue),
       reading.canonicalValue,
       reading.provenance,
       reading.sourceLabel,
