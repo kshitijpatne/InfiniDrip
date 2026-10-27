@@ -4374,7 +4374,7 @@ describe("mountApp", () => {
     expect(root.querySelector("#canvas-host")!.innerHTML).not.toContain("% used");
   });
 
-  it("re-nests when the fabric width changes, and ignores an invalid width", () => {
+  it("re-nests for valid width, pauses invalid width and restores the corrected layout", () => {
     localStorage.clear();
     const root = mount();
     root.querySelector<HTMLButtonElement>("#view-fabric")!.dispatchEvent(new Event("click"));
@@ -4385,9 +4385,19 @@ describe("mountApp", () => {
     width.dispatchEvent(new Event("input"));
     const after = viewBox(root);
     expect(after).not.toBe(before);
-    // An unparseable width is ignored (no throw, canvas unchanged).
+    // Number inputs expose an unparseable entry as blank; stale estimates pause.
     width.value = "abc";
     width.dispatchEvent(new Event("input"));
+    expect(width.value).toBe("");
+    expect(width.getAttribute("aria-invalid")).toBe("true");
+    expect(root.querySelector("#error-fabric-width")!.textContent).toContain("Fabric width");
+    expect(root.querySelector("#analysis-host svg")).toBeNull();
+    expect(root.querySelector("#nest-required")!.textContent).toContain("unavailable");
+    width.value = "60";
+    width.dispatchEvent(new Event("input"));
+    expect(width.getAttribute("aria-invalid")).toBe("false");
+    expect(root.querySelector("#error-fabric-width")!.textContent).toBe("");
+    expect(root.querySelector("#analysis-host svg")).not.toBeNull();
     expect(viewBox(root)).toBe(after);
   });
 

@@ -421,6 +421,51 @@ export function updateGradePlanDraft(
   });
 }
 
+/** Rebinds a plan's authored rules to a refreshed base of the same style as a new
+ * draft revision; review and approval must be repeated for the new base. Values
+ * and exceptions are kept only for targets whose id, kind and unit still match. */
+export function refreshGradePlanDraft(
+  plan: GradePlanRecord,
+  binding: GradePlanBaseBinding,
+  targets: readonly Omit<GradePlanTarget, "deltas">[],
+  updatedAt: string,
+): GradePlanResult<GradePlanRecord> {
+  const parsed = parseGradePlanRecord(plan);
+  if (!parsed.ok) return parsed;
+  const current = parsed.value;
+  // Validates the binding and target catalog only; updatedAt is checked as an edit.
+  const fresh = createGradePlanDraft(binding, targets, current.createdAt);
+  if (!fresh.ok) return fresh;
+  if (fresh.value.projectId !== current.projectId || fresh.value.styleId !== current.styleId
+    || fresh.value.recipeId !== current.recipeId) {
+    return { ok: false, errors: ["A grade-plan refresh must keep the same project, style and recipe; create a new grade plan for a different base."] };
+  }
+  const previous = new Map(current.targets.map((target) => [target.targetId, target]));
+  const retained = new Set<string>();
+  const refreshedTargets = fresh.value.targets.map((target) => {
+    const prior = previous.get(target.targetId);
+    if (prior && prior.kind === target.kind && prior.unit === target.unit) {
+      retained.add(target.targetId);
+      return { ...target, deltas: prior.deltas };
+    }
+    return {
+      ...target,
+      deltas: current.sizes.map((size) => ({
+        sizeLabel: size.label,
+        deltaFromBase: labelKey(size.label) === labelKey(current.baseSizeLabel ?? "") ? 0 : null,
+      })),
+    };
+  });
+  return updateGradePlanDraft({ ...current, ...binding }, {
+    basis: current.basis,
+    declaredRange: current.declaredRange,
+    baseSizeLabel: current.baseSizeLabel,
+    sizes: current.sizes,
+    targets: refreshedTargets,
+    exceptions: current.exceptions.filter((exception) => retained.has(exception.targetId)),
+  }, updatedAt);
+}
+
 export function setGradePlanDelta(
   plan: GradePlanRecord,
   targetId: string,

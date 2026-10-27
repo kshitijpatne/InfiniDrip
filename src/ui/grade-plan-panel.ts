@@ -91,7 +91,12 @@ export function gradePlanPanelMarkup(model: GradePlanPanelModel): string {
     `<button type="button" data-grade-plan-action="approve"${plan.status === "reviewed" && !model.stale && issues.length === 0 ? "" : " disabled"}>Approve this plan</button>` +
     `<button type="button" data-grade-plan-action="refresh"${model.stale ? "" : " disabled"}>Refresh from current base</button>`;
   return `${heading}<p class="grade-plan-status" role="status">${escapeHtml(status)}</p>` +
-    `${model.message ? `<p role="status">${escapeHtml(model.message)}</p>` : ""}` +
+    `<p role="status" data-grade-plan-message>${escapeHtml(model.message ?? "")}</p>` +
     `<div class="grade-plan-editor">${basisMarkup(plan)}${metadata}${targetRows(plan)}${issueMarkup}` +
-    `<div class="grade-plan-actions">${actionButtons}</div></div></section>`;
+    `<div class="grade-plan-actions">${actionButtons}</div></div>` +
+    `<div id="grade-plan-refresh-confirm" class="workflow-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="grade-refresh-title" aria-describedby="grade-refresh-detail">` +
+    `<div class="workspace-confirm-card"><h2 id="grade-refresh-title">Refresh the grade-plan base?</h2>` +
+    `<p id="grade-refresh-detail">Current base values will replace the old base. Compatible saved size rules stay as a draft; new or changed targets need new rules. Previous approval is cleared. Review every size and approve again before graded output.</p>` +
+    `<div class="workspace-confirm-actions"><button type="button" data-grade-plan-action="cancel-refresh">Keep current plan</button>` +
+    `<button type="button" data-grade-plan-action="confirm-refresh">Refresh as draft</button></div></div></div></section>`;
 }

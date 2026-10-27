@@ -1272,12 +1272,12 @@ export function fabricWidthMarkup(width: number): string {
     `border:1px solid ${BORDER};border-radius:5px">${label}</button>`;
   const widthInput = numericControlMarkup(
     "fabric-width", "fabric-width", "Fabric width", width, 30, 300, 1,
-    `aria-label="Fabric width"`, "cm",
+    `aria-label="Fabric width" data-guidance-control="fabric-width" aria-describedby="error-fabric-width"`, "cm",
   );
   return `<div id="fabric-width-host" role="group" aria-label="Nesting scope" style="display:none;gap:8px;align-items:center;margin:4px 0">` +
     `<span style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;` +
     `margin-right:4px">Fabric width</span>` +
-    `${widthInput}` +
+    `${widthInput}<span id="error-fabric-width" role="status"></span>` +
     `<span style="width:8px"></span>` +
     `${scopeBtn("nest-single", "Single size", "Nest the selected size only", true)}` +
     `${scopeBtn("nest-marker", "Graded marker", "Nest every graded size", false)}` +
@@ -1348,6 +1348,7 @@ export function nestIntelReadout(
   availableRaw: string,
   napAware: boolean,
   scopeLabel: string,
+  unavailableReason: string | null = null,
 ): NestIntelReadout {
   const buffer = bufferRaw.trim() === "" ? NaN : Number(bufferRaw);
   const planned = plannedLength(requiredLengthCm, buffer);
@@ -1355,19 +1356,21 @@ export function nestIntelReadout(
   const verdict = fitResult(availableRaw, planned);
   const bufferProblem = bufferError(buffer);
   const availableProblem = availableLengthError(availableRaw);
+  const unavailable = unavailableReason ?? bufferProblem ?? availableProblem
+    ?? (planned === null ? "A current nesting layout is not available." : null);
   return {
     scope: `${scopeLabel} · `,
-    required: `Requires ${requiredLengthCm.toFixed(1)} cm of cloth · `,
-    planned: planned === null
-      ? "Planned: unavailable — fix the cutting buffer · "
-      : `Planned with buffer: ${planned.toFixed(1)} cm · `,
-    waste: waste === null
+    required: unavailable ? "Required length unavailable · " : `Requires ${requiredLengthCm.toFixed(1)} cm of cloth · `,
+    planned: unavailable
+      ? "Planned length unavailable · "
+      : `Planned with buffer: ${planned!.toFixed(1)} cm · `,
+    waste: unavailable || waste === null
       ? "Waste: unavailable · "
       : `Waste: ${waste.toFixed(1)}% of cloth · `,
     available: availableRaw.trim() === ""
       ? "On hand: not entered · "
       : `On hand: ${availableRaw.trim()} cm · `,
-    verdict: verdict.verdict === "fits"
+    verdict: unavailable ? `Fit: unknown — ${unavailable}` : verdict.verdict === "fits"
       ? "Fit: fits the fabric on hand."
       : verdict.verdict === "short"
         ? `Fit: short by ${verdict.shortByCm.toFixed(1)} cm.`

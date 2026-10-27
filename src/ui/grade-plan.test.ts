@@ -8,6 +8,7 @@ import {
   gradePlanCompletionIssues,
   gradePlanIsStale,
   parseGradePlanRecord,
+  refreshGradePlanDraft,
   reviewGradePlan,
   setGradePlanDelta,
   updateGradePlanDraft,
@@ -683,6 +684,174 @@ describe("copying a grade plan as a draft", () => {
     expect(errorsOf(copyGradePlanAsDraft(configured, { ...newBinding, styleId: "style-2" }, TARGETS, T6))).toEqual([IDENTITY_ERROR]);
     expect(errorsOf(copyGradePlanAsDraft(configured, { ...newBinding, fingerprint: "xyz" }, TARGETS, T6))).toEqual([REVISION_ERROR]);
     expect(errorsOf(copyGradePlanAsDraft(configured, newBinding, TARGETS, "2026-09-27T08:06:00Z"))).toEqual([TIMESTAMP_ERROR]);
+  });
+});
+
+describe("refreshing a grade plan against a changed base", () => {
+  const EDIT_TIME_ERROR = "A grade-plan edit must use a canonical timestamp no earlier than its latest revision.";
+  const IDENTITY_CHANGE_ERROR = "A grade-plan refresh must keep the same project, style and recipe; create a new grade plan for a different base.";
+  const refreshedBinding: GradePlanBaseBinding = {
+    ...BINDING, revisionHeadId: HEAD_ID_2, captureRevision: 4, fingerprint: FINGERPRINT_2,
+  };
+  const CUFF: Omit<GradePlanTarget, "deltas"> = {
+    targetId: "pom.cuff-opening", kind: "pom", label: "Cuff opening", unit: "cm", baseValue: 32,
+  };
+  const refreshedTargets: readonly Omit<GradePlanTarget, "deltas">[] = [
+    { ...CHEST, baseValue: 104 },
+    { targetId: SLEEVE_ID, kind: "option", label: "Sleeve length", unit: "cm", baseValue: 21 },
+    { targetId: HEM_ID, kind: "pom", label: "HPS to hem", unit: "cm", baseValue: 72 },
+  ];
+
+  /** An approved plan whose authored values include documented exceptions. */
+  function approvedWithExceptions(): GradePlanRecord {
+    const { approved } = lifecycle(POPULATION_BASIS);
+    let unfinished = approved;
+    for (const [targetId, sizeLabel] of [[CHEST_ID, "L"], [SLEEVE_ID, "L"], [HEM_ID, "S"]] as const) {
+      unfinished = unwrap(setGradePlanDelta(unfinished, targetId, sizeLabel, null, T5));
+    }
+    const configured = unwrap(configureGradePlan(unfinished, {
+      ...CONFIG,
+      basis: POPULATION_BASIS,
+      exceptions: [
+        { targetId: CHEST_ID, sizeLabel: "L", reason: "Chest ease capped at L by fabric width" },
+        { targetId: SLEEVE_ID, sizeLabel: "L", reason: "Sleeve length fixed by trim width" },
+        { targetId: HEM_ID, sizeLabel: "S", reason: "Hem length floor for cropped fits" },
+      ],
+    }, T5));
+    return unwrap(approveGradePlan(unwrap(reviewGradePlan(configured, TARGET_IDS, BINDING, T5)), TARGET_IDS, BINDING, T5));
+  }
+
+  it("keeps every authored rule as an unapproved draft bound to the refreshed base", () => {
+    const approved = approvedWithExceptions();
+    expect(approved).toMatchObject({ status: "approved", reviewedAt: T5, approvedAt: T5, createdAt: T0, updatedAt: T5 });
+    const before = JSON.stringify(approved);
+
+    const refreshed = unwrap(refreshGradePlanDraft(approved, refreshedBinding, refreshedTargets, T6));
+    expect(refreshed).toEqual({
+      schemaVersion: GRADE_PLAN_RECORD_VERSION,
+      ...refreshedBinding,
+      revision: approved.revision + 1,
+      basis: POPULATION_BASIS,
+      declaredRange: "S–L only; petite and tall fits are unsupported",
+      baseSizeLabel: "M",
+      sizes: SIZES,
+      targets: [
+        {
+          ...CHEST, baseValue: 104, deltas: [
+            { sizeLabel: "S", deltaFromBase: -5 }, { sizeLabel: "M", deltaFromBase: 0 }, { sizeLabel: "L", deltaFromBase: null },
+          ],
+        },
+        {
+          targetId: SLEEVE_ID, kind: "option", label: "Sleeve length", unit: "cm", baseValue: 21, deltas: [
+            { sizeLabel: "S", deltaFromBase: -5 }, { sizeLabel: "M", deltaFromBase: 0 }, { sizeLabel: "L", deltaFromBase: null },
+          ],
+        },
+        {
+          targetId: HEM_ID, kind: "pom", label: "HPS to hem", unit: "cm", baseValue: 72, deltas: [
+            { sizeLabel: "S", deltaFromBase: null }, { sizeLabel: "M", deltaFromBase: 0 }, { sizeLabel: "L", deltaFromBase: 5 },
+          ],
+        },
+      ],
+      exceptions: approved.exceptions,
+      status: "draft",
+      reviewedAt: null,
+      approvedAt: null,
+      createdAt: T0,
+      updatedAt: T6,
+    });
+    expect(refreshed.exceptions).toHaveLength(3);
+    expect(JSON.stringify(approved)).toBe(before);
+    expect(parseGradePlanRecord(jsonRecord(refreshed))).toEqual({ ok: true, value: refreshed });
+
+    expect(gradePlanIsStale(refreshed, refreshedBinding)).toBe(false);
+    expect(gradePlanIsStale(refreshed, BINDING)).toBe(true);
+    expect(errorsOf(approveGradePlan(refreshed, TARGET_IDS, refreshedBinding, T6))).toEqual([REVIEW_FIRST_ERROR]);
+    expect(errorsOf(reviewGradePlan(refreshed, TARGET_IDS, BINDING, T6))).toEqual([REVIEW_STALE_ERROR]);
+    const forgedApproval = { ...jsonRecord(refreshed), status: "approved", reviewedAt: approved.reviewedAt, approvedAt: approved.approvedAt };
+    expect(errorsOf(parseGradePlanRecord(forgedApproval)))
+      .toEqual(["Grade-plan review and approval timestamps do not match its latest revision."]);
+
+    const reviewed = unwrap(reviewGradePlan(refreshed, TARGET_IDS, refreshedBinding, T6));
+    expect(unwrap(approveGradePlan(reviewed, TARGET_IDS, refreshedBinding, T6))).toMatchObject({
+      ...refreshedBinding, status: "approved", revision: approved.revision + 3, reviewedAt: T6, approvedAt: T6, createdAt: T0,
+    });
+  });
+
+  it("resets values only for incompatible or new targets and drops exceptions without a retained target", () => {
+    const approved = approvedWithExceptions();
+    const blank = [
+      { sizeLabel: "S", deltaFromBase: null }, { sizeLabel: "M", deltaFromBase: 0 }, { sizeLabel: "L", deltaFromBase: null },
+    ];
+    const renamedSleeve = { targetId: SLEEVE_ID, kind: "option", label: "Sleeve length from shoulder", unit: "cm", baseValue: 21 } as const;
+    const changedCatalog = unwrap(refreshGradePlanDraft(approved, refreshedBinding, [
+      { ...CHEST, unit: "in", baseValue: 41 },
+      renamedSleeve,
+      CUFF,
+    ], T6));
+    expect(changedCatalog.targets).toEqual([
+      { ...CHEST, unit: "in", baseValue: 41, deltas: blank },
+      { ...renamedSleeve, deltas: deltasOf(approved, SLEEVE_ID) },
+      { ...CUFF, deltas: blank },
+    ]);
+    expect(changedCatalog.exceptions).toEqual([
+      { targetId: SLEEVE_ID, sizeLabel: "L", reason: "Sleeve length fixed by trim width" },
+    ]);
+    expect(changedCatalog).toMatchObject({ basis: POPULATION_BASIS, sizes: SIZES, baseSizeLabel: "M", status: "draft", approvedAt: null });
+    const currentIds = [CHEST_ID, SLEEVE_ID, CUFF.targetId];
+    expect(errorsOf(reviewGradePlan(changedCatalog, currentIds, refreshedBinding, T6))).toEqual([
+      ...unfilledIssues("Chest girth"), ...unfilledIssues("Cuff opening"),
+    ]);
+
+    const changedKind = unwrap(refreshGradePlanDraft(approved, refreshedBinding, [
+      CHEST, { ...renamedSleeve, kind: "pom" }, refreshedTargets[2]!,
+    ], T6));
+    expect(deltasOf(changedKind, CHEST_ID)).toEqual(deltasOf(approved, CHEST_ID));
+    expect(deltasOf(changedKind, SLEEVE_ID)).toEqual(blank);
+    expect(changedKind.exceptions.map((entry) => entry.targetId)).toEqual([CHEST_ID, HEM_ID]);
+
+    const smuggled: GradePlanTarget = { ...CUFF, deltas: [{ sizeLabel: "S", deltaFromBase: -2 }] };
+    expect(deltasOf(unwrap(refreshGradePlanDraft(approved, refreshedBinding, [...refreshedTargets, smuggled], T6)), CUFF.targetId))
+      .toEqual(blank);
+  });
+
+  it("refreshes an incomplete draft without inventing sizes or base values", () => {
+    const { draft } = lifecycle();
+    const refreshedDraft = unwrap(refreshGradePlanDraft(draft, refreshedBinding, [...refreshedTargets, CUFF], T1));
+    expect(refreshedDraft).toEqual({
+      ...draft,
+      ...refreshedBinding,
+      revision: 2,
+      targets: [...refreshedTargets, CUFF].map((target) => ({ ...target, deltas: [] })),
+      updatedAt: T1,
+    });
+    expect(gradePlanCompletionIssues(refreshedDraft)).toEqual([BASIS_ISSUE, RANGE_ISSUE, BASE_NAME_ISSUE, SIZE_COUNT_ISSUE, BASE_ROW_ISSUE]);
+
+    const unnamedBase = unwrap(configureGradePlan(draft, { ...CONFIG, baseSizeLabel: null }, T1));
+    const refreshedUnnamed = unwrap(refreshGradePlanDraft(unnamedBase, refreshedBinding, [...refreshedTargets, CUFF], T2));
+    expect(refreshedUnnamed.baseSizeLabel).toBeNull();
+    expect(deltasOf(refreshedUnnamed, CUFF.targetId)).toEqual(SIZES.map((size) => ({ sizeLabel: size.label, deltaFromBase: null })));
+  });
+
+  it("rejects invalid plans, bindings, identity changes, targets and timestamps without changing the input", () => {
+    const approved = approvedWithExceptions();
+    const before = JSON.stringify(approved);
+    expect(errorsOf(refreshGradePlanDraft({} as GradePlanRecord, refreshedBinding, refreshedTargets, T6))).toEqual([FIELDS_ERROR]);
+    expect(errorsOf(refreshGradePlanDraft({ ...approved, approvedAt: null }, refreshedBinding, refreshedTargets, T6)))
+      .toEqual([STATE_ERROR]);
+    expect(errorsOf(refreshGradePlanDraft(approved, { ...refreshedBinding, styleId: "style-1" }, refreshedTargets, T6)))
+      .toEqual([IDENTITY_ERROR]);
+    expect(errorsOf(refreshGradePlanDraft(approved, { ...refreshedBinding, fingerprint: "xyz" }, refreshedTargets, T6)))
+      .toEqual([REVISION_ERROR]);
+    for (const identity of [{ projectId: STYLE_ID_2 }, { styleId: STYLE_ID_2 }, { recipeId: "polo" }]) {
+      expect(errorsOf(refreshGradePlanDraft(approved, { ...refreshedBinding, ...identity }, refreshedTargets, T6)))
+        .toEqual([IDENTITY_CHANGE_ERROR]);
+    }
+    expect(errorsOf(refreshGradePlanDraft(approved, refreshedBinding, [CHEST, CHEST], T6))).toEqual([`Target ${CHEST_ID} is duplicated.`]);
+    expect(errorsOf(refreshGradePlanDraft(approved, refreshedBinding, [{ ...CHEST, unit: "" }], T6))).toEqual(["Target 1 is malformed."]);
+    for (const at of [T4, "2026-09-27T08:06:00Z", "not a time"]) {
+      expect(errorsOf(refreshGradePlanDraft(approved, refreshedBinding, refreshedTargets, at))).toEqual([EDIT_TIME_ERROR]);
+    }
+    expect(JSON.stringify(approved)).toBe(before);
   });
 });
 

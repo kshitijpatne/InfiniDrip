@@ -2145,18 +2145,16 @@ describe("bundled local artwork library (Slice 203)", () => {
       clickId(root, "view-check");
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Stale — approval cannot be used"));
       action("refresh").click();
-      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Re-enter the basis, size rules and every size change; prior approval was cleared."));
+      expect(root.querySelector<HTMLElement>("#grade-plan-refresh-confirm")!.hidden).toBe(false);
+      const beforeRefresh = (await workflow.loadGradePlan("tee"))!;
+      expect(beforeRefresh.basis).toMatchObject({ kind: "population-source", population: "Named digital population" });
+      action("confirm-refresh").click();
+      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Compatible saved rules were kept as a draft. Review every size and approve again before graded output."));
 
-      fillPlanMetadata();
-      action("save-draft").click();
-      await vi.waitFor(() => expect(root.querySelectorAll<HTMLInputElement>("[data-grade-plan-delta]").length)
-        .toBeGreaterThan(0));
-      for (const input of root.querySelectorAll<HTMLInputElement>("[data-grade-plan-delta]")) {
-        if (input.readOnly) continue;
-        input.value = "0";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      action("save-draft").click();
+      const afterRefresh = (await workflow.loadGradePlan("tee"))!;
+      expect(afterRefresh.basis).toEqual(beforeRefresh.basis);
+      expect(afterRefresh.sizes).toEqual(beforeRefresh.sizes);
+      expect(afterRefresh.targets.map((target) => target.deltas)).toEqual(beforeRefresh.targets.map((target) => target.deltas));
       await vi.waitFor(() => expect({
         disabled: action("review").disabled,
         issues: root.querySelector(".grade-plan-issues")?.textContent ?? null,
@@ -2304,20 +2302,17 @@ describe("bundled local artwork library (Slice 203)", () => {
 
       forceAction("create");
       await vi.waitFor(() => expect(root.textContent).toContain("A grade plan already exists for this style."));
-      const freshFailure = vi.spyOn(gradePlan, "createGradePlanDraft").mockReturnValueOnce({ ok: false, errors: ["synthetic refreshed-base failure"] });
+      const freshFailure = vi.spyOn(gradePlan, "refreshGradePlanDraft").mockReturnValueOnce({ ok: false, errors: ["synthetic refreshed-base failure"] });
       forceAction("refresh");
+      forceAction("confirm-refresh");
       await vi.waitFor(() => expect(root.textContent).toContain("synthetic refreshed-base failure"));
       freshFailure.mockRestore();
 
-      const currentPlan = await workflow.loadGradePlan("tee");
-      const draftForRefresh = vi.spyOn(gradePlan, "createGradePlanDraft").mockReturnValueOnce({ ok: true, value: currentPlan! });
-      const parseFailure = vi.spyOn(gradePlan, "parseGradePlanRecord").mockReturnValueOnce({ ok: false, errors: ["synthetic refreshed-record failure"] });
+      forceAction("confirm-refresh");
+      await vi.waitFor(() => expect(root.textContent).toContain("The style or grade plan changed. Reopen refresh and review the current base."));
       forceAction("refresh");
-      await vi.waitFor(() => expect(root.textContent).toContain("synthetic refreshed-record failure"));
-      parseFailure.mockRestore();
-      draftForRefresh.mockRestore();
-      forceAction("refresh");
-      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Re-enter the basis, size rules and every size change; prior approval was cleared."));
+      forceAction("confirm-refresh");
+      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Compatible saved rules were kept as a draft. Review every size and approve again before graded output."));
       forceAction("approve");
       await vi.waitFor(() => expect(root.textContent).toContain("Review the complete plan before approval."));
 

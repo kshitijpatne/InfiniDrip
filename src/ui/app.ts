@@ -163,8 +163,8 @@ import {
 import {
   approveGradePlan,
   createGradePlanDraft,
+  refreshGradePlanDraft,
   gradePlanIsStale,
-  parseGradePlanRecord,
   reviewGradePlan,
   updateGradePlanDraft,
   type GradePlanBasis,
@@ -313,7 +313,7 @@ function nextSemanticOperationId(): string {
 
 const correctionStepForField = (field: string): JourneyStep =>
   field === "ease" || field === "stretchFabric" || field.startsWith("option-") ||
-  field.startsWith("surface-") ? "fit" : field.startsWith("nesting-") ? "output" : "measure";
+  field.startsWith("surface-") ? "fit" : field.startsWith("nesting-") || field === "fabric-width" ? "output" : "measure";
 
 function starterFieldLabelOverrides(entryId: string | null | undefined): Readonly<Record<string, string>> {
   if (entryId === FITTED_CAP_SLEEVE_ENTRY_ID) return { sleeveLength: FITTED_CAP_SLEEVE_LENGTH_LABEL };
@@ -1495,6 +1495,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     semanticPending?: boolean;
   };
   let gradePlanState: GradePlanPanelState | null = null;
+  let pendingGradeRefresh: { plan: GradePlanRecord; head: string } | null = null;
+  let disposeGradeRefreshFocus: (() => void) | null = null;
+  const closeGradeRefresh = (): void => {
+    root.querySelector<HTMLElement>("#grade-plan-refresh-confirm")?.setAttribute("hidden", "");
+    pendingGradeRefresh = null;
+    disposeGradeRefreshFocus?.();
+    disposeGradeRefreshFocus = null;
+  };
+  registerMountCleanup(closeGradeRefresh);
   let gradePlanLoadSequence = 0;
   let gradePlanSelectedLabel: string | null = null;
   let captureSaveTimer: number | null = null;
@@ -1641,6 +1650,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   } | null = null;
   let semanticEditFeedback = "";
   let fabricWidth = initialWorkspace.fabricWidth;
+  let fabricWidthRaw = String(fabricWidth);
   let nestScope: "single" | "marker" = initialWorkspace.nestScope;
   // Nesting-intelligence planning state. Raw strings stay verbatim (invalid
   // included) like measurement inputs; the section persists validated values.
@@ -1657,8 +1667,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
    * stay in the inputs; only finite usable values reach the estimators. */
   const parseNestBuffer = (): number =>
     nestBufferRaw.trim() === "" ? NaN : Number(nestBufferRaw);
+  const parseFabricWidth = (): number => fabricWidthRaw.trim() === "" ? NaN : Number(fabricWidthRaw);
+  const fabricWidthError = (): string | null => Number.isFinite(parseFabricWidth()) && parseFabricWidth() > 0
+    ? null : "Fabric width: enter a finite number above 0 cm. Invalid width is not saved.";
   const nestIntelErrors = (): Map<string, string> => {
     const errors = new Map<string, string>();
+    const widthProblem = fabricWidthError();
+    if (widthProblem) errors.set("fabric-width", widthProblem);
     const bufferProblem = bufferError(parseNestBuffer());
     if (bufferProblem) errors.set("nesting-buffer", bufferProblem);
     const availableProblem = availableLengthError(nestAvailableRaw);
@@ -1668,7 +1683,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** Push the current nest result through the planning readout into the panel. */
   const renderNestIntel = (requiredLengthCm: number, utilization: number): void => {
     const readout = nestIntelReadout(requiredLengthCm, utilization, nestBufferRaw,
-      nestAvailableRaw, nestNap, nestScope === "marker" ? "Graded marker" : "Single size");
+      nestAvailableRaw, nestNap, nestScope === "marker" ? "Graded marker" : "Single size", fabricWidthError());
     const set = (id: string, text: string): void => {
       root.querySelector<HTMLElement>(`#${id}`)!.textContent = uiqOperationalClarityEnabled
         ? text.replace(/ · $/, "")
@@ -1707,6 +1722,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : starterOrigin?.entryId === TANK_RACERBACK_ENTRY_ID && recipe.name === "tank" ? "racerback-tank"
       : recipe.name === "tee" && teeConstruction === "raglan" ? "tee-raglan" : recipe.name;
   const currentSavedDesign = (): SavedDesign | null => {
+    if (fabricWidthError()) return null;
     const result = deserialize(serialize(measurements, fabric, garmentOptions, currentWorkspace(), appearance, surfaceBook, {
       bufferPct: nestBufferRaw.trim() === "" ? NaN : Number(nestBufferRaw),
       availableLengthCm: nestAvailableRaw.trim() === "" ? null : Number(nestAvailableRaw),
@@ -2610,13 +2626,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const gradePlanLabelKey = (label: string): string => label.toLocaleLowerCase("en-US");
   const selectedGradePlanSize = () => gradePlanSelectedLabel === null
     ? null : currentGradePlanRun().sizes.find((size) => gradePlanLabelKey(size.label) === gradePlanLabelKey(gradePlanSelectedLabel!));
-  const loadGradePlanPanel = (styleId: string): void => {
+  const loadGradePlanPanel = (styleId: string, message: string | null = null): void => {
     // Callers guard for an active custom style before starting this async load.
     const workflow = projectWorkflow!;
     const sequence = ++gradePlanLoadSequence;
     const style = workflow.snapshot.activeStyle;
     gradePlanState = {
-      styleId, loading: true, plan: null, captureAvailable: false, context: null, message: null,
+      styleId, loading: true, plan: null, captureAvailable: false, context: null, message,
       dirty: false, semanticPending: false,
     };
     void (async () => {
@@ -2649,7 +2665,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         gradePlanState = {
           styleId, loading: false, plan, captureAvailable: capture !== null,
           context: context?.ok ? context.value : null,
-          message: context && !context.ok ? context.errors.join(" ") : null,
+          message: context && !context.ok ? context.errors.join(" ") : message,
           dirty: false,
         };
         if (plan?.status === "approved" && plan.baseSizeLabel
@@ -2780,22 +2796,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const state = gradePlanState;
     const context = state.context!;
     try {
+      if (action === "cancel-refresh") { closeGradeRefresh(); return; }
+      if (action === "refresh") {
+        if (!state.plan) throw new Error("There is no grade plan to refresh.");
+        if (state.dirty) {
+          styleHost.querySelector<HTMLElement>("[data-grade-plan-message]")!.textContent = "Save your rule edits before refreshing the base. Your current entries are unchanged.";
+          return;
+        }
+        const panel = styleHost.querySelector<HTMLElement>("#grade-plan-refresh-confirm")!;
+        closeGradeRefresh();
+        pendingGradeRefresh = { plan: state.plan, head: context.binding.revisionHeadId };
+        panel.hidden = false;
+        disposeGradeRefreshFocus = activateModalFocus({
+          panel, root, initialFocus: panel.querySelector<HTMLButtonElement>('[data-grade-plan-action="cancel-refresh"]')!,
+          returnFocus: styleHost.querySelector<HTMLButtonElement>('[data-grade-plan-action="refresh"]'), onCancel: closeGradeRefresh,
+        });
+        return;
+      }
       if (action === "create") {
         if (state.plan) throw new Error("A grade plan already exists for this style.");
         const created = createGradePlanDraft(context.binding, context.targets, gradePlanTimestamp());
         if (!created.ok) throw new Error(created.errors.join(" "));
         state.plan = await projectWorkflow.saveGradePlan(created.value);
         state.message = "Draft saved. Add the basis, size range and explicit changes before review.";
-      } else if (action === "refresh") {
-        if (!state.plan) throw new Error("There is no grade plan to refresh.");
-        const fresh = createGradePlanDraft(context.binding, context.targets, gradePlanTimestamp(state.plan.updatedAt));
-        if (!fresh.ok) throw new Error(fresh.errors.join(" "));
-        const refreshed = parseGradePlanRecord({
-          ...fresh.value, revision: state.plan.revision + 1, createdAt: state.plan.createdAt,
-        });
+      } else if (action === "confirm-refresh") {
+        const request = pendingGradeRefresh;
+        closeGradeRefresh();
+        if (!request || request.head !== projectWorkflow.snapshot.activeStyle.revisionHeadId) {
+          throw new Error("The style or grade plan changed. Reopen refresh and review the current base.");
+        }
+        const refreshed = refreshGradePlanDraft(request.plan, context.binding, context.targets, gradePlanTimestamp(request.plan.updatedAt));
         if (!refreshed.ok) throw new Error(refreshed.errors.join(" "));
         state.plan = await projectWorkflow.saveGradePlan(refreshed.value);
-        state.message = "Base refreshed. Re-enter the basis, size rules and every size change; prior approval was cleared.";
+        state.message = "Base refreshed. Compatible saved rules were kept as a draft. Review every size and approve again before graded output.";
       } else if (action === "approve") {
         if (!state.plan || state.dirty) throw new Error("Save and review your current edits before approval.");
         const approved = approveGradePlan(state.plan, context.targets.map((target) => target.targetId), context.binding,
@@ -2818,7 +2851,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       state.dirty = false;
     } catch (error) {
-      state.message = error instanceof Error ? error.message : "The grade-plan action could not be completed.";
+      const message = error instanceof Error ? error.message : "The grade-plan action could not be completed.";
+      if (context.binding.revisionHeadId !== projectWorkflow.snapshot.activeStyle.revisionHeadId) {
+        loadGradePlanPanel(projectWorkflow.snapshot.activeStyle.id, message);
+      } else state.message = message;
     }
     draw();
     syncExportSizes();
@@ -3491,6 +3527,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
 
   const draw = (): void => {
+    closeGradeRefresh();
     const starter = starterOrigin ? starterEntryById(starterOrigin.entryId) : null;
     const activeStarter = activeStarterEntry();
     const starterStatus = root.querySelector<HTMLElement>("#starter-origin-status")!;
@@ -3562,6 +3599,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const drawCurrentView = (): void => {
     applyDisclosure();
+    const widthProblem = fabricWidthError();
+    root.querySelector<HTMLElement>("#error-fabric-width")!.textContent = widthProblem ?? "";
+    const widthControl = root.querySelector<HTMLInputElement>("#fabric-width")!;
+    widthControl.setAttribute("aria-invalid", String(widthProblem !== null));
+    widthControl.setCustomValidity(widthProblem ?? "");
     syncOptionalOptionControls();
     const errors = inputErrors();
     const jeansAssessment = errors.size === 0 ? currentJeansUiAssessment() : null;
@@ -3779,7 +3821,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? renderNest(gradeRecipeRun(recipeForCurrentOutputs(), measurements, recipe.sizes, recipeOptions()))
         : `<p role="status" data-semantic-output-paused>Graded nesting is paused. Review or rebase the saved edits in Edit.</p>`;
     } else if (view === "fabric") {
-      if (recipe.name === "fitted" && nestScope === "marker" && !fittedRunClearanceValid()) {
+      renderNestIntel(NaN, NaN);
+      if (fabricWidthError()) {
+        canvasContent = `<p role="status">${fabricWidthError()} Correct the width to calculate a current layout and estimate.</p>`;
+      } else if (recipe.name === "fitted" && nestScope === "marker" && !fittedRunClearanceValid()) {
         canvasContent = `<p role="status">${escapeUiText(markerAvailabilityTitle())}</p>`;
       } else if (customOneSizeStyle() && nestScope === "marker" && !canExportRun()) {
         canvasContent = `<p role="status">${escapeUiText(!gradePlanOutputBaseIsSaved() && gradePlanState?.plan
@@ -4165,6 +4210,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const focusGuidanceField = (field: string): void => {
     setStep(correctionStepForField(field));
+    if (field === "fabric-width" || field.startsWith("nesting-")) setView("fabric");
     const control = root.querySelector<HTMLElement>(`[data-guidance-control="${field}"]`);
     if (!control) return;
     const page = control.closest<HTMLElement>("[data-control-page]");
@@ -5095,12 +5141,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const widthInput = root.querySelector<HTMLInputElement>("#fabric-width")!;
   widthInput.addEventListener("input", () => {
-    const v = Number(widthInput.value);
-    if (Number.isFinite(v) && v > 0) {
-      fabricWidth = v;
-      markOutputDirty(false, true);
-      draw();
-    }
+    fabricWidthRaw = widthInput.value;
+    if (!fabricWidthError()) fabricWidth = parseFabricWidth();
+    markOutputDirty(false, true);
+    draw();
   });
 
   const single = root.querySelector<HTMLButtonElement>("#nest-single")!;
@@ -6550,6 +6594,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   root.querySelector<HTMLButtonElement>("#save-pattern")!.addEventListener("click", () => {
     const saveCurrentDesign = (): void => {
+    const widthProblem = fabricWidthError();
+    if (widthProblem) { flash(`Save failed: ${widthProblem}`, BLUEPRINT.lineActive); return; }
     const workspace = currentWorkspace();
     const bufferValue = nestBufferRaw.trim() === "" ? NaN : Number(nestBufferRaw);
     const availableValue = nestAvailableRaw.trim() === "" ? null : Number(nestAvailableRaw);
@@ -6677,7 +6723,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     stretchSelect.value = stretchFabric.name;
     syncMaterialCards();
     syncAppearanceControls();
-    widthInput.value = String(fabricWidth);
+    fabricWidthRaw = String(fabricWidth);
+    widthInput.value = fabricWidthRaw;
     syncNestIntelInputs();
     syncExportSizes();
     if (restoring && journey.tutorial.status === "unseen") {
