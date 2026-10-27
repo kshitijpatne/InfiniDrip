@@ -157,6 +157,44 @@ function styleLabel(style: StyleRecord): string {
   return `${style.name} · ${style.recipeId} · ${style.recipePresetId}`;
 }
 
+function recordTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/**
+ * Picker labels keyed by exact project ID. A unique name stays bare; projects whose names read alike add
+ * the fewest stored facts that separate the whole group. `importedFrom` is set only on a copy created at
+ * import, so "Imported copy" is the only provenance claimed; direct restores keep their source record.
+ */
+function projectLabels(projects: readonly LoadedProject[]): ReadonlyMap<string, string> {
+  const groups = new Map<string, LoadedProject[]>();
+  for (const entry of projects) {
+    const key = entry.project.name.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  const labels = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      labels.set(group[0]!.project.id, group[0]!.project.name);
+      continue;
+    }
+    let idLength = 8;
+    while (new Set(group.map((entry) => entry.project.id.slice(0, idLength))).size < group.length) idLength += 1;
+    const facts = group.map(({ project, activeStyle }) => [
+      [...(project.importedFrom ? ["Imported copy"] : []), `Created ${recordTime(project.createdAt)}`],
+      [`Style ${activeStyle.name}`],
+      [`Updated ${recordTime(project.updatedAt)}`],
+      [`ID ${project.id.slice(0, idLength)}`],
+    ]);
+    // Project IDs are unique, so the ID fragment always ends the search.
+    const distinct = [1, 2, 3, 4]
+      .map((depth) => group.map((entry, index) => [entry.project.name, ...facts[index]!.slice(0, depth).flat()].join(" · ")))
+      .find((candidate) => new Set(candidate).size === group.length)!;
+    group.forEach((entry, index) => labels.set(entry.project.id, distinct[index]!));
+  }
+  return labels;
+}
+
 function projectPackageFilename(name: string): string {
   const safe = name.normalize("NFKC").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "project";
   return `${safe}.infinidrip.zip`;
@@ -2145,16 +2183,17 @@ export class ProjectManager {
         })}` +
         `</section>`
       : "";
+    const labels = this.projectLabels(loaded);
     this.options.host.innerHTML = `<details class="project-manager-details"${open ? " open" : ""}>` +
       `<summary>Project & styles · ${escapeHtml(loaded.activeStyle.name)}</summary>` +
       `<div class="project-manager" aria-busy="${this.busy}">` +
-      `<p class="project-current"><strong>${escapeHtml(loaded.project.name)}</strong>` +
+      `<p class="project-current"><strong>${escapeHtml(labels.get(loaded.project.id)!)}</strong>` +
       `<span>Current style: ${escapeHtml(loaded.activeStyle.name)}</span></p>` +
       `<p id="project-manager-status" role="status" aria-live="polite">${escapeHtml(this.message)}</p>` +
       `${this.progressState ? `<progress id="project-package-progress" max="${Math.max(1, this.progressState.totalBytes)}" value="${Math.min(this.progressState.completedBytes, this.progressState.totalBytes)}" aria-label="Project package progress"></progress><p class="project-package-progress-label">${escapeHtml(progressLabel(this.progressState))}</p>` : ""}` +
       `<section class="project-backup-controls" aria-label="Project backup and switching">` +
       `<label for="project-select">Local project</label><select id="project-select"${this.busy ? " disabled" : ""}>` +
-      this.projects.map((project) => `<option value="${escapeHtml(project.project.id)}"${project.project.id === loaded.project.id ? " selected" : ""}>${escapeHtml(project.project.name)}</option>`).join("") +
+      this.projects.map((project) => `<option value="${escapeHtml(project.project.id)}"${project.project.id === loaded.project.id ? " selected" : ""}>${escapeHtml(labels.get(project.project.id)!)}</option>`).join("") +
       `</select><button type="button" data-project-action="switch-project"${this.busy ? " disabled" : ""}>Open selected project</button>` +
       `<div class="project-manager-actions"><button type="button" data-project-action="export-package"${this.busy || !this.options.artworkStore ? " disabled" : ""}>Export project backup</button>` +
       `<button type="button" data-project-action="import-package"${this.busy || !this.options.artworkStore ? " disabled" : ""}>Import project backup</button></div>` +
@@ -2173,6 +2212,11 @@ export class ProjectManager {
     if (this.busy && this.controller) {
       this.cancelPortal.querySelector("span")!.textContent = this.message;
     }
+  }
+
+  /** Labels the listed projects with the open snapshot in place of its possibly older list entry. */
+  private projectLabels(current: LoadedProject): ReadonlyMap<string, string> {
+    return projectLabels([current, ...this.projects.filter((entry) => entry.project.id !== current.project.id)]);
   }
 
   private async run(operation: () => Promise<void>, message = "Saving the style change…"): Promise<void> {
@@ -2330,7 +2374,7 @@ export class ProjectManager {
         this.syncScenarioProject(true);
         this.discardTechPackDraft();
         this.projects = await this.options.workflow.repository.listProjects();
-        this.message = `Opened ${loaded.project.name}.`;
+        this.message = `Opened ${this.projectLabels(loaded).get(loaded.project.id)}.`;
       }, "Opening project…");
     }
     if (action === "create") {
@@ -2617,7 +2661,9 @@ export class ProjectManager {
       let result: Exclude<typeof initialResult, { readonly status: "copy-required" }>;
       if (initialResult.status === "copy-required") {
         const confirmCopy = (message: string): boolean => this.confirm(message);
-        if (!confirmCopy(initialResult.reason + "\n\nImport this backup as a separate copy?")) {
+        const existing = this.projectLabels(this.options.workflow.snapshot).get(archive.manifest.project.id);
+        const existingContext = existing ? `\n\nAlready on this device: ${existing}.` : "";
+        if (!confirmCopy(initialResult.reason + existingContext + "\n\nImport this backup as a separate copy?")) {
           this.message = "Project backup import canceled; local data was unchanged.";
           return;
         }
@@ -2636,9 +2682,10 @@ export class ProjectManager {
       this.options.onStyleLoaded(loaded, recoveryPayloadOrNull(loaded));
       this.discardTechPackDraft();
       this.projects = await this.options.workflow.repository.listProjects();
+      const label = this.projectLabels(loaded).get(loaded.project.id);
       this.message = result.importedAsCopy
-        ? `Imported a separate copy: ${loaded.project.name}.`
-        : `Imported project: ${loaded.project.name}.`;
+        ? `Imported a separate copy: ${label}.`
+        : `Imported project: ${label}.`;
     }, "Checking project backup…");
   }
 

@@ -2298,6 +2298,243 @@ describe("accessible project and style manager", () => {
     }
   }, 15_000);
 
+  it("distinguishes same-named local, imported and repeatedly copied projects in the picker", async () => {
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal("File", NodeFile);
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+    const cryptoApi = webcrypto as unknown as Crypto;
+    const sourceTime = "2026-03-02T09:15:00.000Z";
+    const localProjectId = "11111111-1111-4111-8111-111111111111";
+    const localStyleId = "22222222-2222-4222-8222-222222222222";
+    const sourceProjectId = "33333333-3333-4333-8333-333333333333";
+    const sourceStyleId = "44444444-4444-4444-8444-444444444444";
+    const stamp = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const assets = new Map<string, StoredArtworkAsset>();
+    const artworkStore: ArtworkAssetStore = {
+      async put(asset) { assets.set(asset.assetId, asset); },
+      async get(id) { return assets.get(id) ?? null; },
+      async remove(id) { assets.delete(id); },
+    };
+    const factory = new IDBFactory();
+    const databaseName = `project-manager-identity-${Date.now()}`;
+    const sourceIds = [sourceProjectId, sourceStyleId];
+    const source = await openProjectWorkflow({
+      repositoryOptions: { name: `${databaseName}-source`, factory, crypto: cryptoApi },
+      storage: { getItem: () => null },
+      idFactory: () => sourceIds.shift() ?? "88888888-8888-4888-8888-888888888888",
+      now: () => sourceTime,
+    });
+    const exportSource = async (): Promise<File> => {
+      const bundle = await source.repository.readProjectBundle(sourceProjectId);
+      const blob = await createProjectPackage(bundle!, artworkStore, { crypto: cryptoApi });
+      return new NodeFile([await blob.arrayBuffer()], "my-designs.infinidrip.zip", { type: "application/zip" }) as unknown as File;
+    };
+    // Every copy ID shares an eight-character prefix, so only a longer fragment can separate tied copies.
+    let copySerial = 0;
+    const copyId = (): string => `cccccccc-${(++copySerial).toString(16).padStart(4, "0")}-4000-8000-000000000000`;
+    const localIds = [localProjectId, localStyleId];
+    const openLocal = () => openProjectWorkflow({
+      repositoryOptions: { name: databaseName, factory, crypto: cryptoApi },
+      storage: { getItem: () => null },
+      idFactory: () => localIds.shift() ?? "77777777-7777-4777-8777-777777777777",
+      now: () => TIME,
+      artworkStore,
+    });
+    const savedPackages: Blob[] = [];
+    const confirm = vi.fn((_message: string) => true);
+    const mount = (workflow: ProjectWorkflow): HTMLElement => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      new ProjectManager({
+        host, workflow, artworkStore, confirm,
+        savePackage: async (_filename, blob) => { savedPackages.push(blob); return true; },
+        packageOptions: { now: () => TIME, idFactory: copyId },
+        getCurrentDesign: () => workflow.snapshot.activeStyle.design,
+        getBlankDesign: () => workflow.snapshot.activeStyle.design,
+        hasUnsavedChanges: () => false,
+        onStyleLoaded: vi.fn(),
+        setBusy: vi.fn(),
+      });
+      return host;
+    };
+    const status = (host: HTMLElement): string => host.querySelector("#project-manager-status")?.textContent ?? "";
+    const pickerOptions = (host: HTMLElement) => [...host.querySelectorAll<HTMLOptionElement>("#project-select option")]
+      .map((option) => ({ value: option.value, text: option.textContent, selected: option.selected }));
+    const importFile = async (host: HTMLElement, file: File, expected: string): Promise<void> => {
+      const input = host.querySelector<HTMLInputElement>("#project-package-file")!;
+      Object.defineProperty(input, "files", { configurable: true, value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(status(host)).toContain(expected));
+    };
+    const openByLabel = async (host: HTMLElement, label: string): Promise<void> => {
+      const select = host.querySelector<HTMLSelectElement>("#project-select")!;
+      const matches = [...select.options].filter((option) => option.textContent === label);
+      expect(matches).toHaveLength(1);
+      select.value = matches[0]!.value;
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      await vi.waitFor(() => expect(status(host)).toBe(`Opened ${label}.`));
+    };
+    const exportCurrent = async (host: HTMLElement) => {
+      const count = savedPackages.length;
+      host.querySelector<HTMLButtonElement>("[data-project-action='export-package']")!.click();
+      await vi.waitFor(() => expect(status(host)).toContain("Project backup exported"));
+      expect(savedPackages).toHaveLength(count + 1);
+      return (await readProjectPackage(savedPackages[count]!, { crypto: cryptoApi })).manifest;
+    };
+
+    let workflow = await openLocal();
+    let host = mount(workflow);
+    try {
+      await vi.waitFor(() => expect(pickerOptions(host)).toHaveLength(1));
+      expect(pickerOptions(host)[0]).toEqual({ value: localProjectId, text: "My designs", selected: true });
+
+      // D02: a "My designs" backup from another profile imports directly beside this profile's own "My designs".
+      const originalPackage = await exportSource();
+      const localLabel = `My designs · Created ${stamp(TIME)}`;
+      const importedLabel = `My designs · Created ${stamp(sourceTime)}`;
+      await importFile(host, originalPackage, "Imported project:");
+      expect(pickerOptions(host)).toEqual([
+        { value: localProjectId, text: localLabel, selected: false },
+        { value: sourceProjectId, text: importedLabel, selected: true },
+      ]);
+      expect(status(host)).toBe(`Imported project: ${importedLabel}.`);
+      expect(host.querySelector(".project-current strong")?.textContent).toBe(importedLabel);
+
+      await openByLabel(host, localLabel);
+      expect(workflow.snapshot.project.id).toBe(localProjectId);
+      expect(host.querySelector(".project-current strong")?.textContent).toBe(localLabel);
+      host.querySelector<HTMLInputElement>("#project-style-name")!.value = "Local tee";
+      host.querySelector<HTMLButtonElement>("[data-project-action='rename']")!.click();
+      await vi.waitFor(() => expect(status(host)).toBe("Renamed style to Local tee."));
+      expect((await workflow.repository.readProjectBundle(localProjectId))!.styles.map((style) => style.name)).toEqual(["Local tee"]);
+      expect((await workflow.repository.readProjectBundle(sourceProjectId))!.styles.map((style) => style.name)).not.toContain("Local tee");
+      const localManifest = await exportCurrent(host);
+      expect(localManifest.project.id).toBe(localProjectId);
+      expect(localManifest.styles.map((style) => style.name)).toEqual(["Local tee"]);
+
+      // Two later backups of the same source become same-named copies created, updated and styled identically.
+      await source.renameActiveStyle("Revised");
+      const firstRevision = await exportSource();
+      await source.renameActiveStyle("Interim");
+      await source.renameActiveStyle("Revised");
+      const secondRevision = await exportSource();
+      await importFile(host, firstRevision, "Imported a separate copy: Copy of My designs.");
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining(`Already on this device: ${importedLabel}.\n\nImport this backup as a separate copy?`));
+      const firstCopyId = workflow.snapshot.project.id;
+      expect(workflow.snapshot.project.importedFrom?.projectId).toBe(sourceProjectId);
+      await importFile(host, firstRevision, "already imported");
+      expect(pickerOptions(host)).toHaveLength(3);
+      await importFile(host, secondRevision, "Imported a separate copy: Copy of My designs · Imported copy");
+      const secondCopyId = workflow.snapshot.project.id;
+      expect(secondCopyId).not.toBe(firstCopyId);
+      expect(firstCopyId.slice(0, 8)).toBe(secondCopyId.slice(0, 8));
+      const tiedContext = `Imported copy · Created ${stamp(TIME)} · Style Revised · Updated ${stamp(TIME)}`;
+      const firstCopyLabel = `Copy of My designs · ${tiedContext} · ID ${firstCopyId.slice(0, 13)}`;
+      const secondCopyLabel = `Copy of My designs · ${tiedContext} · ID ${secondCopyId.slice(0, 13)}`;
+      expect(status(host)).toBe(`Imported a separate copy: ${secondCopyLabel}.`);
+      const labelled = pickerOptions(host);
+      expect(labelled).toEqual([
+        { value: firstCopyId, text: firstCopyLabel, selected: false },
+        { value: secondCopyId, text: secondCopyLabel, selected: true },
+        { value: localProjectId, text: localLabel, selected: false },
+        { value: sourceProjectId, text: importedLabel, selected: false },
+      ]);
+
+      // A reopened profile reads the same records and therefore shows the same labels and selection.
+      workflow.close();
+      host.remove();
+      workflow = await openLocal();
+      host = mount(workflow);
+      await vi.waitFor(() => expect(pickerOptions(host)).toEqual(labelled));
+      expect(host.querySelector(".project-current strong")?.textContent).toBe(secondCopyLabel);
+      await openByLabel(host, firstCopyLabel);
+      expect(workflow.snapshot.project.id).toBe(firstCopyId);
+      const copyManifest = await exportCurrent(host);
+      expect(copyManifest.project.id).toBe(firstCopyId);
+      expect(copyManifest.project.importedFrom?.projectId).toBe(sourceProjectId);
+    } finally {
+      workflow.close();
+      source.close();
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  it("escapes same-named malicious project labels while keeping exact option IDs", async () => {
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal("File", NodeFile);
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+    const cryptoApi = webcrypto as unknown as Crypto;
+    const hostileName = `<img src=x onerror="alert(1)"> & "Studio"`;
+    const firstId = "33333333-3333-4333-8333-333333333333";
+    const secondId = "55555555-5555-4555-8555-555555555555";
+    const store = new Map<string, StoredArtworkAsset>();
+    const artworkStore: ArtworkAssetStore = {
+      async put(asset) { store.set(asset.assetId, asset); },
+      async get(id) { return store.get(id) ?? null; },
+      async remove(id) { store.delete(id); },
+    };
+    const hostilePackage = async (projectId: string, styleId: string, migratedAt: string): Promise<File> => {
+      const record = migrateLegacySaveFile({ json: serialize(STANDARD_M, "#3A4150", {}), projectId, styleId, migratedAt, projectName: hostileName });
+      if (!record.ok) throw new Error(record.error);
+      const blob = await createProjectPackage({ project: record.value.project, styles: [record.value.style], recoveries: [] }, artworkStore, { crypto: cryptoApi });
+      return new NodeFile([await blob.arrayBuffer()], "hostile.infinidrip.zip", { type: "application/zip" }) as unknown as File;
+    };
+    const localIds = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    const workflow = await openProjectWorkflow({
+      repositoryOptions: { name: `project-manager-hostile-${Date.now()}`, factory: new IDBFactory(), crypto: cryptoApi },
+      storage: { getItem: () => null },
+      idFactory: () => localIds.shift()!,
+      now: () => TIME,
+      artworkStore,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const confirm = vi.fn((_message: string) => false);
+    new ProjectManager({
+      host, workflow, artworkStore, confirm,
+      getCurrentDesign: () => workflow.snapshot.activeStyle.design,
+      getBlankDesign: () => workflow.snapshot.activeStyle.design,
+      hasUnsavedChanges: () => false,
+      onStyleLoaded: vi.fn(),
+      setBusy: vi.fn(),
+    });
+    const importFileExpecting = async (file: File, expected: string): Promise<void> => {
+      const input = host.querySelector<HTMLInputElement>("#project-package-file")!;
+      Object.defineProperty(input, "files", { configurable: true, value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain(expected));
+    };
+    const importFile = (file: File): Promise<void> => importFileExpecting(file, "Imported project:");
+    try {
+      await importFile(await hostilePackage(firstId, "44444444-4444-4444-8444-444444444444", "2026-01-05T08:00:00.000Z"));
+      await importFile(await hostilePackage(secondId, "66666666-6666-4666-8666-666666666666", "2026-02-07T08:00:00.000Z"));
+      const options = [...host.querySelectorAll<HTMLOptionElement>("#project-select option")]
+        .filter((option) => option.textContent?.startsWith(hostileName));
+      expect(options.map((option) => option.value)).toEqual([firstId, secondId]);
+      expect(new Set(options.map((option) => option.textContent)).size).toBe(2);
+      expect(options[1]!.selected).toBe(true);
+      expect(host.querySelector(".project-current strong")?.textContent).toBe(options[1]!.textContent);
+      expect(host.querySelector("img")).toBeNull();
+      expect(host.querySelector("#project-select")!.innerHTML).toContain("&lt;img src=x onerror=\"alert(1)\"&gt; &amp; \"Studio\"");
+
+      // A new project whose style ID collides names no local project, because none shares its project ID.
+      await importFileExpecting(
+        await hostilePackage("77777777-7777-4777-8777-777777777777", "44444444-4444-4444-8444-444444444444", "2026-03-09T08:00:00.000Z"),
+        "import canceled",
+      );
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0]![0]).not.toContain("Already on this device");
+      expect(host.querySelectorAll("#project-select option")).toHaveLength(3);
+    } finally {
+      workflow.close();
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  }, 15_000);
+
   it("shows storage, oversize, malformed, and cancel feedback for package actions", async () => {
     const { workflow } = harness();
     vi.stubGlobal("Blob", NodeBlob);

@@ -264,6 +264,10 @@ function closedContourData(primitives: readonly Extract<TechnicalFlatPrimitive, 
   return contours.join(" ");
 }
 
+/** Recipes whose separate waistband is compiled as four sewn panel fragments;
+ * each fragment's lower boundary is its attached panel's exact waist edge. */
+const FOUR_PANEL_WAISTBAND_RECIPES: ReadonlySet<string> = new Set(["trouser", "shorts", "jogger"]);
+
 interface ColorwayFillPath {
   readonly path: string;
   readonly sourceIds: readonly string[];
@@ -279,7 +283,7 @@ function colorwayFillPaths(view: TechnicalFlatView, colorway: TechnicalFlatColor
       primitive.kind === "path" && primitive.layer === "GARMENT_SILHOUETTE"
       && primitive.colorwayBoundaryOnly === true && roleFor(primitive) === roleId);
     const contourPaths = [...outlines, ...fillBoundaries];
-    if (view.recipeId === "trouser" && roleId === "waistband") {
+    if (FOUR_PANEL_WAISTBAND_RECIPES.has(view.recipeId) && roleId === "waistband") {
       const attachedPanelRoles = new Set(outlines.flatMap((primitive) => {
         const match = /:waistband:waistband:(frontLeft|frontRight|backLeft|backRight):waist:side-boundary$/u.exec(primitive.id);
         return match ? [match[1]!] : [];
@@ -287,9 +291,9 @@ function colorwayFillPaths(view: TechnicalFlatView, colorway: TechnicalFlatColor
       for (const panelRole of attachedPanelRoles) {
         const panelOutline = view.primitives.find((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
           primitive.kind === "path" && primitive.layer === "GARMENT_SILHOUETTE"
-          && primitive.source.sourceId === `pattern:trouser:role:${panelRole}`);
+          && primitive.source.sourceId === `pattern:${view.recipeId}:role:${panelRole}`);
         if (!panelOutline) continue;
-        const seamEdgeId = `pattern:trouser:role:${panelRole}:edge:waist`;
+        const seamEdgeId = `pattern:${view.recipeId}:role:${panelRole}:edge:waist`;
         const seamPath = selectSourceEdgeSubpaths(panelOutline, [seamEdgeId]);
         if (seamPath) contourPaths.push(seamPath);
       }

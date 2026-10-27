@@ -2,6 +2,7 @@
 // change re-draft, re-render the canvas, garment, guidance, and style. All real
 // logic lives in the pure modules.
 import { activateModalFocus } from "./modal-focus";
+import { G04_TECHNICAL_FLAT_MAPPINGS } from "../render/technical-flat-mapping";
 
 import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, fabricEaseNote, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, optionalOptionStatusMessage, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance } from "../drafting";
 import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
@@ -3528,6 +3529,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const draw = (): void => {
     closeGradeRefresh();
+    const flatAvailable = G04_TECHNICAL_FLAT_MAPPINGS[recipe.name] !== undefined;
+    const flatButton = root.querySelector<HTMLButtonElement>("#view-flat")!;
+    const flatAvailability = root.querySelector<HTMLElement>("#flat-view-availability")!;
+    flatButton.disabled = !flatAvailable;
+    flatButton.textContent = flatAvailable ? "Technical flat" : "Technical flat · unavailable";
+    flatButton.style.cursor = flatAvailable ? "pointer" : "not-allowed";
+    flatButton.title = flatAvailable ? "" : `Technical flat is not available for ${recipeDisplayLabel()}. Use Pattern or Body.`;
+    flatAvailability.hidden = flatAvailable;
+    flatAvailability.textContent = flatButton.title;
+    if (view === "flat" && !flatAvailable) { setView("pattern"); return; }
     const starter = starterOrigin ? starterEntryById(starterOrigin.entryId) : null;
     const activeStarter = activeStarterEntry();
     const starterStatus = root.querySelector<HTMLElement>("#starter-origin-status")!;

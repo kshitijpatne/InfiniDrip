@@ -933,7 +933,7 @@ export function viewToggleMarkup(active: string): string {
     `<button id="${id}" type="button" aria-pressed="${on}" style="padding:5px 12px;font-size:12px;cursor:pointer;` +
     `background:${on ? T.lineActive : T.background};color:${on ? T.background : T.line};` +
     `border:1px solid ${BORDER};border-radius:5px">${label}</button>`;
-  return `<div id="view-toggle-host" role="group" aria-label="Canvas view" style="display:flex;gap:6px;align-items:center;margin:4px 0">` +
+  return `<div id="view-toggle-host" role="group" aria-label="Canvas view" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0">` +
     `<span style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;` +
     `margin-right:4px">View</span>` +
     `${btn("view-pattern", "Pattern", active === "pattern")}` +
@@ -945,7 +945,8 @@ export function viewToggleMarkup(active: string): string {
     `${btn("view-fabric", "Nesting", active === "fabric")}` +
     `${btn("view-check", "Check", active === "check")}` +
     `${btn("view-edit", "Edit", active === "edit")}` +
-    `${btn("view-flat", "Technical flat", active === "flat")}</div></details></div>`;
+    `${btn("view-flat", "Technical flat", active === "flat")}</div></details>` +
+    `<p id="flat-view-availability" hidden role="note" style="flex-basis:100%;margin:2px 0;font-size:12px"></p></div>`;
 }
 
 export function technicalFlatFaceToggleMarkup(active: "FRONT_FLAT" | "BACK_FLAT"): string {

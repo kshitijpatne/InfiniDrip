@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CREWNECK, FITTED_PRINCESS_ENTRY_ID, GARMENTS, STANDARD_M, defaultGarmentOptions, pomsForRecipeOptions, pointMark } from "../drafting";
 import { edgeEnd, edgeStart, pieceEdge } from "../drafting/piece";
-import { appendApprovedViewPairReflection, appendOppositeSideReflection, appendPhysicalPairReflection, applyWovenFrontApprovedViewClips, compileTechnicalFlatLiveView, crewneckDetachedBandRoles, mapPoloCollarPointKeyedCallout, mapPoloSourceCenteredKeyedCallouts, mapPoloDimensionCallouts, mapWovenButtonSpacingKeyedCallout, mapWovenPlacketWidthKeyedCallout, placeTechnicalFlatPrimitive, projectPoloSleeveFillClosures, projectWovenSleeveFillClosures, reflectFoldPrimitive, reflectPhysicalPairPrimitive, reflectPrimitiveAcrossLine, technicalFlatAssemblyNotices, technicalFlatPrimitiveRole } from "./technical-flat-live";
+import { appendApprovedViewPairReflection, appendOppositeSideReflection, appendPhysicalPairReflection, applyWovenFrontApprovedViewClips, compileTechnicalFlatLiveView, crewneckDetachedBandRoles, mapPoloCollarPointKeyedCallout, mapPoloSourceCenteredKeyedCallouts, mapPoloDimensionCallouts, mapWovenButtonSpacingKeyedCallout, mapWovenPlacketWidthKeyedCallout, placeTechnicalFlatPrimitive, projectCrewneckSleeveFillClosures, projectPoloSleeveFillClosures, projectWovenSleeveFillClosures, reflectFoldPrimitive, reflectPhysicalPairPrimitive, reflectPrimitiveAcrossLine, technicalFlatAssemblyNotices, technicalFlatPrimitiveRole } from "./technical-flat-live";
 import { assembleTechnicalFlatRoles } from "./technical-flat-assembly";
 import { G04_TECHNICAL_FLAT_MAPPINGS } from "./technical-flat-mapping";
 import { transformFlatPoint } from "./technical-flat-transform";
@@ -257,6 +257,108 @@ describe("projectPoloSleeveFillClosures", () => {
     const wrongEdgeSet = create();
     wrongEdgeSet[2] = { ...wrongEdgeSet[2]!, sourceEdgeIds: ["pattern:polo:role:front:edge:shoulder"] } as typeof wrongEdgeSet[number];
     expect(projectPoloSleeveFillClosures(wrongEdgeSet, revisionId).some((issue) => issue.message.includes("exact mapped same-revision front/back armhole"))).toBe(true);
+  });
+});
+
+describe("projectCrewneckSleeveFillClosures", () => {
+  const revisionId = "crewneck-s1224-r1";
+  const representation = { sleeveRoleId: "sleeveLeft", decisionId: "G07-S1113-CREWNECK-SLEEVE-CAP-VIEW" } as const;
+  const path = (id: string, sourceId: string, start: { x: number; y: number }, end: { x: number; y: number }, colorwayBoundaryOnly = false): FlatPathPrimitive => ({
+    kind: "path", id, layer: colorwayBoundaryOnly ? "GARMENT_SILHOUETTE" : "SEAM",
+    feature: colorwayBoundaryOnly ? "silhouette" : "seam", ...(colorwayBoundaryOnly ? { colorwayBoundaryOnly } : {}),
+    source: { sourceClass: "PATTERN_DERIVED", sourceId, revisionId },
+    commands: [{ op: "move", point: start }, { op: "line", point: end }],
+  });
+  const closureSource = "view:crewneck:role:sleeveLeft:decision:G07-S1113-CREWNECK-SLEEVE-CAP-VIEW:boundary:crewneck-approved-sleeve-area-closure";
+  const create = (): TechnicalFlatPrimitive[] => [
+    path("flat:crewneck:FRONT_FLAT:component:sleeveLeft:outline", "pattern:crewneck:role:sleeveLeft", { x: 27.5, y: 24 }, { x: 45, y: -1 }),
+    path("flat:crewneck:FRONT_FLAT:component:sleeveLeft:outline:approved-view-pair", "pattern:crewneck:role:sleeveLeft", { x: -27.5, y: 24 }, { x: -45, y: -1 }),
+    { ...path("flat:crewneck:FRONT_FLAT:view-seam:crewneck-sleeve-cap:front:armhole", "pattern:crewneck:role:front:edge:armhole", { x: 22.5, y: 4 }, { x: 27.5, y: 24 }),
+      sourceEdgeIds: ["pattern:crewneck:role:front:edge:armhole"] },
+    { ...path("flat:crewneck:FRONT_FLAT:view-seam:crewneck-sleeve-cap:front:armhole:fold-reflection", "pattern:crewneck:role:front:edge:armhole", { x: -22.5, y: 4 }, { x: -27.5, y: 24 }),
+      sourceEdgeIds: ["pattern:crewneck:role:front:edge:armhole"] },
+    path("flat:crewneck:FRONT_FLAT:component:sleeveLeft:view-boundary:crewneck-approved-sleeve-area-closure", closureSource, { x: 45, y: -1 }, { x: 22.2, y: 3.1 }, true),
+    path("flat:crewneck:FRONT_FLAT:component:sleeveLeft:view-boundary:crewneck-approved-sleeve-area-closure:approved-view-pair", closureSource, { x: -45, y: -1 }, { x: -22.2, y: 3.1 }, true),
+  ];
+
+  it("ends both eased cap closures on the exact receiving armhole shoulder and adds that armhole as the sleeve boundary", () => {
+    const primitives = create();
+    expect(projectCrewneckSleeveFillClosures(primitives, revisionId, representation)).toEqual([]);
+    const closures = primitives.filter((primitive): primitive is FlatPathPrimitive => primitive.kind === "path"
+      && primitive.id.includes(":crewneck-approved-sleeve-area-closure"));
+    expect(closures.map((closure) => closure.commands)).toEqual([
+      [{ op: "move", point: { x: 45, y: -1 } }, { op: "line", point: { x: 22.5, y: 4 } }],
+      [{ op: "move", point: { x: -45, y: -1 } }, { op: "line", point: { x: -22.5, y: 4 } }],
+    ]);
+    const boundaries = primitives.filter((primitive): primitive is FlatPathPrimitive => primitive.kind === "path"
+      && primitive.id.endsWith(":crewneck-sleeve-colorway-boundary"));
+    expect(boundaries.map((boundary) => [boundary.source.sourceId, boundary.sourceEdgeIds, boundary.colorwayBoundaryOnly, boundary.layer]))
+      .toEqual(Array(2).fill(["view:crewneck:role:sleeveLeft:decision:G07-S1113-CREWNECK-SLEEVE-CAP-VIEW:armhole-boundary:front",
+        ["pattern:crewneck:role:front:edge:armhole"], true, "GARMENT_SILHOUETTE"]));
+    expect(boundaries.map((boundary) => boundary.commands)).toEqual([
+      [{ op: "move", point: { x: 22.5, y: 4 } }, { op: "line", point: { x: 27.5, y: 24 } }],
+      [{ op: "move", point: { x: -22.5, y: 4 } }, { op: "line", point: { x: -27.5, y: 24 } }],
+    ]);
+  });
+
+  it("fails closed without exact receiving armholes and never borrows another recipe's cap seam", () => {
+    const missing = create().filter((primitive) => !primitive.id.includes(":view-seam:crewneck-sleeve-cap:"));
+    const missingIssues = projectCrewneckSleeveFillClosures(missing, revisionId, representation);
+    expect(missingIssues.some((issue) => issue.message === "The approved Crewneck sleeve colorway closure does not resolve one unique receiving armhole shoulder station.")).toBe(true);
+    expect(missingIssues).toContainEqual(expect.objectContaining({ sourceId: "view:crewneck:sleeve:cap-armhole-closure" }));
+    const poloSeams = create().map((primitive) => ({ ...primitive,
+      id: primitive.id.replace(":view-seam:crewneck-sleeve-cap:", ":view-seam:polo-sleeve-cap:") }));
+    expect(projectCrewneckSleeveFillClosures(poloSeams, revisionId, representation).length).toBeGreaterThan(0);
+    const wrongSource = create().map((primitive) => primitive.id.includes(":view-seam:") && primitive.kind === "path"
+      ? { ...primitive, source: { ...primitive.source, sourceId: "pattern:polo:role:front:edge:armhole" } } : primitive);
+    expect(projectCrewneckSleeveFillClosures(wrongSource, revisionId, representation).map((issue) => issue.message))
+      .toContain("The approved Crewneck sleeve colorway boundary requires the exact mapped same-revision front/back armhole source edge.");
+    const wrongDecision = projectCrewneckSleeveFillClosures(create(), revisionId,
+      { ...representation, decisionId: "G04-S351-POLO-CAP-ARMHOLE-ARCLENGTH" } as unknown as typeof representation);
+    expect(wrongDecision.map((issue) => issue.message)).toEqual([
+      "The approved Crewneck sleeve colorway projection requires two exact reflected sleeve closures and receiving armhole contours."]);
+  });
+
+  it("renders both supported Crewneck faces with closed sleeve color across option endpoints and withholds a broken boundary", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "crewneck")!;
+    const endpointOptions = [undefined, ...(recipe.options ?? []).flatMap((option) => [option.min, option.max]
+      .map((value) => ({ [option.id]: value })))];
+    const measureText = () => ({ widthCm: 2, ascentCm: 0.3, descentCm: 0.1 });
+    for (const options of endpointOptions) for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+      const block = recipe.draft(STANDARD_M, { ...defaultGarmentOptions(recipe.options ?? []), ...options });
+      const result = compileTechnicalFlatLiveView({ recipe, block, revisionId: `crewneck-${kind}`, kind,
+        placements: [], colorHex: "#456789", texture: "smooth", shine: 0 });
+      expect(result.issues, `${kind} ${JSON.stringify(options)}`).toEqual([]);
+      const rendered = renderTechnicalFlatSvg(result.view!, { measureText, colorway: result.colorway! });
+      expect(rendered.issues, `${kind} ${JSON.stringify(options)}`).toEqual([]);
+      const front = kind === "FRONT_FLAT";
+      const sleeveRoleId = front ? "sleeveLeft" : "sleeveRight";
+      const bodyRoleId = front ? "front" : "back";
+      const fill = new RegExp(`data-colorway-fill-for="flat:crewneck:${kind}:component:${sleeveRoleId}:outline" data-colorway-contour-sources="([^"]*)"[^>]* d="([^"]*)"`, "u")
+        .exec(rendered.svg!)!;
+      expect(fill[1]!.split(" ")).toEqual([
+        `pattern:crewneck:role:${sleeveRoleId}:edge:${front ? "sideLeft" : "sideRight"}`, `pattern:crewneck:role:${sleeveRoleId}:edge:hem`,
+        `view:crewneck:role:${sleeveRoleId}:decision:G07-S1113-CREWNECK-SLEEVE-CAP-VIEW:boundary:crewneck-approved-sleeve-area-closure`,
+        `pattern:crewneck:role:${bodyRoleId}:edge:armhole`,
+      ]);
+      // The sleeve and its approved view pair close on the receiving source
+      // armhole: shoulder station first, underarm at the cubic's end.
+      const seams = result.view!.primitives.filter((primitive): primitive is FlatPathPrimitive => primitive.kind === "path"
+        && primitive.id.startsWith(`flat:crewneck:${kind}:view-seam:crewneck-sleeve-cap:${bodyRoleId}:armhole`) && primitive.layer === "SEAM");
+      expect(seams).toHaveLength(2);
+      const shoulders = seams.map((seam) => seam.commands[0]!.op === "move" ? seam.commands[0]!.point : null);
+      expect(shoulders[1]!.x).toBeCloseTo(-shoulders[0]!.x, 8);
+      expect(shoulders[1]!.y).toBeCloseTo(shoulders[0]!.y, 8);
+      const fmt = (value: number) => Number(value.toFixed(4)).toString();
+      expect(fill[2]!.match(/Z/gu)).toHaveLength(2);
+      for (const shoulder of shoulders) expect(fill[2]).toContain(`L${fmt(shoulder!.x)} ${fmt(shoulder!.y)} C`);
+      if (!options) expect(fill[2]).toBe("M27.5 24 L48.7277 17.4897 L45.7428 -0.7679 L22.5 4 C22.5 13 25.5 21 27.5 24 Z "
+        + "M-27.5 24 L-48.7277 17.4897 L-45.7428 -0.7679 L-22.5 4 C-22.5 13 -25.5 21 -27.5 24 Z");
+      const broken = result.view!.primitives.filter((primitive) => !primitive.id.endsWith(":crewneck-sleeve-colorway-boundary"));
+      expect(renderTechnicalFlatSvg({ ...result.view!, primitives: broken }, { measureText, colorway: result.colorway! }).issues)
+        .toEqual([expect.objectContaining({ code: "COLORWAY_CONTOUR_UNCLOSED",
+          entityId: `flat:crewneck:${kind}:component:${sleeveRoleId}:outline` })]);
+    }
   });
 });
 

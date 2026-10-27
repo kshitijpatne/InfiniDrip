@@ -825,6 +825,7 @@ label.pattern-measurement-match {
   overflow: hidden; padding: 6px 9px; text-align: left; text-overflow: ellipsis;
   white-space: nowrap;
 }
+.advanced-view-menu button:disabled { opacity: .6; }
 #advanced-view-label:focus-visible,
 .journey-bar button:focus-visible,
 .tutorial-panel button:focus-visible,
