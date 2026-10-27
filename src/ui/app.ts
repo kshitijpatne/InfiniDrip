@@ -21,7 +21,7 @@ import {
 } from "../drafting/tshirt";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
-import { exportSvg, exportDxf, exportPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { exportSvg, exportDxf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -6439,8 +6439,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   });
   onExport("#export-pdf", () => {
-    download(`${exportRecipeName()}-${exportSizeLabel()}.pdf`, exportPdf(
-      exportPieces(), exportAllowances(), undefined, 1.0, recipe.tiledPdfLocalCoordinates === true
+    download(`${exportRecipeName()}-${exportSizeLabel()}.pdf`, exportPrintPdf(
+      exportPieces(), exportAllowances(), undefined, 1.0, notchesForRecipeOptions(recipeForCurrentOutputs(), recipeOptions())
     ), "application/pdf");
   });
   onExport("#export-tee-selected-techpack", () => {
@@ -6971,7 +6971,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const artifacts = [
           { artifactId: "selected-size-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}.svg`, mediaType: "image/svg+xml", content: exportSvg(pieces, allowances, notchesForRecipeOptions(currentRecipe, recipeOptions(currentRecipe))) },
           { artifactId: "selected-size-dxf", extension: "dxf", displayName: `${exportRecipeName()}-${label}.dxf`, mediaType: "image/vnd.dxf", content: exportDxf(pieces, allowances) },
-          { artifactId: "selected-size-tiled-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}.pdf`, mediaType: "application/pdf", content: exportPdf(pieces, allowances, undefined, 1.0, recipe.tiledPdfLocalCoordinates === true) },
+          { artifactId: "selected-size-tiled-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}.pdf`, mediaType: "application/pdf", content: exportPrintPdf(pieces, allowances, undefined, 1.0, notchesForRecipeOptions(currentRecipe, recipeOptions(currentRecipe))) },
           { artifactId: "selected-size-a0-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}-A0.pdf`, mediaType: "application/pdf", content: exportA0Pdf(pieces, allowances, notchesForRecipeOptions(currentRecipe, recipeOptions(currentRecipe)), undefined, recipe.a0Overflow === true) },
           { artifactId: "whole-run-tech-pack-pdf", extension: "pdf", displayName: `${exportRecipeName()}-techpack.pdf`, mediaType: "application/pdf", content: techPack },
           { artifactId: "whole-run-projector-svg", extension: "svg", displayName: `${exportRecipeName()}-projector.svg`, mediaType: "image/svg+xml", content: exportProjectorSvg(currentRecipe, measurements, recipeOptions(), projectorRun, customRun ? pomExceptionRows(customRun) : []) },

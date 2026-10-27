@@ -20,8 +20,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      // barrels and the browser entry hold no logic worth covering
-      exclude: ["src/**/*.test.ts", "src/**/index.ts", "src/main.ts"],
+      // App test-support holds only fixtures/hooks moved from the excluded test file.
+      // Barrels and the browser entry hold no logic worth covering.
+      exclude: ["src/**/*.test.ts", "src/ui/app.test-support.ts", "src/**/index.ts", "src/main.ts"],
       thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
     },
   },

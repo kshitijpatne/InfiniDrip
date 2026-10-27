@@ -117,3 +117,35 @@ describe("TSHIRT_NOTCHES", () => {
     }
   });
 });
+import { grainlineChevronPoints } from "./notch";
+
+describe("grain axis and arrow agreement", () => {
+  it.each([
+    [{ x: 3, y: 2 }, { x: 3, y: 12 }],
+    [{ x: 2, y: 3 }, { x: 12, y: 3 }],
+    [{ x: 2, y: 2 }, { x: 12, y: 12 }],
+    [{ x: 12, y: 12 }, { x: 2, y: 2 }],
+  ])("anchors and rotates both chevrons on the declared axis %j -> %j", (top, bottom) => {
+    const arrows = grainlineChevronPoints({ top, bottom }, 0.8);
+    expect(arrows.top[1]).toEqual(top); expect(arrows.bottom[1]).toEqual(bottom);
+    const dx = bottom.x - top.x, dy = bottom.y - top.y, length = Math.hypot(dx, dy);
+    for (const [points, direction] of [[arrows.top, 1], [arrows.bottom, -1]] as const) {
+      for (const wing of [points[0], points[2]]) {
+        const wx = wing.x - points[1].x, wy = wing.y - points[1].y;
+        expect((wx * dx + wy * dy) / length).toBeCloseTo(direction * 0.8, 10);
+        expect(Math.abs((wx * dy - wy * dx) / length)).toBeCloseTo(0.8, 10);
+      }
+    }
+  });
+  it("keeps Tee front/back grain parallel to the centre fold at changed measurements", () => {
+    for (const measurements of [STANDARD_M, { ...STANDARD_M, chest: STANDARD_M.chest + 20, length: STANDARD_M.length + 15 }]) {
+      const block = draftTshirt(measurements);
+      for (const role of ["front", "back"] as const) {
+        const piece = rolePiece(block, role), rule = TSHIRT_NOTCHES.find(r => r.pieceName === role)!;
+        const grain = resolveGrainline(piece, rule.grainline);
+        expect(grain.top.x).toBe(grain.bottom.x);
+        expect(grain.bottom.y).toBeGreaterThan(grain.top.y);
+      }
+    }
+  });
+});

@@ -14,7 +14,7 @@
 // We give callers the point + the inward normal so they can draw the tick.
 
 import { Point, cubicPoint } from "../geometry";
-import { Edge, Piece, pieceEdge } from "../drafting";
+import { type Edge, type Piece, pieceEdge } from "../drafting/piece";
 
 // ── Point on an edge at parameter t ∈ [0, 1] ────────────────────────────────
 
@@ -113,6 +113,21 @@ export function notchSvg(
     `stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 }
 
+/** Chevron tips share the actual endpoints; wings follow the declared axis. */
+export function grainlineChevronPoints(gl: Grainline, size: number): {
+  readonly top: readonly [Point, Point, Point]; readonly bottom: readonly [Point, Point, Point];
+} {
+  const angle = Math.atan2(gl.bottom.x - gl.top.x, gl.bottom.y - gl.top.y);
+  const along = { x: Math.sin(angle) * size, y: Math.cos(angle) * size };
+  const across = { x: Math.cos(angle) * size, y: -Math.sin(angle) * size };
+  return {
+    top: [{ x: gl.top.x + along.x - across.x, y: gl.top.y + along.y - across.y }, gl.top,
+      { x: gl.top.x + along.x + across.x, y: gl.top.y + along.y + across.y }],
+    bottom: [{ x: gl.bottom.x - along.x - across.x, y: gl.bottom.y - along.y - across.y }, gl.bottom,
+      { x: gl.bottom.x - along.x + across.x, y: gl.bottom.y - along.y + across.y }],
+  };
+}
+
 /** SVG for a grainline with double-headed chevrons. */
 export function grainlineSvg(
   gl: Grainline,
@@ -121,20 +136,19 @@ export function grainlineSvg(
   chevronSize: number
 ): string {
   const { top: t, bottom: b } = gl;
-  const c = chevronSize;
-  const cx = (t.x + b.x) / 2;
+  const arrows = grainlineChevronPoints(gl, chevronSize);
 
   const line = `<line x1="${round(t.x)}" y1="${round(t.y)}" x2="${round(b.x)}" y2="${round(b.y)}" ` +
     `stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 
   const chevronUp =
-    `<path d="M ${round(cx - c)} ${round(t.y + c)} L ${round(cx)} ${round(t.y)} ` +
-    `L ${round(cx + c)} ${round(t.y + c)}" fill="none" stroke="${stroke}" ` +
+    `<path d="M ${round(arrows.top[0].x)} ${round(arrows.top[0].y)} L ${round(t.x)} ${round(t.y)} ` +
+    `L ${round(arrows.top[2].x)} ${round(arrows.top[2].y)}" fill="none" stroke="${stroke}" ` +
     `stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 
   const chevronDown =
-    `<path d="M ${round(cx - c)} ${round(b.y - c)} L ${round(cx)} ${round(b.y)} ` +
-    `L ${round(cx + c)} ${round(b.y - c)}" fill="none" stroke="${stroke}" ` +
+    `<path d="M ${round(arrows.bottom[0].x)} ${round(arrows.bottom[0].y)} L ${round(b.x)} ${round(b.y)} ` +
+    `L ${round(arrows.bottom[2].x)} ${round(arrows.bottom[2].y)}" fill="none" stroke="${stroke}" ` +
     `stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 
   return line + chevronUp + chevronDown;

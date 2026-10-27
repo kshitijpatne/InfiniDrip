@@ -22,7 +22,7 @@ import { PieceNotches } from "../drafting/tshirt-notches";
 import { flattenPiece, polylineBounds, FlatPiece } from "./layout";
 import { nestPieces } from "./nesting";
 import { pt, assemblePdf, polylinePath, PageSize } from "./pdf";
-import { resolveNotch, resolveGrainline } from "../render/notch";
+import { resolveNotch, resolveGrainline, grainlineChevronPoints } from "../render/notch";
 import { calibrationPdfOps, CALIBRATION_CM } from "./calibration";
 import { FOLD_EPS } from "./unfold";
 import { patternMarksPdfOps, translatePatternMarks } from "./pattern-mark";
@@ -146,13 +146,13 @@ function overflowPieceStream(
     const grainline = resolveGrainline(original, table.grainline);
     const top = transformPoint(grainline.top, transform);
     const bottom = transformPoint(grainline.bottom, transform);
-    const gcx = (top.x + bottom.x) / 2;
+    const arrows = grainlineChevronPoints({ top, bottom }, 0.8);
     lines.push("0.5 w");
     lines.push(lineOps(top.x, top.y, bottom.x, bottom.y, page.height));
-    lines.push(lineOps(gcx - 0.8, top.y + 0.8, gcx, top.y, page.height));
-    lines.push(lineOps(gcx, top.y, gcx + 0.8, top.y + 0.8, page.height));
-    lines.push(lineOps(gcx - 0.8, bottom.y - 0.8, gcx, bottom.y, page.height));
-    lines.push(lineOps(gcx, bottom.y, gcx + 0.8, bottom.y - 0.8, page.height));
+    for (const arrow of [arrows.top, arrows.bottom]) {
+      lines.push(lineOps(arrow[0].x, arrow[0].y, arrow[1].x, arrow[1].y, page.height));
+      lines.push(lineOps(arrow[1].x, arrow[1].y, arrow[2].x, arrow[2].y, page.height));
+    }
   }
 
   if (original.onFold) {
@@ -279,13 +279,13 @@ export function exportA0Pdf(
         ));
       }
       const gl = resolveGrainline(original, table.grainline);
-      const gcx = (gl.top.x + gl.bottom.x) / 2 + dx;
+      const arrows = grainlineChevronPoints(gl, 0.8);
       lines.push("0.5 w");
       lines.push(lineOps(gl.top.x + dx, gl.top.y + dy, gl.bottom.x + dx, gl.bottom.y + dy, ph));
-      lines.push(lineOps(gcx - 0.8, gl.top.y + dy + 0.8, gcx, gl.top.y + dy, ph));
-      lines.push(lineOps(gcx, gl.top.y + dy, gcx + 0.8, gl.top.y + dy + 0.8, ph));
-      lines.push(lineOps(gcx - 0.8, gl.bottom.y + dy - 0.8, gcx, gl.bottom.y + dy, ph));
-      lines.push(lineOps(gcx, gl.bottom.y + dy, gcx + 0.8, gl.bottom.y + dy - 0.8, ph));
+      for (const arrow of [arrows.top, arrows.bottom]) {
+        lines.push(lineOps(arrow[0].x + dx, arrow[0].y + dy, arrow[1].x + dx, arrow[1].y + dy, ph));
+        lines.push(lineOps(arrow[1].x + dx, arrow[1].y + dy, arrow[2].x + dx, arrow[2].y + dy, ph));
+      }
     }
 
     // A kept fold, marked unmistakably: dash-dot line down the fold edge + label.

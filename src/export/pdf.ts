@@ -106,20 +106,21 @@ function regCross(cx: number, cy: number, size = 6): string {
 }
 
 /** One PDF content stream for a tile: clips, draws pieces, adds reg marks + label. */
-function tileStream(
+export function tileStream(
   tile: Tile,
   layout: { pieces: readonly { sew: Polyline; cut: Polyline; name: string }[]; height: number },
   marks: readonly (readonly import("../drafting").PatternMark[])[],
   totalCols: number,
   totalRows: number,
   page: PageSize,
-  localCoordinates = false
+  localCoordinates = false,
+  printableInsetX = 0
 ): string {
   const { x: tx, y: ty, w: tw, h: th } = tile;
   const sh = layout.height;
   const drawHeight = localCoordinates ? page.height - 1 : sh;
   const localize = (points: Polyline): Polyline => localCoordinates
-    ? points.map((p) => ({ x: p.x - tx, y: p.y - ty }))
+    ? points.map((p) => ({ x: p.x - tx + printableInsetX, y: p.y - ty }))
     : points;
 
   // ── clip rectangle (the printable tile window, in pt, PDF coords) ──────────
@@ -151,22 +152,22 @@ function tileStream(
   if (marks.some((pieceMarks) => pieceMarks.length > 0)) {
     lines.push("0 0 0 RG 0.35 w");
     for (const pieceMarks of marks) {
-      const localMarks = localCoordinates ? translatePatternMarks(pieceMarks, -tx, -ty) : pieceMarks;
+      const localMarks = localCoordinates ? translatePatternMarks(pieceMarks, -tx + printableInsetX, -ty) : pieceMarks;
       lines.push(patternMarksPdfOps(localMarks, drawHeight));
     }
   }
 
   for (const piece of layout.pieces) {
-    if (!piece.name.toLowerCase().startsWith("shorts ")) continue;
+    if (printableInsetX === 0 && !piece.name.toLowerCase().startsWith("shorts ")) continue;
     const bounds = polylineBounds(piece.cut);
     const labelText = piece.name.toUpperCase();
     const pose = patternLabelPose(piece.name, labelText, bounds, 14 / pt(1));
     if (pose.x < tx || pose.x > tx + tw || pose.y < ty || pose.y > ty + th) continue;
-    let x = localCoordinates ? pose.x - tx : pose.x;
+    let x = localCoordinates ? pose.x - tx + printableInsetX : pose.x;
     let y = localCoordinates ? pose.y - ty : pose.y;
     const fontSize = pt(pose.fontSize);
     if (localCoordinates) {
-      const localBounds = { minX: bounds.minX - tx, maxX: bounds.minX + bounds.width - tx,
+      const localBounds = { minX: bounds.minX - tx + printableInsetX, maxX: bounds.minX + bounds.width - tx + printableInsetX,
         minY: bounds.minY - ty, maxY: bounds.minY + bounds.height - ty };
       const clampWithin = (value: number, lower: number, upper: number): number =>
         lower <= upper ? Math.max(lower, Math.min(upper, value)) : value;
