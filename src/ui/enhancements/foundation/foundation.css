@@ -6,25 +6,26 @@
  * the frozen --uiq-* variables, declared locally on .uiq-foundation rather
  * than :root, so this candidate never leaks tokens onto the host page.
  *
- * Measured WCAG contrast (sRGB relative luminance) for the frozen palette:
- *   text  (#edf5fa) on panel (#11273b): 13.83:1
- *   text  (#edf5fa) on bg    (#0a1422): 16.76:1
- *   muted (#bdd1df) on panel (#11273b): 9.69:1
- *   muted (#bdd1df) on bg    (#0a1422): 11.75:1
- *   accent(#88d7ef) on panel (#11273b): 9.45:1   (focus outline, needs 3:1)
- *   border(#7ca4bd) on panel (#11273b): 5.74:1   (non-text UI, needs 3:1)
- *   danger(#ffb4b4) on panel (#11273b): 9.03:1
- * All pairs clear the 4.5:1 normal-text and 3:1 UI-component/focus minimums.
+ * Measured WCAG contrast (sRGB relative luminance) for the R7 palette:
+ *   text  (#221b18) on panel (#fbf8f3): 16.01:1
+ *   text  (#221b18) on bg    (#f5efe6): 14.84:1
+ *   muted (#4f4540) on panel (#fbf8f3): 8.78:1
+ *   muted (#4f4540) on bg    (#f5efe6): 8.14:1
+ *   accent(#7b1e2c) on panel (#fbf8f3): 9.60:1   (focus outline, needs 3:1)
+ *   border(#92816d) on panel (#fbf8f3): 3.55:1   (control boundary; 3.29:1 on bg, 3.04:1 on
+ *         recessed #eee6da, 3.02:1 on wine tint #f3e3e1)
+ *   danger(#8c2a12) on panel (#fbf8f3): 8.07:1
+ * Text pairs clear 4.5:1; the focus accent and control border clear 3:1.
  */
 
 .uiq-foundation {
-  --uiq-bg: #0a1422;
-  --uiq-panel: #11273b;
-  --uiq-text: #edf5fa;
-  --uiq-muted: #bdd1df;
-  --uiq-accent: #88d7ef;
-  --uiq-border: #7ca4bd;
-  --uiq-danger: #ffb4b4;
+  --uiq-bg: #f5efe6;
+  --uiq-panel: #fbf8f3;
+  --uiq-text: #221b18;
+  --uiq-muted: #4f4540;
+  --uiq-accent: #7b1e2c;
+  --uiq-border: #92816d;
+  --uiq-danger: #8c2a12;
   --uiq-radius: 10px;
   --uiq-space: 12px;
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { lineMark, STANDARD_M, draftPolo, rolePiece } from "../drafting";
 import type { PatternMark } from "../drafting";
 import { point } from "../geometry";
-import { BLUEPRINT } from "../render/theme";
+import { UI_INLINE } from "./ui-theme";
 import { patternAnnotationKeyMarkup } from "./view";
 
 function contrastRatio(foreground: string, background: string): number {
@@ -61,9 +61,9 @@ describe("Pattern annotation key", () => {
   });
 
   it("uses three high-contrast colors whose meaning is reinforced by text and shape", () => {
-    for (const color of [BLUEPRINT.patternHeading, BLUEPRINT.patternLabel, BLUEPRINT.patternInstruction]) {
-      expect(contrastRatio(color, BLUEPRINT.background)).toBeGreaterThanOrEqual(4.5);
+    for (const color of [UI_INLINE.patternHeading, UI_INLINE.patternLabel, UI_INLINE.patternInstruction]) {
+      expect(contrastRatio(color, UI_INLINE.background)).toBeGreaterThanOrEqual(4.5);
     }
-    expect(BLUEPRINT.patternLabel).not.toBe(BLUEPRINT.patternInstruction);
+    expect(UI_INLINE.patternLabel).not.toBe(UI_INLINE.patternInstruction);
   });
 });

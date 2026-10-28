@@ -1,0 +1,24 @@
+// @vitest-environment jsdom
+import { expect, it } from "vitest";
+import { mount, clickId } from "./app.test-support";
+
+it("keeps selected garment colours consistent after selection, undo and loading the saved workspace", () => {
+  localStorage.clear();
+  const root = mount();
+  const selected = () => root.querySelector<HTMLButtonElement>('.garment-card[aria-pressed="true"]')!;
+  clickId(root, "garment-fitted");
+  expect(selected().id).toBe("garment-fitted");
+  expect(selected().style.backgroundColor).toBe("rgb(243, 227, 225)");
+  expect(selected().style.color).toBe("rgb(34, 27, 24)");
+  clickId(root, "save-pattern");
+  clickId(root, "garment-tee");
+  clickId(root, "undo-pattern");
+  expect(selected().id).toBe("garment-fitted");
+  expect(selected().style.backgroundColor).toBe("rgb(243, 227, 225)");
+  clickId(root, "garment-tee");
+  clickId(root, "load-pattern");
+  clickId(root, "workspace-confirm-accept");
+  expect(selected().id).toBe("garment-fitted");
+  expect(selected().style.backgroundColor).toBe("rgb(243, 227, 225)");
+  expect(selected().style.color).toBe("rgb(34, 27, 24)");
+});

@@ -43,6 +43,26 @@ describe("garment toggle", () => {
     root.querySelector<HTMLButtonElement>(id)!.dispatchEvent(new Event("click"));
   };
 
+  it("opens the catalog directly from Style and preserves entered measurements when returning", () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.append(root);
+    clickId(root, "journey-step-fit");
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    const before = chest.value;
+    clickId(root, "studio-nav-catalog");
+    expect(root.querySelector<HTMLElement>("#garment-toggle-host")!.style.display).not.toBe("none");
+    expect(document.activeElement).toBe(root.querySelector("#starter-catalog-search"));
+    expect(chest.value).toBe(before);
+    clickId(root, "studio-nav-catalog");
+    clickId(root, "garment-fitted");
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.studioRoute).toBe("design");
+    expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe(before);
+    clickId(root, "studio-nav-design");
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.studioRoute).toBe("design");
+    expect(chest.value).toBe(before);
+  });
+
   it("swaps the Pattern view to the darted fitted front and back to the tee", () => {
     localStorage.clear();
     const root = mount();

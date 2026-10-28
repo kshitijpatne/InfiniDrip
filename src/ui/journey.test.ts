@@ -5,6 +5,7 @@ import {
   journeyBarMarkup, checklistMarkup, tutorialMarkup, celebrationMarkup,
   loadJourney, loadJourneyWithStatus, saveJourney, FRESH_JOURNEY, FRESH_TUTORIAL, JOURNEY_VERSION,
   StageReadiness, JourneyState, TutorialState,
+  tutorialProgressLabel, tutorialAnnouncement,
 } from "./journey";
 
 const readiness = (overrides: Partial<StageReadiness> = {}): StageReadiness => ({
@@ -20,6 +21,12 @@ const stageDocument = (html: string): Document =>
   new DOMParser().parseFromString(html, "text/html");
 
 describe("COACHED_STEPS", () => {
+  it("keeps the introduction separate and numbers each of the five tour stages once", () => {
+    const stages: TutorialState["step"][] = ["welcome", "garment", "measure", "style", "check", "export"];
+    const expected = ["Tour introduction", "Step 1 of 5", "Step 2 of 5", "Step 3 of 5", "Step 4 of 5", "Step 5 of 5"];
+    expect(stages.map(tutorialProgressLabel)).toEqual(expected);
+    expect(stages.map((step) => tutorialAnnouncement({ status: "in_progress", step }))).toEqual(expected);
+  });
   it("keeps the five stable IDs and product-facing labels", () => {
     expect(COACHED_STEPS.map((s) => s.id)).toEqual(
       ["start", "measure", "fit", "refine", "output"]);
@@ -296,7 +303,7 @@ describe("tutorialMarkup", () => {
 
   it("keeps stage transitions in the journey bar and offers Finish without an export", () => {
     const measure = stageDocument(tutorialMarkup({ status: "in_progress", step: "measure" }));
-    expect(measure.body.textContent).toContain("Step 3 of 5");
+    expect(measure.body.textContent).toContain("Step 2 of 5");
     expect(measure.body.textContent).toContain("Values that need review stay visible");
     expect(measure.querySelectorAll("button")).toHaveLength(1);
     expect(measure.querySelector("#tutorial-skip")?.textContent).toBe("Skip tour");

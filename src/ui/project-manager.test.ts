@@ -1803,6 +1803,45 @@ describe("accessible project and style manager", () => {
       rendered.manager.refresh();
       expect(rendered.host.querySelector(".project-revision-history")?.textContent)
         .toContain("Historical r7 · stale for current revision");
+      const timeline = rendered.host.querySelector<HTMLOListElement>(".project-timeline")!;
+      const kinds = [...timeline.children].map((entry) => (entry as HTMLElement).dataset.timelineKind);
+      expect(kinds).toEqual(["draft", "saved"]);
+      expect(timeline.children[0]!.textContent).toContain("Changes in this workspace are not a saved revision until you save the style.");
+      expect(timeline.children[0]!.textContent).not.toContain("recovery draft");
+      const saved = timeline.children[1] as HTMLElement;
+      expect(saved.getAttribute("aria-current")).toBeNull();
+      expect(saved.querySelector<HTMLButtonElement>("[data-project-action='restore-revision']")!.disabled).toBe(false);
+      expect(saved.querySelector(".project-timeline-frozen")?.textContent).toContain("Download captured.svg");
+      expect(saved.querySelector(".project-timeline-frozen")?.textContent).not.toContain("old.svg");
+      const unlinked = rendered.host.querySelector(".project-revision-history > ol.project-timeline:last-of-type")!;
+      expect(unlinked.previousElementSibling?.textContent).toBe("Frozen file sets without a listed revision");
+      expect(unlinked.textContent).toContain("Download old.svg");
+
+      rendered.setUnsavedChanges(false);
+      rendered.setSnapshot({
+        ...snapshot,
+        activeStyle: { ...snapshot.activeStyle, revisionHeadId: knownRevisionId },
+        activeRecovery: { schemaVersion: 2, styleId: STYLE_ID, payload: {} } as LoadedProject["activeRecovery"],
+        styleRevisions: [{
+          revisionId: knownRevisionId, styleId: STYLE_ID, revisionNumber: 7, createdAt: TIME,
+          parentRevisionId: null, revisionContentDigest: "c".repeat(64),
+        } as unknown as LoadedProject["styleRevisions"][number]],
+        exportManifests: [],
+      });
+      rendered.manager.refresh();
+      const recovered = rendered.host.querySelector<HTMLOListElement>(".project-timeline")!;
+      expect(recovered.children[0]!.textContent)
+        .toBe("Recovery draftNo unsaved changes in this workspace. A recovery draft for this style is kept on this device.");
+      expect(recovered.children[1]!.getAttribute("aria-current")).toBe("true");
+      expect(recovered.children[1]!.querySelector(".project-timeline-kind")?.textContent).toBe("Saved revision r7 · current");
+      expect(recovered.children[1]!.querySelector<HTMLButtonElement>("[data-project-action='restore-revision']")!.disabled).toBe(true);
+      expect(recovered.children[1]!.querySelector(".project-timeline-frozen")).toBeNull();
+      expect(rendered.host.querySelector(".project-revision-history")?.textContent).toContain("No frozen output captures.");
+
+      rendered.setSnapshot({ ...snapshot, activeRecovery: { schemaVersion: 2, styleId: STYLE_TWO_ID, payload: {} } as LoadedProject["activeRecovery"] });
+      rendered.manager.refresh();
+      expect(rendered.host.querySelector(".project-timeline")).toBeNull();
+      expect(rendered.host.querySelector(".project-revision-history")?.textContent).toContain("No immutable revision history is available.");
     } finally {
       rendered.host.remove();
       document.querySelector("#project-operation-cancel")?.remove();
@@ -2256,13 +2295,13 @@ describe("accessible project and style manager", () => {
       permitCopy = false;
       confirm.mockClear();
       host.querySelector<HTMLSelectElement>("#project-select")!.value = localProjectId;
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Switching projects will discard unsaved collection edits")));
       expect(workflow.snapshot.project.id).toBe(copiedProjectId);
       expect(host.querySelector<HTMLInputElement>('[data-ce-scope="collection"][data-ce-field="name"]')?.value).toBe("Switch draft only");
       permitCopy = true;
       confirm.mockClear();
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(workflow.snapshot.project.id).toBe(localProjectId));
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Opened My designs"));
       expect(workflow.snapshot.project.id).toBe(localProjectId);
@@ -2272,23 +2311,39 @@ describe("accessible project and style manager", () => {
       permitCopy = false;
       confirm.mockClear();
       host.querySelector<HTMLSelectElement>("#project-select")!.value = copiedProjectId;
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("This design has unsaved edits")));
       expect(workflow.snapshot.project.id).toBe(localProjectId);
       permitCopy = true;
       confirm.mockClear();
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(workflow.snapshot.project.id).toBe(copiedProjectId));
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Opened"));
       expect(workflow.snapshot.project.id).toBe(copiedProjectId);
 
       unsaved = false;
       host.querySelector<HTMLSelectElement>("#project-select")!.value = localProjectId;
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Opened My designs"));
       host.querySelector<HTMLSelectElement>("#project-select")!.value = localProjectId;
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("already open"));
+
+      // The editorial index opens another listed project by its exact ID, independent of the picker value.
+      const rows = [...host.querySelectorAll<HTMLTableRowElement>(".project-index-table tbody tr")];
+      expect(rows).toHaveLength(3);
+      expect(rows[0]!.getAttribute("aria-current")).toBe("true");
+      expect(rows[0]!.querySelector(".project-index-state")?.textContent).toBe("Open now");
+      expect(rows[0]!.querySelector("[data-project-action]")).toBeNull();
+      expect(rows.slice(1).map((row) => row.querySelector<HTMLElement>("[data-project-id]")?.dataset.projectId).sort())
+        .toEqual([sourceProjectId, copiedProjectId].sort());
+      host.querySelector<HTMLSelectElement>("#project-select")!.value = localProjectId;
+      host.querySelector<HTMLButtonElement>(`.project-index-table [data-project-id="${copiedProjectId}"]`)!.click();
+      await vi.waitFor(() => expect(workflow.snapshot.project.id).toBe(copiedProjectId));
+      await vi.waitFor(() => expect(host.querySelector(".project-index-table tr[aria-current='true'] .project-index-state")).not.toBeNull());
+      unsaved = true;
+      (manager as unknown as { render(): void }).render();
+      expect(host.querySelector(".project-index-table tr[aria-current='true'] .project-index-state")?.textContent).toBe("Open now · unsaved changes");
     } finally {
       workflow.close();
       host.remove();
@@ -2371,7 +2426,7 @@ describe("accessible project and style manager", () => {
       const matches = [...select.options].filter((option) => option.textContent === label);
       expect(matches).toHaveLength(1);
       select.value = matches[0]!.value;
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(status(host)).toBe(`Opened ${label}.`));
     };
     const exportCurrent = async (host: HTMLElement) => {
@@ -2679,7 +2734,7 @@ describe("accessible project and style manager", () => {
       host.dispatchEvent(new Event("change", { bubbles: true }));
       host.querySelector<HTMLInputElement>("#project-package-file")!.dispatchEvent(new Event("change", { bubbles: true }));
       host.querySelector<HTMLSelectElement>("#project-select")!.value = "";
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a local project first");
 
       host.querySelector<HTMLButtonElement>("[data-project-action='export-package']")!.click();
@@ -4463,12 +4518,12 @@ describe("accessible project and style manager", () => {
       projectSelect.add(otherProject);
       projectSelect.value = otherProject.value;
       const switchProject = vi.spyOn(workflow, "switchProject").mockResolvedValue(workflow.snapshot);
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining("only unsaved scenario editor edits"));
       expect(switchProject).not.toHaveBeenCalled();
       expect(host.querySelector<HTMLInputElement>(`[data-se-scenario="${scenarioId}"][data-se-row-kind="units"][data-se-field="units"]`)?.value).toBe("77");
       allowDiscard = true;
-      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
       await vi.waitFor(() => expect(switchProject).toHaveBeenCalledOnce());
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>("#project-manager-status")?.textContent).toContain("Opened"));
       expect(host.querySelector<HTMLInputElement>(`[data-se-scenario="${scenarioId}"][data-se-row-kind="units"][data-se-field="units"]`)?.value).toBe("10");

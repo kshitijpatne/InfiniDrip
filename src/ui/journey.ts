@@ -345,11 +345,8 @@ const TUTORIAL_COPY: Readonly<Record<Exclude<TutorialStep, "welcome">, {
 };
 
 export function tutorialProgressLabel(step: TutorialStep): string {
-  if (step === "welcome") return "Step 1 of 5";
-  if (step === "garment") return "Step 2 of 5";
-  if (step === "measure") return "Step 3 of 5";
-  if (step === "style") return "Step 4 of 5";
-  return "Step 5 of 5";
+  if (step === "welcome") return "Tour introduction";
+  return `Step ${TUTORIAL_STEPS.indexOf(step)} of ${TUTORIAL_STEPS.length - 1}`;
 }
 
 export function tutorialAnnouncement(tutorial: TutorialState): string {

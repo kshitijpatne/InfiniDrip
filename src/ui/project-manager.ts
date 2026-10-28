@@ -2020,24 +2020,46 @@ export class ProjectManager {
       ? this.compareRightId : revisions[1]?.revisionId ?? revisions[0]?.revisionId ?? "";
     const revisionOptions = (selectedId: string): string => revisions.map((revision) =>
       `<option value="${escapeHtml(revision.revisionId)}"${revision.revisionId === selectedId ? " selected" : ""}>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)} · ${revision.revisionContentDigest.slice(0, 12)}</option>`).join("");
-    const historyRows = revisions.length ? `<ol>${revisions.map((revision) =>
-      `<li><span>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)} · ${revision.parentRevisionId ? `parent ${escapeHtml(revision.parentRevisionId.slice(0, 8))}` : "baseline"}` +
-      `<br><code>${escapeHtml(revision.revisionContentDigest)}</code> · SHA-256 verified</span>` +
-      `<button type="button" data-project-action="restore-revision" data-revision-id="${escapeHtml(revision.revisionId)}"` +
-      `${this.busy || revision.revisionId === loaded.activeStyle.revisionHeadId ? " disabled" : ""}>Restore as new revision</button></li>`
-    ).join("")}</ol>` : `<p>No immutable revision history is available.</p>`;
-    const frozenRows = manifests.length ? `<ol>${manifests.map((manifest) => {
+    const hasUnsavedChanges = this.options.hasUnsavedChanges();
+    const frozenRow = (manifest: (typeof manifests)[number]): string => {
       const sourceRevision = revisions.find((revision) => revision.revisionId === manifest.revisionId);
       const revisionStatus = manifest.revisionId === loaded.activeStyle.revisionHeadId
         ? "Current for saved revision"
         : `Historical${sourceRevision ? ` r${sourceRevision.revisionNumber}` : ""} · stale for current revision`;
-      return `<li><span>Captured ${escapeHtml(manifest.capturedAt)} · ${revisionStatus}` +
-      `<br><code>${escapeHtml(manifest.packetDigest)}</code> · ${manifest.artifacts.length} verified files</span>` +
-      `<ul>${manifest.artifacts.map((artifact) => `<li><button type="button" data-project-action="download-frozen"` +
-        ` data-manifest-id="${escapeHtml(manifest.manifestId)}" data-artifact-id="${escapeHtml(artifact.artifactId)}"${this.busy ? " disabled" : ""}>Download ${escapeHtml(artifact.displayName)}</button>` +
-        ` · ${artifact.byteLength} bytes · SHA-256 ${escapeHtml(artifact.sha256.slice(0, 12))}</li>`).join("")}</ul></li>`
-    }).join("")}</ol>` : `<p>No frozen output captures.</p>`;
-    const hasUnsavedChanges = this.options.hasUnsavedChanges();
+      return `<li class="project-timeline-entry" data-timeline-kind="frozen"><span class="project-timeline-kind">Frozen file set</span>` +
+        `<span>Captured ${escapeHtml(manifest.capturedAt)} · ${revisionStatus} · ${manifest.artifacts.length} included files</span>` +
+        `<details><summary>File set verification</summary><code>${escapeHtml(manifest.packetDigest)}</code></details>` +
+        `<ul>${manifest.artifacts.map((artifact) => `<li><button type="button" data-project-action="download-frozen"` +
+          ` data-manifest-id="${escapeHtml(manifest.manifestId)}" data-artifact-id="${escapeHtml(artifact.artifactId)}"${this.busy ? " disabled" : ""}>Download ${escapeHtml(artifact.displayName)}</button>` +
+          ` · ${artifact.byteLength} bytes<details><summary>File verification</summary>SHA-256 ${escapeHtml(artifact.sha256.slice(0, 12))}</details></li>`).join("")}</ul></li>`;
+    };
+    const frozenFor = (revisionId: string): string => {
+      const rows = manifests.filter((manifest) => manifest.revisionId === revisionId).map(frozenRow).join("");
+      return rows ? `<ol class="project-timeline-frozen" aria-label="Frozen file sets from this revision">${rows}</ol>` : "";
+    };
+    const hasRecoveryDraft = loaded.activeRecovery?.styleId === loaded.activeStyle.id;
+    const draftRow = hasUnsavedChanges || hasRecoveryDraft
+      ? `<li class="project-timeline-entry" data-timeline-kind="draft"><span class="project-timeline-kind">${hasUnsavedChanges ? "Unsaved working copy" : "Recovery draft"}</span>` +
+        `<span>${hasUnsavedChanges ? "Changes in this workspace are not a saved revision until you save the style." : "No unsaved changes in this workspace."}` +
+        `${hasRecoveryDraft ? " A recovery draft for this style is kept on this device." : ""}</span></li>`
+      : "";
+    const historyRows = revisions.length || draftRow
+      ? `<ol class="project-timeline" aria-label="Revision timeline, newest first">${draftRow}${revisions.map((revision) => {
+        const current = revision.revisionId === loaded.activeStyle.revisionHeadId;
+        return `<li class="project-timeline-entry" data-timeline-kind="saved"${current ? " aria-current=\"true\"" : ""}>` +
+          `<span class="project-timeline-kind">Saved revision r${revision.revisionNumber}${current ? " · current" : ""}</span>` +
+          `<span>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)} · ${revision.parentRevisionId ? `parent ${escapeHtml(revision.parentRevisionId.slice(0, 8))}` : "baseline"}` +
+          `</span><details><summary>Saved content verification</summary><code>${escapeHtml(revision.revisionContentDigest)}</code> · SHA-256 verified</details>` +
+          `<button type="button" data-project-action="restore-revision" data-revision-id="${escapeHtml(revision.revisionId)}"` +
+          `${this.busy || current ? " disabled" : ""}>Restore as new revision</button>${frozenFor(revision.revisionId)}</li>`;
+      }).join("")}</ol>`
+      : "";
+    const unlinkedManifests = manifests.filter((manifest) => !revisions.some((revision) => revision.revisionId === manifest.revisionId));
+    const frozenRows = !manifests.length
+      ? `<p>No frozen output captures.</p>`
+      : unlinkedManifests.length
+        ? `<h4>Frozen file sets without a listed revision</h4><ol class="project-timeline">${unlinkedManifests.map(frozenRow).join("")}</ol>`
+        : "";
     const hasUnsavedTechPack = this.techPackDraft !== null;
     const outputsReady = this.options.canFreezeOutputs?.() === true;
     const freezeBlocker = this.options.getFreezeBlocker?.() ?? null;
@@ -2050,8 +2072,9 @@ export class ProjectManager {
           : "Save or discard unsaved tech-pack edits before freezing outputs."
         : freezeBlocker ?? (outputsReady ? "" : "Review Style and Check, resolve digital blockers, and make sure the current style is saved before freezing outputs.");
     return `<section class="project-revision-history" aria-labelledby="revision-history-title">` +
-      `<h3 id="revision-history-title">Immutable revisions</h3>` +
-      `<p>Revision digests verify saved digital content. They do not establish fit or factory acceptance.</p>${historyRows}` +
+      `<h3 id="revision-history-title">Revision history</h3>` +
+      `<details><summary>About saved revisions</summary><p>Revision digests verify saved digital content. They do not establish fit or factory acceptance.</p></details>` +
+      `${historyRows || "<p>No immutable revision history is available.</p>"}` +
       `<div class="project-revision-compare"><label for="revision-left">Compare</label><select id="revision-left"${this.busy || revisions.length < 2 ? " disabled" : ""}>${revisionOptions(leftId)}</select>` +
       `<label for="revision-right">with</label><select id="revision-right"${this.busy || revisions.length < 2 ? " disabled" : ""}>${revisionOptions(rightId)}</select>` +
       `<button type="button" data-project-action="compare-revisions"${this.busy || revisions.length < 2 ? " disabled" : ""}>Compare revisions</button></div>` +
@@ -2059,7 +2082,7 @@ export class ProjectManager {
       `<button type="button" data-project-action="freeze-outputs" aria-describedby="project-freeze-guidance"${canFreeze ? "" : " disabled"}>Freeze seven current digital outputs</button>` +
       `<p id="project-freeze-guidance" class="project-freeze-guidance" role="status" aria-live="polite">${escapeHtml(freezeGuidance)}</p>` +
       `<p>Freezing records the current selected size and whole-run exports. It does not certify physical fit, approval, supplier requirements or factory acceptance.</p>` +
-      `<h4>Frozen output captures</h4>${frozenRows}</section>`;
+      `${frozenRows}</section>`;
   }
 
   private renderCollectionMatrix(loaded: LoadedProject): string {
@@ -2191,7 +2214,7 @@ export class ProjectManager {
       `<span>Current style: ${escapeHtml(loaded.activeStyle.name)}</span></p>` +
       `<p id="project-manager-status" role="status" aria-live="polite">${escapeHtml(this.message)}</p>` +
       `${this.progressState ? `<progress id="project-package-progress" max="${Math.max(1, this.progressState.totalBytes)}" value="${Math.min(this.progressState.completedBytes, this.progressState.totalBytes)}" aria-label="Project package progress"></progress><p class="project-package-progress-label">${escapeHtml(progressLabel(this.progressState))}</p>` : ""}` +
-      `<section class="project-backup-controls" aria-label="Project backup and switching">` +
+      this.renderProjectIndex(loaded, labels) + `<section class="project-backup-controls" aria-label="Project backup and switching">` +
       `<label for="project-select">Local project</label><select id="project-select"${this.busy ? " disabled" : ""}>` +
       this.projects.map((project) => `<option value="${escapeHtml(project.project.id)}"${project.project.id === loaded.project.id ? " selected" : ""}>${escapeHtml(labels.get(project.project.id)!)}</option>`).join("") +
       `</select><button type="button" data-project-action="switch-project"${this.busy ? " disabled" : ""}>Open selected project</button>` +
@@ -2212,6 +2235,26 @@ export class ProjectManager {
     if (this.busy && this.controller) {
       this.cancelPortal.querySelector("span")!.textContent = this.message;
     }
+  }
+
+  /** Editorial index of local projects. The open project uses its live snapshot; other rows open by exact ID. */
+  private renderProjectIndex(loaded: LoadedProject, labels: ReadonlyMap<string, string>): string {
+    const entries = [loaded, ...this.projects.filter((entry) => entry.project.id !== loaded.project.id)];
+    const rows = entries.map((entry) => {
+      const label = escapeHtml(labels.get(entry.project.id)!);
+      const current = entry.project.id === loaded.project.id;
+      const state = current
+        ? `<span class="project-index-state">Open now${this.options.hasUnsavedChanges() ? " · unsaved changes" : ""}</span>`
+        : `<button type="button" data-project-action="switch-project" data-project-id="${escapeHtml(entry.project.id)}"` +
+          ` aria-label="Open ${label}"${this.busy ? " disabled" : ""}>Open</button>`;
+      return `<tr${current ? " aria-current=\"true\"" : ""}><th scope="row">${label}</th>` +
+        `<td>${escapeHtml(entry.activeStyle.name)}</td><td class="project-index-number">${entry.styles.length}</td>` +
+        `<td>${escapeHtml(recordTime(entry.project.updatedAt))}</td><td>${state}</td></tr>`;
+    }).join("");
+    return `<section class="project-index" aria-labelledby="project-index-title"><h3 id="project-index-title">Projects on this device</h3>` +
+      `<div class="project-index-scroll"><table class="project-index-table"><thead><tr><th scope="col">Project</th>` +
+      `<th scope="col">Current style</th><th scope="col">Styles</th><th scope="col">Last updated</th><th scope="col">Status</th></tr></thead>` +
+      `<tbody>${rows}</tbody></table></div></section>`;
   }
 
   /** Labels the listed projects with the open snapshot in place of its possibly older list entry. */
@@ -2350,7 +2393,7 @@ export class ProjectManager {
       return this.downloadFrozenArtifact(manifestId, artifactId);
     }
     if (action === "switch-project") {
-      const selectedId = this.options.host.querySelector<HTMLSelectElement>("#project-select")?.value;
+      const selectedId = target?.dataset.projectId ?? this.options.host.querySelector<HTMLSelectElement>("#project-select")?.value;
       if (!selectedId) {
         this.message = "Choose a local project first.";
         this.render();

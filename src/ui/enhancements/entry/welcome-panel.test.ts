@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 describe("mountWelcomePanel", () => {
-  it("mounts one labelled region with a readable native wordmark and welcome copy", () => {
+  it("mounts one labelled region with a native wordmark and task-specific entry copy", () => {
     const host = document.createElement("div");
     const controller = mountWelcomePanel(host);
 
@@ -17,11 +17,12 @@ describe("mountWelcomePanel", () => {
     expect(controller.root.classList.contains(WELCOME_SCOPE_CLASS)).toBe(true);
     expect(controller.root.getAttribute("aria-label")).toBe("InfiniDrip welcome");
     expect(controller.root.querySelector("h1")?.textContent).toBe("InfiniDrip");
-    expect(controller.root.querySelector(".uiq-entry__welcome")?.textContent).toBe("Bring your garment ideas to life.");
+    expect(controller.root.querySelector(".uiq-entry__welcome")?.textContent).toBe("Draft a garment pattern from your own measurements.");
     expect(controller.root.querySelector(".uiq-entry__description")?.textContent).toBe(
-      "Explore thoughtful patternmaking, one considered detail at a time.",
+      "Choose a starting garment, enter measurements, then check and export pattern files. Saving keeps your work on this device.",
     );
-    expect(controller.root.querySelector(".uiq-entry__ornament")?.getAttribute("aria-hidden")).toBe("true");
+    expect(controller.root.querySelectorAll("[aria-hidden=\"true\"]")).toHaveLength(0);
+    expect(controller.root.querySelector(".uiq-entry__content")?.children).toHaveLength(3);
     expect(controller.root.querySelectorAll("a,button,input,select,form")).toHaveLength(0);
   });
 

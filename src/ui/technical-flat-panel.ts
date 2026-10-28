@@ -3,7 +3,7 @@ import type { GarmentRecipe } from "../drafting/recipe";
 import { pomsForRecipeOptions } from "../drafting/recipe";
 import type { Block } from "../drafting/block";
 import type { ArtworkPlacement } from "../surface/placement";
-import { BLUEPRINT } from "../render";
+import { UI_THEME } from "./ui-theme";
 import { validateTechnicalFlatOptions } from "../render/technical-flat-options";
 import { compileTechnicalFlatLiveView, type TechnicalFlatLiveIssue } from "../render/technical-flat-live";
 import { renderTechnicalFlatSvg, type TechnicalFlatMeasureText, type TechnicalFlatSvgIssue } from "../render/technical-flat-svg";
@@ -63,7 +63,7 @@ export function technicalFlatIssueList(issues: readonly TechnicalFlatPanelIssue[
       rows.push(entry);
     }
   }
-  return `<ul data-technical-flat-issues role="status" aria-label="Technical flat guidance" style="margin:8px 0;padding-left:22px;color:${BLUEPRINT.lineActive}">` +
+  return `<ul data-technical-flat-issues role="status" aria-label="Technical flat guidance" style="margin:8px 0;padding-left:22px;color:${UI_THEME.warn}">` +
     rows.map((row) => {
       if ("issue" in row && row.edgeIds.length > 1) {
         const message = row.issue.message.replace(/edge “[^”]+”/, "edge “one of the listed source edges”");
@@ -106,9 +106,10 @@ export function technicalFlatPanelMarkup(input: TechnicalFlatPanelInput): string
     colorway: live.colorway as NonNullable<typeof live.colorway> | undefined,
     title: `${input.recipe.label} · ${input.kind === "FRONT_FLAT" ? "front" : "back"} technical flat` });
   const status = `<p data-technical-flat-revision="${escapeUiText(input.revisionId)}" role="status">` +
-    `${escapeUiText(input.recipe.label)} · ${input.kind === "FRONT_FLAT" ? "Front" : "Back"} · live draft revision ${escapeUiText(input.revisionId)} · centimetres. ` +
-    "This view updates from the current pattern; it is not a saved style history record.</p>";
-  return faceControls + status + (rendered.svg
+    `${escapeUiText(input.recipe.label)} · ${input.kind === "FRONT_FLAT" ? "Front" : "Back"} · Current draft · centimetres.</p>` +
+    `<details><summary>About this drawing</summary><p>Live draft revision <code>${escapeUiText(input.revisionId)}</code>. ` +
+    "This view updates from the current pattern; it is not a saved style history record.</p></details>";
+  return `<div class="technical-flat-header" role="group" aria-label="Technical flat controls and status">${faceControls}${status}</div>` + (rendered.svg
     ? `<div data-technical-flat-svg data-revision-id="${escapeUiText(input.revisionId)}">${rendered.svg}</div>`
     : '<p role="status">Technical flat withheld because the measured drawing is unreadable or incomplete.</p>' + technicalFlatIssueList(rendered.issues));
 }

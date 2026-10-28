@@ -1,4 +1,4 @@
-/** Isolated UIQ-07 welcome visual. Static content only; no entry-flow behavior. */
+/** First-run entry framing. Static content only: the real welcome actions come from the tutorial markup the app appends. */
 export const WELCOME_SCOPE_CLASS = "uiq-entry";
 
 export interface WelcomePanelController {
@@ -6,23 +6,15 @@ export interface WelcomePanelController {
   dispose(): void;
 }
 
-/** Mount one native, accessible welcome region without changing host siblings. */
+/** Mount one native, accessible entry region without changing host siblings. */
 export function mountWelcomePanel(host: HTMLElement): WelcomePanelController {
   const doc = host.ownerDocument;
   const root = doc.createElement("section");
   root.className = `uiq-foundation ${WELCOME_SCOPE_CLASS}`;
   root.setAttribute("aria-label", "InfiniDrip welcome");
 
-  const ornament = doc.createElement("div");
-  ornament.className = "uiq-entry__ornament";
-  ornament.setAttribute("aria-hidden", "true");
-
   const content = doc.createElement("div");
   content.className = "uiq-entry__content";
-
-  const eyebrow = doc.createElement("p");
-  eyebrow.className = "uiq-entry__eyebrow";
-  eyebrow.textContent = "A space for making";
 
   const wordmark = doc.createElement("h1");
   wordmark.className = "uiq-entry__wordmark";
@@ -30,14 +22,14 @@ export function mountWelcomePanel(host: HTMLElement): WelcomePanelController {
 
   const welcome = doc.createElement("p");
   welcome.className = "uiq-entry__welcome";
-  welcome.textContent = "Bring your garment ideas to life.";
+  welcome.textContent = "Draft a garment pattern from your own measurements.";
 
   const description = doc.createElement("p");
   description.className = "uiq-entry__description";
-  description.textContent = "Explore thoughtful patternmaking, one considered detail at a time.";
+  description.textContent = "Choose a starting garment, enter measurements, then check and export pattern files. Saving keeps your work on this device.";
 
-  content.append(eyebrow, wordmark, welcome, description);
-  root.append(ornament, content);
+  content.append(wordmark, welcome, description);
+  root.append(content);
   host.append(root);
 
   return {

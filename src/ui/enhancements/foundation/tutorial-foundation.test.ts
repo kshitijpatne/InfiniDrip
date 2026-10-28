@@ -33,7 +33,8 @@ describe("UIQ-02 guided-tour foundation adapter", () => {
     expect(host.querySelector("#welcome-skip")?.textContent).toBe("Skip for now");
     expect(host.textContent).toContain("Nothing has been sewn or fit-tested");
     expect(host.textContent).toContain("Create a digital sewing pattern that fits your design intent.");
-    expect(host.textContent).toContain("Step 1 of 5");
+    expect(host.textContent).toContain("Tour introduction");
+    expect(host.textContent).not.toContain("Step 1 of 5");
     expect(host.textContent).toBe(before);
     expect(applyTutorialFoundation(host, true)).toBe(false);
   });

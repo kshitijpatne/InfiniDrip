@@ -48,20 +48,21 @@ import {
   type SemanticEditSourceInputs,
 } from "../edit/semantic-edit";
 import type { Block } from "../drafting/block";
-import { BLUEPRINT } from "../render";
+import { UI_INLINE, UI_THEME } from "./ui-theme";
 import { guide, Note } from "../guidance";
 import { garmentReport, implausibleFields } from "../guidance";
 import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
+import { mountStudioNavigation } from "./studio-navigation";
 import { appShellMarkup, controlsMarkup, fieldHistoryDialogContent, fieldObservationSummary, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
 import "./enhancements/inspection/inspection-toolbar.css";
 import { applyInspectionToolbarCandidate } from "./enhancements/inspection/inspection-toolbar";
 import { saveToStorage, loadFromStorage, readFromStorage, serialize, deserialize, DEFAULT_WORKSPACE, defaultStretchFabricForGarment, Workspace, SaveFile, RecoveryFile, readRecoveryFromStorage, saveRecoveryToStorage, clearRecoveryFromStorage } from "./persist";
-import { FITTED_CAP_SLEEVE_LENGTH_LABEL, FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL, starterControlError, starterEntryById, starterOriginForEntry, type StarterOrigin } from "./starter-registry";
+import { FITTED_CAP_SLEEVE_LENGTH_LABEL, FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL, starterRouteOptions, starterControlError, starterEntryById, starterOriginForEntry, type StarterOrigin } from "./starter-registry";
 import { FITTED_CAP_SLEEVE_ENTRY_ID, FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID } from "../drafting/fitted";
-import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N05_PROFILE_ROUTE_KEY, TANK_N06_ENTRY_ID, TANK_N06_PROFILE_ROUTE_KEY, TANK_N07_ENTRY_ID, TANK_N08_ENTRY_ID, TANK_N08_PROFILE_ROUTE_KEY, TANK_N08_SHELF_DROP_OPTION_ID, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, tankN06ArmholeLengthNote, tankNotchesForOptions, tankRacerbackControlOffsetCm } from "../drafting/tank";
+import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY_ID, TANK_N08_ENTRY_ID, TANK_N08_PROFILE_ROUTE_KEY, TANK_N08_SHELF_DROP_OPTION_ID, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, tankN06ArmholeLengthNote, tankNotchesForOptions, tankRacerbackControlOffsetCm } from "../drafting/tank";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
@@ -84,7 +85,7 @@ import {
 } from "../surface/store";
 import { pieceFrames } from "../surface/piece-frames";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
-import { describeFieldArtifactImpact, getFieldArtifactDependency } from "./artifact-dependencies";
+import { describeFieldArtifactImpact, getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
 import {
@@ -912,6 +913,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     initialWorkspace.stretchFabric, recipe.name, appearance, activeFieldObservations(), uiqMaterialEnabled,
     uiqOperationalClarityEnabled, initialTeeNeckbandOptions, starterOrigin?.entryId ?? null, teeConstruction,
     starterFieldLabelOverrides(starterOrigin?.entryId));
+  const syncGarmentCards = (): void => {
+    GARMENTS.forEach((garment) => {
+      const button = root.querySelector<HTMLButtonElement>(`#garment-${garment.name}`);
+      if (!button) return;
+      const selected = garment.name === recipe.name;
+      button.style.background = selected ? UI_THEME.wineTint : UI_INLINE.background;
+      button.style.color = UI_INLINE.line;
+      button.setAttribute("aria-pressed", String(selected));
+    });
+  };
+  const studioNavigation = mountStudioNavigation(root, {
+    onCatalog: () => setStep("start"),
+    onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); },
+  });
+  registerMountCleanup(() => studioNavigation.dispose());
   root.querySelector<HTMLElement>("#export-host")!.append(createDxfInterchangePanel({
     audit: (sourcePackage, returnedDxf) => auditDxfInterchangeRoundTrip(sourcePackage as never, returnedDxf),
     readFile: (file) => file.text(),
@@ -1590,7 +1606,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const message = error instanceof Error ? error.message : "Saved guided measurements could not be loaded.";
       projectPersistenceState.textContent = message;
       projectPersistenceState.dataset.state = "failed";
-      flash(message, BLUEPRINT.lineActive);
+      flash(message, UI_INLINE.lineActive);
     }
   };
   let celebrating = false; // the light, dismissible export confirmation
@@ -1862,12 +1878,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const options = garmentOptionsForStyle(
       forRecipe.options ?? [], garmentOptions[forRecipe.name] ?? {}, targetStyle, true, starterOrigin?.entryId,
     );
-    if (forRecipe.name !== "tank") return options;
-    if (starterOrigin?.entryId === TANK_N05_ENTRY_ID) return { ...options, [TANK_N05_PROFILE_ROUTE_KEY]: 1 };
-    if (starterOrigin?.entryId === TANK_N08_ENTRY_ID) return { ...options, [TANK_N08_PROFILE_ROUTE_KEY]: 1 };
-    return starterOrigin?.entryId === TANK_N06_ENTRY_ID && targetStyle === "Crop tank"
-      ? { ...options, [TANK_N06_PROFILE_ROUTE_KEY]: 1 }
-      : options;
+    return starterRouteOptions(forRecipe, options, targetStyle, starterOrigin?.entryId);
   };
   const racerbackBodyControlOffsetCm = (): number | undefined =>
     starterOrigin?.entryId === TANK_RACERBACK_ENTRY_ID && recipe.name === "tank"
@@ -3325,7 +3336,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** Put actionable warnings beside the rendered seam or dimension they name.
    * The note is a screen overlay only: it never enters an SVG or an export. */
   const renderSpatialGuidance = (): void => {
-    const host = root.querySelector<HTMLElement>("#spatial-guidance-host")!;
+    const host = root.querySelector<HTMLElement>("#spatial-guidance-host");
+    if (!host) return;
     const section = root.querySelector<HTMLElement>("#canvas-inspection");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport");
     const targetHost = root.querySelector<HTMLElement>(previewActive ? "#garment-host" : "#analysis-host");
@@ -3495,8 +3507,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const raw = input.value.trim();
       const value = raw === "" ? NaN : Number(raw);
       const unit = control.dataset.rangeUnit ? ` ${control.dataset.rangeUnit}` : "";
-      const markerColor = state === "valid" ? "#2E9B63"
-        : state === "empty" ? BLUEPRINT.label : BLUEPRINT.lineActive;
+      const markerColor = state === "valid" ? UI_INLINE.ok
+        : state === "empty" ? UI_INLINE.label : UI_INLINE.lineActive;
       const marker = control.querySelector<HTMLElement>("[data-range-marker]");
       const fill = control.querySelector<HTMLElement>("[data-range-fill]");
       if (marker) {
@@ -4083,7 +4095,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // per draw, so this is applied imperatively.
     const flagged = new Set<string>(implausibleFields(measurements, recipe.fields));
     root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
-      inp.style.outline = flagged.has(inp.dataset.field!) ? `2px solid ${BLUEPRINT.lineActive}` : "";
+      inp.style.outline = flagged.has(inp.dataset.field!) ? `2px solid ${UI_INLINE.lineActive}` : "";
     });
     // The body SVG was just re-rendered; restore any active dimension spotlight.
     if (activeDim !== null) spotlight(activeDim);
@@ -4111,8 +4123,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     side: root.querySelector<HTMLButtonElement>("#body-side")!,
   };
   const syncBodyCroquisButton = (button: HTMLButtonElement, on: boolean): void => {
-    button.style.background = on ? BLUEPRINT.lineActive : BLUEPRINT.background;
-    button.style.color = on ? BLUEPRINT.background : BLUEPRINT.line;
+    button.style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
+    button.style.color = on ? UI_INLINE.background : UI_INLINE.line;
     button.setAttribute("aria-pressed", String(on));
   };
   const setBodyCroquisView = (v: BodyCroquisView): void => {
@@ -4132,8 +4144,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     inspectionZoom = 1;
     (["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"] as const).forEach((k) => {
       const on = k === v;
-      viewBtns[k].style.background = on ? BLUEPRINT.lineActive : BLUEPRINT.background;
-      viewBtns[k].style.color = on ? BLUEPRINT.background : BLUEPRINT.line;
+      viewBtns[k].style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
+      viewBtns[k].style.color = on ? UI_INLINE.background : UI_INLINE.line;
       viewBtns[k].setAttribute("aria-pressed", String(on));
     });
     const advancedViews = root.querySelector<HTMLDetailsElement>("#advanced-views")!;
@@ -4372,7 +4384,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           const message = customStyleCreationErrorMessage(error);
           projectPersistenceState.textContent = message;
           projectPersistenceState.dataset.state = "failed";
-          flash(message, BLUEPRINT.lineActive);
+          flash(message, UI_INLINE.lineActive);
         }).finally(() => {
           customStyleCreatePending = false;
           const currentNext = root.querySelector<HTMLButtonElement>("#journey-next");
@@ -5019,11 +5031,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     nextTeeConstruction: TeeConstruction = teeConstruction,
   ): void => {
     if (customOneSizeStyle() && name !== recipe.name) {
-      flash("This custom one-size style keeps its garment. Create another style to design a different garment.", BLUEPRINT.lineActive);
+      flash("This custom one-size style keeps its garment. Create another style to design a different garment.", UI_INLINE.lineActive);
       return;
     }
     if (name === "tee" && nextTeeConstruction !== teeConstruction && semanticEdits !== null) {
-      flash("Clear pattern edits before changing Tee construction. The saved edit basis is construction-specific.", BLUEPRINT.lineActive);
+      flash("Clear pattern edits before changing Tee construction. The saved edit basis is construction-specific.", UI_INLINE.lineActive);
       const constructionSelect = root.querySelector<HTMLSelectElement>("#tee-construction");
       if (constructionSelect) constructionSelect.value = teeConstruction;
       return;
@@ -5034,7 +5046,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const message = error.message;
         projectPersistenceState.textContent = message;
         projectPersistenceState.dataset.state = "failed";
-        flash(message, BLUEPRINT.lineActive);
+        flash(message, UI_INLINE.lineActive);
       });
       return;
     }
@@ -5043,7 +5055,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
         projectPersistenceState.textContent = message;
         projectPersistenceState.dataset.state = "failed";
-        flash(message, BLUEPRINT.lineActive);
+        flash(message, UI_INLINE.lineActive);
       });
       return;
     }
@@ -5074,13 +5086,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncBodyCroquisButton(bodyCroquisBtns.side, bodyCroquisView === "side");
     if (!recipe.styles.some((style) => style.name === targetStyle)) targetStyle = recipe.styles[0].name;
     afterSelection?.();
-    GARMENTS.forEach((g) => {
-      const btn = root.querySelector<HTMLButtonElement>(`#garment-${g.name}`)!;
-      const on = g.name === recipe.name;
-      btn.style.background = on ? BLUEPRINT.lineActive : BLUEPRINT.background;
-      btn.style.color = on ? BLUEPRINT.background : BLUEPRINT.line;
-      btn.setAttribute("aria-pressed", String(on));
-    });
+    syncGarmentCards();
     editedFront = null; // a new garment or construction invalidates the semantic source and preview
     dragStart = null;
     semanticEdits = previousConstruction === teeConstruction && semanticEdits?.recipeId === recipe.name
@@ -5110,7 +5116,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
     }
     syncExportSizes();
-    if (afterSelection) setStep("measure");
+    const fromCatalog = root.querySelector<HTMLElement>("#infini-shell")!.dataset.studioRoute === "catalog";
+    if (fromCatalog) {
+      studioNavigation.navigate("design");
+    }
+    if (afterSelection || fromCatalog) setStep("measure");
+
     applyDisclosure();
     markOutputDirty();
     draw();
@@ -5162,20 +5173,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const marker = root.querySelector<HTMLButtonElement>("#nest-marker")!;
   const setScope = (s: "single" | "marker"): void => {
     if (s === "marker" && markerSelectionBlocked()) {
-      flash(markerAvailabilityTitle(), BLUEPRINT.lineActive);
+      flash(markerAvailabilityTitle(), UI_INLINE.lineActive);
       return;
     }
     nestScope = s;
     // nestScope is a persisted workspace preference saved with the next Save.
     // Switching Single/Marker is preview-only and does not mark design or
     // output content unsaved; fabric dimensions and other nesting inputs do.
-    single.style.background = s === "single" ? BLUEPRINT.lineActive : "transparent";
-    single.style.color = s === "single" ? BLUEPRINT.background : BLUEPRINT.label;
+    single.style.background = s === "single" ? UI_INLINE.lineActive : "transparent";
+    single.style.color = s === "single" ? UI_INLINE.background : UI_INLINE.label;
     single.setAttribute("aria-pressed", String(s === "single"));
-    marker.style.background = s === "marker" ? BLUEPRINT.lineActive : "transparent";
+    marker.style.background = s === "marker" ? UI_INLINE.lineActive : "transparent";
     marker.disabled = markerSelectionBlocked();
     marker.title = markerAvailabilityTitle();
-    marker.style.color = s === "marker" ? BLUEPRINT.background : BLUEPRINT.label;
+    marker.style.color = s === "marker" ? UI_INLINE.background : UI_INLINE.label;
     marker.setAttribute("aria-pressed", String(s === "marker"));
     draw();
   };
@@ -5218,6 +5229,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     spotlight(field);
   };
   const syncDimSpotlight = (): void => highlightDim(focusedDim ?? hoveredDim);
+  const reportFieldImpact = (impact: FieldArtifactDependency | undefined): void => {
+    const status = root.querySelector<HTMLElement>("#field-impact-status");
+    if (!impact || !status) return;
+    status.hidden = false;
+    status.dataset.fieldId = impact.fieldId;
+    status.querySelector<HTMLElement>("#field-impact-summary")!.textContent = impact.notRepresented.length
+      ? `${impact.fieldLabel} changes the illustration and guidance only. ${impact.notRepresentedExplanation!}`
+      : `${impact.fieldLabel} changed. The open view updates now; review highlighted checks before exporting.`;
+    status.querySelector<HTMLElement>("#field-impact-details")!.textContent = describeFieldArtifactImpact(impact);
+  };
   const wireMeasurementInputs = (): void => {
     const recordFieldChange = (recipeId: string, inputKind: "measurement" | "option", inputKey: string): Promise<string | null> => {
       // The only callers are guarded by the project-aware schedule/commit handlers.
@@ -5313,13 +5334,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         measurements = applyChange(measurements, field, input.value);
         markOutputDirty();
         draw();
-        const impact = getFieldArtifactDependency(recipeId, "measurement", field.id);
-        const impactStatus = root.querySelector<HTMLElement>("#field-impact-status");
-        if (impact && impactStatus) {
-          impactStatus.hidden = false;
-          impactStatus.dataset.fieldId = impact.fieldId;
-          impactStatus.textContent = describeFieldArtifactImpact(impact);
-        }
+        reportFieldImpact(getFieldArtifactDependency(recipeId, "measurement", field.id));
         scheduleFieldObservation(recipeId, "measurement", field.id);
       });
       const persistMeasurementObservation = (): void => commitFieldObservation(recipeId, "measurement", field.id);
@@ -5338,13 +5353,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         editedFront = null;
         markOutputDirty();
         draw();
-        const impact = getFieldArtifactDependency(recipeId, "option", id);
-        const impactStatus = root.querySelector<HTMLElement>("#field-impact-status");
-        if (impact && impactStatus) {
-          impactStatus.hidden = false;
-          impactStatus.dataset.fieldId = impact.fieldId;
-          impactStatus.textContent = describeFieldArtifactImpact(impact);
-        }
+        reportFieldImpact(getFieldArtifactDependency(recipeId, "option", id));
         scheduleFieldObservation(recipeId, "option", id);
       });
       const persistOptionObservation = (): void => commitFieldObservation(recipeId, "option", id);
@@ -5505,7 +5514,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     knob.style.top = `${50 + Math.sin(angle) * hsl.s * 42}%`;
     swatches.forEach((swatch) => {
       const on = swatch.dataset.fabric === fabric;
-      swatch.style.outline = on ? `2px solid ${BLUEPRINT.lineActive}` : "none";
+      swatch.style.outline = on ? `2px solid ${UI_INLINE.lineActive}` : "none";
       swatch.setAttribute("aria-pressed", String(on));
     });
     swatchHost.querySelectorAll<HTMLButtonElement>("[data-texture]").forEach((button) => {
@@ -5746,7 +5755,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     setArtworkLibraryActionMessage(`Attached ${record.title} to ${current.id}. Type, role, size, placement, transform and stack order were preserved. Save the design to retain this reference.`);
     markOutputDirty(false, true);
     draw();
-    flash(`Bundled reference attached to ${current.id}. Save the design to retain it.`, "#2E9B63");
+    flash(`Bundled reference attached to ${current.id}. Save the design to retain it.`, UI_INLINE.ok);
   };
   const fileReadyMessage = (file: InspectedArtworkFile): string =>
     `Ready: ${file.name} · ${file.mimeType}${file.widthPx && file.heightPx ? ` · ${file.widthPx}×${file.heightPx} px` : " · pixel size unknown"}. Add the placement to store it locally.`;
@@ -5803,7 +5812,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }) });
       markOutputDirty(false, true);
       draw();
-      flash("Artwork image stored locally and attached. Save the design to retain its reference.", "#2E9B63");
+      flash("Artwork image stored locally and attached. Save the design to retain its reference.", UI_INLINE.ok);
     } catch (error) {
       if (replacementChecks.get(index) === check && status && styleHost.contains(status)) {
         status.textContent = `Could not attach image: ${error instanceof Error ? error.message : "local save failed"} The previous placement is unchanged.`;
@@ -5920,8 +5929,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     markOutputDirty(false, true);
     draw();
     styleHost.querySelector<HTMLInputElement>("#surface-new-id")?.focus();
-    if (pending) flash("Placement and imported artwork image added. Use Save to retain the design reference.", "#2E9B63");
-    else if (pendingBuiltIn) flash("Placement and bundled reference added. Use Save to retain the design reference.", "#2E9B63");
+    if (pending) flash("Placement and imported artwork image added. Use Save to retain the design reference.", UI_INLINE.ok);
+    else if (pendingBuiltIn) flash("Placement and bundled reference added. Use Save to retain the design reference.", UI_INLINE.ok);
   };
   styleHost.addEventListener("change", (e) => {
     const target = e.target as HTMLInputElement | HTMLSelectElement;
@@ -6272,7 +6281,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (clearRecovery) clearStoredRecovery();
     renderRecoveryPrompt();
     syncHistoryControls();
-    flash("Loaded ✓", "#2E9B63");
+    flash("Loaded ✓", UI_INLINE.ok);
   };
   const requestLoad = (loaded: Omit<SaveFile, "v">): void => {
     if (!isCurrentMount() || pendingLoad || fieldHistoryDialog.open) return;
@@ -6313,14 +6322,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       try {
         const result = await window.electronAPI.saveFile(filename, text);
         if (!result.saved) {
-          flash("Export canceled — choose a file location to complete it.", BLUEPRINT.lineActive);
+          flash("Export canceled — choose a file location to complete it.", UI_INLINE.lineActive);
           return;
         }
         if (requestedRevision === outputRevision) completeExport();
-        else flash("File saved for the earlier design — review the current design before exporting again.", BLUEPRINT.lineActive);
+        else flash("File saved for the earlier design — review the current design before exporting again.", UI_INLINE.lineActive);
         return;
       } catch {
-        flash("Export failed — check the destination and retry.", BLUEPRINT.lineActive);
+        flash("Export failed — check the destination and retry.", UI_INLINE.lineActive);
         return;
       }
     }
@@ -6331,9 +6340,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      flash("Download started — verify the file before marking export complete.", BLUEPRINT.label);
+      flash("Download started — verify the file before marking export complete.", UI_INLINE.label);
     } catch {
-      flash("Export failed — the browser could not start the download.", BLUEPRINT.lineActive);
+      flash("Export failed — the browser could not start the download.", UI_INLINE.lineActive);
     }
   };
   const approvedPlanStillCurrent = async (): Promise<boolean> => {
@@ -6369,7 +6378,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (!allowed()) return;
       if (customOneSizeStyle() && (requireApprovedPlan || gradePlanSelectedLabel !== null)
         && !await approvedPlanStillCurrent()) {
-        flash("The approved grade plan changed in another tab. Reload it before exporting.", BLUEPRINT.lineActive);
+        flash("The approved grade plan changed in another tab. Reload it before exporting.", UI_INLINE.lineActive);
         if (projectWorkflow) loadGradePlanPanel(projectWorkflow.snapshot.activeStyle.id);
         draw();
         return;
@@ -6477,7 +6486,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : teeNeckbandTemplateSvg(exportPieces(), settings.lengthPercent, settings.finishedWidthCm);
       download(`${exportRecipeName()}-${exportSizeLabel()}-${suffix}.svg`, output, "image/svg+xml");
     } catch (error) {
-      flash(error instanceof Error ? error.message : "The neckband template could not be generated.", BLUEPRINT.lineActive);
+      flash(error instanceof Error ? error.message : "The neckband template could not be generated.", UI_INLINE.lineActive);
     }
   }, () => supportsTeeVBand(recipe) && (recipe.name === "tee" || hasActiveVBand(recipe, recipeOptions())
     || hasActiveFittedScoopNeckband(recipe, recipeOptions())) && !hasConflictingTeeNecklineOptions(recipeOptions())
@@ -6490,14 +6499,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     void createPackageForCurrentSelection().then((candidate) =>
       download(`${exportRecipeName()}-${exportSizeLabel()}-cad-exchange.dxf`, candidate.dxf, "image/vnd.dxf"),
     ).catch((error: unknown) => {
-      flash(`CAD exchange export failed: ${error instanceof Error ? error.message : "source package could not be created."}`, BLUEPRINT.lineActive);
+      flash(`CAD exchange export failed: ${error instanceof Error ? error.message : "source package could not be created."}`, UI_INLINE.lineActive);
     });
   });
   onExport("#export-dxf-source-package", () => {
     void createPackageForCurrentSelection().then((candidate) =>
       download(`${exportRecipeName()}-${exportSizeLabel()}-cad-exchange-source.json`, JSON.stringify(candidate, null, 2), "application/json"),
     ).catch((error: unknown) => {
-      flash(`Source package export failed: ${error instanceof Error ? error.message : "source package could not be created."}`, BLUEPRINT.lineActive);
+      flash(`Source package export failed: ${error instanceof Error ? error.message : "source package could not be created."}`, UI_INLINE.lineActive);
     });
   });
   onExport("#export-pdf", () => {
@@ -6596,7 +6605,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const wholeRun = kind === "techpack" || kind === "projector" || kind === "marker";
     if (wholeRun ? !canExportRun() : !canExport()) {
       setStep("refine");
-      flash("Review Style and the current digital checks before exporting.", BLUEPRINT.lineActive);
+      flash("Review Style and the current digital checks before exporting.", UI_INLINE.lineActive);
       return;
     }
     setStep("output");
@@ -6606,13 +6615,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   root.querySelector<HTMLButtonElement>("#save-pattern")!.addEventListener("click", () => {
     const saveCurrentDesign = (): void => {
     const widthProblem = fabricWidthError();
-    if (widthProblem) { flash(`Save failed: ${widthProblem}`, BLUEPRINT.lineActive); return; }
+    if (widthProblem) { flash(`Save failed: ${widthProblem}`, UI_INLINE.lineActive); return; }
     const workspace = currentWorkspace();
     const bufferValue = nestBufferRaw.trim() === "" ? NaN : Number(nestBufferRaw);
     const availableValue = nestAvailableRaw.trim() === "" ? null : Number(nestAvailableRaw);
     const nestingIntelligence = { bufferPct: bufferValue, availableLengthCm: availableValue, napAware: nestNap };
     const validation = deserialize(serialize(measurements, fabric, garmentOptions, workspace, appearance, surfaceBook, nestingIntelligence, semanticEdits));
-    if (!validation.ok) { flash(`Save failed: ${validation.error}`, BLUEPRINT.lineActive); return; }
+    if (!validation.ok) { flash(`Save failed: ${validation.error}`, UI_INLINE.lineActive); return; }
     const { ok: _ok, ...design } = validation;
     const saveRevision = outputRevision;
     if (projectWorkflow) {
@@ -6643,7 +6652,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           projectPersistenceState.dataset.state = "saved";
         }
         projectManager?.refresh("This style is saved on this device.");
-        flash(legacyProjectionSaved ? "Saved ✓" : "Saved in project; legacy copy unavailable.", "#2E9B63");
+        flash(legacyProjectionSaved ? "Saved ✓" : "Saved in project; legacy copy unavailable.", UI_INLINE.ok);
       }).catch((error: unknown) => {
         const code = (error as { code?: unknown } | null)?.code;
         const message = code === "conflict"
@@ -6652,7 +6661,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         projectPersistenceState.textContent = message;
         projectPersistenceState.dataset.state = code === "conflict" ? "stale" : "failed";
         projectManager?.refresh(message);
-        flash(message, BLUEPRINT.lineActive);
+        flash(message, UI_INLINE.lineActive);
       });
       return;
     }
@@ -6665,15 +6674,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       pendingRecovery = null;
       clearStoredRecovery();
       renderRecoveryPrompt();
-      flash("Saved ✓", "#2E9B63");
-    } else flash("Save failed", BLUEPRINT.lineActive);
+      flash("Saved ✓", UI_INLINE.ok);
+    } else flash("Save failed", UI_INLINE.lineActive);
     };
     const reportFlushFailure = (error: unknown): void => {
       const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
       projectPersistenceState.textContent = message;
       projectPersistenceState.dataset.state = "failed";
       projectManager?.refresh(message);
-      flash(message, BLUEPRINT.lineActive);
+      flash(message, UI_INLINE.lineActive);
     };
     if (!projectWorkflow) {
       saveCurrentDesign();
@@ -6689,14 +6698,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         return;
       }
       const loaded = readFromStorage();
-      if (!loaded.ok) { flash(loaded.error, BLUEPRINT.label); return; }
+      if (!loaded.ok) { flash(loaded.error, UI_INLINE.label); return; }
       requestLoad(loaded);
     };
     const reportFlushFailure = (error: unknown): void => {
       const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
       projectPersistenceState.textContent = message;
       projectPersistenceState.dataset.state = "failed";
-      flash(message, BLUEPRINT.lineActive);
+      flash(message, UI_INLINE.lineActive);
     };
     if (!projectWorkflow) {
       loadCurrentDesign();
@@ -6719,16 +6728,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       measurements, recipe.fields, activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
       starterFieldLabelOverrides(starterOrigin?.entryId));
     wireMeasurementInputs();
-    GARMENTS.forEach((g) => {
-      const button = root.querySelector<HTMLButtonElement>(`#garment-${g.name}`)!;
-      const on = g.name === recipe.name;
-      button.style.background = on ? BLUEPRINT.lineActive : BLUEPRINT.background;
-      button.style.color = on ? BLUEPRINT.background : BLUEPRINT.line;
-      button.setAttribute("aria-pressed", String(on));
-    });
+    syncGarmentCards();
     swatches.forEach((swatch) => {
       const on = swatch.dataset.fabric === fabric;
-      swatch.style.outline = on ? `2px solid ${BLUEPRINT.lineActive}` : "none";
+      swatch.style.outline = on ? `2px solid ${UI_INLINE.lineActive}` : "none";
       swatch.setAttribute("aria-pressed", String(on));
     });
     stretchSelect.value = stretchFabric.name;
@@ -6833,14 +6836,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     exportStep = customOneSizeStyle() ? 0 : snapshot.exportStep;
     fabricWidth = snapshot.fabricWidth;
     nestScope = snapshot.nestScope;
-    GARMENTS.forEach((garment) => {
-      const button = root.querySelector<HTMLButtonElement>(`#garment-${garment.name}`);
-      if (!button) return;
-      const selected = garment.name === recipe.name;
-      button.style.background = selected ? BLUEPRINT.lineActive : BLUEPRINT.background;
-      button.style.color = selected ? BLUEPRINT.background : BLUEPRINT.line;
-      button.setAttribute("aria-pressed", String(selected));
-    });
+    syncGarmentCards();
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
       measurements, recipe.fields, activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
       starterFieldLabelOverrides(starterOrigin?.entryId));

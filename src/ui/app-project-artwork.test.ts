@@ -81,6 +81,14 @@ import {
   inspectedArtwork,
 } from "./app.test-support";
 
+function expectStarterCard(card: HTMLButtonElement, title: string, review = "pending"): void {
+  expect(card.querySelector(".garment-card-title")!.textContent).toBe(title);
+  expect(card.querySelector(".starter-entry-status")!.textContent).toBe("Digital draft · physical fit unvalidated");
+  const details = card.parentElement!.querySelector<HTMLDetailsElement>(".starter-entry-limits")!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain(`B1 technical review ${review} · physical validation not-validated`);
+}
+
 describe("safe local artwork import and persistence (Slice 200)", () => {
   const toFitStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
@@ -4193,9 +4201,8 @@ describe("EPIC-19 L02 starter binding", () => {
       clickIfPresent(root, "welcome-start");
       const starterId = "tank-high-neck-digital-v1";
       const card = root.querySelector<HTMLButtonElement>(`#starter-${starterId}`)!;
-      expect(card.textContent).toContain("High-neck Tank · software defaults");
+      expectStarterCard(card, "High-neck Tank");
       expect(card.textContent).toContain("higher round front-neckline Tank draft relative to N01");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
       expect(root.querySelector<HTMLElement>(`#starter-limits-${starterId}`)!.textContent)
         .toContain("No built-up neck, collar, neckband, facing, zipper");
       clickId(root, `starter-${starterId}`);
@@ -4324,8 +4331,7 @@ describe("EPIC-19 L02 starter binding", () => {
       clickIfPresent(root, "welcome-start");
       const starterId = "tank-classic-scoop-digital-v1";
       const card = root.querySelector<HTMLButtonElement>(`#starter-${starterId}`)!;
-      expect(card.textContent).toContain("Classic scoop Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review approved for digital scope · physical validation not-validated");
+      expectStarterCard(card, "Classic scoop Tank", "approved for digital scope");
       clickId(root, `starter-${starterId}`);
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)).toBeNull();
       expect(root.querySelector<HTMLElement>('[data-dim-row="neckDrop"] > span')?.textContent)
@@ -4464,8 +4470,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_RACERBACK_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Racerback Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Racerback Tank");
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)).toBeNull();
       const limits = root.querySelector<HTMLElement>(`#starter-limits-${TANK_RACERBACK_ENTRY_ID}`)!.textContent;
       expect(limits).toContain("0–6 cm");
@@ -6119,7 +6124,7 @@ describe("S1203 N04 Square-neck Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N04_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Square-neck Tank · software defaults");
+      expectStarterCard(card, "Square-neck Tank");
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)).toBeNull();
       clickId(root, `starter-${TANK_N04_ENTRY_ID}`);
 
@@ -6245,8 +6250,7 @@ describe("S1207 N05 V-neck Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N05_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("V-neck Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "V-neck Tank");
       clickId(root, `starter-${TANK_N05_ENTRY_ID}`);
 
       const neckDrop = root.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!;
@@ -6356,8 +6360,7 @@ describe("S1211 N06 Cropped Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N06_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Cropped Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Cropped Tank");
       clickId(root, `starter-${TANK_N06_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Cropped Tank");
       expect(root.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("53");
@@ -6472,8 +6475,7 @@ describe("S1213 N07 Longline Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N07_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Longline Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Longline Tank");
       clickId(root, `starter-${TANK_N07_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Longline Tank");
       const lengthInput = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
@@ -6609,8 +6611,7 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N08_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Shelf-lined Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Shelf-lined Tank");
       clickId(root, `starter-${TANK_N08_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Shelf-lined Tank");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)

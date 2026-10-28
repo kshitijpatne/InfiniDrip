@@ -6,7 +6,10 @@ import "./enhancements/tech-pack/tech-pack-presentation.css";
 import { Measurements, STRETCH_FABRICS, SpecRow, GARMENTS, SizeStep, roleTag, GarmentOption, GarmentOptions, GradedSize, Block, Pom, specSheet, withModeledPomLabels, optionalOptionStatusMessage, optionalOptionActionLabel } from "../drafting";
 import { TEE_NECKBAND_OPTIONS } from "../drafting/tshirt";
 import type { TeeConstruction } from "../drafting/tshirt";
-import { BLUEPRINT as T, FABRICS } from "../render";
+import { FABRICS } from "../render";
+import { UI_CANVAS, UI_INLINE as T, UI_THEME } from "./ui-theme";
+import { catalogPreviewMarkup, type CatalogPreviewRequest } from "./catalog-preview";
+import "./catalog-preview.css";
 import { Note, SEVERITY_ICON } from "../guidance";
 import { Report } from "../guidance";
 import { StyleMatch, Delta } from "../style";
@@ -57,9 +60,9 @@ import "./enhancements/artwork/artwork-integration.css";
 import "./enhancements/entry/welcome-panel.css";
 import "./enhancements/tech-pack/tech-pack-editor.css";
 
-const PANEL = "#13233A";
-const BORDER = "#1E3450";
-const OK = "#2E9B63";
+const PANEL = T.panel;
+const BORDER = T.border;
+const OK = T.ok;
 
 /** Shared number control: explicit +/- affordances flank the editable value,
  * and the small boundary rail turns the declared min/max into a glanceable
@@ -103,7 +106,7 @@ function numericControlMarkup(
     `<span class="numeric-stepper" style="display:inline-flex;align-items:center;justify-content:center">` +
     `${button(-1, "−", "Decrease")}${input}${button(1, "+", "Increase")}</span>` +
     `<span data-range-rail role="img" aria-label="${allowed}; ${current}" ` +
-    `style="display:flex;align-items:center;gap:5px;width:130px;height:14px;color:${T.label};font-size:11px;line-height:1;` +
+    `style="display:flex;align-items:center;gap:5px;width:130px;height:14px;color:${T.label};font-size:14px;line-height:1;` +
     `font-family:ui-monospace,monospace;white-space:nowrap">` +
     `<span data-range-endpoint="min" style="min-width:16px;text-align:left">${endpoint("min")}</span>` +
     `<span data-range-track style="position:relative;flex:1;height:3px;border-radius:3px;background:${BORDER};overflow:visible">` +
@@ -137,7 +140,7 @@ function fieldSourceMarkup(
     observation.fieldId === definition.id && observation.recipeId === definition.recipeId) ?? [];
   const summary = fieldObservationSummary(recipeId, inputKind, inputKey, record);
   return `<div class="field-source" data-field-source="${escapeAttr(definition.id)}" ` +
-    `style="display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;margin:-3px 0 9px 0;font-size:10px;line-height:1.35">` +
+    `style="display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;margin:-3px 0 9px 0;font-size:14px;line-height:1.35">` +
     `<button type="button" data-open-field-history="${escapeAttr(definition.id)}" ` +
     `data-field-history-recipe="${escapeAttr(recipeId)}" data-field-history-kind="${inputKind}" ` +
     `data-field-history-key="${escapeAttr(inputKey)}" aria-haspopup="dialog" ` +
@@ -176,7 +179,7 @@ function field(id: string, label: string,
                provenance = "", tag = roleTag(id)): string {
   // Recipe-specific definitions can classify a shared numeric field differently.
   const tagSpan = tag === null ? "" :
-    `<span style="display:block;color:${T.label};font-size:11px;margin-top:3px">${tag}</span>`;
+    `<span style="display:block;color:${T.label};font-size:14px;margin-top:3px">${tag}</span>`;
   const helpId = `help-${id}`;
   const describedBy = details.help ? `error-${id} ${helpId}` : `error-${id}`;
   const input = numericControlMarkup(
@@ -185,16 +188,16 @@ function field(id: string, label: string,
     details.unit ?? (id.startsWith("option-") ? "" : "cm"),
   );
   const unit = details.unit
-    ? `<span data-field-unit="${id}" style="font-size:11px;color:${T.label};margin-left:4px">${details.unit}</span>`
+    ? `<span data-field-unit="${id}" style="font-size:14px;color:${T.label};margin-left:4px">${details.unit}</span>`
     : "";
   const help = details.help
-    ? `<div id="${helpId}" data-option-help="${id}" style="font-size:11px;color:${T.label};line-height:1.35;margin:-4px 0 8px">${details.help}</div>`
+    ? `<div id="${helpId}" data-option-help="${id}" style="font-size:14px;color:${T.label};line-height:1.35;margin:-4px 0 8px">${details.help}</div>`
     : "";
   return `<label data-dim-row="${id}" style="display:flex;justify-content:space-between;align-items:center;` +
-    `gap:8px;margin-bottom:8px;font-size:13px">` +
+    `gap:8px;margin-bottom:8px;font-size:14px">` +
     `<span style="color:${T.label}">${label}${tagSpan}</span>` +
     `<span style="display:inline-flex;align-items:center;white-space:nowrap">${input}${unit}</span></label>` +
-    `<div id="error-${id}" data-input-error="${id}" style="font-size:12px;color:${T.lineActive}" role="status"></div>${help}${provenance}`;
+    `<div id="error-${id}" data-input-error="${id}" style="font-size:14px;color:${T.lineActive}" role="status"></div>${help}${provenance}`;
 }
 
 export function fieldHistoryDialogContent(
@@ -238,7 +241,7 @@ export function fieldHistoryDialogContent(
 }
 
 function panelTitle(text: string, id: string): string {
-  return `<h2 id="${id}" style="font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;` +
+  return `<h2 id="${id}" style="font-size:14px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;` +
     `color:${T.label};margin:0 0 12px">${text}</h2>`;
 }
 
@@ -260,15 +263,15 @@ export function controlsMarkup(
     .filter((f): f is Field => f !== undefined);
   const chestSummaryLabel = recipeId === "tee" ? "Modeled chest circumference" : "Finished chest";
   const chestSummaryDisclosure = recipeId === "tee"
-    ? "<span data-modeled-chest-disclosure style=\"display:block;margin-top:2px;font-size:10px;line-height:1.4\">Digital draft estimate; not measured on a sewn sample.</span>"
+    ? "<span data-modeled-chest-disclosure style=\"display:block;margin-top:2px;font-size:14px;line-height:1.4\">Digital draft estimate; not measured on a sewn sample.</span>"
     : "";
   const modeledChestEase = recipeId === "tee" ? values.chestEase ?? m.ease : m.ease;
   const finished = fields.includes("crotchDepth")
-    ? `<div style="font-size:11.5px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished waist: <span data-finished="waist" style="color:${T.line};font-family:ui-monospace,monospace">${m.waist + m.ease} cm</span> · Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
+    ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished waist: <span data-finished="waist" style="color:${T.line};font-family:ui-monospace,monospace">${m.waist + m.ease} cm</span> · Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
     : fields.includes("chest")
-    ? `<div style="font-size:11.5px;color:${T.label};margin-top:2px;margin-bottom:8px">${chestSummaryLabel}: <span data-finished="chest" style="color:${T.line};font-family:ui-monospace,monospace">${m.chest + modeledChestEase} cm</span>${chestSummaryDisclosure}</div>`
+    ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">${chestSummaryLabel}: <span data-finished="chest" style="color:${T.line};font-family:ui-monospace,monospace">${m.chest + modeledChestEase} cm</span>${chestSummaryDisclosure}</div>`
     : fields.includes("hip")
-      ? `<div style="font-size:11.5px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
+      ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
       : "";
   const optionRows = (option: GarmentOption): string => {
     const explicit = Object.prototype.hasOwnProperty.call(values, option.id);
@@ -289,7 +292,7 @@ export function controlsMarkup(
     const setAction = explicit ? " hidden" : "";
     const resetAction = explicit ? "" : " hidden";
     return input +
-      `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-3px 0 8px 0;font-size:11px;color:${T.label}">` +
+      `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-3px 0 8px 0;font-size:14px;color:${T.label}">` +
       `<span data-option-mode="${option.id}" role="status">${mode}</span>` +
       `<button type="button" data-set-option="${option.id}"${setAction}>${optionalOptionActionLabel(option, false)}</button>` +
       `<button type="button" data-reset-option="${option.id}"${resetAction}>${optionalOptionActionLabel(option, true)}</button></div>`;
@@ -329,7 +332,8 @@ export function controlsMarkup(
   return `<section id="controls-panel" role="region" aria-labelledby="measurements-title">` +
     `${panelTitle("Measurements & construction (cm)", "measurements-title")}` +
     `<div id="field-impact-status" role="status" aria-live="polite" hidden ` +
-    `style="margin:0 0 10px;padding:8px;border-left:3px solid ${T.marker};color:${T.label};font-size:11px;line-height:1.45"></div>` +
+    `style="margin:0 0 10px;padding:8px;border-left:3px solid ${T.marker};color:${T.label};font-size:14px;line-height:1.45">` +
+    `<p id="field-impact-summary"></p><details><summary>What updates with this value</summary><p id="field-impact-details"></p></details></div>` +
     `<div id="pattern-measurement-navigation" hidden></div>` +
     `<nav class="control-pages" aria-label="Measurement groups">` +
     `<button type="button" data-control-page-step="-1" aria-label="Previous measurement group" disabled>←</button>` +
@@ -349,7 +353,7 @@ export function guidanceMarkup(notes: readonly Note[], ignored: ReadonlySet<stri
   const verdictText = clean
     ? `${SEVERITY_ICON.ok} Digital checks pass`
     : `${SEVERITY_ICON.warn} ${warnCount} to review`;
-  const verdict = `<div style="font-size:13px;font-weight:600;margin-bottom:12px;` +
+  const verdict = `<div style="font-size:14px;font-weight:600;margin-bottom:12px;` +
     `color:${clean ? OK : T.lineActive}">${verdictText}</div>`;
   const rows = notes.map((n, index) => {
     const fieldName = n.field;
@@ -361,18 +365,18 @@ export function guidanceMarkup(notes: readonly Note[], ignored: ReadonlySet<stri
     const action = fieldName
       ? isIgnored
         ? `<button type="button" data-restore-guidance="${fieldName}" ` +
-          `style="flex:0 0 auto;padding:3px 6px;font-size:11px;cursor:pointer;background:${T.background};` +
+          `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Show again</button>`
         : `<button type="button" data-guidance-focus="${fieldName}" aria-controls="${controlId}" ` +
-          `style="flex:0 0 auto;padding:3px 6px;font-size:11px;cursor:pointer;background:${T.background};` +
+          `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Review ${fieldLabel}</button>` +
           `<button type="button" data-ignore-guidance="${fieldName}" aria-label="Set aside ${fieldLabel} guidance" ` +
-          `style="flex:0 0 auto;padding:3px 6px;font-size:11px;cursor:pointer;background:${T.background};` +
+          `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.label};border:1px solid ${BORDER};border-radius:4px">Set aside</button>`
       : "";
     const ignoredState = isIgnored ? `<span class="guidance-ignored-state">Set aside for this draft</span>` : "";
     return `<div data-guidance-row="${index}"${fieldName ? ` data-guidance-field="${fieldName}"` : ""}${isIgnored ? " data-guidance-ignored" : ""} ` +
-      `style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px;font-size:12.5px;line-height:1.4">` +
+      `style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px;font-size:14px;line-height:1.4">` +
       `<span style="flex:0 0 14px;color:${DOT[n.level]};font-weight:700" aria-hidden="true">` +
       `${SEVERITY_ICON[n.level]}</span><span style="flex:1;color:${T.line}">${n.text}${ignoredState}</span>${action}</div>`;
   }).join("");
@@ -392,7 +396,7 @@ export function fabricSwatchesMarkup(current: string, appearance: Appearance = D
     `style="width:22px;height:22px;border-radius:6px;cursor:pointer;background:${f.color};` +
     `border:1px solid ${BORDER};outline:${f.color === color ? `2px solid ${T.lineActive}` : "none"};` +
     `outline-offset:1px"></button>` +
-    `<span data-fabric-name="${f.color}" style="font-size:10px;color:${T.label};white-space:nowrap">${f.name}</span></span>`
+    `<span data-fabric-name="${f.color}" style="font-size:14px;color:${T.label};white-space:nowrap">${f.name}</span></span>`
   ).join("");
   const textures = APPEARANCE_TEXTURES.map((option) =>
     `<button type="button" class="appearance-texture-card" data-texture="${option.id}" ` +
@@ -476,7 +480,7 @@ export function styleMarkup(
     .join("");
   const select = `<select id="style-target" class="studio-visually-hidden" aria-label="Target fit">${options}</select>`;
 
-  const label = `<label for="style-target" style="font-size:11px;color:${T.label};text-transform:uppercase;` +
+  const label = `<label for="style-target" style="font-size:14px;color:${T.label};text-transform:uppercase;` +
     `letter-spacing:0.04em;margin-bottom:7px">Target fit</label>`;
   const cards = `<div class="fit-intent-cards" role="group" aria-label="Fit intent">` +
     allNames.map((name) => `<button type="button" class="fit-intent-card" data-style-target="${name}" ` +
@@ -489,18 +493,18 @@ export function styleMarkup(
   if (match.deltas.length === 0 && !plausible) {
     // The measurements hit the target on every axis, but at least one is implausible
     // — so "you're making a X" would be a green lie. Withhold it until they're sane.
-    body = `<div style="font-size:12.5px;color:${T.lineActive}">` +
+    body = `<div style="font-size:14px;color:${T.lineActive}">` +
       `⚠ This matches ${targetName} on paper, but the flagged inputs or digital checks need review first.</div>`;
   } else if (match.deltas.length === 0) {
-    body = `<div style="font-size:13px;color:${OK}">✓ You're making a ${targetName}.</div>`;
+    body = `<div style="font-size:14px;color:${OK}">✓ You're making a ${targetName}.</div>`;
   } else {
     const rows = match.deltas.map((d) =>
-      `<div style="font-size:12.5px;color:${T.lineActive};font-family:ui-monospace,monospace;` +
+      `<div style="font-size:14px;color:${T.lineActive};font-family:ui-monospace,monospace;` +
       `margin-bottom:4px">${deltaText(d)}</div>`
     ).join("");
-    body = `<div style="font-size:12.5px;color:${T.line};margin-bottom:8px">` +
+    body = `<div style="font-size:14px;color:${T.line};margin-bottom:8px">` +
       `To reach ${targetName}:</div>${rows}` +
-      `<div style="font-size:11.5px;color:${T.label};margin-top:8px">` +
+      `<div style="font-size:14px;color:${T.label};margin-top:8px">` +
     `Enter the numeric inputs to make each change; the preview updates immediately.</div>`;
   }
   return panel("Style", label + select + cards + body);
@@ -865,13 +869,13 @@ export function exportButtonsMarkup(sizes: readonly SizeStep[], activeGarment = 
     .join("");
   const sizePicker =
     `<label class="export-size-picker">` +
-    `Selected size <select id="export-size" aria-label="Selected size for per-size exports" style="padding:4px 8px;font-size:12px;background:${T.background};` +
+    `Selected size <select id="export-size" aria-label="Selected size for per-size exports" style="padding:4px 8px;font-size:14px;background:${T.background};` +
     `color:${T.line};border:1px solid ${BORDER};border-radius:5px">${options}</select></label>`;
   const teeNeckbandControls = TEE_NECKBAND_OPTIONS.map((option) => {
     const stored = teeNeckbandOptions[option.id];
     const value = Number.isFinite(stored) ? stored : option.defaultValue;
     const inputId = "tee-neckband-" + option.id;
-    return '<label style="display:flex;flex-direction:column;gap:4px;min-width:150px;font-size:12px;color:' + T.label + '">' +
+    return '<label style="display:flex;flex-direction:column;gap:4px;min-width:150px;font-size:14px;color:' + T.label + '">' +
       option.label + ' (' + option.unit + ')' +
       '<input id="' + inputId + '" data-tee-neckband-option="' + option.id + '" type="number" required value="' + value +
       '" min="' + option.min + '" max="' + option.max + '" step="' + option.step +
@@ -884,8 +888,8 @@ export function exportButtonsMarkup(sizes: readonly SizeStep[], activeGarment = 
     '<div class="export-scope-heading"><strong>Tee neckband</strong><span>Separate cut template · selected size · provisional</span></div>' +
     '<fieldset data-tee-neckband-controls style="display:flex;flex-direction:column;gap:8px;margin:0 0 8px;padding:8px;border:1px solid ' + BORDER + '">' +
     '<legend>Output settings</legend><div style="display:flex;gap:10px;flex-wrap:wrap">' + teeNeckbandControls + '</div>' +
-    '<p id="tee-neckband-control-help" style="margin:0;font-size:11px;color:' + T.label + '">These provisional drafting settings affect the neckband SVG only. They do not validate fabric recovery or physical fit.</p>' +
-    '<p id="tee-neckband-v-limitation" role="status" hidden style="margin:0;font-size:11px;color:' + T.lineActive + '">The V-neck finish has no accepted band geometry. The current rectangular-loop template does not model the V-point join and is unavailable for this candidate.</p>' +
+    '<p id="tee-neckband-control-help" style="margin:0;font-size:14px;color:' + T.label + '">These provisional drafting settings affect the neckband SVG only. They do not validate fabric recovery or physical fit.</p>' +
+    '<p id="tee-neckband-v-limitation" role="status" hidden style="margin:0;font-size:14px;color:' + T.lineActive + '">The V-neck finish has no accepted band geometry. The current rectangular-loop template does not model the V-point join and is unavailable for this candidate.</p>' +
     '<p id="tee-neckband-control-error" role="alert" aria-live="polite" hidden style="margin:0;color:' + T.lineActive + '"></p></fieldset>' +
     '<div class="export-format-grid"><div class="export-format" data-export-format="export-tee-neckband">' +
     '<button id="export-tee-neckband" type="button" aria-describedby="export-tee-neckband-description tee-neckband-v-limitation" ' +
@@ -898,7 +902,7 @@ export function exportButtonsMarkup(sizes: readonly SizeStep[], activeGarment = 
     `<div class="export-scope-heading"><strong>${title}</strong><span>${consequence}</span></div>` +
     `<div class="export-format-grid">${formats.map((format) => exportFormatMarkup(format, activeGarment)).join("")}</div></div>`;
   return `<div id="export-host" style="display:flex;flex-direction:column;gap:2px;align-items:stretch;flex-wrap:wrap;margin:4px 0">` +
-    `<div style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Export</div>` +
+    `<div style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Export</div>` +
     `<div class="export-size-context">${sizePicker}<span>Drives selected-size files and Single size nesting.</span></div>` +
     scope("selected-size", "Selected size files", "One size for cutting, CAD, or a draft Tech Pack", PER_SIZE_EXPORTS) +
     teeNeckband +
@@ -921,20 +925,20 @@ export function fabricStretchMarkup(current: string): string {
     `<span class="material-card-name">${f.name}</span>` +
     `<span class="material-card-detail">${f.family === "knit" ? `${f.stretchPercent}% stretch` : "Stable woven"}</span></button>`).join("");
   return `<div id="stretch-host" role="group" aria-label="Material and stretch" style="display:flex;flex-direction:column;gap:7px;margin:4px 0">` +
-    `<span style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Material / stretch</span>` +
+    `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Material / stretch</span>` +
     `<select id="stretch-select" class="studio-visually-hidden" data-guidance-control="stretchFabric" aria-label="Material and stretch">${options}</select>` +
     `<div class="material-cards" role="group" aria-label="Material choices">${cards}</div>` +
-    `<span style="font-size:11px;color:${T.label};line-height:1.35">Sets ease advice and tech-pack material; garment color is separate.</span></div>`;
+    `<span style="font-size:14px;color:${T.label};line-height:1.35">Sets ease advice and tech-pack material; garment color is separate.</span></div>`;
 }
 
 /** Pattern/body stay primary; the remaining canvas views use native disclosure. */
 export function viewToggleMarkup(active: string): string {
   const btn = (id: string, label: string, on: boolean): string =>
-    `<button id="${id}" type="button" aria-pressed="${on}" style="padding:5px 12px;font-size:12px;cursor:pointer;` +
+    `<button id="${id}" type="button" aria-pressed="${on}" style="padding:5px 12px;font-size:14px;cursor:pointer;` +
     `background:${on ? T.lineActive : T.background};color:${on ? T.background : T.line};` +
     `border:1px solid ${BORDER};border-radius:5px">${label}</button>`;
   return `<div id="view-toggle-host" role="group" aria-label="Canvas view" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0">` +
-    `<span style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;` +
+    `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;` +
     `margin-right:4px">View</span>` +
     `${btn("view-pattern", "Pattern", active === "pattern")}` +
     `${btn("view-body", "Body", active === "body")}` +
@@ -946,13 +950,13 @@ export function viewToggleMarkup(active: string): string {
     `${btn("view-check", "Check", active === "check")}` +
     `${btn("view-edit", "Edit", active === "edit")}` +
     `${btn("view-flat", "Technical flat", active === "flat")}</div></details>` +
-    `<p id="flat-view-availability" hidden role="note" style="flex-basis:100%;margin:2px 0;font-size:12px"></p></div>`;
+    `<p id="flat-view-availability" hidden role="note" style="flex-basis:100%;margin:2px 0;font-size:14px"></p></div>`;
 }
 
 export function technicalFlatFaceToggleMarkup(active: "FRONT_FLAT" | "BACK_FLAT"): string {
   const button = (id: string, label: string, kind: "FRONT_FLAT" | "BACK_FLAT"): string =>
     `<button id="${id}" type="button" data-technical-flat-face="${kind}" aria-pressed="${active === kind}" ` +
-    `style="padding:5px 10px;font-size:12px;cursor:pointer;border:1px solid ${BORDER};border-radius:5px;` +
+    `style="padding:5px 10px;font-size:14px;cursor:pointer;border:1px solid ${BORDER};border-radius:5px;` +
     `background:${active === kind ? T.lineActive : T.background};color:${active === kind ? T.background : T.line}">${label}</button>`;
   return `<div role="group" aria-label="Technical flat face" data-technical-flat-face-group ` +
     `style="display:flex;gap:6px;align-items:center;margin:0 0 8px">` +
@@ -966,11 +970,11 @@ export type BodyCroquisView = "front-back" | "front" | "back" | "side";
  * front/back panel. */
 export function bodyCroquisToggleMarkup(active: BodyCroquisView): string {
   const btn = (id: string, label: string, on: boolean): string =>
-    `<button id="${id}" type="button" aria-label="Show ${label.toLowerCase()} body figure" aria-pressed="${on}" style="padding:4px 10px;font-size:12px;cursor:pointer;` +
+    `<button id="${id}" type="button" aria-label="Show ${label.toLowerCase()} body figure" aria-pressed="${on}" style="padding:4px 10px;font-size:14px;cursor:pointer;` +
     `background:${on ? T.lineActive : T.background};color:${on ? T.background : T.line};` +
     `border:1px solid ${BORDER};border-radius:5px">${label}</button>`;
   return `<div id="body-croquis-toggle-host" role="group" aria-label="Body figure" style="display:none;gap:6px;align-items:center;` +
-    `margin:0 0 4px 2px"><span style="font-size:11px;color:${T.label};text-transform:uppercase;` +
+    `margin:0 0 4px 2px"><span style="font-size:14px;color:${T.label};text-transform:uppercase;` +
     `letter-spacing:0.04em;margin-right:2px">Body figure</span>` +
     `${btn("body-front-back", "Front + Back", active === "front-back")}` +
     `${btn("body-front", "Front", active === "front")}` +
@@ -1057,8 +1061,8 @@ export function patternAnnotationKeyMarkup(
   const feedbackMarkup = `<p id="pattern-measurement-feedback" class="pattern-measurement-feedback" ` +
     `role="status" aria-live="polite"${feedback === "" ? " hidden" : ""}>${escapeAttr(feedback)}</p>`;
   return `<aside id="pattern-annotation-key" aria-labelledby="pattern-annotation-title" ` +
-    `style="--pattern-heading-color:${T.patternHeading};--pattern-label-color:${T.patternLabel};` +
-    `--pattern-instruction-color:${T.patternInstruction};--pattern-key-background:${T.background}">` +
+    `style="--pattern-heading-color:${T.line};--pattern-label-color:${T.label};` +
+    `--pattern-instruction-color:${T.warn};--pattern-key-background:${T.background}">` +
     `<header class="pattern-annotation-key-header"><h3 id="pattern-annotation-title">Pattern key</h3>` +
     `<p>Activate a piece or its name to open related measurements. Names, labels, and instructions follow piece order; text stays outside the cut shapes.</p></header>` +
     feedbackMarkup +
@@ -1077,11 +1081,17 @@ export function inspectionMarkup(content: string, view: string): string {
     `<button type="button" data-inspection-zoom="out" aria-label="Zoom out" style="padding:3px 8px;cursor:pointer;background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">−</button>` +
     `<button type="button" data-inspection-zoom="fit" aria-label="Fit inspection" style="padding:3px 8px;cursor:pointer;background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Fit</button>` +
     `<button type="button" data-inspection-zoom="in" aria-label="Zoom in" style="padding:3px 8px;cursor:pointer;background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">+</button>` +
-    `<output id="inspection-zoom" aria-live="polite" style="min-width:38px;text-align:right;font-size:11px;color:${T.label}">100%</output>` +
+    `<output id="inspection-zoom" aria-live="polite" style="min-width:38px;text-align:right;font-size:14px;color:${T.label}">100%</output>` +
     `</div>` +
     `<div id="inspection-viewport" role="region" aria-label="Scrollable ${title}" tabindex="0">` +
     `<div id="inspection-content">${content}</div></div>` +
     `<div id="spatial-guidance-host" aria-live="polite"></div></section>`;
+}
+
+const catalogPreviews = new Map<string, string>();
+function catalogThumbnail(key: string, request: Omit<CatalogPreviewRequest, "palette">): string {
+  if (!catalogPreviews.has(key)) catalogPreviews.set(key, catalogPreviewMarkup({ ...request, palette: UI_CANVAS }));
+  return catalogPreviews.get(key)!;
 }
 
 export function garmentToggleMarkup(
@@ -1091,8 +1101,9 @@ export function garmentToggleMarkup(
 ): string {
   const cards = GARMENTS.map((g) => {
     const ui = GARMENT_UI[g.name];
-    return `<button id="garment-${g.name}" class="garment-card" type="button" ` +
+    return `<button id="garment-${g.name}" class="garment-card" type="button" data-catalog-item ` +
       `data-garment-region="${ui.region}" aria-pressed="${g.name === active}" aria-label="Choose ${g.label}">` +
+      catalogThumbnail(g.name, { recipeId: g.name }) +
       `<span class="garment-card-title">${g.label}</span>` +
       `<span class="garment-card-summary">${ui.summary}</span>` +
       `<span class="garment-card-detail">${ui.detail}</span></button>`;
@@ -1106,14 +1117,17 @@ export function garmentToggleMarkup(
       return "<li>" + escapeAttr(control.label) + " (" + classification + "): "
         + control.min + "–" + control.max + " " + escapeAttr(control.unit) + "</li>";
     }).join("");
-    return `<article class="starter-entry-card" data-starter-entry="${escapeAttr(entry.entryId)}">` +
+    return `<article class="starter-entry-card" data-catalog-item data-starter-entry="${escapeAttr(entry.entryId)}">` +
       `<button id="starter-${escapeAttr(entry.entryId)}" class="garment-card starter-entry-select" type="button" ` +
       `data-starter-entry-id="${escapeAttr(entry.entryId)}" aria-pressed="${selected}" aria-describedby="${limitsId}">` +
-      `<span class="garment-card-title">${escapeAttr(entry.label)}</span>` +
-      `<span class="garment-card-summary">${escapeAttr(entry.intent.audience)} · ${escapeAttr(entry.intent.use)}</span>` +
-      `<span class="garment-card-detail">${escapeAttr(entry.intent.fit)} ${escapeAttr(entry.intent.bodyMaterial)} ${escapeAttr(entry.intent.trimMaterial)}</span>` +
-      `<span class="starter-entry-status">B1 technical review ${escapeAttr(entry.gates.b1)} · physical validation ${escapeAttr(entry.gates.physical)}</span></button>` +
+      catalogThumbnail(entry.entryId, { recipeId: entry.recipeId, configuration: entry.configuration, teeConstruction: entry.teeConstruction, starterEntryId: entry.entryId }) +
+      `<span class="garment-card-title">${escapeAttr(entry.label.replace(/ · software defaults$/, ""))}</span>` +
+      `<span class="garment-card-summary">${escapeAttr(entry.intent.use)}</span>` +
+      `<span class="starter-entry-status">Digital draft · physical fit unvalidated</span></button>` +
       `<details id="${limitsId}" class="starter-entry-limits"><summary>Scope and limits</summary>` +
+      `<p>${escapeAttr(entry.intent.audience)}</p>` +
+      `<p>${escapeAttr(entry.intent.fit)} ${escapeAttr(entry.intent.bodyMaterial)} ${escapeAttr(entry.intent.trimMaterial)}</p>` +
+      `<p>B1 technical review ${escapeAttr(entry.gates.b1)} · physical validation ${escapeAttr(entry.gates.physical)}</p>` +
       `<p>${escapeAttr(entry.intent.construction)} ${escapeAttr(entry.intent.sizeScope)}</p>` +
       `<ul>${controls}${entry.limits.map((limit) => `<li>${escapeAttr(limit)}</li>`).join("")}</ul></details></article>`;
   }).join("");
@@ -1121,17 +1135,23 @@ export function garmentToggleMarkup(
   const customEntries = STARTER_REGISTRY.entries.filter((entry) => entry.catalogKind === "custom-measurement");
   return `<div id="garment-toggle-host" role="group" aria-label="Garment and digital design candidates" class="garment-library">` +
     `<div class="garment-library-heading"><span>Choose a starting garment</span><span>${GARMENTS.length} drafting blocks</span></div>` +
-    `<div class="garment-card-grid">${cards}</div>` +
+    `<div id="starter-catalog-search-group" class="starter-catalog-search" role="search" hidden>` +
+    `<label for="starter-catalog-search">Search garments and starters</label>` +
+    `<div class="starter-catalog-search-row"><input id="starter-catalog-search" type="search" autocomplete="off" ` +
+    `placeholder="Name, use or construction" aria-describedby="starter-catalog-search-status">` +
+    `<button id="starter-catalog-search-reset" type="button">Clear search</button></div>` +
+    `<p id="starter-catalog-search-status" role="status" aria-live="polite"></p></div>` +
+    `<section data-catalog-section aria-label="Drafting blocks"><div class="garment-card-grid">${cards}</div></section>` +
     `<fieldset id="tee-construction-controls"${active === "tee" ? "" : " hidden"}>` +
     `<legend>Tee construction</legend><label for="tee-construction">Shoulder and sleeve construction</label>` +
     `<select id="tee-construction"><option value="set-in"${teeConstruction === "set-in" ? " selected" : ""}>Set-in sleeve</option>` +
     `<option value="raglan"${teeConstruction === "raglan" ? " selected" : ""}>Raglan sleeve</option></select>` +
     `<p id="tee-construction-help">Raglan is crew-neck only. Saved V-neck and Scoop settings remain stored and become active again when Set-in is selected.</p></fieldset>` +
     `<section id="starter-registry" aria-label="Digital design candidates">` +
-    `<section id="starter-blank-library" aria-labelledby="starter-blank-library-heading">` +
+    `<section id="starter-blank-library" aria-labelledby="starter-blank-library-heading" data-catalog-section>` +
     `<div class="garment-library-heading"><span id="starter-blank-library-heading">Starter Blank Library</span><span>${blankEntries.length}</span></div>` +
     `<div class="garment-card-grid">${starterCards(blankEntries)}</div></section>` +
-    `<section id="custom-measurement-candidates" aria-labelledby="custom-measurement-candidates-heading">` +
+    `<section id="custom-measurement-candidates" aria-labelledby="custom-measurement-candidates-heading" data-catalog-section>` +
     `<div class="garment-library-heading"><span id="custom-measurement-candidates-heading">Custom measurement candidates</span><span>${customEntries.length}</span></div>` +
     `<div class="garment-card-grid">${starterCards(customEntries)}</div></section></section></div>`;
 }
@@ -1142,11 +1162,11 @@ export function garmentToggleMarkup(
 export function dartControlsMarkup(hasDart: boolean, canTrue: boolean): string {
   if (!hasDart) return "";
   const btn = (id: string, label: string): string =>
-    `<button id="${id}" type="button" style="padding:5px 10px;font-size:12px;cursor:pointer;` +
+    `<button id="${id}" type="button" style="padding:5px 10px;font-size:14px;cursor:pointer;` +
     `background:${T.background};color:${T.line};border:1px solid ${BORDER};` +
     `border-radius:5px">${label}</button>`;
   const trueBtn = canTrue ? btn("dart-true", "True side seam") : "";
-  return `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px;` +
+  return `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;` +
     `color:${T.label}">` +
     `<span style="flex:1">Move the dart — same wedge, same fit, different seam.</span>` +
     `${btn("dart-shoulder", "→ Shoulder")}${btn("dart-hem", "→ Hem")}${trueBtn}</div>`;
@@ -1161,7 +1181,7 @@ export function editorHintMarkup(
 ): string {
   const validationMarkup = issues.length > 0
     ? `<div role="alert" aria-live="assertive" data-editor-validation="invalid" ` +
-      `style="margin:6px 0 0;padding:8px;border:1px solid ${T.patternInstruction};color:${T.patternInstruction}">` +
+      `style="margin:6px 0 0;padding:8px;border:1px solid ${T.warn};border-left-width:4px;background:${UI_THEME.warnTint};color:${T.warn}">` +
       `<strong>Preview blocked by ${issues.length} digital check${issues.length === 1 ? "" : "s"}.</strong> ` +
       `This preview cannot be saved or exported; current outputs still use the parametric draft.` +
       `<ul style="margin:4px 0 0;padding-left:22px">${issues.map((issue) =>
@@ -1169,14 +1189,14 @@ export function editorHintMarkup(
     : `<p role="status" aria-live="polite" data-editor-validation="valid" ` +
       `style="margin:6px 0 0;color:${T.label}">This preview passes its current deterministic digital checks. ` +
       `That does not establish physical fit, drape, or factory acceptance.</p>`;
-  return `<div data-editor-contract="preview-only" style="margin-top:6px;font-size:12px;color:${T.label}">` +
+  return `<div data-editor-contract="preview-only" style="margin-top:6px;font-size:14px;color:${T.label}">` +
     `<div style="display:flex;gap:10px;align-items:center">` +
     `<span style="flex:1"><strong style="color:${T.line}">Exploratory edit — ${escapeAttr(editedRole)} piece only.</strong> ` +
     `Drag the dots, enter their coordinates below, or use dart tools to test a shape. This preview does not change ` +
     `measurements, the assembled garment, production checks, size grading, nesting, saves, or exports. ` +
     `The diagnostic below evaluates only the preview and never promotes it into those outputs. ` +
     `Use Reset to return to the current parametric draft.</span>` +
-    `<button id="editor-reset" type="button" style="padding:5px 10px;font-size:12px;cursor:pointer;` +
+    `<button id="editor-reset" type="button" style="padding:5px 10px;font-size:14px;cursor:pointer;` +
     `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">` +
     `Reset to draft</button></div>` + validationMarkup + `</div>`;
 }
@@ -1225,7 +1245,7 @@ export function semanticEditorHintMarkup(
   const feedback = state.feedback
     ? '<p role="alert" data-editor-feedback>' + escapeAttr(state.feedback) + "</p>"
     : "";
-  return '<div data-editor-contract="semantic" style="margin-top:6px;font-size:12px;color:' + T.label + '">' +
+  return '<div data-editor-contract="semantic" style="margin-top:6px;font-size:14px;color:' + T.label + '">' +
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
     '<label for="editor-role" style="color:' + T.line + '">Pattern piece</label>' +
     '<select id="editor-role" aria-label="Pattern piece">' + roleOptions + "</select>" +
@@ -1246,7 +1266,7 @@ export function editorHandleControlsMarkup(handles: readonly Handle[]): string {
   const rows = handles.map((handle, index) => {
     const label = handle.kind === "vertex" ? `Corner ${index + 1}` : `Curve control ${index + 1}`;
     const input = (axis: "x" | "y", value: number): string =>
-      `<label style="display:inline-flex;gap:4px;align-items:center;font-size:12px;color:${T.label}">` +
+      `<label style="display:inline-flex;gap:4px;align-items:center;font-size:14px;color:${T.label}">` +
       `${axis.toUpperCase()} ${numericControlMarkup(
         `editor-${handle.id}-${axis}`, `editor-coordinate-${handle.id}-${axis}`,
         `${label} ${axis.toUpperCase()} coordinate`, value, undefined, undefined, 0.1,
@@ -1254,13 +1274,13 @@ export function editorHandleControlsMarkup(handles: readonly Handle[]): string {
         `aria-label="${label} ${axis.toUpperCase()} coordinate"`, "cm",
       )}</label>`;
     return `<div data-editor-handle="${handle.id}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">` +
-      `<span style="min-width:116px;color:${T.line};font-size:12px">${label} <span style="color:${T.label}">(${handle.id})</span></span>` +
+      `<span style="min-width:116px;color:${T.line};font-size:14px">${label} <span style="color:${T.label}">(${handle.id})</span></span>` +
       `${input("x", handle.pos.x)}${input("y", handle.pos.y)}</div>`;
   }).join("");
   return `<section data-editor-handle-controls role="group" aria-labelledby="editor-coordinates-title" ` +
     `style="margin-top:8px;padding-top:8px;border-top:1px solid ${BORDER}">` +
-    `<h3 id="editor-coordinates-title" style="margin:0 0 4px;font-size:12px;color:${T.line}">Keyboard handle coordinates</h3>` +
-    `<p style="margin:0 0 8px;font-size:11px;color:${T.label}">Enter a finite coordinate in centimetres, then leave the field to apply it.</p>` +
+    `<h3 id="editor-coordinates-title" style="margin:0 0 4px;font-size:14px;color:${T.line}">Keyboard handle coordinates</h3>` +
+    `<p style="margin:0 0 8px;font-size:14px;color:${T.label}">Enter a finite coordinate in centimetres, then leave the field to apply it.</p>` +
     rows + `</section>`;
 }
 
@@ -1268,7 +1288,7 @@ export function editorHandleControlsMarkup(handles: readonly Handle[]): string {
  *  Wrapped in an id'd host so the app can hide it in views where it does nothing. */
 export function fabricWidthMarkup(width: number): string {
   const scopeBtn = (id: string, label: string, description: string, on: boolean): string =>
-    `<button id="${id}" type="button" aria-pressed="${on}" aria-label="${description}" aria-describedby="nest-scope-help" style="padding:4px 10px;font-size:12px;cursor:pointer;` +
+    `<button id="${id}" type="button" aria-pressed="${on}" aria-label="${description}" aria-describedby="nest-scope-help" style="padding:4px 10px;font-size:14px;cursor:pointer;` +
     `background:${on ? T.lineActive : "transparent"};color:${on ? T.background : T.label};` +
     `border:1px solid ${BORDER};border-radius:5px">${label}</button>`;
   const widthInput = numericControlMarkup(
@@ -1276,13 +1296,13 @@ export function fabricWidthMarkup(width: number): string {
     `aria-label="Fabric width" data-guidance-control="fabric-width" aria-describedby="error-fabric-width"`, "cm",
   );
   return `<div id="fabric-width-host" role="group" aria-label="Nesting scope" style="display:none;gap:8px;align-items:center;margin:4px 0">` +
-    `<span style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;` +
+    `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;` +
     `margin-right:4px">Fabric width</span>` +
     `${widthInput}<span id="error-fabric-width" role="status"></span>` +
     `<span style="width:8px"></span>` +
     `${scopeBtn("nest-single", "Single size", "Nest the selected size only", true)}` +
     `${scopeBtn("nest-marker", "Graded marker", "Nest every graded size", false)}` +
-    `<span id="nest-scope-help" style="font-size:11px;color:${T.label};flex-basis:100%">` +
+    `<span id="nest-scope-help" style="font-size:14px;color:${T.label};flex-basis:100%">` +
     `Single size uses <strong id="nest-selected-size">M</strong>; Graded marker includes every graded size.</span></div>`;
 }
 
@@ -1308,12 +1328,12 @@ export function nestIntelMarkup(
     "cm",
   );
   return `<div id="nest-intel-host" role="group" aria-label="Nesting intelligence" style="display:none;gap:8px;align-items:flex-start;flex-wrap:wrap;margin:4px 0">` +
-    `<span style="font-size:11px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;margin-right:4px">Planning</span>` +
-    `<div><div style="font-size:11.5px;color:${T.label};margin-bottom:2px">Cutting buffer</div>${bufferInput}` +
-    `<p id="error-nest-buffer" role="status" style="font-size:12px;color:${T.lineActive};margin:4px 0 0;min-height:16px"></p></div>` +
-    `<div><div style="font-size:11.5px;color:${T.label};margin-bottom:2px">Fabric on hand (optional)</div>${availableInput}` +
-    `<p id="error-nest-available" role="status" style="font-size:12px;color:${T.label};margin:4px 0 0;min-height:16px"></p></div>` +
-    `<label style="font-size:12px;color:${T.line};display:inline-flex;gap:6px;align-items:center">` +
+    `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em;margin-right:4px">Planning</span>` +
+    `<div><div style="font-size:14px;color:${T.label};margin-bottom:2px">Cutting buffer</div>${bufferInput}` +
+    `<p id="error-nest-buffer" role="status" style="font-size:14px;color:${T.lineActive};margin:4px 0 0;min-height:16px"></p></div>` +
+    `<div><div style="font-size:14px;color:${T.label};margin-bottom:2px">Fabric on hand (optional)</div>${availableInput}` +
+    `<p id="error-nest-available" role="status" style="font-size:14px;color:${T.label};margin:4px 0 0;min-height:16px"></p></div>` +
+    `<label style="font-size:14px;color:${T.line};display:inline-flex;gap:6px;align-items:center">` +
     `<input id="nest-nap" type="checkbox"${napAware ? " checked" : ""} aria-label="Directional print"/>Directional print</label>` +
     (operationalClarityEnabled
       ? `<section id="nest-readout" class="nest-readout nest-readout--clarity" role="status" aria-label="Nesting estimate" aria-live="polite">` +
@@ -1322,7 +1342,7 @@ export function nestIntelMarkup(
         `<span id="nest-waste"></span><span id="nest-available-state"></span></div>` +
         `<p id="nest-verdict" class="nest-readout-verdict"></p>` +
         `<p id="nest-nap-notice" class="nest-readout-caveat"></p></section>`
-      : `<div id="nest-readout" role="status" aria-label="Nesting estimate" style="font-size:12px;color:${T.line};flex-basis:100%;line-height:1.6">` +
+      : `<div id="nest-readout" role="status" aria-label="Nesting estimate" style="font-size:14px;color:${T.line};flex-basis:100%;line-height:1.6">` +
         `<span id="nest-intel-scope"></span><span id="nest-required"></span><span id="nest-planned"></span>` +
         `<span id="nest-waste"></span><span id="nest-available-state"></span><span id="nest-verdict"></span>` +
         `<span id="nest-nap-notice"></span></div>`) + `</div>`;
@@ -1410,7 +1430,7 @@ export function specTableMarkup(
   ).join("");
 
   return `<div style="background:${T.background};border-radius:8px;padding:14px;overflow-x:auto">` +
-    `<table style="border-collapse:collapse;font-size:12.5px;font-family:system-ui,sans-serif;` +
+    `<table style="border-collapse:collapse;font-size:14px;font-family:system-ui,sans-serif;` +
     `width:100%">${head}${body}</table></div>`;
 }
 
@@ -1463,10 +1483,10 @@ export function checkMarkup(
   const rows = report.checks.map((c) => {
     const color = c.ok ? OK : T.lineActive;
     const mark = c.ok ? "✓" : "✗";
-    return `<div style="display:flex;gap:10px;align-items:baseline;margin-bottom:9px;font-size:13px">` +
+    return `<div style="display:flex;gap:10px;align-items:baseline;margin-bottom:9px;font-size:14px">` +
       `<span style="flex:0 0 14px;color:${color};font-weight:700">${mark}</span>` +
       `<span style="flex:1;color:${T.line}">${c.name}` +
-      `<span style="color:${T.label};font-size:12px"> — ${c.detail}</span></span></div>`;
+      `<span style="color:${T.label};font-size:14px"> — ${c.detail}</span></span></div>`;
   }).join("");
   const dismissed = [...new Map(ignored
     .filter((note) => note.level === "warn" && note.field)
@@ -1479,6 +1499,18 @@ export function checkMarkup(
       `<button type="button" data-restore-guidance="${note.field}">Show guidance again</button></div>`).join("") +
     `</aside>`;
   return `<div style="background:${T.background};border-radius:8px;padding:14px">${banner}${gradePlanNotice}${dismissedMarkup}${rows}</div>`;
+}
+
+/** Area switcher for the shell. It stays hidden until mountStudioNavigation()
+ * attaches its behaviour, so a shell without that hook shows every area. */
+export function studioNavigationMarkup(): string {
+  const tab = (route: string, controls: string, label: string): string =>
+    `<button type="button" id="studio-nav-${route}" data-studio-route="${route}" aria-controls="${controls}">${label}</button>`;
+  return `<nav id="studio-navigation" aria-label="Studio areas" hidden>` +
+    tab("projects", "studio-route-projects", "Projects") +
+    tab("design", "studio-route-design", "Design") +
+    tab("catalog", "garment-toggle-host", "Garment catalog") +
+    `<p id="studio-navigation-status" role="status" aria-live="polite"></p></nav>`;
 }
 
 /** The whole app shell: persistent workspace actions, a stable canvas, and a
@@ -1504,6 +1536,7 @@ export function appShellMarkup(
     `<header id="product-header"><div><h1 id="product-title">InfiniDrip</h1>` +
     `<span id="current-garment">${activeGarmentLabel}</span>` +
     `<p id="product-subtitle">Parametric garment design workspace</p></div>` +
+    studioNavigationMarkup() +
     `<div id="workspace-actions" role="group" aria-label="Local workspace">` +
     `<span id="persist-status" role="status"></span>` +
     `<span id="project-persistence-state" role="status" aria-live="polite" hidden></span>` +
@@ -1517,10 +1550,15 @@ export function appShellMarkup(
     `<p>Your current unsaved changes will be replaced by the last local save.</p>` +
     `<div class="workspace-confirm-actions"><button id="workspace-confirm-cancel" type="button">Keep editing</button>` +
     `<button id="workspace-confirm-accept" type="button">Load saved workspace</button></div></div></div>` +
+    `<section id="studio-route-projects" class="studio-route" data-studio-route-panel="projects" aria-labelledby="studio-projects-title">` +
+    `<h2 id="studio-projects-title" class="studio-route-title">Projects</h2>` +
+    `<div id="project-manager-host"></div>` +
+    `<p class="studio-route-empty">Saved projects are unavailable in this session. Save and Load still keep this workspace on this device.</p></section>` +
+    `<div id="studio-route-design" class="studio-route" data-studio-route-panel="design">` +
     `<div id="journey-area"><div id="journey-host"></div><div id="tutorial-host"></div></div><div id="studio-body">` +
     `<aside id="studio-inspector" aria-label="Design controls">` +
-    `<div id="project-manager-host"></div>${garmentToggleMarkup(activeGarment, activeStarterId, teeConstruction)}` +
-    `<p id="starter-origin-status" role="status" aria-live="polite" hidden style="font-size:11px;line-height:1.4"></p>` +
+    `${garmentToggleMarkup(activeGarment, activeStarterId, teeConstruction)}` +
+    `<p id="starter-origin-status" role="status" aria-live="polite" hidden style="font-size:14px;line-height:1.4"></p>` +
     `<div id="review-context"></div>` +
     `<details id="readiness-details"><summary>Design readiness</summary><div id="readiness-host"></div></details>` +
     `<div id="style-host"></div>${fabricStretchMarkup(stretchFabric)}${fabricSwatchesMarkup(fabric, appearance)}` +
@@ -1535,9 +1573,9 @@ export function appShellMarkup(
     `${bodyCroquisToggleMarkup("front-back")}<div id="spatial-cue" role="status" hidden>` +
     `<span id="spatial-cue-text"></span><button id="spatial-cue-action" type="button">Show in Assembled</button></div>` +
     `${fabricWidthMarkup(150)}${nestIntelMarkup("10", "", true, uiqOperationalClarityEnabled)}<div id="canvas-host"></div>` +
-    `</div></div></main>` +
+    `</div></div></div></main>` +
     `<dialog id="field-history-dialog" aria-modal="true" aria-labelledby="field-history-title" ` +
     `style="box-sizing:border-box;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;` +
     `border:1px solid ${BORDER};border-radius:10px;padding:22px;background:${PANEL};color:${T.line};` +
-    `font:14px/1.55 system-ui,sans-serif;box-shadow:0 16px 48px rgba(0,0,0,.36)"></dialog>`;
+    `font:16px/1.5 ${UI_THEME.sans};box-shadow:0 12px 32px rgba(34,27,24,.18)"></dialog>`;
 }

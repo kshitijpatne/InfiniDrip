@@ -1817,6 +1817,8 @@ describe("mountApp", () => {
     const status = root.querySelector<HTMLElement>("#field-impact-status")!;
     expect(status.hidden).toBe(false);
     expect(status.dataset.fieldId).toBe("body.chest-girth");
+    expect(status.querySelector("#field-impact-summary")!.textContent).toContain("Chest changed.");
+    expect(status.querySelector<HTMLDetailsElement>("details")!.open).toBe(false);
     expect(status.textContent).toContain("Changing Chest invalidates for recomputation: pattern pieces");
     expect(status.textContent).toContain("The open view updates now; other views and exports rebuild on open/export.");
     expect(status.textContent).toContain("graded measurements and pattern pieces");
@@ -1850,6 +1852,7 @@ describe("mountApp", () => {
     expect(status.textContent).toContain("Body shoulder width does not determine the tank pattern's strap width");
     expect(status.textContent).toContain("Review or change Strap width to change the strap/armhole geometry");
     expect(status.textContent).toContain("unchanged pattern geometry is not evidence of fit");
+    expect(status.querySelector("#field-impact-summary")!.textContent).toContain("Review or change Strap width");
   });
 
   it("routes warning notes through explicit stage blocker fallbacks", () => {

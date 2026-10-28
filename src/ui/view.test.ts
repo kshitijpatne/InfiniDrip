@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { STANDARD_M, GARMENTS, TSHIRT_SIZES, TEE, WOVEN_SHIRT, WOVEN_SHIRT_OPTION_DEFINITIONS, draftTshirt, rolePiece, type Piece } from "../drafting";
 import { garmentToggleMarkup, dartControlsMarkup, exportButtonsMarkup, fieldHistoryDialogContent, fieldObservationSummary, patternAnnotationKeyMarkup, customOneSizeSpecMarkup } from "./view";
-import { DEFAULT_FABRIC, BLUEPRINT } from "../render";
+import { DEFAULT_FABRIC } from "../render";
+import { UI_INLINE } from "./ui-theme";
 import { matchStyle, styleNames, TEE_STYLES } from "../style";
 import { controlsMarkup, appShellMarkup, guidanceMarkup, styleMarkup, surfaceMarkup, nestIntelMarkup, nestIntelReadout, fabricSwatchesMarkup, fabricStretchMarkup, specTableMarkup, viewToggleMarkup, bodyCroquisToggleMarkup, technicalFlatFaceToggleMarkup, fabricWidthMarkup, checkMarkup, editorHintMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup } from "./view";
 import { ARTWORK_CATALOG, ARTWORK_CATEGORIES } from "../surface/artwork-library/catalog";
@@ -313,6 +314,24 @@ describe("appShellMarkup", () => {
     expect(html).toContain('id="export-host"');
     expect(html).toContain('data-step-direction="-1"');
     expect(html).toContain('data-step-direction="1"');
+  });
+
+  it("arranges Projects and Design areas around the existing hosts without duplicating any ID", () => {
+    const html = appShellMarkup(STANDARD_M, DEFAULT_FABRIC, TSHIRT_SIZES, TEE.fields);
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
+    const order = ["studio-navigation", "studio-route-projects", "project-manager-host", "studio-route-design",
+      "journey-area", "studio-inspector", "garment-toggle-host", "starter-catalog-search", "controls-panel", "canvas-host"];
+    const positions = order.map((id) => html.indexOf(`id="${id}"`));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    // Navigation and search stay hidden until mountStudioNavigation attaches behaviour.
+    expect(html).toContain('<nav id="studio-navigation" aria-label="Studio areas" hidden>');
+    expect(html).toContain('<div id="starter-catalog-search-group" class="starter-catalog-search" role="search" hidden>');
+    const controls = [...html.matchAll(/data-studio-route="([a-z]+)" aria-controls="([^"]+)"/g)];
+    expect(controls.map((match) => match[1])).toEqual(["projects", "design", "catalog"]);
+    for (const match of controls) expect(ids).toContain(match[2]);
+    expect(html).not.toMatch(/#13233A|#1E3450|#0E1A2B/i);
   });
 
   it("adds only the admitted material disclosure when its local flag is enabled", () => {
@@ -809,7 +828,7 @@ describe("specTableMarkup", () => {
 
   it("highlights the base column", () => {
     // base index 2 → cells get the gridStrong background
-    expect(html).toContain(BLUEPRINT.gridStrong);
+    expect(html).toContain(UI_INLINE.gridStrong);
   });
 });
 
@@ -892,22 +911,22 @@ describe("garmentToggleMarkup", () => {
     expect(html).toContain("Raglan is crew-neck only");
     expect(html).toContain('data-starter-entry-id="tee-raglan-digital-v1" aria-pressed="false"');
     expect(html).toContain('data-starter-entry-id="fitted-tee-digital-v1" aria-pressed="false"');
-    expect(html).toContain("Fitted crew Tee · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Fitted crew Tee</span>');
     expect(html).toContain("Bust apex across half-front (design option): 20–80 %");
     expect(html).toContain("Custom measurement candidates</span><span>1</span>");
     expect(html).toContain('data-starter-entry-id="tee-classic-digital-v1" aria-pressed="false"');
     expect(html).toContain('data-starter-entry-id="tee-relaxed-digital-v1" aria-pressed="false"');
     expect(html).toContain('data-starter-entry-id="tee-boxy-crop-digital-v1" aria-pressed="false"');
-    expect(html).toContain("Tee Boxy Crop · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Tee Boxy Crop</span>');
     expect(html).toContain('data-starter-entry-id="tee-cropped-digital-v1" aria-pressed="false"');
-    expect(html).toContain("Tee Crop · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Tee Crop</span>');
     expect(html).toContain('data-starter-entry-id="tee-longline-digital-v1" aria-pressed="false"');
-    expect(html).toContain("Tee Longline · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Tee Longline</span>');
     expect(html).toContain('data-starter-entry-id="tee-vneck-digital-v1" aria-pressed="false"');
-    expect(html).toContain("Tee V-neck · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Tee V-neck</span>');
     expect(html).toContain("outside the 56 digitally complete count");
     expect(html).toContain('data-starter-entry-id="tee-scoop-digital-v1" aria-pressed="false"');
-    expect(html).toContain("Tee Scoop-neck · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Tee Scoop-neck</span>');
     expect(html).toContain("5 cm added front depth are product choices");
     expect(html).toContain("Length (design input): 78–100 cm");
     expect(html).toContain("Ease (design input): 7–18 cm");
@@ -916,8 +935,8 @@ describe("garmentToggleMarkup", () => {
     expect(html).toContain("Ease (design input): 13–30 cm");
     expect(html).toContain("drop-shoulder geometry is not implemented");
     expect(html).toContain('data-starter-entry-id="tee-classic-custom-v1" aria-pressed="false"');
-    expect(html).toContain("Tee Classic · software defaults");
-    expect(html).toContain("Tee Relaxed · software defaults");
+    expect(html).toContain('<span class="garment-card-title">Tee Classic</span>');
+    expect(html).toContain('<span class="garment-card-title">Tee Relaxed</span>');
     expect(html).toContain("13 cm ease is a software choice");
     expect(html).toContain("B1 technical review pending · physical validation not-validated");
     expect(html).toContain("not a population chart or validated size-M profile");

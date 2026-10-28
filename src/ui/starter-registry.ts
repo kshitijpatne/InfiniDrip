@@ -1,4 +1,5 @@
 import type { TeeConstruction } from "../drafting/tshirt";
+import type { GarmentRecipe, GarmentOptions } from "../drafting";
 import {
   FITTED_CAP_SLEEVE_ENTRY_ID,
   FITTED_PRINCESS_ENTRY_ID,
@@ -11,9 +12,12 @@ import {
   TANK_RACERBACK_ENTRY_ID,
   TANK_N04_ENTRY_ID,
   TANK_N05_ENTRY_ID,
+  TANK_N05_PROFILE_ROUTE_KEY,
   TANK_N06_ENTRY_ID,
+  TANK_N06_PROFILE_ROUTE_KEY,
   TANK_N07_ENTRY_ID,
   TANK_N08_ENTRY_ID,
+  TANK_N08_PROFILE_ROUTE_KEY,
   TANK_N08_SHELF_DROP_OPTION_ID,
   TANK_N08_SHELF_DROP_OPTION,
   TANK_SQUARE_NECK_CORNER_RADIUS_OPTION,
@@ -28,6 +32,17 @@ export interface StarterControl {
   readonly max: number;
   readonly step: number;
   readonly defaultValue: number | null;
+}
+
+/** Entry-scoped tank profiles shared by the editor and catalog previews. */
+export function starterRouteOptions(
+  recipe: GarmentRecipe, options: GarmentOptions, targetStyle: string, starterEntryId?: string,
+): GarmentOptions {
+  if (recipe.name !== "tank") return options;
+  if (starterEntryId === TANK_N05_ENTRY_ID) return { ...options, [TANK_N05_PROFILE_ROUTE_KEY]: 1 };
+  if (starterEntryId === TANK_N08_ENTRY_ID) return { ...options, [TANK_N08_PROFILE_ROUTE_KEY]: 1 };
+  return starterEntryId === TANK_N06_ENTRY_ID && targetStyle === "Crop tank"
+    ? { ...options, [TANK_N06_PROFILE_ROUTE_KEY]: 1 } : options;
 }
 
 export interface StarterEntry {

@@ -78,7 +78,9 @@ describe("technicalFlatPanelMarkup", () => {
     for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
       const markup = technicalFlatPanelMarkup({ ...base, kind });
       expect(markup).toContain(`data-technical-flat-revision="${base.revisionId}"`);
-      expect(markup).toContain(`${kind === "FRONT_FLAT" ? "Front" : "Back"} · live draft revision`);
+      expect(markup).toContain(`${kind === "FRONT_FLAT" ? "Front" : "Back"} · Current draft`);
+      expect(markup).toContain(`<code>${base.revisionId}</code>`);
+      expect(markup).toContain("About this drawing</summary>");
       expect(markup).toContain(`data-technical-flat-svg data-revision-id="${base.revisionId}"`);
       expect(markup).toContain("viewBox=");
     }
