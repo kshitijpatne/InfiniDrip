@@ -1,0 +1,141 @@
+/* Compact measurement rail. Scoped to the mounted root; grid placement only
+   applies while the rail is present and visible, so the existing two-column
+   studio layout is untouched otherwise. */
+.measurement-rail-root .measurement-rail {
+  box-sizing: border-box;
+  align-self: start;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 8px;
+  border: 1px solid var(--ui-rule-strong, #92816d);
+  border-radius: 3px;
+  background: #fbf8f3;
+  color: #221b18;
+  font: 16px/1.5 Arial, sans-serif;
+}
+.measurement-rail-root .measurement-rail[hidden] { display: none; }
+.measurement-rail-root .measurement-rail__title {
+  margin: 0 8px 8px;
+  font: 22px/1.2 Georgia, serif;
+  color: #221b18;
+}
+.measurement-rail-root .measurement-rail__title:focus-visible,
+.measurement-rail-root .measurement-rail__row:focus-visible {
+  outline: 3px solid #7b1e2c;
+  outline-offset: 2px;
+}
+.measurement-rail-root .measurement-rail__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.measurement-rail-root .measurement-rail__row {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid #d8ccbd;
+  border-radius: 0;
+  background: transparent;
+  color: #221b18;
+  font: 16px/1.4 Arial, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.measurement-rail-root .measurement-rail__row:hover:not(:disabled) { background: #f5efe6; }
+.measurement-rail-root .measurement-rail__row[aria-current="true"] {
+  border-left-color: #7b1e2c;
+  background: #f3e3e1;
+  color: #5f1621;
+  font-weight: 700;
+}
+.measurement-rail-root .measurement-rail__row[aria-current="true"] .measurement-rail__label {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.measurement-rail-root .measurement-rail__row:disabled { cursor: default; color: #4f4540; }
+.measurement-rail-root .measurement-rail__label,
+.measurement-rail-root .measurement-rail__value,
+.measurement-rail-root .measurement-rail__status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.measurement-rail-root .measurement-rail__label { flex: 1 1 8em; }
+.measurement-rail-root .measurement-rail__value { font-variant-numeric: tabular-nums; }
+.measurement-rail-root .measurement-rail__value--empty,
+.measurement-rail-root .measurement-rail__status {
+  color: #4f4540;
+  font-size: 14px;
+  font-weight: 400;
+}
+.measurement-rail-root .measurement-rail__row[data-state="invalid"] {
+  border-left-color: #8c2a12;
+}
+.measurement-rail-root .measurement-rail__row[data-state="invalid"] .measurement-rail__status {
+  flex-basis: 100%;
+  color: #8c2a12;
+  font-weight: 700;
+}
+
+@media (min-width: 1200px) {
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) {
+    grid-template-columns: 220px minmax(0, 1fr) 340px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) > .measurement-rail {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) > #infini-workspace {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) > #studio-inspector {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1199px) {
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) > .measurement-rail {
+    grid-column: 1;
+    grid-row: 1;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 8px;
+  }
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) > #infini-workspace {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .measurement-rail-root #studio-body:has(> .measurement-rail:not([hidden])) > #studio-inspector {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .measurement-rail-root .measurement-rail__title { margin: 0 4px 4px; font-size: 18px; }
+  .measurement-rail-root .measurement-rail__list { display: flex; gap: 4px; }
+  .measurement-rail-root .measurement-rail__list > li { flex: 0 0 13em; min-width: 0; }
+  .measurement-rail-root .measurement-rail__row { height: 100%; border-bottom: 0; border-top: 1px solid #d8ccbd; }
+}
+
+@media (max-width: 760px) {
+  .measurement-rail-root .measurement-rail { display: none; }
+}

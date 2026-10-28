@@ -6056,7 +6056,7 @@ describe("switching to Jeans (S1154)", () => {
       .toContain("Saved pattern edits are not reflected in this parametric Jeans schematic");
     clickId(root, "assembled-preview-toggle");
     expect(root.querySelector("#garment-host .semantic-edit-preview-notice")?.textContent)
-      .toContain("Saved pattern edits are not reflected in this schematic assembled illustration");
+      .toContain("Saved pattern edits are not reflected in this schematic illustration");
   });
 
   it("preserves Jeans options through undo, redo, and raw recovery", () => {

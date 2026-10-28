@@ -90,7 +90,8 @@ describe("bounded measurement groups", () => {
       } else {
         expect(cue.hidden).toBe(false);
         expect(root.querySelector<HTMLElement>("#spatial-cue-text")!.textContent)
-          .toContain("highlighted in Assembled");
+          .toContain(["trouser", "jeans", "shorts", "jogger", "hoodie"].includes(recipe.name)
+            ? "highlighted in Component overview" : "highlighted in Schematic silhouette");
         expect(root.querySelector<HTMLButtonElement>("#spatial-cue-action")!.hidden).toBe(false);
       }
     };

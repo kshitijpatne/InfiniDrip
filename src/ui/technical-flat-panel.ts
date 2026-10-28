@@ -9,6 +9,7 @@ import { compileTechnicalFlatLiveView, type TechnicalFlatLiveIssue } from "../re
 import { renderTechnicalFlatSvg, type TechnicalFlatMeasureText, type TechnicalFlatSvgIssue } from "../render/technical-flat-svg";
 import type { TechnicalFlatViewKind } from "../render/technical-flat";
 import { technicalFlatFaceToggleMarkup } from "./view";
+import { flatReadingMarkup } from "./flat-reading";
 
 export interface TechnicalFlatPanelInput {
   readonly recipe: GarmentRecipe;
@@ -110,6 +111,6 @@ export function technicalFlatPanelMarkup(input: TechnicalFlatPanelInput): string
     `<details><summary>About this drawing</summary><p>Live draft revision <code>${escapeUiText(input.revisionId)}</code>. ` +
     "This view updates from the current pattern; it is not a saved style history record.</p></details>";
   return `<div class="technical-flat-header" role="group" aria-label="Technical flat controls and status">${faceControls}${status}</div>` + (rendered.svg
-    ? `<div data-technical-flat-svg data-revision-id="${escapeUiText(input.revisionId)}">${rendered.svg}</div>`
+    ? `<div data-technical-flat-svg data-revision-id="${escapeUiText(input.revisionId)}">${rendered.svg}</div>${flatReadingMarkup(live.view)}`
     : '<p role="status">Technical flat withheld because the measured drawing is unreadable or incomplete.</p>' + technicalFlatIssueList(rendered.issues));
 }

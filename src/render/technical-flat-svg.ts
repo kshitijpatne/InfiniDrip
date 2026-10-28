@@ -955,7 +955,7 @@ export function renderTechnicalFlatSvg(view: TechnicalFlatView, options: Technic
       ? `<g data-colorway-area-group="${escapeXml(options.colorway.id)}" data-colorway-revision="${escapeXml(options.colorway.revisionId)}" opacity="0.16">${areaPaths}</g>` : "";
     const shapes = layerPrimitives.map((primitive) => styleFor(primitive, positions)).join("");
     const markerUnderlays = layer === "GARMENT_SILHOUETTE" ? wovenMarkerUnderlays : "";
-    return `<g data-layer-group="${layer}" aria-label="${layer.toLowerCase().replace(/_/g, " ")}">${areas}${markerUnderlays}${shapes}</g>`;
+    return `<g data-layer-group="${layer}" role="group" aria-label="${layer.toLowerCase().replace(/_/g, " ")}">${areas}${markerUnderlays}${shapes}</g>`;
   }).join("");
   const keyedMarkers = [...keyedMarkerGroups.entries()].map(([key, group]) => {
     const callout = group[0]!;

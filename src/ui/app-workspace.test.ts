@@ -37,6 +37,72 @@ import {
   reachExportStage,
 } from "./app.test-support";
 
+describe("technical flat reading layout", () => {
+  it.each([646, 416])("keeps the drawing and readable key associated at inspection width %s", (width) => {
+    localStorage.clear();
+    let currentWidth = width;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.id === "inspection-viewport" ? currentWidth : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.id === "inspection-viewport" ? 360 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const wrappedHeight = Number.parseFloat(this.parentElement?.style.width ?? "0") < 520 ? 96 : 48;
+      return new DOMRect(0, 0, 0, this.classList.contains("technical-flat-header") ? wrappedHeight : 0);
+    });
+    // Reuse the text metrics from the existing live-flat fixture: jsdom has no
+    // SVG font engine. Browser paint and bounds are checked separately.
+    const bbox = Object.getOwnPropertyDescriptor(SVGElement.prototype, "getBBox");
+    const textLength = Object.getOwnPropertyDescriptor(SVGElement.prototype, "getComputedTextLength");
+    Object.defineProperty(SVGElement.prototype, "getBBox", { configurable: true, value() {
+      return { x: 0, y: -0.2, width: ((this as SVGTextElement).textContent?.length ?? 0) * 0.18, height: 0.25 };
+    } });
+    Object.defineProperty(SVGElement.prototype, "getComputedTextLength", { configurable: true, value() {
+      return ((this as SVGTextElement).textContent?.length ?? 0) * 0.18;
+    } });
+    try {
+    const root = mount();
+    document.body.append(root);
+    clickId(root, "journey-step-fit");
+    clickId(root, "journey-next");
+    clickId(root, "journey-next");
+    clickId(root, "view-flat");
+    const content = root.querySelector<HTMLElement>("#analysis-host")!;
+    const svg = content.querySelector<SVGSVGElement>("svg")!;
+    const key = content.querySelector<HTMLElement>(".flat-reading")!;
+    expect(content.style.display).toBe("grid");
+    expect(content.style.gridTemplateColumns).toBe(width === 646 ? "348px 270px" : "minmax(0, 1fr)");
+    expect(content.style.gridTemplateRows).toBe(width === 646 ? "auto minmax(0, 1fr)" : "auto auto auto");
+    expect(key.style.maxHeight).toBe(width === 646 ? "284px" : "none");
+    expect(Number.parseFloat(svg.style.height)).toBeLessThanOrEqual(width === 646 ? 284 : 236);
+    const originalWidth = Number.parseFloat(svg.style.width);
+    const paths = () => [...svg.querySelectorAll("path")].map(path => path.getAttribute("d"));
+    const originalPaths = paths();
+    const row = [...key.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent!.includes("Neck width"))!;
+    row.click();
+    expect(row.getAttribute("aria-current")).toBe("true");
+    expect(svg.querySelector(".flat-reading-target")).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-inspection-zoom="in"]')!.click();
+    expect(Number.parseFloat(svg.style.width)).toBeGreaterThan(originalWidth);
+    root.querySelector<HTMLButtonElement>('[data-inspection-zoom="fit"]')!.click();
+    expect(Number.parseFloat(svg.style.width)).toBe(originalWidth);
+    expect(row.getAttribute("aria-current")).toBe("true");
+    currentWidth = width === 646 ? 416 : 646;
+    window.dispatchEvent(new Event("resize"));
+    expect(content.querySelector<HTMLElement>(".technical-flat-header")!.style.maxWidth).toBe(`${currentWidth - 16}px`);
+    expect(Number.parseFloat(svg.style.height)).toBeLessThanOrEqual(currentWidth === 646 ? 284 : 236);
+    expect(content.style.gridTemplateColumns).toBe(currentWidth === 646 ? "348px 270px" : "minmax(0, 1fr)");
+    expect(paths()).toEqual(originalPaths);
+    } finally {
+      if (bbox) Object.defineProperty(SVGElement.prototype, "getBBox", bbox);
+      else delete (SVGElement.prototype as unknown as { getBBox?: unknown }).getBBox;
+      if (textLength) Object.defineProperty(SVGElement.prototype, "getComputedTextLength", textLength);
+      else delete (SVGElement.prototype as unknown as { getComputedTextLength?: unknown }).getComputedTextLength;
+    }
+  });
+});
+
 describe("garment toggle", () => {
   const host = (root: HTMLElement): string => root.querySelector("#canvas-host")!.innerHTML;
   const pick = (root: HTMLElement, id: string): void => {
@@ -61,6 +127,21 @@ describe("garment toggle", () => {
     clickId(root, "studio-nav-design");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.studioRoute).toBe("design");
     expect(chest.value).toBe(before);
+  });
+
+  it("opens a rail measurement in the selected controls pane and returns to the pattern without changing it", () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.append(root);
+    const before = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value;
+    const chest = [...root.querySelectorAll<HTMLButtonElement>(".measurement-rail__row")]
+      .find((button) => button.textContent!.includes("Chest"))!;
+    chest.click();
+    expect(root.dataset.narrowPane).toBe("controls");
+    expect(document.activeElement).toBe(root.querySelector('input[data-field="chest"]'));
+    root.querySelector<HTMLButtonElement>("#narrow-workspace-toggle")!.click();
+    expect(root.dataset.narrowPane).toBe("pattern");
+    expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe(before);
   });
 
   it("swaps the Pattern view to the darted fitted front and back to the tee", () => {
@@ -1100,11 +1181,11 @@ describe("body-view measurement linking", () => {
     const row = root.querySelector<HTMLElement>('[data-dim-row="option-pocketWidth"]')!;
     row.dispatchEvent(new Event("mouseenter"));
     expect(root.querySelector<HTMLElement>("#spatial-cue")!.hidden).toBe(false);
-    expect(root.querySelector("#spatial-cue-text")!.textContent).toContain("highlighted in Assembled");
+    expect(root.querySelector("#spatial-cue-text")!.textContent).toContain("highlighted in Schematic silhouette");
     expect(root.querySelector<HTMLButtonElement>("#spatial-cue-action")!.hidden).toBe(false);
     clickId(root, "spatial-cue-action");
     expect(root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("#inspection-title")!.textContent).toContain("Assembled preview");
+    expect(root.querySelector("#inspection-title")!.textContent).toBe("Schematic silhouette");
     clickId(root, "assembled-preview-toggle");
     row.dispatchEvent(new Event("mouseleave"));
     expect(root.querySelector<HTMLElement>("#spatial-cue")!.hidden).toBe(true);
@@ -1146,6 +1227,53 @@ describe("body-view measurement linking", () => {
     expect(root.querySelector('[data-guidance-field="chest"][data-guidance-ignored]')).toBeNull();
   });
 
+  it.each([
+    ["tee", "Schematic silhouette"], ["fitted", "Schematic silhouette"],
+    ["trouser", "Component overview"], ["jeans", "Component overview"],
+    ["shorts", "Component overview"], ["jogger", "Component overview"], ["hoodie", "Component overview"],
+  ])("labels %s's delivered two-dimensional view as %s", (garment, label) => {
+    localStorage.clear();
+    const root = mount();
+    clickId(root, `garment-${garment}`);
+    const toggle = root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!;
+    expect(toggle.textContent).toBe(label);
+    expect(toggle.getAttribute("aria-label")).toBe(`Show ${label}`);
+    toggle.click();
+    expect(root.querySelector("#inspection-title")!.textContent).toBe(label);
+    expect(root.querySelector("#inspection-viewport")!.getAttribute("aria-label")).toBe(`Scrollable ${label}`);
+    expect(root.querySelector<HTMLElement>("#garment-host")!.hidden).toBe(false);
+    toggle.click();
+    expect(root.querySelector<HTMLElement>("#analysis-host")!.hidden).toBe(false);
+  });
+
+  it("keeps crowded guidance readable through a reachable overflow action", () => {
+    const root = mount();
+    document.body.append(root);
+    clickId(root, "view-body");
+    const box = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) } as DOMRect);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.id === "canvas-inspection") return box(0, 0, 320, 200);
+      if (this.id === "inspection-viewport") return box(0, 40, 320, 120);
+      if (this.classList.contains("spatial-guidance-note")) return box(0, 0, 230, 92);
+      return box(0, 0, 0, 0);
+    });
+    vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue(box(140, 80, 40, 40));
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    chest.value = "150";
+    chest.dispatchEvent(new Event("input"));
+    expect(root.querySelectorAll(".spatial-guidance-note")).toHaveLength(0);
+    const more = root.querySelector<HTMLButtonElement>("button.spatial-guidance-more")!;
+    expect(more.textContent).toContain("more in Guidance");
+    expect(more.closest("#spatial-guidance-host")).toBeNull();
+    expect(root.dataset.narrowPane).toBe("pattern");
+    more.click();
+    expect(root.dataset.narrowPane).toBe("controls");
+    expect(root.querySelector<HTMLDetailsElement>("#guidance-details")!.hidden).toBe(false);
+    expect(root.querySelector<HTMLDetailsElement>("#guidance-details")!.open).toBe(true);
+    expect(document.activeElement).toBe(root.querySelector("#guidance-details > summary"));
+  });
+
   it("handles spatial guidance geometry fallbacks and missing overlay hosts", () => {
     localStorage.clear();
     const missingHost = mount();
@@ -1153,6 +1281,11 @@ describe("body-view measurement linking", () => {
     const missingChest = missingHost.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     missingChest.value = "150";
     missingChest.dispatchEvent(new Event("input"));
+
+    missingHost.querySelector("#field-impact-status")!.remove();
+    missingChest.value = "149";
+    expect(() => missingChest.dispatchEvent(new Event("input"))).not.toThrow();
+    expect(missingChest.value).toBe("149");
 
     const root = mount();
     clickIfPresent(root, "welcome-skip");
@@ -1206,7 +1339,8 @@ describe("body-view measurement linking", () => {
       expect(root.querySelectorAll(".spatial-guidance-note")).toHaveLength(0);
       mode = "zero-viewport";
       stretch.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(root.querySelectorAll(".spatial-guidance-note").length).toBeGreaterThan(0);
+      expect(root.querySelectorAll(".spatial-guidance-note")).toHaveLength(0);
+      expect(root.querySelector("button.spatial-guidance-more")).not.toBeNull();
     } finally {
       htmlRect.mockRestore();
       svgRect.mockRestore();
@@ -1753,7 +1887,7 @@ describe("guided journey", () => {
     expect(hidden(root, "#controls-panel")).toBe(true);
     expect(root.querySelector<HTMLButtonElement>("#garment-tee")!.getAttribute("aria-pressed")).toBe("true");
     expect(root.querySelector<HTMLHeadingElement>("#tutorial-title")!.getAttribute("tabindex")).toBe("-1");
-    expect(root.querySelector("#tutorial-announcement")!.textContent).toBe("Step 2 of 5");
+    expect(root.querySelector("#tutorial-announcement")!.textContent).toBe("Step 1 of 5");
     expect(root.querySelector<HTMLButtonElement>("#journey-next")!.textContent).toBe("Continue to Measure");
     jclick(root, "journey-next");
     expect(hidden(root, "#controls-panel")).toBe(false);

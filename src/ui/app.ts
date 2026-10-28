@@ -48,15 +48,20 @@ import {
   type SemanticEditSourceInputs,
 } from "../edit/semantic-edit";
 import type { Block } from "../drafting/block";
-import { UI_INLINE, UI_THEME } from "./ui-theme";
+import { UI_CANVAS, UI_INLINE, UI_THEME } from "./ui-theme";
 import { guide, Note } from "../guidance";
 import { garmentReport, implausibleFields } from "../guidance";
 import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
-import { mountStudioNavigation } from "./studio-navigation";
 import { appShellMarkup, controlsMarkup, fieldHistoryDialogContent, fieldObservationSummary, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
+import { mountMeasurementRail, type MeasurementRail } from "./measurement-rail";
+import { mountNarrowWorkspace, type NarrowWorkspaceController } from "./narrow-workspace";
+import "./narrow-workspace.css";
+import { mountStudioNavigation } from "./studio-navigation";
+import { mountFlatReading } from "./flat-reading";
+import { mountViewMenu } from "./view-menu";
 import "./enhancements/inspection/inspection-toolbar.css";
 import { applyInspectionToolbarCandidate } from "./enhancements/inspection/inspection-toolbar";
 import { saveToStorage, loadFromStorage, readFromStorage, serialize, deserialize, DEFAULT_WORKSPACE, defaultStretchFabricForGarment, Workspace, SaveFile, RecoveryFile, readRecoveryFromStorage, saveRecoveryToStorage, clearRecoveryFromStorage } from "./persist";
@@ -876,6 +881,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   ).enabled;
   const isCurrentMount = (): boolean => activeMountRoot === root && activeMountGeneration === mountGeneration;
   const projectWorkflow = options.projectWorkflow;
+  let measurementRail: MeasurementRail | null = null;
+  let narrowWorkspace: NarrowWorkspaceController | null = null;
   const saved = projectWorkflow?.snapshot.activeStyle.design ?? loadFromStorage();
   const activeFieldObservations = () => {
     if (!projectWorkflow) return undefined;
@@ -928,6 +935,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); },
   });
   registerMountCleanup(() => studioNavigation.dispose());
+  const flatReading = mountFlatReading(root);
+  registerMountCleanup(() => flatReading.dispose());
   root.querySelector<HTMLElement>("#export-host")!.append(createDxfInterchangePanel({
     audit: (sourcePackage, returnedDxf) => auditDxfInterchangeRoundTrip(sourcePackage as never, returnedDxf),
     readFile: (file) => file.text(),
@@ -1729,6 +1738,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let focusedDim: string | null = null;
   let inspectionZoom = 1;
   let previewActive = false;
+  const previewLabel = (): string => ["trouser", "jeans", "shorts", "jogger", "hoodie"].includes(recipe.name)
+    ? "Component overview" : "Schematic silhouette";
   let inactiveInspection = { zoom: 1, left: 0, top: 0 };
 
   const currentWorkspace = (): Workspace => ({ garment: recipe.name, targetStyle, stretchFabric: stretchFabric.name,
@@ -2504,8 +2515,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : FIELDS.find((candidate) => candidate.id === field)?.label ?? field);
     cue.hidden = visibleTarget;
     text.textContent = assembledTarget
-      ? `${label} is highlighted in Assembled.`
+      ? `${label} is highlighted in ${previewLabel()}.`
       : `No direct highlight for ${label} in this view.`;
+    action.textContent = `Show in ${previewLabel()}`;
     action.hidden = !assembledTarget;
   };
 
@@ -3220,6 +3232,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
    * The SVG's aspect ratio is preserved; portrait drawings get a capped height,
    * while unusually wide drawings get an intentional horizontal inspection
    * surface instead of making the entire page microscopic. */
+  const inspectionAspectRatio = (svg: SVGSVGElement): number => {
+    const values = (svg.getAttribute("viewBox") ?? "0 0 100 100")
+      .trim().split(/[ ,]+/).map(Number);
+    return values.length === 4 && values[2] > 0 && values[3] > 0 ? values[2] / values[3] : 1;
+  };
   const applyInspectionPresentation = (): void => {
     const section = root.querySelector<HTMLElement>("#canvas-inspection");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport");
@@ -3262,30 +3279,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (zoomOutput) zoomOutput.textContent = "";
       return;
     }
+    const maxHeight = Math.max(1, (viewport.clientHeight || 536) - 16);
     if (svgs.length > 1) {
       content.style.display = "block";
       content.style.width = `${Math.max(100, Math.round(inspectionZoom * 100))}%`;
+      const columnWidth = (viewportWidth - 8 * (svgs.length - 1)) / svgs.length;
       svgs.forEach((svg) => {
-        svg.style.width = "100%";
-        svg.style.height = "auto";
+        const ratio = inspectionAspectRatio(svg);
+        const height = Math.min(Math.max(1, maxHeight - 28), columnWidth / ratio) * inspectionZoom;
+        svg.style.width = `${Math.round(height * ratio)}px`;
+        svg.style.height = `${Math.round(height)}px`;
         svg.style.maxWidth = "none";
+        svg.style.marginInline = "auto";
       });
       if (zoomOutput) zoomOutput.textContent = `${Math.round(inspectionZoom * 100)}%`;
       return;
     }
     const svg = svgs[0];
-    const values = (svg.getAttribute("viewBox") ?? "0 0 100 100")
-      .trim().split(/[ ,]+/).map(Number);
-    const ratio = values.length === 4 && values[2] > 0 && values[3] > 0 ? values[2] / values[3] : 1;
-    const maxHeight = Math.max(80, (viewport.clientHeight || 536) - 16);
-    if (patternKey) {
-      const compact = viewportWidth < 700;
+    const ratio = inspectionAspectRatio(svg);
+    const readingKey = patternKey ?? content.querySelector<HTMLElement>(".flat-reading");
+    if (readingKey) {
+      const flatKey = readingKey.classList.contains("flat-reading");
+      const compact = viewportWidth < (flatKey ? 520 : 700);
       const gap = 12;
-      if (compact) content.insertBefore(patternKey, svg);
-      else if (svg.nextElementSibling !== patternKey) content.insertBefore(svg, patternKey);
       const keyWidth = compact ? 0 : Math.min(350, Math.max(270, Math.round(viewportWidth * 0.38)));
       const graphicColumnWidth = compact ? viewportWidth : Math.max(180, viewportWidth - keyWidth - gap);
-      let height = Math.min(maxHeight, graphicColumnWidth / ratio);
+      content.style.display = "grid";
+      content.style.width = `${viewportWidth}px`;
+      content.style.gridTemplateColumns = compact ? "minmax(0, 1fr)" : `${graphicColumnWidth}px ${keyWidth}px`;
+      const header = content.querySelector<HTMLElement>(".technical-flat-header");
+      if (header) header.style.maxWidth = `${viewportWidth}px`;
+      const headerHeight = header?.getBoundingClientRect().height ?? 0;
+      const graphicHeight = Math.max(1, maxHeight - (headerHeight > 0 ? headerHeight + gap : 0));
+      let height = Math.min(graphicHeight, graphicColumnWidth / ratio);
       let width = height * ratio;
       width *= inspectionZoom;
       height *= inspectionZoom;
@@ -3300,28 +3326,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       content.style.gridTemplateColumns = compact
         ? "minmax(0, 1fr)"
         : `${Math.max(Math.ceil(graphicColumnWidth), Math.ceil(width))}px ${keyWidth}px`;
-      content.style.gridTemplateRows = compact ? "auto auto" : "minmax(0, 1fr)";
+      content.style.gridTemplateRows = flatKey
+        ? compact ? "auto auto auto" : "auto minmax(0, 1fr)"
+        : compact ? "auto auto" : "minmax(0, 1fr)";
       content.style.width = `${Math.max(viewportWidth, Math.ceil(width) + keyWidth + gap)}px`;
-      patternKey.style.width = compact ? "100%" : `${keyWidth}px`;
-      patternKey.style.maxHeight = compact ? "none" : `${Math.max(200, maxHeight)}px`;
-      patternKey.style.overflowY = compact ? "visible" : "auto";
+      readingKey.style.width = compact ? "100%" : `${keyWidth}px`;
+      readingKey.style.maxHeight = compact ? "none" : `${Math.max(flatKey ? 44 : 200, graphicHeight)}px`;
+      readingKey.style.overflowY = compact ? "visible" : "auto";
       if (zoomOutput) zoomOutput.textContent = `${Math.round(inspectionZoom * 100)}%`;
       return;
     }
-    let width: number;
-    let height: number;
-    if (view === "flat") {
-      // Technical drawings need their construction labels at a readable screen
-      // size. Fit the full paper width and let the bounded canvas scroll
-      // vertically instead of shrinking a long flat to the viewport height.
-      width = viewportWidth * inspectionZoom;
-      height = width / ratio;
-    } else {
-      height = Math.min(maxHeight, viewportWidth / ratio);
-      width = height * ratio;
-      width *= inspectionZoom;
-      height *= inspectionZoom;
-    }
+    let height = Math.min(maxHeight, viewportWidth / ratio);
+    let width = height * ratio;
+    width *= inspectionZoom;
+    height *= inspectionZoom;
     svg.style.width = `${Math.round(width)}px`;
     svg.style.height = `${Math.round(height)}px`;
     svg.style.maxWidth = "none";
@@ -3343,15 +3361,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const targetHost = root.querySelector<HTMLElement>(previewActive ? "#garment-host" : "#analysis-host");
     const requiredSection = section!;
     const requiredViewport = viewport!;
-    const requiredTargetHost = targetHost!;
     host.replaceChildren();
+    requiredSection.querySelector(".spatial-guidance-more")?.remove();
+    if (!targetHost) return;
     const candidates = [...new Map(currentNotes
       .filter((note) => note.level === "warn" && note.field !== undefined && !ignoredGuidance.has(note.field))
       .map((note) => [note.field!, note])).values()];
     if (candidates.length === 0) return;
     const sectionRect = requiredSection.getBoundingClientRect();
     const viewportRect = requiredViewport.getBoundingClientRect();
-    const targetElements = [...requiredTargetHost.querySelectorAll<SVGElement>("[data-dim], [data-edge]")];
+    const targetElements = [...targetHost.querySelectorAll<SVGElement>("[data-dim], [data-edge]")];
     const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
     const targeted = candidates.map((note) => {
       const target = targetElements.find((element) => {
@@ -3405,15 +3424,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         left: targetRect.left - sectionRect.left - 8, top: targetRect.top - sectionRect.top - 8,
         width: targetRect.width + 16, height: targetRect.height + 16,
       };
-      const choice = options.reduce((best, option) => {
+      const clearOptions = options.filter((option) => {
         const candidate = { ...option, width, height };
-        const overlap = placed.reduce((sum, existing) => sum + overlapArea(candidate, existing), 0);
-        const targetOverlap = overlapArea(candidate, targetBox);
+        return option.left + width <= viewportRect.right - sectionRect.left - 10
+          && option.top + height <= viewportRect.bottom - sectionRect.top - 10
+          && overlapArea(candidate, targetBox) === 0
+          && placed.every((existing) => overlapArea(candidate, existing) === 0);
+      });
+      if (clearOptions.length === 0) {
+        noteElement.remove();
+        return;
+      }
+      const choice = clearOptions.reduce((best, option) => {
         const distance = Math.hypot(targetX - sectionRect.left - option.left - width / 2,
           targetY - sectionRect.top - option.top - height / 2);
-        const score = targetOverlap * 100000 + overlap * 1000 + distance;
-        return score < best.score ? { option, score } : best;
-      }, { option: options[0], score: Number.POSITIVE_INFINITY }).option;
+        return distance < best.score ? { option, score: distance } : best;
+      }, { option: clearOptions[0], score: Number.POSITIVE_INFINITY }).option;
       const left = choice.left;
       const top = choice.top;
       noteElement.style.left = `${left}px`;
@@ -3431,7 +3457,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const dx = targetX - startX;
       const dy = targetY - startY;
       const distance = Math.hypot(dx, dy);
-      if (distance < 8) return;
+      // Placement rejects the target's eight-pixel margin, so every connector
+      // already spans at least eight pixels to its target centre.
       const connector = document.createElement("span");
       connector.className = "spatial-guidance-connector";
       connector.setAttribute("aria-hidden", "true");
@@ -3441,11 +3468,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       connector.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
       host.append(connector);
     });
-    if (candidates.length > visible.length) {
-      const more = document.createElement("span");
+    if (candidates.length > connections.length) {
+      const more = document.createElement("button");
+      more.type = "button";
       more.className = "spatial-guidance-more";
-      more.textContent = `+${candidates.length - visible.length} more in Guidance`;
-      host.append(more);
+      more.textContent = `+${candidates.length - connections.length} more in Guidance`;
+      more.addEventListener("click", () => {
+        narrowWorkspace?.showControls();
+        const details = root.querySelector<HTMLDetailsElement>("#guidance-details")!;
+        details.hidden = false;
+        guidanceHost.style.display = "";
+        details.open = true;
+        details.querySelector<HTMLElement>("summary")!.focus();
+      });
+      requiredSection.append(more);
     }
   };
 
@@ -3617,6 +3653,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         button.disabled = true;
         button.title = "Exports are paused because the current design could not be rendered.";
       });
+    }
+    measurementRail?.refresh();
+    applyInspectionPresentation();
+    syncPatternMeasurementNavigation();
+    renderSpatialGuidance();
+    syncPreviewToggle();
+    const previewTitle = root.querySelector<HTMLElement>("#inspection-title");
+    if (previewActive && previewTitle) {
+      previewTitle.textContent = previewLabel();
+      root.querySelector<HTMLElement>("#inspection-viewport")!.setAttribute("aria-label", `Scrollable ${previewLabel()}`);
+      root.querySelector<HTMLElement>("#inspection-toolbar")!.setAttribute("aria-label", `${previewLabel()} controls`);
     }
   };
 
@@ -4040,7 +4087,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         canvasContent = renderBlueprint(
           pieces,
           { active: pieces[0].name, notches: notchesForRecipeOptions(outputRecipe, recipeOptions(outputRecipe)), allowances: outputRecipe.allowances,
-            layout: recipe.name === "polo" ? "polo" : "linear", annotationMode: "external" });
+            layout: recipe.name === "polo" ? "polo" : "linear", annotationMode: "external", palette: UI_CANVAS });
         canvasContent += patternAnnotationKeyMarkup(
           pieces,
           patternMeasurementNavigation?.garment === recipe.name ? patternMeasurementNavigation.pieceName : null,
@@ -4066,7 +4113,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
               : renderSkirtGarment(measurements, fabric);
     const assembledPreview = applyAppearanceToSvg(assembled, fabric, appearance);
     const assembledEditNotice = semanticEdits
-      ? '<p class="semantic-edit-preview-notice" role="status">Saved pattern edits are not reflected in this schematic assembled illustration. Pattern-linked 3D simulation is not available.</p>'
+      ? '<p class="semantic-edit-preview-notice" role="status">Saved pattern edits are not reflected in this schematic illustration. Pattern-linked 3D simulation is not available.</p>'
       : "";
     canvasHost.innerHTML = inspectionMarkup(
       `<div id="analysis-host"${previewActive ? " hidden" : ""}>${canvasContent}</div>` +
@@ -4078,8 +4125,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       canvasHost.querySelector<HTMLElement>("#inspection-toolbar")!.classList.add("uiq-inspection-toolbar--opaque");
     }
     syncRangeIndicators();
-    applyInspectionPresentation();
-    syncPatternMeasurementNavigation();
     // One sanity read for the whole frame: are the numbers a real body? It gates
     // every green "validated" signal — the check banner, the style ✓ — and flags
     // the offending fields, so geometry passing can never masquerade as "ready".
@@ -4100,9 +4145,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // The body SVG was just re-rendered; restore any active dimension spotlight.
     if (activeDim !== null) spotlight(activeDim);
     renderJourney();
-    // The journey blocker can change the canvas height; place notes against the
-    // settled inspection frame rather than the pre-banner geometry.
-    renderSpatialGuidance();
   };
 
   const viewBtns = {
@@ -4222,6 +4264,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     celebrating = false;
     applyDisclosure();
     root.querySelector<HTMLElement>("#studio-inspector")!.scrollTop = 0;
+    if (s === "measure" || s === "fit") narrowWorkspace?.showControls();
+    else narrowWorkspace?.showPattern();
     setView(stepView(s));
     projectManager?.refresh();
     if (journey.tutorial.status === "in_progress" || journey.tutorial.status === "unseen") {
@@ -4233,6 +4277,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const focusGuidanceField = (field: string): void => {
     setStep(correctionStepForField(field));
+    narrowWorkspace?.showControls();
     if (field === "fabric-width" || field.startsWith("nesting-")) setView("fabric");
     const control = root.querySelector<HTMLElement>(`[data-guidance-control="${field}"]`);
     if (!control) return;
@@ -4418,13 +4463,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     menu.open = false;
     root.querySelector<HTMLElement>("#advanced-view-label")!.focus();
   });
-  addMountWindowListener("resize", applyInspectionPresentation);
+  addMountWindowListener("resize", () => { applyInspectionPresentation(); renderSpatialGuidance(); });
 
   const previewToggle = root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!;
   const syncPreviewToggle = (): void => {
     previewToggle.setAttribute("aria-pressed", String(previewActive));
-    previewToggle.textContent = previewActive ? `↩ ${viewBtns[view].textContent}` : "Assembled";
-    previewToggle.setAttribute("aria-label", previewActive ? `Return to ${viewBtns[view].textContent} view` : "Show assembled preview");
+    previewToggle.textContent = previewActive ? `Return to ${viewBtns[view].textContent}` : previewLabel();
+    previewToggle.setAttribute("aria-label", previewActive ? `Return to ${viewBtns[view].textContent} view` : `Show ${previewLabel()}`);
   };
   previewToggle.addEventListener("click", () => {
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
@@ -4981,6 +5026,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : action === "in" ? Math.min(2.5, inspectionZoom + 0.25)
           : Math.max(0.5, inspectionZoom - 0.25);
       applyInspectionPresentation();
+      renderSpatialGuidance();
       return;
     }
     const id = target.id;
@@ -5121,7 +5167,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       studioNavigation.navigate("design");
     }
     if (afterSelection || fromCatalog) setStep("measure");
-
     applyDisclosure();
     markOutputDirty();
     draw();
@@ -7094,6 +7139,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       } : {}),
     });
   }
+  measurementRail = mountMeasurementRail(root, { onSelect: focusGuidanceField });
+  registerMountCleanup(() => measurementRail!.dispose());
+  narrowWorkspace = mountNarrowWorkspace(root, {
+    onChange: () => { applyInspectionPresentation(); renderSpatialGuidance(); },
+  });
+  registerMountCleanup(() => narrowWorkspace!.dispose());
+  const viewMenu = mountViewMenu(root);
+  registerMountCleanup(() => viewMenu.dispose());
+  applyInspectionPresentation();
+  renderSpatialGuidance();
   renderRecoveryPrompt();
 }
 

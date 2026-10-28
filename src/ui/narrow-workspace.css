@@ -1,0 +1,66 @@
+/* Selected-pane Design workspace at 761–1199px; see narrow-workspace.ts.
+   Every override needs the managed pane state on the root and the Design route,
+   so Projects, Catalog and the phone shell keep their layout.
+   Short desktop windows share compact chrome while retaining the wide hybrid.
+   A parent-owned measurement rail opts in with .measurement-rail. */
+#narrow-workspace-toggle { display: none; }
+
+@media (min-width: 761px) and (max-width: 1199px), (min-width: 1200px) and (max-height: 760px) {
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #product-subtitle { display: none; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #product-header {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #studio-navigation { margin: 0; justify-content: center; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #studio-navigation button { padding-inline: 8px; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions {
+    display: grid; grid-template-columns: repeat(4, auto); max-width: 310px; gap: 4px;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions button { grid-row: 1; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #persist-status,
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #project-persistence-state { grid-column: 1 / -1; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay) #journey-host { display: contents; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay) .journey-bar { grid-column: 1 / -1; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay) .g03-route-choice { grid-column: 1; margin: 0; padding: 0; border: 0; background: transparent; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay) #tutorial-host { grid-column: 2; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] .g03-route-choice h2,
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] .g03-route-choice p,
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] .tutorial-replay h2 { display: none; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] .tutorial-replay { margin: 0; padding: 0; border: 0; background: transparent; }
+}
+
+@media (min-width: 761px) and (max-width: 1199px) {
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #studio-body {
+    display: flex; flex-direction: column; gap: 8px; min-height: 0;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle {
+    display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: flex-start;
+    min-height: 44px; padding: 8px 14px; font: inherit; font-size: 16px; line-height: 1.25; cursor: pointer;
+    border: 1px solid var(--ui-wine); border-radius: 8px; background: var(--ui-wine-tint); color: var(--ui-wine);
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle:focus-visible {
+    outline: 3px solid var(--ui-wine); outline-offset: 3px;
+  }
+
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #studio-inspector { display: none; }
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #infini-workspace {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+  }
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #infini-workspace > * { flex: none; }
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #canvas-tools { flex-wrap: wrap; }
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #infini-workspace > #canvas-host {
+    flex: 1 1 auto; min-height: 0;
+  }
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #studio-body .measurement-rail {
+    display: none;
+  }
+
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace,
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #studio-body .measurement-rail { display: none; }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #studio-inspector {
+    display: block; flex: 1 1 auto; width: auto; max-width: none; min-height: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+}

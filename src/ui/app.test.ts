@@ -1913,10 +1913,12 @@ describe("mountApp", () => {
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
     expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("1fr");
     expect(root.querySelector<HTMLElement>("#pattern-annotation-key")!.style.overflowY).toBe("visible");
+    expect(root.querySelector("#analysis-host")!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
 
     Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 480 });
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
     expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("1fr");
+    expect(root.querySelector("#analysis-host")!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
   });
 
   it("starts a fresh Tee workspace with a knit-appropriate material", () => {
@@ -2335,7 +2337,7 @@ describe("mountApp", () => {
     expect(root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!.getAttribute("aria-pressed")).toBe("true");
     expect(root.querySelector<HTMLElement>("#analysis-host")!.hidden).toBe(true);
     expect(root.querySelector<HTMLElement>("#garment-host")!.hidden).toBe(false);
-    expect(root.querySelector("#inspection-title")!.textContent).toContain("Assembled preview");
+    expect(root.querySelector("#inspection-title")!.textContent).toBe("Schematic silhouette");
     root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!
       .dispatchEvent(new Event("click", { bubbles: true }));
     expect(root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!.getAttribute("aria-pressed")).toBe("false");
@@ -2848,6 +2850,28 @@ describe("mountApp", () => {
     window.dispatchEvent(new Event("resize"));
     root.querySelector<HTMLElement>("#analysis-host")!.innerHTML = "<svg></svg>";
     window.dispatchEvent(new Event("resize"));
+  });
+
+  it("fits both body figures within a short viewport and preserves their aspect ratios through zoom and reset", () => {
+    localStorage.clear();
+    const root = mount();
+    clickId(root, "garment-hoodie");
+    clickId(root, "view-body");
+    const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
+    Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 600 });
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 140 });
+    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
+    const figures = [...root.querySelectorAll<SVGSVGElement>("#analysis-host svg")];
+    expect(figures).toHaveLength(2);
+    for (const figure of figures) {
+      const [, , width, height] = figure.getAttribute("viewBox")!.split(" ").map(Number);
+      expect(parseFloat(figure.style.height)).toBe(96);
+      expect(parseFloat(figure.style.width)).toBeCloseTo(96 * width / height, 0);
+    }
+    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="in"]')!.click();
+    expect(parseFloat(figures[0].style.height)).toBe(120);
+    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
+    expect(parseFloat(figures[0].style.height)).toBe(96);
   });
 
   it("offers the schematic Side body view for both upper and lower garments", () => {
@@ -3752,7 +3776,7 @@ describe("mountApp", () => {
     chest.value = "9999";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
     expect(root.querySelector("#canvas-host")!.textContent).toContain("Draft paused");
-    expect(root.querySelector("#inspection-title")!.textContent).toContain("Assembled preview");
+    expect(root.querySelector("#inspection-title")!.textContent).toBe("Schematic silhouette");
   });
 
   it("rebuilds the semantic Edit source when a recipe option changes", () => {
