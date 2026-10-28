@@ -571,6 +571,85 @@ describe("strict project and style records", () => {
     expect(parseRecoveryRecord(recovery).ok).toBe(true);
   });
 
+  // Stored recovery envelopes carry no RecoveryFile version, so historical
+  // workspaces written before Tee construction must still open as Set-in.
+  // Explicit current-format corruption is covered by persist.test's v3 cases.
+  function historicalRecoveryEnvelope(schemaVersion: 1 | 2, workspace: Record<string, unknown>): Record<string, unknown> {
+    const payload = {
+      ...validRecovery().payload,
+      rawMeasurements: { chest: "", neck: "4o" },
+      rawOptions: { tee: { sleeveEase: "" } },
+      workspace,
+    } as Record<string, unknown>;
+    if (schemaVersion === 1) delete payload.semanticEdits;
+    return { schemaVersion, styleId: STYLE_ID, payload };
+  }
+
+  const v7RecoveryWorkspace = (): Record<string, unknown> => {
+    const workspace = {
+      ...validRecovery().payload.workspace,
+      starterOrigin: starterOriginForEntry(STARTER_REGISTRY.entries[0]!),
+    } as Record<string, unknown>;
+    delete workspace.teeConstruction;
+    return workspace;
+  };
+  const v6RecoveryWorkspace = (): Record<string, unknown> => {
+    const workspace = v7RecoveryWorkspace();
+    delete workspace.starterOrigin;
+    return workspace;
+  };
+
+  it("opens historical recovery envelopes whose workspace predates Tee construction without altering raw input", () => {
+    for (const schemaVersion of [1, 2] as const) {
+      for (const workspace of [v6RecoveryWorkspace(), v7RecoveryWorkspace()]) {
+        const input = historicalRecoveryEnvelope(schemaVersion, workspace);
+        const before = structuredClone(input);
+        const parsed = parseRecoveryRecord(input);
+        expect(parsed).toMatchObject({
+          ok: true,
+          value: {
+            schemaVersion: 2,
+            styleId: STYLE_ID,
+            payload: {
+              measurements: { chest: null },
+              rawMeasurements: { chest: "", neck: "4o" },
+              rawOptions: { tee: { sleeveEase: "" } },
+              workspace: { ...workspace, teeConstruction: "set-in" },
+              semanticEdits: null,
+            },
+          },
+        });
+        expect(parsed.ok && parsed.value.payload.rawMeasurements).toEqual({ chest: "", neck: "4o" });
+        expect(input).toEqual(before);
+      }
+    }
+  });
+
+  it("keeps explicit Raglan and rejects explicit invalid construction or unknown workspace shapes in every envelope", () => {
+    for (const schemaVersion of [1, 2] as const) {
+      const raglan = historicalRecoveryEnvelope(schemaVersion, { ...v7RecoveryWorkspace(), teeConstruction: "raglan" });
+      expect(parseRecoveryRecord(raglan))
+        .toMatchObject({ ok: true, value: { payload: { workspace: { teeConstruction: "raglan" } } } });
+      for (const teeConstruction of ["kimono", null, 1]) {
+        expect(parseRecoveryRecord(historicalRecoveryEnvelope(schemaVersion, { ...v7RecoveryWorkspace(), teeConstruction })).ok)
+          .toBe(false);
+      }
+      const unknownV6 = { ...v6RecoveryWorkspace(), unexpected: true };
+      const unknownV7 = { ...v7RecoveryWorkspace(), unexpected: true };
+      const incomplete = v6RecoveryWorkspace();
+      delete incomplete.nestScope;
+      for (const workspace of [unknownV6, unknownV7, incomplete]) {
+        expect(parseRecoveryRecord(historicalRecoveryEnvelope(schemaVersion, workspace)).ok).toBe(false);
+      }
+      expect(parseRecoveryRecord(historicalRecoveryEnvelope(schemaVersion, null as unknown as Record<string, unknown>)).ok)
+        .toBe(false);
+      expect(parseRecoveryRecord(historicalRecoveryEnvelope(schemaVersion, [] as unknown as Record<string, unknown>)).ok)
+        .toBe(false);
+      const mismatchedOrigin = { ...v7RecoveryWorkspace(), starterOrigin: { recipeId: "pants" } };
+      expect(parseRecoveryRecord(historicalRecoveryEnvelope(schemaVersion, mismatchedOrigin)).ok).toBe(false);
+    }
+  });
+
   it("validates migration marker schema, source fingerprint, and destination identity", () => {
     const marker = {
       schemaVersion: 1,

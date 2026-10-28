@@ -58,6 +58,7 @@ import {
   sha256Hex,
   verifyFrozenOutputManifest,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   type FrozenArtifactInput,
   type FrozenOutputManifestRecord,
   type RevisionArtworkDigest,
@@ -855,7 +856,7 @@ export class ProjectWorkflow {
       const observations = reconcileDesignFieldObservations(previousObservations, style, design, time);
       const head = current.styleRevisions.find((record) => record.revisionId === current.activeStyle.revisionHeadId);
       if (!head) throw new ProjectRepositoryError("invalid-data", "The active style has no verified immutable revision head.");
-      const designChanged = canonicalizeJcs(head.payload.design) !== canonicalizeJcs(design);
+      const designChanged = !styleRevisionDesignMatches(head, design);
       const techPackChanged = head.payload.payloadVersion === 2
         && canonicalizeJcs(techPackRevisionContent(head.payload.techPack))
           !== canonicalizeJcs(techPackRevisionContent(techPack));

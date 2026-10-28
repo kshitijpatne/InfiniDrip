@@ -18,7 +18,7 @@ import {
   selectCaptureReading,
   type NewCaptureReading,
 } from "./measurement-capture";
-import { ProjectRepositoryError, type LoadedProject, type ProjectRepository } from "./project-repository";
+import { PROJECT_STORES, ProjectRepositoryError, type LoadedProject, type ProjectRepository } from "./project-repository";
 import { changedPaths, openProjectWorkflow, ProjectWorkflow } from "./project-workflow";
 import { approveGradePlan, createGradePlanDraft, reviewGradePlan, updateGradePlanDraft } from "./grade-plan";
 import { createGradePlanContext } from "./grade-plan-context";
@@ -27,7 +27,13 @@ import { materializeCustomSizeDesign } from "./custom-size-materialization";
 import { ARTWORK_CATALOG } from "../surface/artwork-library/catalog";
 import type { ArtworkAssetStore, StoredArtworkAsset } from "../surface/artwork-store";
 import type { BrandProfileRecord } from "./brand-profile-records";
-import { GRADE_PLAN_EXPORT_MANIFEST_SCHEMA_VERSION, jcsSha256Hex, verifyFrozenOutputManifest } from "./style-revisions";
+import {
+  GRADE_PLAN_EXPORT_MANIFEST_SCHEMA_VERSION,
+  jcsSha256Hex,
+  verifyFrozenOutputManifest,
+  verifyStyleRevision,
+  type StyleRevisionRecord,
+} from "./style-revisions";
 import { parseTechPackRecord, type TechPackRecord } from "./tech-pack-records";
 import { TECH_PACK_SHARE_ARTIFACTS } from "./tech-pack-sharing";
 import { parseTechPackPomRecordSet } from "./tech-pack-sample-qa-records";
@@ -91,6 +97,28 @@ async function open(values: Record<string, string> = {}, extra: Record<string, u
   });
   workflows.push(workflow);
   return workflow;
+}
+
+async function rawStore<T>(
+  options: { name: string; factory: IDBFactory },
+  storeName: string,
+  action: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = options.factory.open(options.name);
+    request.onerror = () => reject(request.error ?? new Error("Raw database open failed."));
+    request.onsuccess = () => resolve(request.result);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(storeName, "readwrite");
+      const request = action(transaction.objectStore(storeName));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Raw store transaction aborted."));
+    });
+  } finally {
+    database.close();
+  }
 }
 
 function withoutRevisionHeads(loaded: LoadedProject): LoadedProject {
@@ -165,6 +193,62 @@ describe("local project/style workflow", () => {
     expect(restored.styleRevisions).toHaveLength(3);
     expect(restored.styleRevisions[2]?.parentRevisionId).toBe(restored.styleRevisions[1]?.revisionId);
     expect(restored.activeStyle.revisionHeadId).toBe(restored.styleRevisions[2]?.revisionId);
+  });
+
+  it("saves over a revision head written before Tee construction without a migration-only child", async () => {
+    const options = repositoryOptions();
+    const first = await openProjectWorkflow({
+      ...options, storage: storage(), idFactory: ids(PROJECT_ID, STYLE_ID), now: () => TIME,
+      revisionIdFactory: () => "11111111-1111-4111-8111-111111111111",
+    });
+    const headId = first.snapshot.activeStyle.revisionHeadId!;
+    expect(headId).toBe("11111111-1111-4111-8111-111111111111");
+    first.close();
+
+    // Rewrite the seeded style and head as an older profile stored them, with
+    // the digest of those original bytes rather than of the migrated design.
+    const raw = options.repositoryOptions;
+    const storedStyle = await rawStore(raw, PROJECT_STORES.styles, (store) => store.get(STYLE_ID)) as LoadedProject["activeStyle"];
+    const storedHead = await rawStore(raw, PROJECT_STORES.styleRevisions, (store) => store.get(headId)) as StyleRevisionRecord;
+    const historicalWorkspace = { ...storedStyle.design.workspace } as Record<string, unknown>;
+    delete historicalWorkspace.teeConstruction;
+    const historicalDesign = { ...storedStyle.design, workspace: historicalWorkspace };
+    const historicalPayload = { ...storedHead.payload, design: historicalDesign };
+    const historicalHead = { ...storedHead, payload: historicalPayload, revisionContentDigest: await jcsSha256Hex(historicalPayload, cryptoApi) };
+    await rawStore(raw, PROJECT_STORES.styles, (store) => store.put({ ...storedStyle, design: historicalDesign }));
+    await rawStore(raw, PROJECT_STORES.styleRevisions, (store) => store.put(historicalHead));
+    const storedRevisions = () => rawStore(raw, PROJECT_STORES.styleRevisions, (store) => store.getAll());
+
+    const childId = "44444444-4444-4444-8444-444444444444";
+    const reopen = async (now: string) => {
+      const workflow = await openProjectWorkflow({ ...options, storage: storage(), now: () => now, revisionIdFactory: () => childId });
+      workflows.push(workflow);
+      return workflow;
+    };
+    const workflow = await reopen(NEXT_TIME);
+    expect(workflow.snapshot.activeStyle.design).toEqual(storedStyle.design);
+    const unchanged = await workflow.saveActiveDesign(workflow.snapshot.activeStyle.design);
+    expect(unchanged.activeStyle.revisionHeadId).toBe(headId);
+    expect(unchanged.styleRevisions).toEqual([historicalHead]);
+    expect(await storedRevisions()).toEqual([historicalHead]);
+
+    const changedDesign = {
+      ...storedStyle.design,
+      measurements: { ...storedStyle.design.measurements, chest: storedStyle.design.measurements.chest + 1 },
+    };
+    const changed = await workflow.saveActiveDesign(changedDesign);
+    const child = changed.styleRevisions[1]!;
+    expect(changed.styleRevisions).toHaveLength(2);
+    expect(changed.styleRevisions[0]).toEqual(historicalHead);
+    expect(changed.activeStyle.revisionHeadId).toBe(childId);
+    expect(child).toMatchObject({ revisionId: childId, parentRevisionId: headId, revisionNumber: 2 });
+    expect(child.payload.design).toEqual(changedDesign);
+    expect(await verifyStyleRevision(child, cryptoApi)).toBe(true);
+    workflow.close();
+
+    const reloaded = await reopen(AFTER_TIME);
+    expect(reloaded.snapshot.styleRevisions).toEqual([historicalHead, child]);
+    expect(await storedRevisions()).toEqual([historicalHead, child]);
   });
 
   it("saves an authored T01 edit as one v2 child, resets review and preserves recovery and frozen bytes", async () => {

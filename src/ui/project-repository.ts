@@ -49,6 +49,7 @@ import {
   verifyFrozenOutputManifestMetadata,
   verifyFrozenOutputManifest,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   GRADE_PLAN_EXPORT_MANIFEST_SCHEMA_VERSION,
   VNECK_BAND_EXPORT_MANIFEST_SCHEMA_VERSION,
   type FrozenOutputManifestRecord,
@@ -897,7 +898,7 @@ async function verifyLoadedHistory(loaded: LoadedProject, crypto?: Crypto): Prom
       }
     }
     const head = revisions[revisions.length - 1]!;
-    if (head.revisionId !== style.revisionHeadId || canonicalizeJcs(head.payload.design) !== canonicalizeJcs(style.design)
+    if (head.revisionId !== style.revisionHeadId || !styleRevisionDesignMatches(head, style.design)
       || (head.payload.payloadVersion === 2
         && canonicalizeJcs(techPackRevisionContent(head.payload.techPack))
           !== canonicalizeJcs(techPackRevisionContent(style.techPack)))) {
@@ -1600,7 +1601,7 @@ export class ProjectRepository {
               if (!head || head.revisionNumber + 1 !== next.revisionNumber || next.parentRevisionId !== head.revisionId) {
                 throw new ProjectRepositoryError("conflict", "The immutable style revision head changed; reload before saving.");
               }
-              if (canonicalizeJcs(head.payload.design) !== canonicalizeJcs(existing.design)
+              if (!styleRevisionDesignMatches(head, existing.design)
                 || (head.payload.payloadVersion === 2
                   && canonicalizeJcs(techPackRevisionContent(head.payload.techPack))
                     !== canonicalizeJcs(techPackRevisionContent(existing.techPack)))) {

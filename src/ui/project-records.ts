@@ -466,7 +466,11 @@ export function parseRecoveryRecord(value: unknown): RecordResult<RecoveryRecord
   }
   let parsed: ReturnType<typeof deserializeRecovery>;
   try {
-    parsed = deserializeRecovery(JSON.stringify({ v: RECOVERY_VERSION, ...value.payload, semanticEdits: legacy ? null : value.payload.semanticEdits }));
+    // Repository envelopes predate the Tee topology field and do not store the
+    // RecoveryFile version. Only known older workspace shapes use its migration.
+    const recoveryVersion = hasExactKeys(value.payload.workspace, WORKSPACE_V6_KEYS)
+      || hasExactKeys(value.payload.workspace, WORKSPACE_V7_KEYS) ? 2 : RECOVERY_VERSION;
+    parsed = deserializeRecovery(JSON.stringify({ v: recoveryVersion, ...value.payload, semanticEdits: legacy ? null : value.payload.semanticEdits }));
   } catch {
     return fail("Recovery payload cannot be serialized.");
   }
