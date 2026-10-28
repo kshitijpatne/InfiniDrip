@@ -56,6 +56,7 @@ import { availableLengthError, bufferError } from "../export/nesting-intelligenc
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
 import { appShellMarkup, controlsMarkup, fieldHistoryDialogContent, fieldObservationSummary, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
+import { mountPhoneWorkspace, type PhoneWorkspaceHandle } from "./phone-workspace";
 import { mountMeasurementRail, type MeasurementRail } from "./measurement-rail";
 import { mountNarrowWorkspace, type NarrowWorkspaceController } from "./narrow-workspace";
 import "./narrow-workspace.css";
@@ -881,6 +882,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   ).enabled;
   const isCurrentMount = (): boolean => activeMountRoot === root && activeMountGeneration === mountGeneration;
   const projectWorkflow = options.projectWorkflow;
+  let phoneWorkspace: PhoneWorkspaceHandle | null = null;
   let measurementRail: MeasurementRail | null = null;
   let narrowWorkspace: NarrowWorkspaceController | null = null;
   const saved = projectWorkflow?.snapshot.activeStyle.design ?? loadFromStorage();
@@ -1475,7 +1477,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (document.visibilityState === "visible") void recheckReadyProductionPack();
   };
   if (typeof MutationObserver !== "undefined") {
-    productionPackObserver = new MutationObserver(syncProductionPackSnapshot);
+    productionPackObserver = new MutationObserver(() => {
+      syncProductionPackSnapshot();
+      phoneWorkspace?.refresh();
+    });
     productionPackObserver.observe(projectManagerHost, { childList: true, subtree: true, attributes: true });
     productionPackObserver.observe(projectPersistenceState, { childList: true, characterData: true, attributes: true, subtree: true });
   }
@@ -6962,7 +6967,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : "Saved in this style";
         projectPersistenceState.dataset.state = recovery ? "unsaved" : "saved";
       },
-      setBusy: (busy) => { root.inert = busy; },
+      setBusy: (busy) => { root.inert = busy; phoneWorkspace?.refresh(); },
       flushPendingFieldObservations,
       hasPendingFieldObservations: () => pendingFieldObservationTimers.size > 0 || activeFieldObservationWrites.size > 0
         || captureSaveTimer !== null || captureWritesPending > 0,
@@ -7149,6 +7154,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   registerMountCleanup(() => viewMenu.dispose());
   applyInspectionPresentation();
   renderSpatialGuidance();
+  if (projectWorkflow) {
+    phoneWorkspace = mountPhoneWorkspace(root, {
+      getSnapshot: () => projectWorkflow.snapshot,
+      readArtifact: (manifestId, artifactId) => projectWorkflow.readFrozenArtifact(manifestId, artifactId),
+      getBusy: () => root.inert,
+      getStatus: () => projectManagerHost.querySelector<HTMLElement>("#project-manager-status")!.textContent!,
+      onImport: () => { projectManagerHost.querySelector<HTMLInputElement>("#project-package-file")!.click(); },
+      onDownload: (manifestId, artifactId) => {
+        const button = Array.from(projectManagerHost.querySelectorAll<HTMLButtonElement>('[data-project-action="download-frozen"]'))
+          .find((candidate) => candidate.dataset.manifestId === manifestId && candidate.dataset.artifactId === artifactId);
+        button?.click();
+      },
+    });
+    registerMountCleanup(() => phoneWorkspace!.dispose());
+    const closeDesktopOverlaysOnPhone = (): void => {
+      if (window.innerWidth > 760) return;
+      closeLoadConfirmation();
+      closeGradeRefresh();
+      if (fieldHistoryDialog.open) closeFieldHistory();
+    };
+    addMountWindowListener("resize", closeDesktopOverlaysOnPhone);
+    closeDesktopOverlaysOnPhone();
+  }
   renderRecoveryPrompt();
 }
 
