@@ -2,7 +2,7 @@
 
 ## Local redesign and C4-P boundaries (2026-11-25)
 
-C4-P is implemented in the working tree but not committed or closed; `PROJECT-STATE.md` holds its status and known limits.
+C4-P is not closed. Its status records are kept outside this repository.
 
 **Earlier redesign boundaries.** `ui/modal-focus.ts` owns only dialog focus, inertness and cleanup; app controllers own dialog and data decisions. Interface colours (`UI_THEME`, `UI_INLINE`) are separate from the renderer's `BLUEPRINT` palette, so on-screen theming leaves default render and export bytes alone. Phone review reads saved revisions and verified stored artifact bytes, never a recovery draft presented as saved.
 
@@ -13,6 +13,273 @@ C4-P is implemented in the working tree but not committed or closed; `PROJECT-ST
 **Professional fields.** `ui/professional-fields.ts` renders and edits the existing POM and construction-operation JSON drafts; the strict record parsers remain the only validation authority. Text remembered per origin is held beside one unsaved draft, never stored in it.
 
 **Guided readings.** On an open guided route, exports are held while the route is incomplete or the design does not use its selected readings. Production-pack files and share freeze also require the saved design to hold them. Start review and Approve are refused while a selected reading differs from the live or saved design. Routes for other styles and garments are kept in memory for the visit only, and choosing another garment does not lift the review and file holds on a saved style whose guided readings are unresolved. During certain asynchronous operations an action hold refuses changes instead of queueing them.
+
+**Merged print and grain behaviour (provisional until the owner confirms).** The app's print-at-home and frozen selected-size tiled PDFs use `export/print.ts`: page-local tiles with a tile map, every piece labelled, and grain and notches drawn from the recipe's notch table, plus the recipe's guide-label layout, label anchors and box-pleat key. `exportPdf` remains for registered A0 tiling and its byte contract. SVG, Projector, preview and A0 grain chevrons follow the declared grain axis by default. `chevronsFollowGrainline` now matters only to the segment writers (CAD-exchange DXF, K08 DXF marks, Tech Pack overview) and to zero-length rules. Where the dated handoffs below describe the earlier tiled-PDF route or legacy chevrons, this paragraph is current.
+
+## EPIC-32/G18 current architecture handoff — S1334 R08 contract Done; 55/56 (2026-11-19)
+
+R07 Elastic-waist pull-on Trouser is merged and live-accepted as digital blank 55/56. S1333's standard npm coverage guard and hosted EPIC-32 branch deferral are merged at `19a8826c9e75760d057ff6135c4d2900ea3b21ff`; ordinary main workflow `44503004029` completed successfully without global coverage.
+
+S1334 is an evidence-only Cargo Trouser contract, with no blank credit. R08 is planned as one identity-scoped profile on the existing Trouser recipe: paired mirrored side-leg patch-pocket bodies with centered box-pleat marks and matching flaps with hook-and-loop placement references. The 2023 SAA 1005 tender document is one specific construction example, not a universal standard; an archived Michigan contract demonstrates a different pleat/bellows/closure example. R08 defaults and bounds are software choices. Its source-to-claim record and contract are `docs/research/garments/TROUSER-R08-CARGO-RESEARCH.md` and `docs/planning/EPIC-32-S1334-R08-CARGO-CONTRACT.md`.
+
+R08 app implementation is not yet admitted. S1335 must start from refreshed exact main with a fresh unique audit/reservation, preserve generic Trouser and R01–R07 behavior/bytes, and cover the new pieces/marks, guidance, POM/Tech Pack, technical flat, persistence and all eight existing outputs. R08 remains 0/1 accepted and EPIC-32 remains 55/56. Physical fit, pocket capacity, comfort, wear, material performance, validated grading, supplier and production readiness are unestablished.
+
+Global four-metric coverage is strictly deferred until all 56 blanks pass live acceptance, integrated replay/output review is complete, and the exact candidate is frozen. The terminal full gate allows one initial run and one post-repair retry only after exact diagnosis, focused checks and re-freeze. Direct `npx vitest --coverage` bypasses the npm guard and remains prohibited.
+
+## Previous EPIC-32/G18 architecture handoff — S1315 R03 Tapered trouser app candidate
+
+R03 reuses the existing `trouser` recipe. Its stable identity is `trouser-tapered-digital-v1`, with STANDARD_M, ease 7 cm, inseam 78 cm, and leg opening 36 cm; current formulas yield digital finished thigh/knee/opening values of 66/45/36 cm. A non-overlapping Tapered style band distinguishes the profile from generic Trouser, R01 Classic straight, and R02 Wide-leg.
+
+Balanced taper geometry routes only from the saved R03 starter identity: each front/back panel centers a hem width of `legOpening / 4` at its knee station. At the contracted seed, each panel narrows from 11.25 cm to 9 cm and both hem endpoints move 1.125 cm toward the knee midpoint. The internal route is not a user control or persisted raw option; switching to generic clears the route. Generic, R01, and R02 geometry and protected output bytes remain unchanged.
+
+Visible leg-opening help describes circumference and knee comparison across straight and tapered profiles. Invalid inputs remain visible with corrective guidance and gate output. The local app workflow, six digital output formats, representative PDF pages, global test/coverage gate, changed-module coverage, and production build have passed. R03 remains uncredited at 50/56 while hosted PR, merge, exact-main release, live-output acceptance, and canonical board closeout remain pending. No sewn garment or physical validation is claimed.
+
+Foot clearance, physical fit, comfort, wear, material response, validated grading, B1, supplier suitability, and production readiness remain unestablished.
+
+## Previous EPIC-32/G18 architecture handoff — S1311 R01 Classic straight trouser candidate
+R01 is a separate Starter Blank profile on the existing `trouser` recipe, with
+stable entry ID `trouser-classic-straight-digital-v1` and recipe revision
+`trouser-classic-straight-v1`. It defaults to software-selected ease of 7 cm
+and inseam of 78 cm; the other lower-body measurements remain at
+`STANDARD_M`, and the eleven existing Trouser options are unchanged. All eight
+existing lower-body fields and eleven Trouser options remain editable. The
+profile adds no tailoring construction or engine geometry.
+
+The existing style ranges classify this profile as Classic straight. The
+existing lower-body calculation yields digital finished waist/seat dimensions
+of 91/107 cm at the standard seed, compared with 94/110 cm for generic Trouser.
+These values describe the software draft only. Save/reopen retains the R01
+starter identity; selecting generic Trouser clears that identity while keeping
+the current editable measurements and options. The six existing output routes
+use the profile-specific name and disclose that the defaults and generic size
+run do not validate fit or grading.
+
+Ease and inseam are product software choices, not source-derived body
+measurements or fit standards. No sewn sample, physical fit, comfort, wear,
+material behavior, validated grading, B1 approval, supplier suitability, or
+production readiness is established. R01 remains uncredited until the hosted
+coverage gate, exact-main release and fresh two-origin acceptance pass.
+
+## EPIC-32/G18 established architecture — S1306 K08 Bias-cut skirt
+
+K08 is a separate Starter Blank profile over the existing `skirt` recipe, with
+stable entry ID `skirt-bias-cut-45-digital-v1` and recipe revision
+`skirt-bias-cut-45-v1`. Its only editable inputs are waist, hip, total length,
+and ease. The skirt retains the existing two-panel, waistband, and side-opening
+route; hip depth remains the shared software default.
+
+The front and back body pieces receive a fixed 45-degree digital grainline
+relative to their center-front/center-back references. That direction is
+intended to align parallel to a fabric selvage. `biasCutBodyGrainline` derives
+an in-bounds line from the current panel geometry, and the shared grainline
+renderer supplies the directional marker through the K08 rule's explicit
+`chevronsFollowGrainline` opt-in. The renderer and line-mark exporters preserve
+their legacy chevrons by default so existing recipe exports remain byte-stable.
+SVG, DXF, tiled PDF, A0 PDF, Tech Pack overview, Projector, and pattern
+preview carry that same body-panel mark;
+K08 uses the existing page-local tiled-PDF route so each printable tile places
+its contours and marker within the page. The centimeter CAD-exchange DXF and
+frozen selected-size project artifacts also use the K08 grainline rules; the
+internal profile-routing key is omitted from public package options. The
+profile models neither fabric response, bias stretch, drape, recovery,
+nap/print direction, nor a cutting layout.
+
+The card, four-field control list, starter identity, and digital-only limits
+are owned by `src/ui/starter-registry.ts` and `src/ui/app.ts`. Save/reopen keeps
+K08 scoped to its starter identity; choosing generic Skirt clears the profile.
+If a K08 route receives stale settings from K02–K07, the shared Skirt review
+shows a recovery warning and pauses the draft and outputs; direct drafting also
+fails closed.
+The K08 Tech Pack and Projector disclose that this is a digital convention and
+that the generic Skirt size run is not validated grading for K08. The synthetic
+CLO fixture does not validate K08 geometry or fabric behavior. No sewn sample,
+physical fit, comfort, wear, validated grading, B1 approval, supplier
+suitability, or production readiness is established.
+
+S1306 remains an implementation candidate and K08 remains uncounted until its
+focused changed-code coverage, rendered-output review, hosted global coverage,
+normal merge, exact-main release/deployment, output parity, fresh two-origin
+acceptance, and validated board closeout pass.
+
+## EPIC-32/G18 current architecture handoff — S1304 K07 Circle skirt implementation
+
+K07 is a separate Starter Blank profile over the existing `skirt` recipe, with
+stable entry ID `skirt-circle-digital-v1` and recipe revision
+`skirt-circle-sector-v1`. It exposes only waist, ease, length and software
+fullness (25%, 50%, 75% or 100%; default 100%). Shared hip measurements remain
+in saved projects but do not affect K07 geometry or validation.
+
+The draft uses two equal annular-sector panels and the existing two-piece
+software waistband/side-zip path. For fullness fraction `q`, modeled waist
+circumference is `C = waist + ease`, each half-panel sweep is `πq`, inner radius
+is `C / (2πq)`, and radial length is the active skirt length. Waist and hem
+measures follow the modeled curves. K07 alone requests 64-point curve sampling;
+other skirt profiles retain their previous sampling and protected output bytes.
+These are explicit digital-model choices, not construction standards or
+validated sewn geometry.
+
+`src/render/skirt-figure.ts` draws the front/back Circle panels and their curved
+edges. Technical-flat projection treats them as non-fold pieces. SVG, DXF,
+PDF, Tech Pack and Projector paths use the same drafted block and its digital
+limits. Oversized A0 is blocked with local guidance unless registered tiling is
+enabled; permitted output uses the existing registered-page fallback. This
+does not establish print efficiency or production performance.
+
+The Circle card and entry-scoped controls live in `src/ui/starter-registry.ts`;
+`src/ui/app.ts` routes active measurement fields, keeps the starter identity
+through local save/reopen and clears it on switching to generic Skirt. Invalid
+Circle settings remain visible with corrective guidance and pause the draft
+and dependent exports. K07 shared size-run/grading behavior, B1 approval,
+physical fit, comfort, wear, material performance, supplier suitability and
+production readiness remain unvalidated. K07 is not digitally accepted until
+its merge/release, output parity, two-origin acceptance and board closeout pass.
+
+## EPIC-32/G18 current architecture handoff — S1302 K06 A0 label clearance
+
+K06 is a separate Starter Blank profile on the existing `skirt` recipe, with
+entry ID `skirt-wrap-front-overlap-digital-v1` and recipe revision
+`skirt-wrap-front-overlap-v1`. Its editable front-overlap setting defaults to
+20 cm (10–40 cm by 5 cm); its separate facing-width setting defaults to 5 cm
+(3–8 cm by 0.5 cm). These are InfiniDrip software settings, not physical pattern,
+coverage, seam-finish, fit or sewing standards.
+
+`draftSkirt` routes K06 options through a dedicated grammar. It produces an
+open, non-fold overlap front, a separate non-fold underlap front, a distinct
+digital facing, the existing on-fold back, and matching front/back waistband
+pieces. The existing waistband and side-zipper path remain software choices.
+Ties, buttons, reversibility and back-wrap variants are not modeled. The
+overlap guard rejects conflicting skirt profiles, invalid saved values, and
+overlap geometry that consumes the modeled front width; it preserves the value
+and guidance while withholding dependent draft/output instead of clamping.
+
+The K06 recipe supplies front/back digital-width POMs, overlap/facing settings,
+grainlines and notches for the authored piece names, plus K06-specific digital
+Tech Pack limits. Matching notches use actual `Piece.name` values because the
+shared garment-readiness check resolves marks by piece name rather than block
+role ID. The option-aware A0 overflow and local tiled-PDF coordinates are scoped
+to K06. `src/render/skirt-figure.ts` draws the open-front relationship, separate
+facing and setting summary; `src/render/technical-flat-mapping.ts` maps the two
+front panels, visible facing overlay and waistband to the front flat, with the back and
+waistband on the back flat. Invalid inputs keep the editor preview paused.
+
+The A0 overflow facing page uses a lengthwise waist-to-hem grainline and a
+rotated label placed away from both that line and the midpoint join notch.
+K06 waistband labels sit away from their center grainlines in both A0 paths.
+The exact “Wrap overlap front” and “Wrap underlap front” labels sit at
+quarter-width in both the one-page and whole-piece overflow A0 paths, clear of
+their vertical center grainlines. These poses use
+`src/export/pattern-label-layout.ts` and exact-name routing in `src/export/a0.ts`.
+The tiled PDF renderer does not currently emit Skirt piece-name labels; S1302
+does not add them or change tiled PDF bytes. Shared exporter defaults and other
+profiles remain unchanged.
+
+`src/ui/starter-registry.ts` owns the K06 card, measurements, defaults and claim
+limits. `src/ui/app.ts` keeps the label and output filenames specific to K06,
+preserves the starter identity through save/reopen, and includes the digital
+construction limits in Tech Pack and Projector output. Switching to generic
+Skirt removes K06-only controls and starter identity; generic Skirt and K01–K05
+retain their own construction and output routes.
+
+S1301 is merged and released at `145fd7efbe02677d3aeef01e56eed16c39fdae6f`.
+S1302 is the A0-only label-clearance correction candidate; K06 remains
+uncounted at 45/56 until its focused changed-module 100% coverage, actual
+rendered/output review, hosted global coverage, normal merge, exact-main
+release/deployment, stable/immutable parity, fresh two-origin acceptance and
+validated closeout all pass. The digital draft and virtual views do not
+establish sewn fit, coverage in motion, comfort, wear, material behavior,
+validated grading, B1 approval, supplier suitability or production readiness.
+
+## EPIC-32/G18 current architecture handoff — S1299 K05 Tech Pack title (2026-11-12)
+
+K05 is a separate selectable profile on the existing Skirt recipe, with stable
+entry ID `skirt-tiered-gathered-digital-v1` and recipe revision
+`skirt-tiered-gathered-v1`. The saved settings allow 2–4 total tiers (default
+3) and per-join cut-to-seam software ratios of 1.25 or 1.50 (default 1.25).
+These are product settings, not sourced fabric or sewing standards.
+
+`src/drafting/skirt.ts` drafts a shaped upper tier from waist to hip depth and
+one pair of separate constant-width lower cut panels for each remaining tier.
+The upper tier keeps the existing separate waistband and side-zipper path; each
+lower tier joins to the preceding panel through an explicit `Stitch.gather`
+relation that identifies the cut side and ratio. `stitchChecks` verifies the
+cut length against the sewn target length. This is separate from the shared
+sleeve-ease tolerance; invalid options or geometry pause the K05 draft with a
+correction target rather than silently changing saved values. Source pieces
+remain at their authored dimensions.
+
+`src/render/skirt-figure.ts` shows front and back assembled outlines, horizontal
+tier joins, gather marks and the selected digital tier/ratio summary.
+`src/render/technical-flat-mapping.ts` maps each tier to its matching front or
+back face. `src/render/technical-flat-assembly.ts` checks the declared gather
+ratio and places the pieces with rigid transforms; it does not scale or warp a
+piece. Incomplete or inconsistent tier/gather topology withholds the technical
+flat instead of falling back to a generic view that omits panels.
+
+The recipe supplies tier-specific dimensions, notches and a digital Tech Pack.
+Cut-width POMs describe the authored panel width before gathering; they are not
+fabric consumption or marker-efficiency values. The six standard outputs remain
+SVG, DXF, tiled PDF, A0 PDF, Tech Pack PDF and Projector SVG. K05 opts into the
+existing true-scale A0 overflow path, which paginates complete cut pieces when
+the combined layout does not fit; it does not scale a piece to fit a sheet.
+Generic Skirt and K01–K04 retain their own settings, geometry and output paths.
+The UI retains the K05 middle-dot label; direct and frozen Tech Pack PDFs use
+an ASCII hyphen because the shared PDF literal writer is ASCII-only. This is a
+K05-only Tech Pack input projection.
+
+S1297's product implementation is merged at
+`dbcfc2179a66055a95f779b1e8e1872513c61c5a` and deployed. Fresh two-origin
+review exposed the K05 Tech Pack title artifact addressed by S1299. K05 remains
+uncounted at 44/56 until S1299's hosted gate, normal merge, exact-main release,
+asset parity, renewed two-origin acceptance, and validated S1297/S1299 closeout
+pass. The digital
+draft and virtual views do not validate K05 grading, physical fit, comfort,
+wear, fabric behavior, consumption, supplier suitability or production.
+
+## Historical architecture handoff — S1293 K04 PDF guide key (2026-11-11)
+
+EPIC-32/G18 remains in progress at **43/56 digitally accepted**; K04 is still
+uncounted. S1292 merged and deployed at exact main
+`bc3749e2c5326be69be2544e9ea8b1820c612bd3`. Fresh two-origin acceptance found
+that some full role/group labels still intersected adjacent guide lines in the
+maximum K04 PDFs. S1293 replaces only those PDF labels with compact `F`, `R`,
+or `P` plus group number and adds a printed key. Tiled A4 retains the 21 pattern
+tiles and appends one key page; A0 remains a single page with its key in
+reserved whitespace. The key states that F means fold, R roll, P placement,
+and the number identifies the box-pleat group.
+
+The S1293 path is K04-only. It leaves the on-screen full-word key, saved
+project, pattern geometry, Tech Pack, SVG, DXF, Projector, generic Skirt,
+K01–K03, unrelated recipes, exporter defaults and protected output identities
+unchanged. The five admitted settings are default 4/3 cm, edited 4/2.5 cm,
+minimum 4/1 cm, maximum 12/1 cm and high-count/wide-spacing 12/2.5 cm.
+
+The final local export gate passes 28 files / 317 tests with 100% statements,
+branches, functions and lines for `src/export/a0.ts`,
+`src/export/pattern-mark.ts`, and `src/export/pdf.ts`; the affected 62 tests and
+TypeScript/Vite production build pass. Poppler renders show the maximum guide
+IDs clear of neighboring lines, the full A4 key on page 22, and the A0 key in
+reserved whitespace. The five tiled outputs each have 21 geometry pages plus
+the key; all five A0 outputs remain one page. These are local digital outputs,
+not physical-garment evidence.
+
+S1293 is an unmerged local candidate based on `bc3749e2c5326be69be2544e9ea8b1820c612bd3`;
+hosted global coverage, normal merge, exact-main release, 16-file parity,
+fresh two-origin acceptance and validated S1293/S1292/S1291/S1289 closeout are
+still required. K04 stays at **43/56** until every gate passes. Do not start
+K05 before K04 closes. B1 and physical-fit validation remain separate; no
+physical-fit or production claim is established.
+
+## Historical architecture handoff — S1285 K03 A0 overflow follow-up (2026-11-10)
+
+Canonical SBL board revision 9837 records the digital library at 42/56. S1283's K03 app implementation is merged and deployed, but remains open because the edited gather-ratio 1.75 A0 output clips its back panel; S1285 repairs this as a support-only follow-up. `GarmentRecipe.a0Overflow` remains the static opt-in for recipes whose all-options behavior is unchanged. Shared recipes may additionally provide `a0OverflowForOptions`, and `recipeA0OverflowEnabled` resolves those flags for the active options. Only the gathered K03 profile opts into this option-aware path. Both visible A0 download and frozen selected-size artifact use the same active recipe options; generic Skirt, K01 and K02 remain on their existing one-page behavior. The existing A0 exporter retains whole pieces at true scale and emits one page per piece only when the opted-in combined layout overflows. This digital page-bounds check does not establish physical fit or garment performance. S1285 acceptance and evidence are in `docs/planning/EPIC-32-S1285-ADMISSION.md` and `docs/research/product-evidence/EPIC-32-S1285/`.
+
+## W03 oversized loose-drop Woven Shirt (S1255 app candidate)
+
+The oversized loose-drop Shirt is a separate Starter Blank profile over the existing Woven Shirt recipe. It persists software-selected ease, shoulder extension, and shoulder drop; shoulder/armhole geometry responds to those options, while W01/W02 default the added options to zero and retain their legacy geometry. W03 sleeve-cap targeting uses the composed front, yoke-upper, and back armhole seams. Its derived sleeve-top width is limited to that seam length so the cap solver remains feasible; this does not clamp authored bicep/ease values, and an overlong bicep remains visible with corrective guidance. Four exports are selected-size (SVG, DXF, tiled PDF, A0 PDF); the whole-run Tech Pack carries a detailed W03 grading disclosure and the Projector SVG shows a compact “W03 grade is not validated” header note; the default multi-size run is the existing generic Woven Shirt size range. This digital profile does not establish physical fit, grading validity, or production readiness.
+
+## W08 Darted blouse (S1271 app candidate)
+
+The Darted blouse is a separate W02-based Woven Shirt starter with an editable side-seam bust dart on the front pattern. Its intake and two target-position controls are W08-only software geometry choices; the pattern records the opened dart, matched legs, sewing marks and construction note across the recipe's checks, technical views and exports. Invalid range, increment or placement values remain visible with correction guidance and block dependent exports. If a numerically in-range combination would rotate the front outline across centerFront or leave insufficient vent clearance, the draft keeps the valid undarted preview and blocks dependent outputs until the user makes a feasible edit; it never clamps the saved controls. The W08 Tech Pack adds the digital dart-closing step while retaining the inherited Woven Shirt material estimates as estimates only. Save/reopen preserves the W08 entry identity and its options. The default size run only regenerates software geometry: it does not validate grading, fit, comfort, wear, material performance or production readiness.
 
 ## Current capability boundary — EPIC-18/G05 closed at Slice 784; evidence reconciled at Slice 785
 
@@ -136,7 +403,7 @@ UIQ-09/EPIC-19 and all launch, supplier,
 physical and paid-service gates remain outside this admission. Details and the
 current verified checkpoint are in `docs/planning/EPIC-18-ADMISSION.md`, the
 active sequence addendum `docs/planning/EPIC-18-S765-RESEQUENCING.md`,
-`docs/planning/EPIC-18-GOAL.md`, `PROJECT-STATE.md`, the S763 exit packet
+`docs/planning/EPIC-18-GOAL.md`, the S763 exit packet
 under `docs/research/epic18/S763-T01-record-contract/`, the S764 start and
 exit packets under `docs/research/epic18/S764-T01-persistence-migration/`, and
 the S765 start/exit packet under
@@ -199,8 +466,8 @@ checkpoint only; it adds no runtime behavior. The accepted G04 contracts
 remain in force. UIQ-09 is next
 in the approved UI order, but its required EPIC-19 admission and starter/source
 scope are not present, so no UIQ-09 implementation is authorized. This is
-recorded at board revision 4521, with evidence in `PROJECT-STATE.md`,
-`docs/planning/UI-ENHANCEMENT-SEQUENCE.md`, and
+recorded at board revision 4521, with evidence in
+`docs/planning/UI-ENHANCEMENT-SEQUENCE.md` and
 `docs/research/uiq01-reconciliation/S761-exit-packet.md`.
 
 ## UIQ-08 inspection-toolbar integration boundary
@@ -222,8 +489,8 @@ and actual stable/immutable public outputs. UIQ-08 is Done at board revision
 4512. Evidence is in `docs/release/UIQ-08-INTEGRATION-S759-EXIT.md`,
 `docs/release/UIQ-08-INTEGRATION-S760-CLOSEOUT.md`, and
 `docs/research/uiq08-integration/evidence/`. The flag has no remote switch.
-The deploy runner reported a transient Wrangler npm audit advisory (tracked
-separately in `PROJECT-STATE.md`). See
+The deploy runner reported a transient Wrangler npm audit advisory, tracked
+separately from this architecture guide. See
 `docs/planning/UIQ-08-INTEGRATION-ADMISSION.md`,
 `docs/planning/UIQ-08-INTEGRATION-GOAL.md`, the candidate packet, and
 `docs/research/uiq08/CODEX-REVIEW.md`.
@@ -355,6 +622,19 @@ shared views, checks and planning
        digital files to save
 ```
 
+### Starter Blank Library: P08 band-collar Polo
+
+The P08 starter origin selects a band-only Polo drafting profile through the
+existing Polo recipe and output routes. The draft uses separate outer and inner
+collar-band pieces and the existing two-piece button half-placket. Its optional
+schematic profile draws the neckline-following band in Body and assembled views
+without pointed-leaf overlays, and shows the selected two- or three-button
+count. Existing Polo origins omit that profile and retain their prior detail
+rendering. P08 controls are editable software choices; this digital pattern and
+schematic do not establish physical fit, material performance or production
+readiness. Its output recipe opts into the existing page-local coordinate mode
+for selected-size tiled PDF placement, scoped to P08.
+
 For Woven `sideVentDepth=0`, the front and back drafts join the side seam
 directly to the curved hem: the degenerate vent edge and `VENT TOP` marker do
 not exist, and the side-vent POM has no geometry anchor. Positive vent depths
@@ -381,6 +661,16 @@ Source-to-view identity reads complete colon-delimited `role`, `mark`, and
 `dart` tokens. This prevents a role whose name prefixes another role (for
 example, `sleeve` and `sleeveBand`) from inheriting the other role's placement
 or moving its geometry and anchored annotations.
+
+Slice 1308 keeps app-private starter route markers in the route-aware recipe
+options used for draft selection, pattern preview, persistence and exports. The
+Technical-flat boundary receives only the style-applicable recipe user options
+plus the selected starter identity, so its strict validator can still apply
+starter-specific declared options without treating an internal route key as a
+user input. This removes route-marker `UNKNOWN_OPTION` holds for K08 and Tank
+N05/N06 while preserving their source-role geometry. Tank N08 remains held by
+`UNMAPPED_BLOCK_ROLE` for `shelfFront` and `shelfBack`; S1308 does not infer a
+placement or claim N08 Technical-flat support.
 
 Slice 457 adds two approved Woven view conventions bound to the exact pattern
 revision. FRONT_FLAT clips the source `front.neckline` strokes only inside the
@@ -491,8 +781,7 @@ schedule, and zero sampled post-paint source-stroke contacts. This focused
 output test does not bypass the live compiler's independent Polo residual
 hold: 0.68 cm remains above 0.25 cm, and no Polo face is accepted. The
 maintainer rejected S424's 8.654851 cm bicep reduction and retained the
-continuous Woven neckline with its 28 front holds; see
-`docs/PROJECT-DECISIONS.md` and the S425 packet.
+continuous Woven neckline with its 28 front holds; see the S425 packet.
 
 Tee and Tank share a dedicated body-POM set with exact same-block back
 endpoints for chest, body length, across shoulder and neck width. The legacy
@@ -845,7 +1134,7 @@ with no partial output. The S331 browser replay verifies that hold across all
 Woven back sleeve-cap placement is inconsistent. The collar metadata alone
 does not establish assembled joins, crossings, overlap, POM readability or
 accepted faces. See the S321–S331 evidence in `docs/research/epic17/` and the
-live handoff in `PROJECT-STATE.md`.
+live project handoff.
 `src/render/technical-flat-options.ts` checks raw recipe-option values before
 calling a recipe draft, so invalid user values cannot be hidden by a resolver's
 fallback. A valid draft must pass role/stitch/POM and front/back source-geometry
@@ -1142,6 +1431,12 @@ and [Slice 239 revision evidence](docs/research/epic15/F03-IMMUTABLE-REVISIONS-S
   factory-approved specification, or production release. None of these files
   proves physical fit or successful sewing.
 
+Saved blank-catalog starter entries use the existing page-local placement
+option for both visible and selected-size tiled PDFs, so their pattern outlines
+land on the printable pages. Generic output and the custom-measurement starter
+keep the existing default placement and byte identities. Recipe-level opt-ins
+remain unchanged.
+
 The existing DXF download remains the protected legacy output: its coordinates
 use centimeters but the file does not declare units. `exportDxfCentimeters`
 is a separate, non-default serialization candidate that adds a centimeter
@@ -1161,8 +1456,7 @@ identity, marks, units, repeatability, malformed-input, and readable-output
 gates. This label is not ANSI/AAMA/ASTM conformance or factory acceptance.
 LibreCAD 2.2.1.5/DXF 2000 is only a candidate from the single Polo M evidence
 in S708/S710. The opt-in candidate/package remains separate from and cannot
-change legacy `exportDxf` bytes. Current status and bounded checks are in
-`PROJECT-STATE.md` and the S722 packet.
+change legacy `exportDxf` bytes. Bounded checks are in the S722 packet.
 `createDxfInterchangePackage` produces a separate versioned JSON manifest for
 recipe/piece roles, selected size and grade, options, stitch relationships,
 and explicit centimeter units verified against `$INSUNITS=5`. Its SHA-256
@@ -1492,12 +1786,8 @@ and `docs/research/uiq07-integration/evidence/S755-verification.json`; Slice
 `docs/release/UIQ-07-INTEGRATION-S756-CLOSEOUT.md` and
 `docs/research/uiq07-integration/evidence/S756-public-verification.json`.
 
-## Where to find current project information
+## Where to find product information
 
 Start with the [README](README.md) for the product overview and local setup.
-For current work and approved scope, see [Project state](PROJECT-STATE.md),
-[Project decisions](docs/PROJECT-DECISIONS.md), and the
-[nine-phase local work plan](docs/planning/PRE-GARMENT-EXECUTION.md). The
-[Control Center guide](ops/control-center/README.md) explains the separate
-maintainer board. The [architecture history](docs/archive/ARCHITECTURE-HISTORY.md)
-is old background, not the current system description.
+This guide describes the current architecture; historical architecture notes
+are available in `docs/archive/ARCHITECTURE-HISTORY.md`.

@@ -1,15 +1,20 @@
+import { SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID,
+  SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID,
+  SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID,
+  SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID } from "./skirt";
 import { describe, it, expect } from "vitest";
 import { STANDARD_M } from "./measurements";
-import { defaultGarmentOptions } from "./options";
+import { defaultGarmentOptions, type GarmentOptions } from "./options";
 import { TEE, TEE_RAGLAN, FITTED, TANK, POLO, WOVEN_SHIRT, SKIRT, TROUSER, JEANS, SHORTS,
   CREWNECK, JOGGER, HOODIE, GARMENTS, garmentByName, garmentForConstruction,
-  piecesForRecipeBlock, pomsForRecipeOptions, notchesForRecipeOptions, draftRecipeAtSize } from "./recipe";
+  piecesForRecipeBlock, pomsForRecipeOptions, notchesForRecipeOptions, recipeA0OverflowEnabled, draftRecipeAtSize,
+  draftRecipeReviewAtSize, gradeRecipeRun } from "./recipe";
 import { raglanNecklineLength, raglanTeeGuidance, TEE_RAGLAN_GRAMMAR, TEE_RAGLAN_STITCHES } from "./tshirt-raglan";
 import { TEE_SCOOP_NECK_DROP_OPTION_ID, TEE_V_NECK_DROP_OPTION_ID } from "./tshirt";
 import { TEE_SELECTED_SIZE_NECKBAND_OUTPUT_OPTION, TEE_SELECTED_SIZE_VBAND_OUTPUT_OPTION, teeNeckbandTechPackOptions } from "./vneck-band-output";
-import { dartOf } from "./dart";
+import { dartIntake, dartOf } from "./dart";
 import { rolePiece, blockPieces } from "./block";
-import { pieceEdge } from "./piece";
+import { edgeEnd, pieceEdge } from "./piece";
 import { edgeLength } from "./piece";
 import { derive } from "./measurements";
 import { necklineEdge } from "./neckline";
@@ -38,7 +43,6 @@ import {
 } from "./crewneck-tables";
 import { CREWNECK_ROLE_ORDER } from "./crewneck";
 import { crewneckBandMeasurements } from "./crewneck-components";
-import { gradeRecipeRun } from "./recipe";
 import { STRETCH_FABRICS } from "./ease";
 import { CREWNECK as BARREL_CREWNECK, CREWNECK_STABLE_KNIT_DEFAULT as BARREL_STABLE_KNIT } from "./index";
 import { JOGGER as BARREL_JOGGER } from "./index";
@@ -46,8 +50,37 @@ import { JOGGER_DEFAULT_OPTIONS, JOGGER_FIELDS, JOGGER_OPTION_DEFINITIONS, JOGGE
 import { HOODIE_DEFAULT_OPTIONS, HOODIE_FIELDS, HOODIE_OPTION_DEFINITIONS, HOODIE_STYLES } from "./hoodie-contract";
 import { HOODIE_ROLE_ORDER } from "./hoodie";
 import { FITTED_CAP_SLEEVE_ENTRY_ID, FITTED_SCOOP_ENTRY_ID } from "./fitted";
+import { DEFAULT_TROUSER_OPTIONS, TROUSER_CARGO_PROFILE_ROUTE_KEY } from "./trouser-contract";
 
 describe("the garment registry", () => {
+  it("fails closed on invalid R08 cargo geometry while retaining corrective notes", () => {
+    const validOptions = { ...DEFAULT_TROUSER_OPTIONS, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const };
+    const valid = draftRecipeReviewAtSize(TROUSER, STANDARD_M, 0, validOptions);
+    expect(valid.block, JSON.stringify(valid.notes)).not.toBeNull();
+    expect(valid.notes.some((note) => note.field?.startsWith("option-cargo"))).toBe(false);
+
+    const invalid = draftRecipeReviewAtSize(TROUSER, STANDARD_M, 0, {
+      ...validOptions, cargoPocketWidthCm: 100,
+    });
+    expect(invalid.block).toBeNull();
+    expect(invalid.notes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "option-cargoPocketWidthCm", level: "warn" }),
+    ]));
+  });
+
+  it("keeps default R08 digital geometry available across the Trouser XS–XL size run", () => {
+    const options = { ...DEFAULT_TROUSER_OPTIONS, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const };
+    const reviews = TROUSER.sizes.map(({ label, step }) => ({
+      label,
+      ...draftRecipeReviewAtSize(TROUSER, STANDARD_M, step, options),
+    }));
+
+    expect(reviews.map(({ label, block }) => [label, block !== null])).toEqual([
+      ["XS", true], ["S", true], ["M", true], ["L", true], ["XL", true],
+    ]);
+    expect(reviews.flatMap(({ notes }) => notes)).toEqual([]);
+  });
+
   it("lists every garment with a stable id and a display label", () => {
     expect(GARMENTS.map((g) => g.name)).toEqual(["tee", "fitted", "tank", "polo", "woven-shirt", "skirt", "trouser", "jeans", "shorts", "crewneck", "jogger", "hoodie"]);
     expect(GARMENTS.map((g) => g.label)).toEqual(["Tee", "Darted tee", "Tank", "Polo", "Woven shirt", "Skirt", "Trouser", "Jeans", "Shorts", "Crewneck sweatshirt", "Jogger", "Pullover hoodie"]);
@@ -89,6 +122,22 @@ describe("the garment registry", () => {
       expect(piece.edges.some(({ name }) => name === rule.grainline.bottomEdge), piece.name).toBe(true);
     }
     expect(garmentReport(JEANS, STANDARD_M).ok).toBe(true);
+  });
+});
+
+describe("recipe A0 overflow selection", () => {
+  it("enables gathered K03 overflow while preserving sibling profiles and static opt-ins", () => {
+    expect(recipeA0OverflowEnabled(SKIRT, {})).toBe(false);
+    expect(notchesForRecipeOptions(SKIRT, {})).toBe(SKIRT.notches);
+    expect(recipeA0OverflowEnabled(SKIRT, { [SKIRT_A_LINE_HEM_SWEEP_OPTION_ID]: 8 })).toBe(false);
+    expect(recipeA0OverflowEnabled(SKIRT, { [SKIRT_PENCIL_HEM_TAPER_OPTION_ID]: 12 })).toBe(false);
+    expect(recipeA0OverflowEnabled(SKIRT, {
+      [SKIRT_GATHER_RATIO_OPTION_ID]: 1.5,
+      [SKIRT_CASING_DEPTH_OPTION_ID]: 4,
+    })).toBe(true);
+    expect(recipeA0OverflowEnabled(TROUSER, {})).toBe(true);
+    expect(recipeA0OverflowEnabled(JOGGER, {})).toBe(true);
+    expect(recipeA0OverflowEnabled(SHORTS, {})).toBe(false);
   });
 });
 
@@ -331,9 +380,9 @@ describe("F03 princess-seam fitted Tee pipeline", () => {
 
 describe("Polo recipe pipeline", () => {
   it("is a loose polo with V2 collar controls, full POMs, and complete production data", () => {
-    expect(POLO.styles.map((style) => style.name)).toEqual(["Classic polo", "Relaxed polo", "Longline polo"]);
+    expect(POLO.styles.map((style) => style.name)).toEqual(["Low-ease polo", "Classic polo", "Relaxed polo", "Cropped polo", "Longline polo"]);
     expect(POLO.options?.map((option) => option.id)).toEqual([
-      "placketLength", "placketWidth", "standHeight", "collarLeafDepth",
+      "buttonCount", "placketLength", "placketWidth", "standHeight", "collarLeafDepth",
       "standFrontRise", "collarPointExtension", "sideVentDepth", "backHemDrop",
     ]);
     expect(POLO.poms.map((pom) => pom.label)).toEqual(expect.arrayContaining([
@@ -368,6 +417,98 @@ describe("Polo recipe pipeline", () => {
     expect(unresolvedVent.construction).toContain(
       "Resolve the side-vent value before cutting; do not assume an open or closed vent topology.",
     );
+  });
+
+  it("keeps the default three-button Tech Pack unchanged and follows a valid selected count", () => {
+    const defaultOutput = POLO.techPackForOptions!({});
+    const twoButtonOutput = POLO.techPackForOptions!({ buttonCount: 2 });
+    const threeButtonOutput = POLO.techPackForOptions!({ buttonCount: 3 });
+    const buttonRow = (pack: typeof POLO.techPack) => pack.bom.find((row) => row.material === "Buttons")!;
+
+    expect(defaultOutput).toEqual(POLO.techPack);
+    expect(threeButtonOutput).toEqual(POLO.techPack);
+    expect(buttonRow(twoButtonOutput)).toMatchObject({ placement: "Front placket", qty: "2" });
+    expect(twoButtonOutput.construction).toContain(
+      "Make buttonholes and attach 2 buttons at the marked 3.5 cm centres.",
+    );
+    expect(buttonRow(threeButtonOutput)).toMatchObject({ placement: "Front placket", qty: "3" });
+    expect(twoButtonOutput.construction.join(" ")).not.toContain("attach three buttons");
+  });
+
+  it("rejects invalid button counts when creating Polo Tech Pack output", () => {
+    for (const buttonCount of [1, 4, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => POLO.techPackForOptions!({ buttonCount })).toThrow(RangeError);
+    }
+  });
+
+  it("routes P07 to one zipper-finish piece, zipper POMs, and a zipper-only Tech Pack", () => {
+    const options = {
+      zipperClosureProfile: 1,
+      buttonCount: 2,
+      placketLength: 14,
+      placketWidth: 3,
+    };
+    const drafted = POLO.draft(STANDARD_M, options);
+    expect(Object.keys(drafted.roles)).toEqual([
+      "front", "back", "sleeve", "zipperFinish",
+      "outerStand", "innerStand", "upperCollar", "underCollar",
+    ]);
+    expect(drafted.roles.buttonPlacket).toBeUndefined();
+    expect(drafted.roles.buttonholePlacket).toBeUndefined();
+    expect(drafted.roles.zipperFinish?.name).toBe("zipper finish");
+    expect(drafted.roles.zipperFinish?.marks?.map((mark) => mark.name)).toEqual(expect.arrayContaining([
+      "zipperFinishAttachmentLeft", "zipperFinishAttachmentRight", "zipperFinishFold",
+      "zipperTapeLeft", "zipperTapeRight", "zipperTopAnchor", "zipperBottomAnchor",
+    ]));
+    const frontMarks = drafted.roles.front?.marks ?? [];
+    expect(frontMarks.map((mark) => mark.name)).toContain("centerFront");
+    expect(frontMarks.map((mark) => mark.name)).toContain("placketBaseReinforcement");
+    expect(frontMarks.map((mark) => mark.name)).not.toContain("zipperTopAnchor");
+    expect(drafted.roles.front?.marks?.some((mark) => mark.name === "zipperBottomAnchor")).toBe(false);
+    expect(drafted.roles.zipperFinish?.marks?.some((mark) => mark.kind === "button" || mark.kind === "buttonhole")).toBe(false);
+    expect(stitchChecks(drafted, drafted.stitches).every((result) => result.ok)).toBe(true);
+
+    const poms = pomsForRecipeOptions(POLO, options);
+    expect(poms.map((pom) => pom.label)).toContain("Modeled zipper opening length");
+    expect(poms.map((pom) => pom.label)).toContain("Finished zipper-placket width");
+    expect(poms.map((pom) => pom.label)).not.toContain("Button spacing");
+    expect(poms.find((pom) => pom.label === "Modeled zipper opening length")!.measure(drafted)).toBeCloseTo(14);
+    expect(poms.find((pom) => pom.label === "Finished zipper-placket width")!.measure(drafted)).toBeCloseTo(3);
+    const notches = notchesForRecipeOptions(POLO, options);
+    expect(notches.map((entry) => entry.pieceName)).toContain("zipper finish");
+    expect(notches.map((entry) => entry.pieceName)).not.toContain("button placket");
+    expect(notches.map((entry) => entry.pieceName)).not.toContain("buttonhole placket");
+
+    const techPack = POLO.techPackForOptions!(options);
+    expect(techPack.bom.find((row) => row.material === "Zipper (type and material unspecified)"))
+      .toMatchObject({ qty: "1 modeled closure; physical product unspecified" });
+    expect(techPack.bom.some((row) => row.material === "Stretch sewing thread")).toBe(false);
+    expect(techPack.bom.some((row) => row.material.includes("stabilizer"))).toBe(false);
+    expect(techPack.construction.join(" ")).toContain("two diagonal lower clip lines and a reinforcement-box placement line");
+    expect(techPack.construction.join(" ")).toContain("Finish and bar-tack the open side vents");
+    expect(techPack.construction.join(" ")).toContain("Hem front and back body edges separately");
+    expect(techPack.bom.find((row) => row.material === "Buttons")).toBeUndefined();
+    expect(techPack.construction.join(" ")).toContain("No buttons or buttonholes");
+    expect(techPack.measurementSpecNote).toContain("not a validated P07 grade");
+    expect(techPack.constructionNotice).toContain("physical fit, dimensions, comfort, wear");
+    expect(() => POLO.techPackForOptions!({ ...options, placketLength: 14.25 })).toThrow(/0.5 cm increments/);
+    expect(() => POLO.techPackForOptions!({ ...options, placketWidth: Number.NaN })).toThrow(/2–4 cm/);
+
+    const levelNoVent = POLO.techPackForOptions!({
+      ...options,
+      sideVentDepth: 0,
+      backHemDrop: 0,
+    });
+    expect(levelNoVent.construction.join(" ")).toContain("close the side and underarm seams continuously");
+    expect(levelNoVent.construction.join(" ")).toContain("Hem the front and back body edges level with each other");
+    expect(levelNoVent.construction.join(" ")).not.toContain("open side vents");
+    const unresolved = POLO.techPackForOptions!({
+      ...options,
+      sideVentDepth: 0.25,
+      backHemDrop: 0.25,
+    });
+    expect(unresolved.construction.join(" ")).toContain("Resolve the side-vent value before cutting");
+    expect(unresolved.construction.join(" ")).toContain("Resolve the back-hem value before cutting");
   });
 
 });
@@ -739,8 +880,9 @@ describe("Woven shirt recipe integration", () => {
     ]);
     expect(WOVEN_SHIRT.options?.map((option) => option.id)).toEqual([
       "neckEase", "buttonCount", "buttonSpacing", "frontOverlap", "placketWidth",
-      "standHeight", "collarLeafDepth", "yokeDepth", "pocketWidth", "pocketHeight",
-      "sleeveBandDepth", "sideVentDepth", "hemTurn",
+      "standHeight", "collarLeafDepth", "campCollarDepth", "bandCollarHeight", "yokeDepth", "pocketWidth", "pocketHeight",
+      "sleeveBandDepth", "sideVentDepth", "hemTurn", "shoulderExtension", "shoulderDrop", "boxySideProfile",
+      "bustDartIntakeCm", "bustDartTargetAcrossFrontPercent", "bustDartTargetFromUnderarmToHemPercent",
     ]);
   });
 
@@ -751,6 +893,149 @@ describe("Woven shirt recipe integration", () => {
     expect(six.bom.find((row) => row.material === "Buttons")?.qty).toBe("6 front + 1 stand");
     expect(seven.bom.find((row) => row.material === "Buttons")?.qty).toBe("7 front + 1 stand");
     expect(defaults.bom.find((row) => row.material === "Buttons")?.qty).toBe("7 front + 1 stand");
+  });
+
+  it("uses W06-only POMs and standless construction/BOM wording", () => {
+    const options = { campCollarDepth: 6, buttonCount: 6 };
+    const block = WOVEN_SHIRT.draft(STANDARD_M, options);
+    const pack = WOVEN_SHIRT.techPackForOptions!(options);
+    const poms = pomsForRecipeOptions(WOVEN_SHIRT, options);
+    const campDepth = poms.find((pom) => pom.label === "Camp collar depth (modeled)")!;
+
+    expect(poms).not.toBe(WOVEN_SHIRT.poms);
+    expect(campDepth.measure(block)).toBe(6);
+    expect(pack.bom.find((row) => row.material === "Buttons"))
+      .toMatchObject({ placement: "Front placket", qty: "6 front" });
+    expect(pack.bom.find((row) => row.material === "Fusible interfacing")?.placement)
+      .toBe("Collar & front plackets");
+    expect(pack.construction.join(" ")).toContain("W06 has no stand button");
+    expect(pack.construction.join(" ")).toContain("attach both collar layers directly into the front/back-yoke neckline seam");
+    expect(pack.construction.join(" ")).not.toContain("collar stand");
+    expect(pack.construction.join(" ")).not.toContain("inner stand");
+    expect(pomsForRecipeOptions(WOVEN_SHIRT, {}).some((pom) => pom.label === "Camp collar depth (modeled)"))
+      .toBe(false);
+  });
+
+  it("uses W07 band-only POMs, notches, BOM quantities, and construction wording", () => {
+    const options = { bandCollarHeight: 2.5, buttonCount: 7 };
+    const block = WOVEN_SHIRT.draft(STANDARD_M, options);
+    const poms = pomsForRecipeOptions(WOVEN_SHIRT, options);
+    const bandHeight = poms.find((pom) => pom.label === "Finished collar-band height (modeled)")!;
+    const rules = notchesForRecipeOptions(WOVEN_SHIRT, options);
+    const pack = WOVEN_SHIRT.techPackForOptions!(options);
+    const pieceNames = new Set(blockPieces(block).map((piece) => piece.name));
+
+    expect(bandHeight.measure(block)).toBe(2.5);
+    expect(rules.map((rule) => rule.pieceName)).toContain("outer woven collar band");
+    expect(rules.map((rule) => rule.pieceName)).toContain("inner woven collar band");
+    expect(rules.every((rule) => pieceNames.has(rule.pieceName))).toBe(true);
+    expect(rules.map((rule) => rule.pieceName)).not.toContain("upper pointed woven collar");
+    expect(rules.map((rule) => rule.pieceName)).not.toContain("under pointed woven collar");
+    expect(garmentReport(WOVEN_SHIRT, STANDARD_M, options).checks.find((check) =>
+      check.name === "Notches + grainline on every piece")).toMatchObject({ ok: true });
+    expect(pack.bom.find((row) => row.material === "Buttons"))
+      .toMatchObject({ placement: "Front placket", qty: "7 front" });
+    expect(pack.bom.find((row) => row.material === "Fusible interfacing")?.placement)
+      .toBe("Collar band & front plackets");
+    expect(pack.construction.join(" ")).toContain("W07 has no collar-band button or buttonhole");
+    expect(pack.construction.join(" ")).toContain("outer and inner band layers");
+    expect(pack.construction.join(" ")).not.toContain("pointed collar");
+    expect(pomsForRecipeOptions(WOVEN_SHIRT, {}).some((pom) => pom.label === "Finished collar-band height (modeled)"))
+      .toBe(false);
+  });
+
+  it("keeps W08 dart geometry, checks, notches, POMs and sewing guidance synchronized", () => {
+    const options = {
+      bustDartIntakeCm: 4,
+      bustDartTargetAcrossFrontPercent: 55,
+      bustDartTargetFromUnderarmToHemPercent: 28,
+    };
+    const block = WOVEN_SHIRT.draft(STANDARD_M, options);
+    const front = rolePiece(block, "front");
+    const poms = pomsForRecipeOptions(WOVEN_SHIRT, options);
+    const dartPom = poms.find((pom) => pom.label === "Bust dart intake (modeled)");
+    const rules = notchesForRecipeOptions(WOVEN_SHIRT, options);
+    const frontRule = rules.find((rule) => rule.pieceName === front.name);
+    const pack = WOVEN_SHIRT.techPackForOptions!(options);
+    const report = garmentReport(WOVEN_SHIRT, STANDARD_M, options);
+
+    expect(dartOf(front)).not.toBeNull();
+    expect(dartIntake(front)).toBeCloseTo(4, 8);
+    expect(stitchChecks(block, block.stitches).every((check) => check.ok)).toBe(true);
+    expect(dartPom?.measure(block)).toBeCloseTo(4, 8);
+    expect(frontRule?.notches.map(({ edgeName }) => edgeName)).toEqual(expect.arrayContaining([
+      "bustDartUpper", "bustDartLower",
+    ]));
+    expect(report.checks.find((check) => check.name === "Notches + grainline on every piece"))
+      .toMatchObject({ ok: true });
+    expect(pack.construction.join(" ")).toContain("marked side bust-dart legs together");
+    expect(pack.construction.join(" ")).toContain("not a physical fit standard");
+
+    // The size run is software-generated geometry evidence only; this does not validate grading.
+    const sizeRun = gradeRecipeRun(WOVEN_SHIRT, STANDARD_M, undefined, options);
+    expect(sizeRun.length).toBeGreaterThan(1);
+    expect(sizeRun.every((size) => dartOf(rolePiece(size.block, "front")) !== null)).toBe(true);
+  });
+
+  it("uses construction marks that match the fail-closed W08 front topology", () => {
+    const options = {
+      bustDartIntakeCm: 4,
+      bustDartTargetAcrossFrontPercent: 80,
+      bustDartTargetFromUnderarmToHemPercent: 28,
+    };
+    const block = WOVEN_SHIRT.draft(STANDARD_M, options);
+
+    expect(dartOf(rolePiece(block, "front"))).toBeNull();
+    expect(notchesForRecipeOptions(WOVEN_SHIRT, options, block)).toBe(WOVEN_SHIRT.notches);
+    expect(notchesForRecipeOptions(WOVEN_SHIRT, options)).not.toBe(WOVEN_SHIRT.notches);
+  });
+
+  it("selects notch and grainline tables that match each Woven collar topology", () => {
+    const markCheck = (options: GarmentOptions = {}) =>
+      garmentReport(WOVEN_SHIRT, STANDARD_M, options).checks.find((check) =>
+        check.name === "Notches + grainline on every piece");
+
+    const standardBlock = WOVEN_SHIRT.draft(STANDARD_M, {});
+    const standardPieceNames = new Set(blockPieces(standardBlock).map(({ name }) => name));
+    const standardRules = notchesForRecipeOptions(WOVEN_SHIRT, {});
+    expect(standardRules).toBe(WOVEN_SHIRT.notches);
+    expect(standardRules.every(({ pieceName }) => standardPieceNames.has(pieceName))).toBe(true);
+    expect(standardRules.map(({ pieceName }) => pieceName)).toContain("upper pointed woven collar");
+    expect(standardRules.map(({ pieceName }) => pieceName)).not.toContain("upper camp collar");
+    expect(standardRules.map(({ pieceName }) => pieceName)).not.toContain("under camp collar");
+
+    for (const depth of [4, 6, 8]) {
+      const options = { campCollarDepth: depth };
+      const block = WOVEN_SHIRT.draft(STANDARD_M, options);
+      const rules = notchesForRecipeOptions(WOVEN_SHIRT, options);
+      const pieceNames = new Set(blockPieces(block).map(({ name }) => name));
+      expect(rules.every(({ pieceName }) => pieceNames.has(pieceName))).toBe(true);
+      expect(rules.map(({ pieceName }) => pieceName)).toContain("upper camp collar");
+      expect(rules.map(({ pieceName }) => pieceName)).toContain("under camp collar");
+      expect(rules.map(({ pieceName }) => pieceName)).not.toContain("outer woven stand");
+      expect(rules.map(({ pieceName }) => pieceName)).not.toContain("upper pointed woven collar");
+      for (const piece of blockPieces(block)) {
+        const rule = rules.find(({ pieceName }) => pieceName === piece.name);
+        expect(rule?.notches.length, piece.name).toBeGreaterThan(0);
+        expect(piece.edges.some(({ name }) => name === rule?.grainline.topEdge), piece.name).toBe(true);
+        expect(piece.edges.some(({ name }) => name === rule?.grainline.bottomEdge), piece.name).toBe(true);
+      }
+      expect(markCheck(options)).toMatchObject({ ok: true });
+    }
+
+    expect(markCheck({})).toMatchObject({ ok: true });
+    expect(notchesForRecipeOptions(WOVEN_SHIRT, { campCollarDepth: 6 }))
+      .toContainEqual({
+        pieceName: "upper camp collar",
+        notches: [{ edgeName: "neckline", t: 0.5 }],
+        grainline: { topEdge: "neckline", topT: 0.5, bottomEdge: "outer", bottomT: 0.5 },
+      });
+    expect(notchesForRecipeOptions(WOVEN_SHIRT, { campCollarDepth: 6 }))
+      .toContainEqual({
+        pieceName: "under camp collar",
+        notches: [{ edgeName: "neckline", t: 0.5 }],
+        grainline: { topEdge: "neckline", topT: 0.5, bottomEdge: "outer", bottomT: 0.5 },
+      });
   });
 
   it("records non-default body hem-turn allowance without changing the default pack", () => {
@@ -772,6 +1057,31 @@ describe("Woven shirt recipe integration", () => {
     const block = WOVEN_SHIRT.draft(STANDARD_M);
     for (const pom of WOVEN_SHIRT.poms) expect(pom.measure(block)).toBeTypeOf("number");
   });
+
+  it("adds geometry-derived waist and hip POMs only when the W04 option is active", () => {
+    expect(pomsForRecipeOptions(WOVEN_SHIRT, {})).toBe(WOVEN_SHIRT.poms);
+    const wovenOptions = defaultGarmentOptions(WOVEN_SHIRT.options!, undefined, "Oversized loose-drop woven shirt");
+    expect(pomsForRecipeOptions(WOVEN_SHIRT, wovenOptions)).toBe(WOVEN_SHIRT.poms);
+
+    for (const profile of [0, 50, 100]) {
+      const options = { boxySideProfile: profile };
+      const measurements = { ...STANDARD_M, length: 54, ease: 24, waist: 84, hip: 112 };
+      const block = WOVEN_SHIRT.draft(measurements, options);
+      const poms = pomsForRecipeOptions(WOVEN_SHIRT, options);
+      const waist = poms.find((pom) => pom.label === "Body waist (finished)")!;
+      const hip = poms.find((pom) => pom.label === "W04 cropped hip station (finished)")!;
+      expect(waist.measure(block)).toBe(4 * edgeEnd(pieceEdge(block.roles.front!, "sideUpper")).x);
+      expect(hip.measure(block)).toBe(4 * edgeEnd(pieceEdge(block.roles.front!, "sideMiddle")).x);
+      for (const pom of poms) {
+        expect(Number.isFinite(pom.measure(block))).toBe(true);
+        for (const anchor of [pom.anchor?.(block), pom.backAnchor?.(block)]) {
+          if (anchor) expect(Number.isFinite(anchor.x) && Number.isFinite(anchor.y)).toBe(true);
+        }
+        expect(pom.anchorAvailable?.(block) ?? true).toBe(true);
+        expect(pom.backAnchorAvailable?.(block) ?? true).toBe(true);
+      }
+    }
+  });
 });
 
 describe("Trouser recipe integration (Slice 100)", () => {
@@ -782,6 +1092,7 @@ describe("Trouser recipe integration (Slice 100)", () => {
       "waist", "hip", "hipDepth", "crotchDepth", "thigh", "knee", "inseam", "ease",
     ]);
     expect(TROUSER.options?.map((option) => option.id)).toHaveLength(11);
+    expect(TROUSER.options?.some((option) => option.id === "barrelBowCm")).toBe(false);
     expect(TROUSER.styles.map((style) => style.name)).toContain("Relaxed straight trouser");
   });
 
@@ -1067,5 +1378,322 @@ describe("Jogger recipe activation (S1119)", () => {
     const invalidOptions = { ...JOGGER_DEFAULT_OPTIONS, waistbandDepth: 2 };
     const invalid = JOGGER.guidance(JOGGER.draft(STANDARD_M, invalidOptions), STANDARD_M, invalidOptions);
     expect(invalid.some((note) => note.field === "option-waistbandDepth" && note.text.includes("increase casing depth"))).toBe(true);
+  });
+});
+
+describe("K01 A-line-like skirt recipe", () => {
+  it("derives the hem POM and size metric from the same option-driven draft without changing plain Skirt", () => {
+    const optionId = "hemSweepCm";
+    const plainBlock = SKIRT.draft(STANDARD_M, {});
+    const plainPoms = pomsForRecipeOptions(SKIRT, {});
+    const plainPack = SKIRT.techPackForOptions!({});
+    expect(plainPack).toEqual(SKIRT.techPack);
+    expect(plainPack.bom.length).toBeGreaterThan(0);
+    expect(plainPoms.some((pom) => pom.label === "Hem circumference (modeled)")).toBe(false);
+
+    for (const sweep of [4, 12, 24]) {
+      const options = { [optionId]: sweep };
+      const block = SKIRT.draft(STANDARD_M, options);
+      const poms = pomsForRecipeOptions(SKIRT, options);
+      const hem = poms.find((pom) => pom.label === "Hem circumference (modeled)")!;
+      const pack = SKIRT.techPackForOptions!(options);
+      expect(hem.measure(block) - plainPoms.find((pom) => pom.label === "Hip (finished)")!.measure(plainBlock))
+        .toBeCloseTo(sweep, 8);
+      expect(SKIRT.sizeMetric(block) - SKIRT.sizeMetric(plainBlock)).toBeCloseTo(sweep / 4, 8);
+      expect(poms.find((pom) => pom.label === "Waist (finished)")!.measure(block))
+        .toBeCloseTo(plainPoms.find((pom) => pom.label === "Waist (finished)")!.measure(plainBlock), 8);
+      expect(poms.find((pom) => pom.label === "Hip (finished)")!.measure(block))
+        .toBeCloseTo(plainPoms.find((pom) => pom.label === "Hip (finished)")!.measure(plainBlock), 8);
+      expect(poms.find((pom) => pom.label === "Length (waist–hem)")!.measure(block))
+        .toBeCloseTo(plainPoms.find((pom) => pom.label === "Length (waist–hem)")!.measure(plainBlock), 8);
+      expect(pack.bom).toEqual([]);
+      expect(pack.constructionNotice).toContain("material selection, consumption");
+      expect(pack.construction.join(" ")).toContain("does not model literal dart transfer");
+    }
+  });
+});
+describe("K02 Pencil-like skirt recipe", () => {
+  it("derives the hem POM, size metric and no-material-claim Tech Pack from the tapered draft", () => {
+    const plainBlock = SKIRT.draft(STANDARD_M, {});
+    const plainPoms = pomsForRecipeOptions(SKIRT, {});
+    const plainPack = SKIRT.techPackForOptions!({});
+    const plainHip = plainPoms.find((pom) => pom.label === "Hip (finished)")!;
+    const plainWaist = plainPoms.find((pom) => pom.label === "Waist (finished)")!;
+    const plainLength = plainPoms.find((pom) => pom.label === "Length (waist–hem)")!;
+    expect(plainPoms.some((pom) => pom.label === "Hem circumference (modeled)")).toBe(false);
+    expect(plainPack.bom.length).toBeGreaterThan(0);
+
+    for (const taper of [4, 8, 12]) {
+      const options = { [SKIRT_PENCIL_HEM_TAPER_OPTION_ID]: taper };
+      const block = SKIRT.draft(STANDARD_M, options);
+      const poms = pomsForRecipeOptions(SKIRT, options);
+      const hem = poms.find((pom) => pom.label === "Hem circumference (modeled)")!;
+      const pack = SKIRT.techPackForOptions!(options);
+      expect(hem.measure(block) - plainHip.measure(plainBlock)).toBeCloseTo(-taper, 8);
+      expect(SKIRT.sizeMetric(block) - SKIRT.sizeMetric(plainBlock)).toBeCloseTo(-taper / 4, 8);
+      expect(poms.find((pom) => pom.label === "Waist (finished)")!.measure(block))
+        .toBeCloseTo(plainWaist.measure(plainBlock), 8);
+      expect(poms.find((pom) => pom.label === "Hip (finished)")!.measure(block))
+        .toBeCloseTo(plainHip.measure(plainBlock), 8);
+      expect(poms.find((pom) => pom.label === "Length (waist–hem)")!.measure(block))
+        .toBeCloseTo(plainLength.measure(plainBlock), 8);
+      expect(pack.bom).toEqual([]);
+      expect(pack.constructionNotice).toContain("Pencil-like hem taper");
+      expect(pack.constructionNotice).toContain("material selection, consumption");
+      expect(pack.construction.join(" ")).toContain("does not model conventional darts or a center-back vent");
+      expect(plainPack).toEqual(SKIRT.techPack);
+    }
+  });
+});
+
+describe("K03 gathered pull-on skirt recipe", () => {
+  it("selects the K03 POM, notch and digital-only Tech Pack contracts from its scoped options", () => {
+    const options = { [SKIRT_GATHER_RATIO_OPTION_ID]: 1.5, [SKIRT_CASING_DEPTH_OPTION_ID]: 4 };
+    const block = SKIRT.draft(STANDARD_M, options);
+    const poms = pomsForRecipeOptions(SKIRT, options);
+    const notches = notchesForRecipeOptions(SKIRT, options, block);
+    const pack = SKIRT.techPackForOptions!(options);
+    expect(Object.keys(block.roles)).toEqual(["front", "back"]);
+    expect(poms.map((pom) => pom.label)).toEqual([
+      "Cut waist edge (before gathering)",
+      "Measured waist (digital gathered-to reference)",
+      "Hip (modeled)",
+      "Length (finished top fold–hem)",
+    ]);
+    expect(poms.map((pom) => pom.measure(block))).toEqual([
+      STANDARD_M.waist * 1.5,
+      STANDARD_M.waist,
+      STANDARD_M.hip + STANDARD_M.ease,
+      STANDARD_M.length,
+    ]);
+    expect(pack.construction.join(" ")).toContain("gathered to that measured waist as a digital target");
+    expect(notches.map(({ pieceName }) => pieceName)).toEqual(["front", "back"]);
+    expect(garmentReport(SKIRT, STANDARD_M, options).ok).toBe(true);
+    expect(pack.bom).toEqual([]);
+    expect(pack.construction.join(" ")).toContain("not a sourced fabric or sewing standard");
+    expect(pack.construction.join(" ")).toContain("No separate waistband, zipper");
+    expect(pack.constructionNotice).toContain("elastic specification");
+    const fallbackPack = SKIRT.techPackForOptions!({ [SKIRT_GATHER_RATIO_OPTION_ID]: undefined } as unknown as GarmentOptions);
+    expect(fallbackPack.construction.join(" ")).toContain("at 1.5 times the measured waist");
+    expect(fallbackPack.construction.join(" ")).toContain("the 4 cm placement line");
+    expect(SKIRT.techPackForOptions!({})).toEqual(SKIRT.techPack);
+  });
+});
+
+describe("K04 box-pleat guide skirt recipe", () => {
+  const options = { [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 4, [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3 };
+
+  it("keeps the base skirt POM/size rules and emits digital-only Tech Pack guidance", () => {
+    const block = SKIRT.draft(STANDARD_M, options);
+    const base = SKIRT.draft(STANDARD_M, {});
+    const pack = SKIRT.techPackForOptions!(options);
+    expect(block.roles.front!.edges).toEqual(base.roles.front!.edges);
+    expect(pomsForRecipeOptions(SKIRT, options)).toEqual(SKIRT.poms);
+    expect(notchesForRecipeOptions(SKIRT, options, block)).toEqual(SKIRT.notches);
+    expect(recipeA0OverflowEnabled(SKIRT, options)).toBe(false);
+    expect(pack.bom).toEqual([]);
+    expect(pack.constructionNotice).toContain("not a sewing-ready pleat pattern");
+    expect(pack.construction.join(" ")).toContain("4 groups and 3 cm spacing");
+    expect(pack.construction.join(" ")).toContain("with no added cut fullness");
+    expect(pack.construction.join(" ")).toContain("existing waistband and side-zipper");
+    expect(garmentReport(SKIRT, STANDARD_M, options).ok).toBe(true);
+    expect(SKIRT.techPackForOptions!({})).toEqual(SKIRT.techPack);
+    const defaultedPack = SKIRT.techPackForOptions!({
+      [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: undefined,
+      [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: undefined,
+    } as unknown as GarmentOptions);
+    expect(defaultedPack.construction[0]).toContain("4 groups and 3 cm spacing");
+  });
+
+  it("resolves an existing size-specific recipe and preserves the legacy unreviewed run path", () => {
+    const resolved = draftRecipeReviewAtSize(CREWNECK, STANDARD_M, 1);
+    expect(resolved.block).not.toBeNull();
+    expect(resolved.notes).toEqual([]);
+    expect(draftRecipeAtSize(TANK, STANDARD_M, 1).roles.front).toBeDefined();
+    expect(gradeRecipeRun(TEE, STANDARD_M)).toHaveLength(TEE.sizes.length);
+  });
+
+  it("supplies a safe failure when a recipe rejects a draft without a note", () => {
+    const rejected = { ...TEE, draftReview: () => ({ block: null, notes: [] }) };
+    expect(() => draftRecipeAtSize(rejected, STANDARD_M, 0)).toThrow("The recipe draft is not available for this size.");
+    expect(() => gradeRecipeRun(rejected, STANDARD_M)).toThrow("The recipe draft is not available for this size.");
+  });
+
+  it("preserves invalid guide values and withholds base or graded drafts with actionable findings", () => {
+    const overlap = { [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12, [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3 };
+    const review = draftRecipeReviewAtSize(SKIRT, STANDARD_M, 0, overlap);
+    expect(review.block).toBeNull();
+    expect(review.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_BOX_PLEAT_SPACING_OPTION_ID}` });
+    expect(review.notes[0]!.text).toContain("Reduce guide spacing");
+    expect(overlap).toEqual({ [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12, [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3 });
+    expect(() => draftRecipeAtSize(SKIRT, STANDARD_M, 0, overlap)).toThrow(/Reduce guide spacing/);
+    expect(garmentReport(SKIRT, STANDARD_M, overlap).ok).toBe(false);
+
+    const narrowWaist = { ...STANDARD_M, ease: 0 };
+    const sizeSensitive = { [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12, [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 2.5 };
+    expect(draftRecipeReviewAtSize(SKIRT, narrowWaist, 0, sizeSensitive).block).not.toBeNull();
+    expect(() => gradeRecipeRun(SKIRT, narrowWaist, SKIRT.sizes, sizeSensitive)).toThrow(/overlap or cross/);
+    const report = garmentReport(SKIRT, narrowWaist, sizeSensitive);
+    expect(report.ok).toBe(false);
+    expect(report.checks.find((check) => check.name === "Draft geometry is available across the size run")?.detail)
+      .toContain("overlap or cross");
+  });
+});
+
+describe("K05 tiered gathered skirt recipe", () => {
+  const options = { [SKIRT_TIER_COUNT_OPTION_ID]: 3, [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.25 };
+
+  it("routes the K05 POM, notches, A0 overflow and digital-only Tech Pack from scoped options", () => {
+    const block = SKIRT.draft(STANDARD_M, options);
+    const poms = SKIRT.pomsForOptions!(options);
+    expect(poms.map((pom) => pom.label)).toEqual([
+      "Upper tier waist edge (modeled digital width)",
+      "Upper tier hip seam (modeled digital width)",
+      "Upper tier length (digital)",
+      "Tier 1 cut width before gathering (digital)",
+      "Tier 1 cut panel length (digital)",
+      "Tier 2 cut width before gathering (digital)",
+      "Tier 2 cut panel length (digital)",
+      "Total modeled skirt length (digital)",
+    ]);
+    expect(poms[poms.length - 1]?.measure(block)).toBeCloseTo(STANDARD_M.length, 8);
+    expect(poms[2]?.measure(block)).toBeCloseTo(STANDARD_M.hipDepth, 8);
+    const lowerTierLength = (STANDARD_M.length - STANDARD_M.hipDepth) / 2;
+    expect(poms[4]?.measure(block)).toBeCloseTo(lowerTierLength, 8);
+    expect(poms[6]?.measure(block)).toBeCloseTo(lowerTierLength, 8);
+    expect(SKIRT.notchesForOptions!(options).map((entry) => entry.pieceName)).toEqual([
+      "front", "back", "waistbandFront", "waistbandBack", "tier1Front", "tier1Back", "tier2Front", "tier2Back",
+    ]);
+    expect(SKIRT.a0OverflowForOptions!(options)).toBe(true);
+    expect(SKIRT.a0OverflowForOptions!({ [SKIRT_GATHER_RATIO_OPTION_ID]: 1.5 })).toBe(true);
+    expect(SKIRT.a0OverflowForOptions!({})).toBe(false);
+    const techPack = SKIRT.techPackForOptions!(options);
+    expect(techPack.bom).toEqual([]);
+    expect(techPack.construction.join(" ")).toContain("3 total tiers");
+    expect(techPack.construction.join(" ")).toContain("1.25 software ratio");
+    expect(techPack.construction.join(" ")).toContain("not marker efficiency, fabric consumption or material quantities");
+    expect(techPack.constructionNotice).toContain("physical fit");
+  });
+
+  it("pauses invalid K05 recipe drafts and leaves unrelated skirt profiles on their own contract", () => {
+    const invalidCount = SKIRT.draftReview!(STANDARD_M, { ...options, [SKIRT_TIER_COUNT_OPTION_ID]: 5 });
+    expect(invalidCount.block).toBeNull();
+    expect(invalidCount.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_TIER_COUNT_OPTION_ID}` });
+
+    const invalid = { ...options, [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.4 };
+    const review = SKIRT.draftReview!(STANDARD_M, invalid);
+    expect(review.block).toBeNull();
+    expect(review.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_TIER_GATHER_RATIO_OPTION_ID}` });
+    expect(review.notes[0]?.text).toContain("must be 1.25 or 1.50");
+    expect(SKIRT.pomsForOptions!({ [SKIRT_GATHER_RATIO_OPTION_ID]: 1.5 })).toBeDefined();
+    expect(SKIRT.notchesForOptions!({})).toEqual(SKIRT.notches);
+    expect(SKIRT.techPackForOptions!({}).constructionNotice).toBe(SKIRT.techPack.constructionNotice);
+  });
+
+  it("routes each K05 geometry correction to its measurement control", () => {
+    const invalidLength = SKIRT.draftReview!({ ...STANDARD_M, length: STANDARD_M.hipDepth }, options);
+    expect(invalidLength.block).toBeNull();
+    expect(invalidLength.notes[0]).toMatchObject({ level: "warn", field: "length" });
+    expect(invalidLength.notes[0]?.text).toContain("total skirt length must exceed hip depth");
+
+    const invalidHipDepth = SKIRT.draftReview!({ ...STANDARD_M, hipDepth: 0 }, options);
+    expect(invalidHipDepth.block).toBeNull();
+    expect(invalidHipDepth.notes[0]).toMatchObject({ level: "warn", field: "hipDepth" });
+
+    const invalidWidth = SKIRT.draftReview!({ ...STANDARD_M, waist: 50, ease: -60 }, options);
+    expect(invalidWidth.block).toBeNull();
+    expect(invalidWidth.notes[0]).toMatchObject({ level: "warn", field: "ease" });
+  });
+});
+
+describe("K06 front-overlap Wrap skirt recipe", () => {
+  const options = { [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20, [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 5 };
+
+  it("routes K06 geometry, POMs, notches, A0 overflow and digital-only Tech Pack", () => {
+    const block = SKIRT.draft(STANDARD_M, options);
+    expect(block.roles.front?.onFold).toBe(false);
+    expect(block.roles.frontUnderlap?.onFold).toBe(false);
+    expect(block.roles.overlapFacing?.name).toBe("Wrap overlap facing");
+    expect(SKIRT.checks(block, STANDARD_M).every((check) => check.ok)).toBe(true);
+    expect(SKIRT.pomsForOptions!(options).map((pom) => pom.label)).toContain("Front overlap (software setting)");
+    expect(SKIRT.pomsForOptions!(options).map((pom) => pom.label)).toContain("Overlap facing width (software setting)");
+    expect(SKIRT.notchesForOptions!(options).map((notch) => notch.pieceName)).toEqual(blockPieces(block).map((piece) => piece.name));
+    expect(garmentReport(SKIRT, STANDARD_M, options).checks.find((check) =>
+      check.name === "Notches + grainline on every piece")).toMatchObject({ ok: true, detail: "all 6 pieces marked" });
+    expect(recipeA0OverflowEnabled(SKIRT, options)).toBe(true);
+    const techPack = SKIRT.techPackForOptions!(options);
+    expect(techPack.constructionNotice).toContain("Digital K06");
+    expect(techPack.construction.join(" ")).toContain("side-zipper path");
+    expect(techPack.construction.join(" ")).toContain("does not model a tie, button");
+    expect(techPack.construction.join(" ")).toContain("not fabric consumption");
+    expect(techPack.construction.join(" ")).toContain("coverage in motion");
+    expect(SKIRT.draftReview!(STANDARD_M, {}).block?.roles.front?.onFold).toBe(true);
+  });
+
+  it("maps retained invalid K06 values and profile conflicts to actionable controls", () => {
+    const invalidFacing = SKIRT.draftReview!(STANDARD_M, { ...options, [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 5.25 });
+    expect(invalidFacing.block).toBeNull();
+    expect(invalidFacing.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_WRAP_FACING_WIDTH_OPTION_ID}` });
+
+    const invalidOverlap = SKIRT.draftReview!(STANDARD_M, { ...options, [SKIRT_WRAP_OVERLAP_OPTION_ID]: 12 });
+    expect(invalidOverlap.block).toBeNull();
+    expect(invalidOverlap.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_WRAP_OVERLAP_OPTION_ID}` });
+
+    const conflict = SKIRT.draftReview!(STANDARD_M, { ...options, [SKIRT_TIER_COUNT_OPTION_ID]: 3 });
+    expect(conflict.block).toBeNull();
+    expect(conflict.notes[0]).toMatchObject({ field: `option-${SKIRT_WRAP_OVERLAP_OPTION_ID}` });
+
+    expect(SKIRT.draftReview!({ ...STANDARD_M, length: STANDARD_M.hipDepth }, options).notes[0])
+      .toMatchObject({ field: "length" });
+    expect(SKIRT.draftReview!({ ...STANDARD_M, hipDepth: 0 }, options).notes[0])
+      .toMatchObject({ field: "hipDepth" });
+    expect(SKIRT.draftReview!({ ...STANDARD_M, waist: 50, ease: -100 }, options).notes[0])
+      .toMatchObject({ field: "ease" });
+  });
+});
+
+describe("K07 Circle skirt recipe outputs", () => {
+  const options = { [SKIRT_CIRCLE_FULLNESS_OPTION_ID]: 75 };
+
+  it("routes geometry, POMs, notches, size metric and digital-only Tech Pack wording", () => {
+    const block = SKIRT.draft(STANDARD_M, options);
+    const poms = pomsForRecipeOptions(SKIRT, options);
+    const notches = notchesForRecipeOptions(SKIRT, options);
+    const techPack = SKIRT.techPackForOptions!(options);
+
+    expect(block.roles.front?.edges.some((edge) => edge.kind === "curve" && edge.name === "hemRight")).toBe(true);
+    expect(SKIRT.checks(block, STANDARD_M).every((check) => check.ok)).toBe(true);
+    expect(poms.map((pom) => pom.label)).toEqual([
+      "Waist circumference (modeled waist + ease)", "Hem circumference (modeled digital arc)",
+      "Radial skirt length (digital)", "Circle fullness (software setting)",
+    ]);
+    expect(poms[0]!.measure(block)).toBeCloseTo(STANDARD_M.waist + STANDARD_M.ease, 2);
+    expect(poms[3]!.measure(block)).toBe(75);
+    expect(notches.map((entry) => entry.pieceName)).toEqual(blockPieces(block).map((piece) => piece.name));
+    expect(SKIRT.sizeMetric(block)).toBeCloseTo(poms[1]!.measure(block), 7);
+    expect(recipeA0OverflowEnabled(SKIRT, options)).toBe(true);
+    expect(techPack.bom).toEqual([]);
+    expect(techPack.constructionNotice).toContain("digital-pattern model");
+    expect(techPack.construction.join(" ")).toContain("no zipper product, hardware");
+    expect(techPack.construction.join(" ")).toContain("do not preserve circle semantics");
+    expect(techPack.measurementSpecNote).toContain("not validated K07 grading");
+    expect(techPack.measurementSpecToleranceColumn).toBe(false);
+    expect(techPack.fitRecordPassColumn).toBe(false);
+    expect(techPack.fitRecordToleranceColumn).toBe(false);
+  });
+
+  it("holds invalid fullness, conflicting profiles and invalid active dimensions at draft review", () => {
+    const invalidFullness = SKIRT.draftReview!(STANDARD_M, { ...options, [SKIRT_CIRCLE_FULLNESS_OPTION_ID]: 40 });
+    expect(invalidFullness.block).toBeNull();
+    expect(invalidFullness.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}` });
+
+    const conflict = SKIRT.draftReview!(STANDARD_M, { ...options, [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20 });
+    expect(conflict.block).toBeNull();
+    expect(conflict.notes[0]).toMatchObject({ field: `option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}` });
+
+    expect(SKIRT.draftReview!({ ...STANDARD_M, length: 0 }, options).notes[0]).toMatchObject({ field: "length" });
+    expect(SKIRT.draftReview!({ ...STANDARD_M, ease: Number.NaN }, options).notes[0]).toMatchObject({ field: "ease" });
+    expect(SKIRT.draftReview!({ ...STANDARD_M, waist: Number.NaN }, options).notes[0]).toMatchObject({ field: "waist" });
+    expect(SKIRT.draftReview!({ ...STANDARD_M, waist: 20, ease: -30 }, options).notes[0]).toMatchObject({ field: "ease" });
   });
 });

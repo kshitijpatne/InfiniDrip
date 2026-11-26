@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { GARMENTS, STANDARD_M, defaultGarmentOptions } from "../drafting";
 import type { TechnicalFlatMeasureText } from "../render/technical-flat-svg";
+import { SKIRT_GATHERED_ENTRY_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID,
+  SKIRT_BOX_PLEAT_SPACING_OPTION_ID } from "../drafting/skirt";
 import { technicalFlatIssueList, technicalFlatPanelMarkup } from "./technical-flat-panel";
+import { WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID } from "./starter-registry";
 
 // Tee sleeve contours are correctly held by the current source map. Use Tank,
 // the supported emitting fixture, for success-path panel markup assertions.
@@ -23,6 +26,56 @@ const base = {
 };
 
 describe("technicalFlatPanelMarkup", () => {
+  it("renders K03 casing fold and stitch guides on their front and back technical flats", () => {
+    const skirt = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const rawOptions = defaultGarmentOptions(skirt.options ?? [], SKIRT_GATHERED_ENTRY_ID);
+    const block = skirt.draft(STANDARD_M, rawOptions);
+
+    for (const [kind, roleId] of [["FRONT_FLAT", "front"], ["BACK_FLAT", "back"]] as const) {
+      const markup = technicalFlatPanelMarkup({
+        ...base,
+        recipe: skirt,
+        rawOptions,
+        starterEntryId: SKIRT_GATHERED_ENTRY_ID,
+        block,
+        revisionId: `live-k03-${roleId}-1284`,
+        kind,
+      });
+      expect(markup).toContain("data-technical-flat-svg");
+      expect(markup).toContain(`pattern:skirt:mark:${roleId}:casingFold`);
+      expect(markup).toContain(`pattern:skirt:mark:${roleId}:casingStitchGuide`);
+      expect(markup).not.toContain("Technical flat withheld");
+      expect(markup).not.toContain("data-technical-flat-issues");
+    }
+  });
+
+  it("renders K04 box-pleat guide annotations while retaining the cut-geometry caveat", () => {
+    const skirt = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const rawOptions = {
+      [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 4,
+      [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3,
+    };
+    const skirtBlock = skirt.draft(STANDARD_M, rawOptions);
+
+    for (const [kind, roleId] of [["FRONT_FLAT", "front"], ["BACK_FLAT", "back"]] as const) {
+      const markup = technicalFlatPanelMarkup({
+        ...base,
+        recipe: skirt,
+        measurements: STANDARD_M,
+        rawOptions,
+        starterEntryId: SKIRT_BOX_PLEAT_ENTRY_ID,
+        block: skirtBlock,
+        revisionId: `live-k04-${roleId}-1289`,
+        kind,
+      });
+      expect(markup).toContain("data-technical-flat-svg");
+      expect(markup).toContain(`pattern:skirt:mark:${roleId}:boxPleat1LeftFold`);
+      expect(markup).toContain(`pattern:skirt:mark:${roleId}:boxPleat1Roll`);
+      expect(markup).toContain(`pattern:skirt:mark:${roleId}:boxPleat1RightPlacement`);
+      expect(markup).not.toContain("Technical flat withheld");
+    }
+  });
+
   it("keeps F02 waist-dart marks in the flat only with the matching starter origin", () => {
     const fitted = GARMENTS.find((candidate) => candidate.name === "fitted")!;
     const starterEntryId = "fitted-waist-dart-tee-digital-v1";
@@ -49,6 +102,45 @@ describe("technicalFlatPanelMarkup", () => {
     expect(markup).toContain("data-technical-flat-svg");
     expect(markup).not.toContain("waistDartUpperLeg");
     expect(markup).not.toContain("waistDartLowerLeg");
+  });
+
+  it("renders the W08 modeled dart and leg marks in the matching Woven front flat", () => {
+    const woven = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const options = defaultGarmentOptions(woven.options ?? [], WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID,
+      "Relaxed woven shirt");
+    const wovenBlock = woven.draft(STANDARD_M, options);
+    const markup = technicalFlatPanelMarkup({
+      ...base,
+      recipe: woven,
+      measurements: STANDARD_M,
+      rawOptions: options,
+      starterEntryId: WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID,
+      style: "Relaxed woven shirt",
+      block: wovenBlock,
+      revisionId: "live-w08-42",
+      kind: "FRONT_FLAT",
+    });
+
+    expect(markup).toContain("data-technical-flat-svg");
+    expect(markup).toContain("pattern:woven-shirt:dart:front:bustDartUpper:bustDartLower");
+    expect(markup).toContain("pattern:woven-shirt:mark:front:bustDartUpperLeg");
+    expect(markup).toContain("pattern:woven-shirt:mark:front:bustDartLowerLeg");
+    expect(markup).not.toContain("Technical flat withheld");
+  });
+
+  it("validates W03 technical-flat options against its active style", () => {
+    const woven = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const style = "Oversized loose-drop woven shirt";
+    const options = defaultGarmentOptions(woven.options ?? [], undefined, style);
+    const active = technicalFlatPanelMarkup({ ...base, recipe: woven, rawOptions: options, style,
+      sizeReady: false, block: null, revisionId: "live-w03-42", kind: "FRONT_FLAT" });
+    expect(active).toContain("Review or rebase the current pattern edits");
+    expect(active).not.toContain("Correct the listed supported options");
+
+    const inactive = technicalFlatPanelMarkup({ ...base, recipe: woven, rawOptions: options,
+      sizeReady: false, block: null, revisionId: "live-woven-generic-42", kind: "FRONT_FLAT" });
+    expect(inactive).toContain("Correct the listed supported options");
+    expect(inactive).toContain("Shoulder extension is inactive for the selected style");
   });
 
   it("preserves the original row for a single matching edge diagnostic", () => {

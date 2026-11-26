@@ -1,4 +1,4 @@
-import { GARMENTS, STANDARD_M, blockPieces, defaultGarmentOptions, draftAtSize } from "../drafting";
+import { GARMENTS, STANDARD_M, blockPieces, defaultGarmentOptions, draftAtSize, type GarmentRecipe } from "../drafting";
 import { exportA0Pdf, exportDxf, exportPdf, exportSvg } from "../export";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import { DEFAULT_APPEARANCE } from "./appearance";
@@ -62,6 +62,20 @@ function readySession(recipeId: string, varyValues = false) {
 }
 
 describe("custom one-size design materialization", () => {
+  it("materializes a registered recipe without an option catalog", () => {
+    const source = GARMENTS.find((candidate) => candidate.name === "tee")!;
+    const recipe = { ...source, name: "tee-optionless-size-test", options: undefined };
+    const recipes = GARMENTS as unknown as GarmentRecipe[];
+    recipes.push(recipe);
+    try {
+      const result = materializeCustomSizeDesign(seedFor(recipe.name), readySession(recipe.name));
+      expect(result.garmentOptions[recipe.name]).toEqual({});
+      expect(result.workspace.garment).toBe(recipe.name);
+    } finally {
+      recipes.splice(recipes.indexOf(recipe), 1);
+    }
+  });
+
   it("maps every selected measurement and option into a fresh seed for all twelve recipes", () => {
     expect(GARMENTS).toHaveLength(12);
     for (const recipe of GARMENTS) {
@@ -133,6 +147,42 @@ describe("custom one-size design materialization", () => {
     expect(result.measurements.hip).toBe(STANDARD_M.hip);
     expect(result.measurements.inseam).toBe(STANDARD_M.inseam);
     expect(result.garmentOptions).toEqual({ "woven-shirt": seed.garmentOptions["woven-shirt"] });
+  });
+
+  it("retains active style-scoped construction controls from the seed", () => {
+    const seed = seedFor("woven-shirt");
+    const savedOptions = seed.garmentOptions["woven-shirt"] ?? {};
+    const oversizedSeed: SavedDesign = {
+      ...seed,
+      workspace: { ...seed.workspace, targetStyle: "Oversized loose-drop woven shirt" },
+      garmentOptions: {
+        ...seed.garmentOptions,
+        "woven-shirt": { ...savedOptions, shoulderExtension: 5, shoulderDrop: 3.5 },
+      },
+    };
+
+    const result = materializeCustomSizeDesign(oversizedSeed, readySession("woven-shirt"));
+    expect(result.garmentOptions["woven-shirt"]).toMatchObject({ shoulderExtension: 5, shoulderDrop: 3.5 });
+  });
+
+  it("defaults missing active style controls while omitting an unset optional style control", () => {
+    const woven = seedFor("woven-shirt");
+    const missingWovenOptions: SavedDesign = {
+      ...woven,
+      workspace: { ...woven.workspace, targetStyle: "Oversized loose-drop woven shirt" },
+      garmentOptions: {},
+    };
+    const oversized = materializeCustomSizeDesign(missingWovenOptions, readySession("woven-shirt"));
+    expect(oversized.garmentOptions["woven-shirt"]).toMatchObject({ shoulderExtension: 4, shoulderDrop: 3 });
+
+    const tee = seedFor("tee");
+    const missingTeeOptions: SavedDesign = {
+      ...tee,
+      workspace: { ...tee.workspace, targetStyle: "Classic tee" },
+      garmentOptions: {},
+    };
+    const classic = materializeCustomSizeDesign(missingTeeOptions, readySession("tee"));
+    expect(classic.garmentOptions.tee).not.toHaveProperty("chestEase");
   });
 
   it("clears starter provenance when materializing a custom one-size design from a live seed", () => {

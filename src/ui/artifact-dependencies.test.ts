@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { blockPieces, GARMENTS, gradeRun, notchesForRecipeOptions, optionAppliesToStarterEntry,
-  piecesForRecipeBlock, pomsForRecipeOptions, specSheet, STANDARD_M,
-  WOVEN_SHIRT as WOVEN_SHIRT_RECIPE, type GarmentOptions } from "../drafting";
+  optionAppliesToStyle, piecesForRecipeBlock, pomsForRecipeOptions, specSheet, STANDARD_M,
+  WOVEN_SHIRT as WOVEN_SHIRT_RECIPE, type GarmentOptions, type GarmentRecipe } from "../drafting";
 import { exportA0Pdf, exportDxf, exportPdf, exportProjectorSvg, exportSvg, exportTechPackV2, flattenPiece, nestPieces } from "../export";
 import { DEFAULT_WOVEN_SHIRT_OPTIONS } from "../drafting/shirt-contract";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import { TANK_N08_ENTRY_ID, TANK_N08_PROFILE_ROUTE_KEY } from "../drafting/tank";
+import {
+  TROUSER_BARREL_BOW_OPTION,
+  TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY,
+  TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY,
+  TROUSER_CARGO_PROFILE_ROUTE_KEY,
+  TROUSER_OPTION_DEFINITIONS,
+  TROUSER_PLEATED_FRONT_ENTRY_ID,
+  TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY,
+  TROUSER_TAPERED_PROFILE_ROUTE_KEY,
+} from "../drafting/trouser-contract";
+import {
+  TROUSER_BARREL_LEG_ENTRY_ID,
+  TROUSER_ELASTIC_PULLON_ENTRY_ID,
+  TROUSER_CARGO_ENTRY_ID,
+  TROUSER_TAPERED_ENTRY_ID,
+} from "./starter-registry";
 import {
   assertFieldArtifactCoverage,
   describeFieldArtifactImpact,
@@ -16,14 +32,40 @@ import {
 } from "./artifact-dependencies";
 import { getAllFieldDefinitions, getFieldDefinitions } from "./field-provenance";
 
-function defaultOptions(recipeName: string, starterEntryId?: string): GarmentOptions {
+function recipeOptionDefinitions(recipe: GarmentRecipe) {
+  return recipe.name === "trouser" ? TROUSER_OPTION_DEFINITIONS : recipe.options ?? [];
+}
+
+function defaultOptions(recipeName: string, starterEntryId?: string, style?: string): GarmentOptions {
   const recipe = GARMENTS.find((item) => item.name === recipeName)!;
   // Optional choices are inactive until explicitly selected; loading all their
   // software defaults together can create impossible conflicting states.
-  const options = Object.fromEntries((recipe.options ?? [])
-    .filter((option) => !option.optional && optionAppliesToStarterEntry(option, starterEntryId))
+  // Trouser profile-only controls are not part of the shared recipe catalog.
+  const options = Object.fromEntries(recipeOptionDefinitions(recipe)
+    .filter((option) => !option.optional && optionAppliesToStarterEntry(option, starterEntryId)
+      && optionAppliesToStyle(option, style))
     .map((option) => [option.id, option.defaultValue])) as GarmentOptions;
   // The real N08 path derives this internal route marker from the saved starter identity.
+  if (recipeName === "trouser" && starterEntryId === TROUSER_TAPERED_ENTRY_ID) {
+    return { ...options, legOpening: 36, [TROUSER_TAPERED_PROFILE_ROUTE_KEY]: 1 };
+  }
+  if (recipeName === "trouser" && starterEntryId === TROUSER_BARREL_LEG_ENTRY_ID) {
+    return {
+      ...options,
+      legOpening: 38,
+      [TROUSER_BARREL_BOW_OPTION.id]: TROUSER_BARREL_BOW_OPTION.defaultValue,
+      [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1,
+    };
+  }
+  if (recipeName === "trouser" && starterEntryId === TROUSER_PLEATED_FRONT_ENTRY_ID) {
+    return { ...options, [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 };
+  }
+  if (recipeName === "trouser" && starterEntryId === TROUSER_ELASTIC_PULLON_ENTRY_ID) {
+    return { ...options, [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 };
+  }
+  if (recipeName === "trouser" && starterEntryId === TROUSER_CARGO_ENTRY_ID) {
+    return { ...options, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 };
+  }
   return recipeName === "tank" && starterEntryId === TANK_N08_ENTRY_ID
     ? { ...options, [TANK_N08_PROFILE_ROUTE_KEY]: 1 }
     : options;
@@ -59,7 +101,8 @@ function derivedOutputs(recipeName: string, options: GarmentOptions, measurement
 describe("field-to-artifact invalidation graph", () => {
   it("covers every measurement and construction option across all eleven recipes exactly once", () => {
     assertFieldArtifactCoverage();
-    const total = GARMENTS.reduce((sum, recipe) => sum + recipe.fields.length + (recipe.options?.length ?? 0), 0);
+    const total = GARMENTS.reduce((sum, recipe) => sum + recipe.fields.length
+      + (recipe.name === "trouser" ? TROUSER_OPTION_DEFINITIONS.length : recipe.options?.length ?? 0), 0);
     expect(getAllFieldDefinitions()).toHaveLength(total);
     for (const recipe of GARMENTS) {
       const definitions = getFieldDefinitions(recipe.name);
@@ -71,6 +114,24 @@ describe("field-to-artifact invalidation graph", () => {
     }
   });
 
+  it("derives R03 output probes from the saved starter identity and balanced taper route", () => {
+    const options = defaultOptions("trouser", TROUSER_TAPERED_ENTRY_ID, "Tapered trouser");
+    expect(options).toMatchObject({ legOpening: 36, [TROUSER_TAPERED_PROFILE_ROUTE_KEY]: 1 });
+    const tapered = derivedOutputs("trouser", options);
+    const generic = derivedOutputs("trouser", defaultOptions("trouser"));
+    expect(tapered.pattern).not.toEqual(generic.pattern);
+    expect(tapered.exports.svg).toContain("<svg");
+    expect(tapered.exports.dxf).toContain("SECTION");
+    expect(tapered.exports.tiledPdf).toMatch(/^%PDF/);
+    expect(tapered.exports.a0Pdf).toMatch(/^%PDF/);
+    expect(tapered.exports.techPackPdf).toMatch(/^%PDF/);
+    expect(tapered.exports.projectorSvg).toContain("<svg");
+    expect(tapered.exports.svg).not.toBe(generic.exports.svg);
+    expect(tapered.exports.dxf).not.toBe(generic.exports.dxf);
+    expect(tapered.exports.tiledPdf).not.toBe(generic.exports.tiledPdf);
+    expect(tapered.exports.a0Pdf).not.toBe(generic.exports.a0Pdf);
+  });
+
   it("rejects a recipe whose newly added input has no field definition and dependency row", () => {
     const tee = GARMENTS.find((recipe) => recipe.name === "tee")!;
     expect(() => assertFieldArtifactCoverage([{ ...tee, fields: [...tee.fields, "neck"] }])).toThrow(
@@ -78,13 +139,38 @@ describe("field-to-artifact invalidation graph", () => {
     );
   });
 
+  it("covers the dependency matrix for a registered recipe without an option catalog", () => {
+    const source = GARMENTS.find((recipe) => recipe.name === "tee")!;
+    const recipe = { ...source, name: "tee-optionless-artifact-test", options: undefined };
+    const recipes = GARMENTS as unknown as GarmentRecipe[];
+    recipes.push(recipe);
+    try {
+      expect(() => assertFieldArtifactCoverage([recipe])).not.toThrow();
+      expect(getRecipeFieldArtifactMatrix(recipe.name)).toHaveLength(recipe.fields.length);
+    } finally {
+      recipes.splice(recipes.indexOf(recipe), 1);
+    }
+  });
+
   it("probes every field against the real recipe draft and records hem-turn cut dependencies", () => {
     for (const recipe of GARMENTS) {
       for (const definition of getFieldDefinitions(recipe.name)) {
-        const starterEntryId = definition.inputKind === "option"
-          ? recipe.options?.find((option) => option.id === definition.inputKey)?.appliesToStarterEntryId
+        const availableOptionDefinitions = recipeOptionDefinitions(recipe);
+        const optionDefinition = definition.inputKind === "option"
+          ? availableOptionDefinitions.find((option) => option.id === definition.inputKey)
           : undefined;
-        const options = defaultOptions(recipe.name, starterEntryId);
+        const starterEntryId = optionDefinition?.appliesToStarterEntryId;
+        const style = optionDefinition?.appliesToStyle;
+        const options = defaultOptions(recipe.name, starterEntryId, style);
+        if (recipe.name === "trouser" && starterEntryId === TROUSER_PLEATED_FRONT_ENTRY_ID) {
+          expect(options[TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]).toBe(1);
+        }
+        if (recipe.name === "trouser" && starterEntryId === TROUSER_ELASTIC_PULLON_ENTRY_ID) {
+          expect(options[TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]).toBe(1);
+        }
+        if (recipe.name === "trouser" && starterEntryId === TROUSER_CARGO_ENTRY_ID) {
+          expect(options[TROUSER_CARGO_PROFILE_ROUTE_KEY]).toBe(1);
+        }
         const baselineBlock = recipe.draft(STANDARD_M, options);
         const dependency = getFieldArtifactDependency(recipe.name, definition.inputKind, definition.inputKey)!;
         const measured = definition.inputKind === "measurement"
@@ -100,6 +186,30 @@ describe("field-to-artifact invalidation graph", () => {
           ? { ...options, [definition.inputKey]: changed }
           : options;
         const nextBlock = recipe.draft(nextMeasurements, nextOptions);
+        if (recipe.name === "trouser" && definition.inputKey === TROUSER_BARREL_BOW_OPTION.id) {
+          expect(starterEntryId).toBe(TROUSER_BARREL_LEG_ENTRY_ID);
+          expect(options).toMatchObject({
+            [TROUSER_BARREL_BOW_OPTION.id]: TROUSER_BARREL_BOW_OPTION.defaultValue,
+            [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1,
+          });
+          expect(nextBlock).not.toEqual(baselineBlock);
+          expect(dependency.affected.map((artifact) => artifact.id)).toEqual([
+            "pattern", "pom-spec", "grade-run", "nesting", "views", "garment-exports",
+          ]);
+          expect(dependency.unaffected.map((artifact) => artifact.id)).toEqual(["surface-sheet-svg"]);
+          expect(dependency.notRepresented).toEqual([]);
+          const baselineOutputs = derivedOutputs(recipe.name, options);
+          const changedOutputs = derivedOutputs(recipe.name, nextOptions);
+          expect(changedOutputs.pattern).not.toEqual(baselineOutputs.pattern);
+          expect(changedOutputs.grade).not.toEqual(baselineOutputs.grade);
+          expect(changedOutputs.nesting).not.toEqual(baselineOutputs.nesting);
+          const outseamLabel = "Outseam (finished incl. waistband)";
+          expect(changedOutputs.pomSpec.find((pom) => pom.label === outseamLabel)?.values)
+            .not.toEqual(baselineOutputs.pomSpec.find((pom) => pom.label === outseamLabel)?.values);
+          expect(changedOutputs.pomSpec.filter((pom) => pom.label !== outseamLabel))
+            .toEqual(baselineOutputs.pomSpec.filter((pom) => pom.label !== outseamLabel));
+          continue;
+        }
         if (recipe.name === "jogger" && definition.inputKey === "drawcordLength") {
           const dependency = getFieldArtifactDependency(recipe.name, definition.inputKind, definition.inputKey)!;
           expect(nextBlock).toEqual(baselineBlock);

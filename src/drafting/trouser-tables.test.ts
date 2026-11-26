@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { edgeStart, pieceEdge } from "./piece";
+import { edgeEnd, edgeLength, edgeStart, pieceEdge } from "./piece";
 import {
   draftTrouserWithPockets,
   TROUSER_GRADE,
@@ -7,6 +7,7 @@ import {
   TROUSER_SIZES,
   TROUSER_TECH_PACK,
   trouserGuidance,
+  trouserMetrics,
   DEFAULT_TROUSER_OPTIONS,
   STANDARD_M,
   Measurements,
@@ -15,8 +16,61 @@ import {
   gradeRun,
   specSheet,
 } from "./index";
+import { TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY, TROUSER_CARGO_PROFILE_ROUTE_KEY } from "./trouser-contract";
+import { trouserPomsForOptions, trouserTechPackForOptions, trouserWaistSizeMetric } from "./trouser-tables";
 
 describe("trouser grading, POM, and tech-pack tables", () => {
+  it("measures the R08 pocket pieces and placement from their authored block geometry", () => {
+    const options = {
+      [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const,
+      cargoPocketWidthCm: 19,
+      cargoPocketHeightCm: 21,
+      cargoPleatIntakeCm: 3,
+      cargoFlapDepthCm: 6,
+      cargoPocketVerticalOffsetCm: 1.5,
+    };
+    const drafted = draftTrouserWithPockets(STANDARD_M, options);
+    const poms = trouserPomsForOptions(options);
+    const rows = specSheet([{ label: "M", step: 0, measurements: STANDARD_M, block: drafted }], poms);
+    expect(rows.slice(-5).map((row) => [row.label, row.values[0]])).toEqual([
+      ["Cargo pocket body width (digital finished)", 19],
+      ["Cargo pocket body height (digital)", 21],
+      ["Cargo pocket center pleat intake (digital)", 3],
+      ["Cargo flap depth (digital)", 6],
+      ["Cargo pocket vertical offset (digital)", 1.5],
+    ]);
+    const techPack = trouserTechPackForOptions(options);
+    expect(techPack.constructionNotice).toContain("Digital R08 cargo-pocket");
+    expect(techPack.construction.join(" ")).toContain("19 cm finished width by 21 cm digital height");
+    expect(techPack.construction.join(" ")).toContain("3 cm cut intake");
+    expect(techPack.construction.join(" ")).toContain("6 cm digital flap-depth guide");
+    expect(techPack.construction.join(" ")).toContain("fastener material, size and performance are unspecified");
+    expect(techPack.bom.every((item) => item.qty === "Unspecified" && item.material === "Unspecified")).toBe(true);
+  });
+
+  it("keeps R08 digital defaults explicit when restored values or placement marks are absent", () => {
+    const options = { [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const };
+    const drafted = draftTrouserWithPockets(STANDARD_M, options);
+    const poms = trouserPomsForOptions(options);
+    const noCargoMarks = {
+      ...drafted,
+      roles: {
+        ...drafted.roles,
+        cargoPocketBodyLeft: { ...drafted.roles.cargoPocketBodyLeft!, marks: [] },
+        frontLeft: { ...drafted.roles.frontLeft!, marks: drafted.roles.frontLeft!.marks?.filter((mark) => mark.name !== "cargoPocketPlacementCenter") },
+      },
+    };
+    expect(poms.find((pom) => pom.label === "Cargo pocket body width (digital finished)")?.measure(noCargoMarks)).toBe(22);
+    expect(poms.find((pom) => pom.label === "Cargo pocket center pleat intake (digital)")?.measure(noCargoMarks)).toBe(0);
+    expect(poms.find((pom) => pom.label === "Cargo pocket vertical offset (digital)")?.measure(noCargoMarks)).toBe(0);
+
+    const defaultPack = trouserTechPackForOptions(options);
+    expect(defaultPack.construction.join(" ")).toContain("18 cm finished width by 20 cm digital height");
+    expect(defaultPack.construction.join(" ")).toContain("centered 4 cm cut intake");
+    expect(defaultPack.construction.join(" ")).toContain("0 cm vertical offset");
+    expect(defaultPack.construction.join(" ")).toContain("5 cm digital flap-depth guide");
+  });
+
   it("grades body fields while keeping ease and construction options constant", () => {
     const larger = gradeMeasurements(STANDARD_M, TROUSER_GRADE, 2);
     expect(larger.waist).toBe(92);
@@ -86,6 +140,113 @@ describe("trouser grading, POM, and tech-pack tables", () => {
     }
     const backRise = TROUSER_POMS.find((pom) => pom.label === "Back rise (finished incl. waistband)");
     expect(backRise?.backAnchor?.(b)).toEqual(edgeStart(pieceEdge(b.roles.backLeft, "centerBack")));
+  });
+
+  it("measures R06 from its post-fold waist mark and identifies the digital pleat limits", () => {
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 as const,
+      frontPleatIntakeCm: 4,
+      frontPleatOffsetCm: 6,
+      frontPleatStitchDepthCm: 8,
+    };
+    const b = draftTrouserWithPockets(STANDARD_M, options);
+    const poms = trouserPomsForOptions(options);
+    const rows = specSheet([{ label: "M", step: 0, measurements: STANDARD_M, block: b }], poms);
+    const waistPom = poms.find((pom) => pom.label === "Waist (finished)")!;
+    const waistMark = b.roles.frontLeft!.marks!.find((mark) => mark.name === "frontWaistAfterPleat")!;
+    const pack = trouserTechPackForOptions(options);
+
+    expect(rows.find((row) => row.label === "Waist (finished)")?.values[0]).toBeCloseTo(94);
+    expect(waistPom.frontMarkAnchor).toEqual({ roleId: "frontLeft", markName: "frontWaistAfterPleat", point: "end" });
+    expect(waistPom.anchor?.(b)).toEqual("start" in waistMark ? waistMark.end : undefined);
+    expect(trouserWaistSizeMetric(b)).toBeCloseTo(23.5);
+    expect(trouserPomsForOptions(DEFAULT_TROUSER_OPTIONS)).toBe(TROUSER_POMS);
+    expect(pack.constructionNotice).toContain("Fabric response");
+    expect(pack.construction.join(" ")).toContain("digital knife-pleat intake is 4 cm at 6 cm from centre front");
+    expect(pack.construction.join(" ")).toContain("sewn sample");
+    expect(trouserTechPackForOptions(DEFAULT_TROUSER_OPTIONS)).toBe(TROUSER_TECH_PACK);
+  });
+
+  it("falls back to the generic front waist edge when no authored waist reference mark exists", () => {
+    const block = draftTrouserWithPockets(STANDARD_M, DEFAULT_TROUSER_OPTIONS);
+
+    expect(trouserWaistSizeMetric(block)).toBeCloseTo(23.5);
+  });
+
+  it("keeps the R06 POM and tech-pack defaults safe for partial route options", () => {
+    const routeOnly = { [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 as const };
+    const b = draftTrouserWithPockets(STANDARD_M, DEFAULT_TROUSER_OPTIONS);
+    const waistPom = trouserPomsForOptions(routeOnly).find((pom) => pom.label === "Waist (finished)")!;
+    const front = b.roles.frontLeft!;
+
+    expect(waistPom.measure(b)).toBeCloseTo(4 * edgeLength(pieceEdge(front, "waist")));
+    expect(waistPom.anchor?.(b)).toEqual(edgeEnd(pieceEdge(front, "waist")));
+    expect(trouserTechPackForOptions(routeOnly).construction.join(" "))
+      .toContain("digital knife-pleat intake is 4 cm at 6 cm from centre front, with an 8 cm stitch-down guide");
+  });
+
+  it("uses the R07 software defaults for partial route options and safely reports missing reference marks", () => {
+    const routeOnly = { [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 as const };
+    const block = draftTrouserWithPockets(STANDARD_M, routeOnly);
+    const poms = trouserPomsForOptions(routeOnly);
+    const measure = (label: string, target: typeof block) => poms.find((pom) => pom.label === label)!.measure(target);
+    const techPack = trouserTechPackForOptions(routeOnly);
+
+    expect(measure("Casing depth (digital)", block)).toBeCloseTo(4);
+    expect(techPack.construction[1]).toContain("4 cm");
+    expect(measure("Hip depth (body reference)", block)).toBeCloseTo(STANDARD_M.hipDepth);
+    expect(measure("Front rise (digital gather-to waist reference)", block)).toBeCloseTo(trouserMetrics(STANDARD_M, routeOnly).frontRise);
+    expect(measure("Back rise (digital gather-to waist reference)", block)).toBeCloseTo(trouserMetrics(STANDARD_M, routeOnly).backRise);
+    expect(measure("Gather-to waist reference (digital)", block)).toBeCloseTo(trouserMetrics(STANDARD_M, routeOnly).finishedWaist);
+    expect(trouserGuidance(block, STANDARD_M, routeOnly).some((note) =>
+      note.field === "option-waistbandDepth" || note.field === "option-flyLength")).toBe(false);
+
+    const withoutFrontGuide = { ...block, roles: { ...block.roles,
+      frontLeft: { ...block.roles.frontLeft!, marks: block.roles.frontLeft!.marks?.filter((mark) => mark.name !== "casingStitchGuide") },
+    } } as typeof block;
+    const withoutBackGuide = { ...block, roles: { ...block.roles,
+      backLeft: { ...block.roles.backLeft!, marks: block.roles.backLeft!.marks?.filter((mark) => mark.name !== "casingStitchGuide") },
+    } } as typeof block;
+    expect(measure("Hip depth (body reference)", withoutFrontGuide)).toBe(0);
+    expect(measure("Front rise (digital gather-to waist reference)", withoutFrontGuide)).toBe(0);
+    expect(measure("Gather-to waist reference (digital)", withoutFrontGuide)).toBe(0);
+    expect(measure("Back rise (digital gather-to waist reference)", withoutBackGuide)).toBe(0);
+  });
+
+  it("reports R07 opening, gather-to reference and casing depth without fly or band claims", () => {
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 as const,
+      waistGatherRatio: 1.25,
+      casingDepthCm: 4,
+    };
+    const block = draftTrouserWithPockets(STANDARD_M, options);
+    const poms = trouserPomsForOptions(options);
+    const rows = specSheet([{ label: "M", step: 0, measurements: STANDARD_M, block }], poms);
+    const value = (label: string) => rows.find((row) => row.label === label)!.values[0];
+    const labels = rows.map((row) => row.label);
+    const pack = trouserTechPackForOptions(options);
+
+    expect(labels).toContain("Waist opening before gathering (digital seamline)");
+    expect(labels).toContain("Gather-to waist reference (digital)");
+    expect(labels).toContain("Casing depth (digital)");
+    expect(labels).not.toContain("Waistband depth (finished)");
+    expect(labels).not.toContain("Front fly length (finished)");
+    expect(value("Waist opening before gathering (digital seamline)")).toBeCloseTo(117.5);
+    expect(value("Gather-to waist reference (digital)")).toBeCloseTo(94);
+    expect(value("Casing depth (digital)")).toBeCloseTo(4);
+    expect(trouserWaistSizeMetric(block)).toBeCloseTo(23.5);
+    expect(pack.constructionNotice).toContain("Elastic specification");
+    expect(pack.bom.find((item) => item.material.startsWith("Elastic"))).toMatchObject({ qty: "Unspecified" });
+    expect(pack.construction.join(" ")).toContain("no elastic cut length is calculated");
+    expect(pack.constructionNotice).toContain("physical pull-on fit");
+
+    const belowHip = trouserGuidance(block, STANDARD_M, { ...options, waistGatherRatio: 1 });
+    expect(belowHip.some((note) => note.field === "option-waistGatherRatio" && note.text.includes("hip + existing ease"))).toBe(true);
+    const offStep = trouserGuidance(block, STANDARD_M, { ...options, waistGatherRatio: 1.23, casingDepthCm: 4.25 });
+    expect(offStep.filter((note) => note.level === "warn").map((note) => note.field))
+      .toEqual(expect.arrayContaining(["option-waistGatherRatio", "option-casingDepthCm"]));
   });
 
   it("keeps the BOM and construction order aligned with the emitted V1 roles", () => {
@@ -160,5 +321,20 @@ describe("trouser guidance", () => {
       draftTrouserWithPockets(negativeSeat), negativeSeat, DEFAULT_TROUSER_OPTIONS
     );
     expect(negativeSeatNotes.some((note) => note.text.includes("Finished waist and seat"))).toBe(true);
+  });
+
+  it("retains the R06 side-waist pleat placement correction on a narrow digital waist", () => {
+    const measurements = { ...STANDARD_M, waist: 30 };
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 as const,
+      frontPleatOffsetCm: 12,
+      frontPleatIntakeCm: 8,
+      frontPleatStitchDepthCm: 8,
+    };
+    const block = draftTrouserWithPockets(measurements, options);
+
+    expect(trouserGuidance(block, measurements, options).some((note) =>
+      note.field === "option-frontPleatOffsetCm" && note.text.includes("reaches the side waist"))).toBe(true);
   });
 });

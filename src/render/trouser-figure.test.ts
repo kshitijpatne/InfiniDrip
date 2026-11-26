@@ -6,6 +6,7 @@ import {
   draftTrouserWithPockets,
   rolePiece,
 } from "../drafting";
+import { TROUSER_CARGO_PROFILE_ROUTE_KEY, TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY } from "../drafting/trouser-contract";
 import {
   renderTrouserBody,
   renderTrouserBodyPair,
@@ -85,5 +86,77 @@ describe("trouser render integration (Slice 100)", () => {
     const changedBody = renderTrouserBody(STANDARD_M, { ...DEFAULT_TROUSER_OPTIONS, flyLength: 19 }, "front");
     expect(changed).not.toBe(base);
     expect(changedBody).not.toBe(body);
+  });
+
+  it("renders the R06 cut-intake contour, all pleat option overlays and the post-fold waist dimension", () => {
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 as const,
+      frontPleatIntakeCm: 4,
+      frontPleatOffsetCm: 6,
+      frontPleatStitchDepthCm: 8,
+    };
+    const body = renderTrouserBody(STANDARD_M, options, "front");
+    const bodyDoc = parse(body);
+    const waist = bodyDoc.querySelector('[data-edge="waist"]');
+    const side = parse(renderTrouserSide(STANDARD_M, options));
+
+    expect(bodyDoc.querySelector("parsererror")).toBeNull();
+    expect(waist?.querySelectorAll("line")).toHaveLength(10);
+    expect(body).toContain('data-edge="option-frontPleatOffsetCm"');
+    expect(body).toContain('data-edge="option-frontPleatIntakeCm"');
+    expect(body).toContain('data-edge="option-frontPleatStitchDepthCm"');
+    expect(body).toContain('data-pattern-mark-name="frontWaistAfterPleat"');
+    expect(side.querySelector('[data-part="side-silhouette"]')?.getAttribute("d")).toContain("6 -2");
+  });
+
+  it("renders R07 casing marks and digital dimensions without separate waistband or fly pieces", () => {
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 as const,
+      waistGatherRatio: 1.4,
+      casingDepthCm: 5.5,
+    };
+    const assembled = renderTrouserGarment(STANDARD_M, "#123456", options);
+    const body = parse(renderTrouserBody(STANDARD_M, options, "front"));
+    const side = parse(renderTrouserSide(STANDARD_M, options));
+
+    expect(parse(assembled).querySelector("parsererror")).toBeNull();
+    expect(assembled).toContain('data-pattern-mark-name="casingFold"');
+    expect(assembled).toContain('data-pattern-mark-name="casingStitchGuide"');
+    expect(assembled).not.toContain('data-role="trouser waistband"');
+    expect(assembled).not.toContain('data-role="trouser fly shield"');
+    expect(body.querySelector("parsererror")).toBeNull();
+    expect(body.querySelector('[data-dim="casingDepthCm"]')?.textContent).toContain("Digital casing depth 5.5");
+    expect(body.querySelector('[data-edge="option-waistGatherRatio"]')).not.toBeNull();
+    expect(body.querySelector('[data-edge="option-casingDepthCm"]')).not.toBeNull();
+    expect(side.querySelector("parsererror")).toBeNull();
+    expect(side.querySelector('[data-part="side-silhouette"]')?.getAttribute("d")).toContain("-6.1");
+  });
+
+  it("renders the R08 pocket cut pieces, placement references, and live dimensions on the actual trouser views", () => {
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const,
+      cargoPocketWidthCm: 19,
+      cargoPocketHeightCm: 21,
+      cargoPleatIntakeCm: 3,
+      cargoFlapDepthCm: 6,
+      cargoPocketVerticalOffsetCm: 1.5,
+    };
+    const garment = renderTrouserGarment(STANDARD_M, "#123456", options);
+    const body = parse(renderTrouserBody(STANDARD_M, options, "front"));
+
+    expect(parse(garment).querySelector("parsererror")).toBeNull();
+    for (const role of ["trouser cargo pocket body left", "trouser cargo pocket body right",
+      "trouser cargo pocket flap left", "trouser cargo pocket flap right"]) {
+      expect(garment).toContain(`data-role="${role}"`);
+    }
+    expect(body.querySelector("parsererror")).toBeNull();
+    for (const field of ["cargoPocketWidthCm", "cargoPocketHeightCm", "cargoFlapDepthCm", "cargoPocketVerticalOffsetCm"]) {
+      expect(body.querySelector(`[data-edge="option-${field}"]`), field).not.toBeNull();
+    }
+    expect(body.querySelector('[data-pattern-mark-name="cargoBodyPlacementTop"]')).not.toBeNull();
+    expect(body.querySelector('[data-pattern-mark-name="cargoFlapPlacementTop"]')).not.toBeNull();
   });
 });

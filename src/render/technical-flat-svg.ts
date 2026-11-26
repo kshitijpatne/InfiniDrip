@@ -293,8 +293,20 @@ function colorwayFillPaths(view: TechnicalFlatView, colorway: TechnicalFlatColor
           primitive.kind === "path" && primitive.layer === "GARMENT_SILHOUETTE"
           && primitive.source.sourceId === `pattern:${view.recipeId}:role:${panelRole}`);
         if (!panelOutline) continue;
+        // A pleated front attaches to the waistband along its post-fold waist.
+        const postFoldWaist = view.primitives.find((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
+          primitive.kind === "path"
+          && primitive.source.sourceId === `pattern:${view.recipeId}:mark:${panelRole}:frontWaistAfterPleat`);
         const seamEdgeId = `pattern:${view.recipeId}:role:${panelRole}:edge:waist`;
-        const seamPath = selectSourceEdgeSubpaths(panelOutline, [seamEdgeId]);
+        const seamPath = postFoldWaist ? {
+          ...postFoldWaist,
+          id: `${postFoldWaist.id}:waistband-colorway-boundary`,
+          layer: "GARMENT_SILHOUETTE" as const,
+          feature: "silhouette" as const,
+          source: { ...postFoldWaist.source, sourceId: `view:${view.recipeId}:role:waistband:post-fold-waist:${panelRole}` },
+          sourceEdgeIds: [postFoldWaist.source.sourceId],
+          colorwayBoundaryOnly: true,
+        } : selectSourceEdgeSubpaths(panelOutline, [seamEdgeId]);
         if (seamPath) contourPaths.push(seamPath);
       }
     }

@@ -128,19 +128,48 @@ describe("C04-bounded DXF interchange package", () => {
     }
   }, 120_000);
 
+  it("keeps W03 shoulder defaults scoped to the selected style", async () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const genericOptions = defaultGarmentOptions(recipe.options ?? []);
+    const genericGrade = gradeRecipeRun(recipe, STANDARD_M, recipe.sizes, genericOptions)[2]!;
+    const genericPackage = await createDxfInterchangePackage(recipe, genericGrade, genericOptions);
+    expect(genericPackage.manifest.options).not.toHaveProperty("shoulderExtension");
+    expect(genericPackage.manifest.options).not.toHaveProperty("shoulderDrop");
+
+    const style = "Oversized loose-drop woven shirt";
+    const styleOptions = defaultGarmentOptions(recipe.options ?? [], undefined, style);
+    const styleGrade = gradeRecipeRun(recipe, STANDARD_M, recipe.sizes, styleOptions)[2]!;
+    const stylePackage = await createDxfInterchangePackage(recipe, styleGrade, styleOptions, undefined, style);
+    expect(stylePackage.manifest.options).toMatchObject({ shoulderExtension: 4, shoulderDrop: 3 });
+    await expect(createDxfInterchangePackage(recipe, styleGrade, styleOptions))
+      .rejects.toThrow(/Unsupported woven-shirt option "shoulderExtension"/);
+  }, 30_000);
+
+  it("accepts a recipe whose optional option catalog is omitted", async () => {
+    const source = GARMENTS.find((candidate) => candidate.name === "tee")!;
+    const recipe = { ...source, options: undefined };
+    const graded = gradeRun(STANDARD_M, recipe.grade, recipe.sizes, recipe.draft)[2]!;
+    const candidate = await createDxfInterchangePackage(recipe, graded, {});
+
+    expect(candidate.manifest.options).toEqual({});
+    expect(await verifyDxfInterchangePackage(candidate)).toBe(true);
+  }, 30_000);
+
   it("uses canonical option-key ordering and changes package revision when option data changes", async () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "polo")!;
-    const options = Object.fromEntries((recipe.options ?? []).slice(0, 2).map((option) => [option.id, option.defaultValue]));
+    const options = Object.fromEntries(Object.entries(defaultGarmentOptions(recipe.options ?? []))
+      .filter(([id]) => id !== "buttonCount"));
     const reversedOptions = Object.fromEntries(Object.entries(options).reverse());
     const graded = gradeRun(STANDARD_M, recipe.grade, recipe.sizes, recipe.draft, options)[2];
     const first = await createDxfInterchangePackage(recipe, graded, options);
     const reordered = await createDxfInterchangePackage(recipe, graded, reversedOptions);
-    const firstDefinition = recipe.options![0]!;
-    const changedOptions = { ...options, [firstDefinition.id]: firstDefinition.defaultValue + firstDefinition.step };
+    const placketLength = recipe.options!.find((option) => option.id === "placketLength")!;
+    const changedOptions = { ...options, [placketLength.id]: placketLength.defaultValue + placketLength.step };
     const changedGraded = gradeRun(STANDARD_M, recipe.grade, recipe.sizes, recipe.draft, changedOptions)[2];
     const changed = await createDxfInterchangePackage(recipe, changedGraded, changedOptions);
 
     expect(first.dxf).toBe(reordered.dxf);
+    expect(first.manifest.options.buttonCount).toBe(3);
     expect(first.manifest.revisionId).toBe(reordered.manifest.revisionId);
     expect(first.manifest.revisionId).not.toBe(changed.manifest.revisionId);
   }, 30_000);
@@ -213,7 +242,7 @@ describe("C04-bounded DXF interchange package", () => {
       Object.assign(options, testCase.options ?? {});
       Object.assign(options, testCase.optionValues ?? {});
       const resolvedOptions = Object.fromEntries((recipe.options ?? []).flatMap((definition) => {
-        if (definition.appliesToStarterEntryId !== undefined) return [];
+        if (definition.appliesToStarterEntryId !== undefined || definition.appliesToStyle !== undefined) return [];
         if (definition.optional && !Object.prototype.hasOwnProperty.call(options, definition.id)) return [];
         return [[definition.id, options[definition.id] ?? definition.defaultValue]];
       }));
@@ -271,7 +300,7 @@ describe("C04-bounded DXF interchange package", () => {
 
     const explicitOptions = { chestEase: 10 };
     const explicitGraded = gradeRun(measurements, recipe.grade, recipe.sizes, recipe.draft, explicitOptions)[2]!;
-    const explicit = await createDxfInterchangePackage(recipe, explicitGraded, explicitOptions);
+    const explicit = await createDxfInterchangePackage(recipe, explicitGraded, explicitOptions, undefined, "Classic tee");
     expect(explicit.manifest.options).toEqual(explicitOptions);
     expect(explicit.manifest.revisionId).not.toBe(inherited.manifest.revisionId);
     expect(await verifyDxfInterchangePackage(explicit)).toBe(true);
@@ -306,8 +335,9 @@ describe("C04-bounded DXF interchange package", () => {
 
   it("rejects a block drafted from a different option set", async () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "polo")!;
-    const options = Object.fromEntries((recipe.options ?? []).slice(0, 2).map((option) => [option.id, option.defaultValue]));
-    const otherOptions = { ...options, [Object.keys(options)[0]]: Object.values(options)[0] + 0.1 };
+    const options = defaultGarmentOptions(recipe.options ?? []);
+    const placketLength = recipe.options!.find((option) => option.id === "placketLength")!;
+    const otherOptions = { ...options, placketLength: options.placketLength + placketLength.step };
     const gradedWithOtherOptions = gradeRun(STANDARD_M, recipe.grade, recipe.sizes, recipe.draft, otherOptions)[2];
 
     await expect(createDxfInterchangePackage(recipe, gradedWithOtherOptions, options))

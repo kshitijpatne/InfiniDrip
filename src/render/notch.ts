@@ -75,6 +75,9 @@ export interface GrainlineRule {
   readonly topT: number;
   readonly bottomEdge: string;
   readonly bottomT: number;
+  /** Opt in when segment writers (DXF, tech pack) must follow a diagonal line.
+   * SVG, A0 and home-print chevrons always follow the declared axis. */
+  readonly chevronsFollowGrainline?: boolean;
   /** Optional recipe resolver for a grainline that must follow live geometry
    * while retaining a specific direction, such as a vertical side-front grain. */
   readonly resolve?: (piece: Piece) => Grainline;
@@ -97,6 +100,65 @@ export function resolveGrainline(piece: Piece, rule: GrainlineRule): Grainline {
 // ── SVG helpers ───────────────────────────────────────────────────────────────
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+export interface GrainlineSegment {
+  readonly start: Point;
+  readonly end: Point;
+}
+
+interface GrainlineChevronGeometry {
+  readonly topLeft: Point;
+  readonly topRight: Point;
+  readonly bottomLeft: Point;
+  readonly bottomRight: Point;
+}
+
+function grainlineChevronGeometry(gl: Grainline, chevronSize: number): GrainlineChevronGeometry | null {
+  const { top, bottom } = gl;
+  const dx = bottom.x - top.x;
+  const dy = bottom.y - top.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return null;
+
+  const ux = dx / length;
+  const uy = dy / length;
+  const nx = -uy;
+  const ny = ux;
+  return {
+    topLeft: { x: top.x + ux * chevronSize + nx * chevronSize, y: top.y + uy * chevronSize + ny * chevronSize },
+    topRight: { x: top.x + ux * chevronSize - nx * chevronSize, y: top.y + uy * chevronSize - ny * chevronSize },
+    bottomLeft: { x: bottom.x - ux * chevronSize + nx * chevronSize, y: bottom.y - uy * chevronSize + ny * chevronSize },
+    bottomRight: { x: bottom.x - ux * chevronSize - nx * chevronSize, y: bottom.y - uy * chevronSize - ny * chevronSize },
+  };
+}
+
+/** Resolve the grainline spine and its endpoint chevrons as line segments. */
+export function grainlineMarkSegments(
+  gl: Grainline,
+  chevronSize: number,
+  chevronsFollowGrainline = false,
+): readonly GrainlineSegment[] {
+  if (!chevronsFollowGrainline) {
+    const centerX = (gl.top.x + gl.bottom.x) / 2;
+    return [
+      { start: gl.top, end: gl.bottom },
+      { start: { x: centerX - chevronSize, y: gl.top.y + chevronSize }, end: gl.top },
+      { start: { x: centerX + chevronSize, y: gl.top.y + chevronSize }, end: gl.top },
+      { start: { x: centerX - chevronSize, y: gl.bottom.y - chevronSize }, end: gl.bottom },
+      { start: { x: centerX + chevronSize, y: gl.bottom.y - chevronSize }, end: gl.bottom },
+    ];
+  }
+
+  const geometry = grainlineChevronGeometry(gl, chevronSize);
+  if (!geometry) return [{ start: gl.top, end: gl.bottom }];
+  return [
+    { start: gl.top, end: gl.bottom },
+    { start: geometry.topLeft, end: gl.top },
+    { start: gl.top, end: geometry.topRight },
+    { start: geometry.bottomLeft, end: gl.bottom },
+    { start: gl.bottom, end: geometry.bottomRight },
+  ];
+}
 
 /** SVG for a single notch tick of length `len` cm. */
 export function notchSvg(
@@ -133,13 +195,17 @@ export function grainlineSvg(
   gl: Grainline,
   stroke: string,
   strokeWidth: number,
-  chevronSize: number
+  chevronSize: number,
+  chevronsFollowGrainline = false,
 ): string {
   const { top: t, bottom: b } = gl;
-  const arrows = grainlineChevronPoints(gl, chevronSize);
 
   const line = `<line x1="${round(t.x)}" y1="${round(t.y)}" x2="${round(b.x)}" y2="${round(b.y)}" ` +
     `stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
+
+  // A zero-length opt-in rule has no direction to orient chevrons against.
+  if (chevronsFollowGrainline && t.x === b.x && t.y === b.y) return line;
+  const arrows = grainlineChevronPoints(gl, chevronSize);
 
   const chevronUp =
     `<path d="M ${round(arrows.top[0].x)} ${round(arrows.top[0].y)} L ${round(t.x)} ${round(t.y)} ` +

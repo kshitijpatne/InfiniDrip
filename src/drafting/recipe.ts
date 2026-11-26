@@ -12,11 +12,26 @@ import { CheckResult } from "../guidance/check";
 import { Note } from "../guidance/note";
 import { sleevedTopPanelChecks, frontHemWidth } from "./tshirt-checks";
 import { sleevedTopGuidance } from "./tshirt-guidance";
-import { draftSkirt, SKIRT_GRAMMAR, skirtPanelChecks, skirtGuidance, SKIRT_GRADE, SKIRT_POMS, SKIRT_NOTCHES } from "./skirt";
+import { draftSkirt, SKIRT_GRAMMAR, skirtPanelChecks, skirtGuidance, SKIRT_GRADE, SKIRT_POMS, SKIRT_NOTCHES,
+  SKIRT_A_LINE_HEM_SWEEP_OPTION, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_A_LINE_HEM_POM,
+  SKIRT_PENCIL_HEM_TAPER_OPTION, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_PENCIL_HEM_POM,
+  SKIRT_GATHER_RATIO_OPTION, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION,
+  SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_GATHERED_POMS, SKIRT_GATHERED_NOTCHES, isGatheredSkirtProfile,
+  SKIRT_BOX_PLEAT_COUNT_OPTION, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION,
+  SKIRT_BOX_PLEAT_SPACING_OPTION_ID, boxPleatGuideProblem, isBoxPleatedSkirtProfile,
+  SKIRT_TIER_COUNT_OPTION, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION,
+  SKIRT_TIER_GATHER_RATIO_OPTION_ID, isTieredSkirtProfile, tieredSkirtOptions,
+  tieredSkirtProblem, tieredSkirtNotches, tieredSkirtPoms,
+  SKIRT_WRAP_OVERLAP_OPTION, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION,
+  SKIRT_WRAP_FACING_WIDTH_OPTION_ID, isWrapSkirtProfile, wrapSkirtOptions, wrapSkirtProblem,
+  wrapSkirtNotches, wrapSkirtPoms,
+  SKIRT_CIRCLE_FULLNESS_OPTION, SKIRT_CIRCLE_FULLNESS_OPTION_ID, isCircleSkirtProfile,
+  circleSkirtOptions, circleSkirtProblem, circleSkirtNotches, circleSkirtPoms, circleSkirtTopology,
+  circleSkirtHemSizeMetric, isBiasCutSkirtProfile, biasCutSkirtNotches, biasCutSkirtProblem } from "./skirt";
 import { StyleDef, TEE_STYLES, FITTED_STYLES, SKIRT_STYLES, TANK_STYLES, POLO_STYLES, WOVEN_SHIRT_STYLES, TROUSER_STYLES, SHORTS_STYLES, JEANS_STYLES } from "../style";
 import { allowanceFor, type AllowanceSpec } from "./allowance";
 import { Pom } from "./pom";
-import { draftAtSize, gradeRun, type GradeOptionResolver, type GradeRule, type SizeStep } from "./grading";
+import { gradeMeasurements, gradeRun, type GradeOptionResolver, type GradeRule, type SizeStep } from "./grading";
 import { PieceNotches } from "./tshirt-notches";
 import { TEE_SELECTED_SIZE_NECKBAND_OUTPUT_OPTION, TEE_SELECTED_SIZE_VBAND_OUTPUT_OPTION } from "./vneck-band-output";
 import {
@@ -50,8 +65,8 @@ import type { TeeConstruction } from "./tshirt";
 import { TSHIRT_GRADE, TSHIRT_SIZES } from "./tshirt-grade";
 import { FITTED_NOTCHES, FITTED_POMS, FITTED_PRINCESS_POMS, fittedPanelChecks } from "./fitted-tables";
 import { GarmentOption, GarmentOptions } from "./options";
-import { draftPolo, POLO_GRAMMAR, poloGuidance, POLO_ALLOWANCES, POLO_NOTCHES, POLO_OPTION_DEFINITIONS, POLO_POMS, POLO_BODY_POMS, resolvePoloOptions } from "./polo";
-import { draftWovenShirt, WOVEN_SHIRT_GRAMMAR, wovenShirtGuidance, WOVEN_SHIRT_ALLOWANCES, WOVEN_SHIRT_GRADE, WOVEN_SHIRT_NOTCHES, WOVEN_SHIRT_POMS } from "./shirt";
+import { draftPolo, POLO_GRAMMAR, poloGuidance, POLO_ALLOWANCES, POLO_NOTCHES, POLO_OPTION_DEFINITIONS, POLO_POMS, POLO_BODY_POMS, poloButtonCountError, poloNotchesForOptions, poloPomsForOptions, resolvePoloOptions, usesPoloZipperClosure } from "./polo";
+import { draftWovenShirt, WOVEN_SHIRT_GRAMMAR, wovenShirtGuidance, WOVEN_SHIRT_ALLOWANCES, WOVEN_SHIRT_GRADE, WOVEN_SHIRT_NOTCHES, WOVEN_SHIRT_DARTED_NOTCHES, WOVEN_SHIRT_CAMP_COLLAR_NOTCHES, WOVEN_SHIRT_BAND_COLLAR_NOTCHES, WOVEN_SHIRT_POMS, WOVEN_SHIRT_DARTED_POMS, WOVEN_SHIRT_CAMP_COLLAR_POMS, WOVEN_SHIRT_BAND_COLLAR_POMS, WOVEN_SHIRT_BOXY_PROFILE_POMS } from "./shirt";
 import { WOVEN_SHIRT_FIELDS, WOVEN_SHIRT_OPTION_DEFINITIONS } from "./shirt-contract";
 import { edgeLength, pieceEdge } from "./piece";
 import { rolePiece } from "./block";
@@ -60,10 +75,12 @@ import {
   TROUSER_GRAMMAR,
   TROUSER_ALLOWANCES,
   TROUSER_NOTCHES,
+  trouserNotchesForOptions,
 } from "./trouser";
 import {
   TROUSER_FIELDS,
-  TROUSER_OPTION_DEFINITIONS,
+  TROUSER_SHARED_OPTION_DEFINITIONS,
+  TROUSER_CARGO_PROFILE_ROUTE_KEY,
   TrouserOptions,
 } from "./trouser-contract";
 import {
@@ -71,6 +88,9 @@ import {
   TROUSER_POMS,
   TROUSER_SIZES,
   TROUSER_TECH_PACK,
+  trouserPomsForOptions,
+  trouserTechPackForOptions,
+  trouserWaistSizeMetric,
 } from "./trouser-tables";
 import { trouserGuidance } from "./trouser-guidance";
 import { draftShortsWithComponents, SHORTS_GRAMMAR, shortsComponentGuidance } from "./shorts-components";
@@ -177,6 +197,8 @@ export interface GarmentRecipe {
   readonly editRole?: string;
   /** Permit a whole-piece multi-page A0 export when the true-scale layout overflows one sheet. */
   readonly a0Overflow?: boolean;
+  /** Resolve A0 overflow opt-in for option-selected profiles within a shared recipe. */
+  readonly a0OverflowForOptions?: (options: GarmentOptions) => boolean;
   /** Use page-local coordinates for the tiled PDF; legacy recipes keep their byte-identity path. */
   readonly tiledPdfLocalCoordinates?: boolean;
   readonly fields: readonly (keyof Measurements)[]; // which measurements this garment uses (drives the UI, in order)
@@ -186,7 +208,7 @@ export interface GarmentRecipe {
   readonly draftReview?: (m: Measurements, options?: GarmentOptions) => RecipeDraftReview;
   readonly notches: readonly PieceNotches[];
   /** Optional option-aware construction marks for recipes with alternate panel roles. */
-  readonly notchesForOptions?: (options: GarmentOptions) => readonly PieceNotches[];
+  readonly notchesForOptions?: (options: GarmentOptions, block?: Block) => readonly PieceNotches[];
   readonly poms: readonly Pom[];
   /** Optional option-aware POM set for construction-specific digital output. */
   readonly pomsForOptions?: (options: GarmentOptions) => readonly Pom[];
@@ -204,6 +226,8 @@ export interface GarmentRecipe {
   readonly resolveOptionsForSize?: GradeOptionResolver;
   /** Option-aware production notes/BOM; absent keeps the static tech pack. */
   readonly techPackForOptions?: (this: GarmentRecipe, options: GarmentOptions) => TechPack;
+  /** Optional live grainline rules for the readable Tech Pack pattern overview. */
+  readonly techPackOverviewGrainlines?: readonly PieceNotches[];
   /** Optional material variant selected from the live fabric family. */
   readonly techPackForFabric?: (fabric: StretchFabric) => TechPack;
   readonly allowances: AllowanceSpec;
@@ -233,9 +257,16 @@ export function pomsForRecipeOptions(recipe: GarmentRecipe, options: GarmentOpti
   return recipe.pomsForOptions?.(options) ?? recipe.poms;
 }
 
+/** Resolve the A0 whole-piece overflow path without changing sibling recipe profiles. */
+export function recipeA0OverflowEnabled(recipe: GarmentRecipe, options: GarmentOptions = {}): boolean {
+  return recipe.a0Overflow === true || recipe.a0OverflowForOptions?.(options) === true;
+}
+
 /** Resolve construction marks for the active option-selected panel topology. */
-export function notchesForRecipeOptions(recipe: GarmentRecipe, options: GarmentOptions = {}): readonly PieceNotches[] {
-  return recipe.notchesForOptions?.(options) ?? recipe.notches;
+export function notchesForRecipeOptions(
+  recipe: GarmentRecipe, options: GarmentOptions = {}, block?: Block,
+): readonly PieceNotches[] {
+  return recipe.notchesForOptions?.(options, block) ?? recipe.notches;
 }
 
 /** Expand only declared physical cut quantities; all other recipes keep one
@@ -270,7 +301,30 @@ export function draftRecipeAtSize(
   step: number,
   options: GarmentOptions = {},
 ): Block {
-  return draftAtSize(base, recipe.grade, step, recipe.draft, options, recipe.resolveOptionsForSize);
+  const review = draftRecipeReviewAtSize(recipe, base, step, options);
+  if (review.block) return review.block;
+  throw new RangeError(review.notes.map((note) => note.text).join(" ") || "The recipe draft is not available for this size.");
+}
+
+/** Resolve a size through the recipe's fail-closed preflight without discarding its correction. */
+export function draftRecipeReviewAtSize(
+  recipe: GarmentRecipe,
+  base: Measurements,
+  step: number,
+  options: GarmentOptions = {},
+): RecipeDraftReview {
+  const measurements = gradeMeasurements(base, recipe.grade, step);
+  const resolvedOptions = recipe.resolveOptionsForSize && step !== 0
+    ? recipe.resolveOptionsForSize({
+      baseMeasurements: base,
+      sizeMeasurements: measurements,
+      step,
+      draft: recipe.draft,
+      baseOptions: options,
+    })
+    : options;
+  return recipe.draftReview?.(measurements, resolvedOptions)
+    ?? { block: recipe.draft(measurements, resolvedOptions), notes: [] };
 }
 
 /** Draft a registered recipe's whole size run through one shared resolver. */
@@ -280,7 +334,16 @@ export function gradeRecipeRun(
   sizes: readonly SizeStep[] = recipe.sizes,
   options: GarmentOptions = {},
 ): ReturnType<typeof gradeRun> {
-  return gradeRun(base, recipe.grade, sizes, recipe.draft, options, recipe.resolveOptionsForSize);
+  const draftReview = recipe.draftReview;
+  if (!draftReview) {
+    return gradeRun(base, recipe.grade, sizes, recipe.draft, options, recipe.resolveOptionsForSize);
+  }
+  const reviewedDraft = (measurements: Measurements, activeOptions?: GarmentOptions): Block => {
+    const review = draftReview(measurements, activeOptions);
+    if (review.block) return review.block;
+    throw new RangeError(review.notes.map((note) => note.text).join(" ") || "The recipe draft is not available for this size.");
+  };
+  return gradeRun(base, recipe.grade, sizes, reviewedDraft, options, recipe.resolveOptionsForSize);
 }
 
 /**
@@ -750,8 +813,95 @@ const POLO_TECH_PACK: TechPack = {
   ],
 };
 
+/** Build P07's digital-only construction reference from named option values.
+ * It deliberately avoids inheriting/filtering the button-placket instructions. */
+export function poloZipPlacketTechPack(base: TechPack, rawOptions: GarmentOptions): TechPack {
+  const options = resolvePoloOptions(rawOptions);
+  const definition = (id: string) => POLO_OPTION_DEFINITIONS.find((entry) => entry.id === id)!;
+  const valueFor = (id: string, fallback: number): number =>
+    typeof rawOptions[id] === "number" ? rawOptions[id]! : fallback;
+  const hasValidStep = (value: number, option: typeof POLO_OPTION_DEFINITIONS[number]): boolean => {
+    const stepsFromMinimum = (value - option.min) / option.step;
+    return Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) <= 1e-8;
+  };
+  const isValidValue = (value: number, option: typeof POLO_OPTION_DEFINITIONS[number]): boolean =>
+    Number.isFinite(value) && value >= option.min && value <= option.max && hasValidStep(value, option);
+  const lengthDefinition = definition("placketLength");
+  const widthDefinition = definition("placketWidth");
+  if (!isValidValue(options.placketLength, lengthDefinition)) {
+    throw new RangeError("Modeled zipper opening length must be 14–30 cm in 0.5 cm increments.");
+  }
+  if (!isValidValue(options.placketWidth, widthDefinition)) {
+    throw new RangeError("Finished zipper-placket width must be 2–4 cm in 0.5 cm increments.");
+  }
+  const openingLength = options.placketLength;
+  const finishedWidth = options.placketWidth;
+  const sideVentDepth = valueFor("sideVentDepth", options.sideVentDepth);
+  const backHemDrop = valueFor("backHemDrop", options.backHemDrop);
+  const ventDefinition = definition("sideVentDepth");
+  const hemDefinition = definition("backHemDrop");
+  const ventSteps = !isValidValue(sideVentDepth, ventDefinition)
+    ? ["Resolve the side-vent value before cutting; do not assume an open or closed vent topology."]
+    : sideVentDepth > 0
+      ? [
+          "Join shoulder seams and set sleeves flat; close side and underarm seams only to the marked vent tops.",
+          "Finish and bar-tack the open side vents; press the sewn-to-open transitions before hemming.",
+        ]
+      : ["Join shoulder seams, set sleeves flat, then close the side and underarm seams continuously."];
+  const hemStep = !isValidValue(backHemDrop, hemDefinition)
+    ? "Resolve the back-hem value before cutting; do not assume a level or dropped back hem."
+    : backHemDrop > 0
+      ? "Hem front and back body edges separately to preserve the selected digital back drop; hem sleeves and inspect the closure and collar marks."
+      : "Hem the front and back body edges level with each other; hem sleeves and inspect the closure and collar marks.";
+  return {
+    ...base,
+    bom: [
+      { material: "Not specified", placement: "Body, sleeves, collar, zipper finish and unspecified trim", qty: "No consumption estimate" },
+      { material: "Zipper (type and material unspecified)", placement: `One modeled center-front closure; nominal opening length ${openingLength} cm`, qty: "1 modeled closure; physical product unspecified" },
+    ],
+    construction: [
+      "Digital P07 Zip-placket Polo profile using the existing Polo body, short sleeves, collar and stand; vent and hem topology follows the editable software controls.",
+      `The ${openingLength} cm modeled zipper opening and ${finishedWidth} cm finished zipper-placket width are InfiniDrip software choices, not physical standards or a selected zipper specification.`,
+      "The front pattern carries a center-front slit cut line, two diagonal lower clip lines and a reinforcement-box placement line; these are digital pattern cues, not a validated sewing sequence.",
+      "One folded zipper-finish piece is modeled behind the slit. Its two attachment paths are equal-length digital references; tape paths are schematic, the lower point references the front reinforcement line, and no separate shield is modeled.",
+      "No buttons or buttonholes are included in the P07 pattern or bill of materials.",
+      "Join upper and under collar around the outer edge; turn and press the points.",
+      "Sew collar layers into outer and inner stands, matching centre-back folds and front ends.",
+      "Attach the outer stand to the neckline; turn the inner stand inside and finish securely.",
+      ...ventSteps,
+      hemStep,
+      "Stabilizer, zipper type/material, sewing thread, labels and consumption are unspecified; no material compatibility or consumption claim is made.",
+    ],
+    constructionNotice: "Digital pattern output only. The zipper type/material, physical fit, dimensions, comfort, wear, zipper compatibility/performance, materials, stabilizer selection, and sewing performance have not been validated; tape paths are schematic placement data.",
+    measurementSpecNote: `P07 uses a ${openingLength} cm modeled zipper opening and ${finishedWidth} cm finished zipper-placket width as editable InfiniDrip software choices. The generic Polo size run is not a validated P07 grade. No physical zipper product, material compatibility, fit, comfort, wear, or production result is established.`,
+    measurementSpecToleranceColumn: false,
+    fitRecordStatusNote: "P07 is an editable digital pattern. Physical fit, comfort, wear, zipper compatibility/performance, materials, grading, and production remain unvalidated.",
+    fitRecordPassColumn: false,
+    fitRecordToleranceColumn: false,
+    fitRecordTitle: "Digital Measurement Worksheet",
+  };
+}
+
 const POLO_TECH_PACK_FOR_OPTIONS = (rawOptions: GarmentOptions): TechPack => {
   const options = resolvePoloOptions(rawOptions);
+  if (usesPoloZipperClosure(options)) {
+    return poloZipPlacketTechPack(POLO_TECH_PACK, rawOptions);
+  }
+  const buttonCountError = poloButtonCountError(options.buttonCount);
+  if (buttonCountError) throw new RangeError(buttonCountError);
+  const buttonCount = options.buttonCount;
+  const buttonConstruction = buttonCount === 3
+    ? "Make buttonholes and attach three buttons at the marked 3.5 cm centres."
+    : `Make buttonholes and attach ${buttonCount} buttons at the marked 3.5 cm centres.`;
+  const optionPack: TechPack = {
+    ...POLO_TECH_PACK,
+    bom: POLO_TECH_PACK.bom.map((row) => row.material === "Buttons" && row.placement === "Front placket"
+      ? { ...row, qty: String(buttonCount) }
+      : row),
+    construction: POLO_TECH_PACK.construction.map((line) => line.startsWith("Make buttonholes and attach ")
+      ? buttonConstruction
+      : line),
+  };
   const ventOpen = options.sideVentDepth > 0;
   const ventClosed = options.sideVentDepth === 0;
   const backDrop = options.backHemDrop > 0;
@@ -769,7 +919,7 @@ const POLO_TECH_PACK_FOR_OPTIONS = (rawOptions: GarmentOptions): TechPack => {
     : levelBack
       ? "Hem the front and back body edges level with each other; hem sleeves and inspect placket flatness, collar roll, and neckline recovery."
       : "Resolve the back-hem value before cutting; do not assume a level or dropped back hem.";
-  return { ...POLO_TECH_PACK, construction: [...POLO_TECH_PACK.construction.slice(0, 6), ...ventSteps, hemStep] };
+  return { ...optionPack, construction: [...optionPack.construction.slice(0, 6), ...ventSteps, hemStep] };
 };
 
 export const POLO: GarmentRecipe = {
@@ -783,6 +933,8 @@ export const POLO: GarmentRecipe = {
   grammar: POLO_GRAMMAR,
   notches: POLO_NOTCHES,
   poms: [...POLO_BODY_POMS, ...POLO_POMS],
+  notchesForOptions: poloNotchesForOptions,
+  pomsForOptions: poloPomsForOptions,
   grade: TSHIRT_GRADE,
   sizes: TSHIRT_SIZES,
   checks: sleevedTopPanelChecks(true),
@@ -803,11 +955,31 @@ const WOVEN_DEFAULT_HEM_ALLOWANCE = allowanceFor(WOVEN_SHIRT_ALLOWANCES, "hem");
 const WOVEN_SHIRT_TECH_PACK = (
   buttonCount: number,
   hemTurn = WOVEN_HEM_TURN_OPTION.defaultValue,
+  campCollar = false,
+  bandCollar = false,
+  dartedBlouse = false,
 ): TechPack => {
   if (!Number.isFinite(hemTurn) || hemTurn < WOVEN_HEM_TURN_OPTION.min || hemTurn > WOVEN_HEM_TURN_OPTION.max) {
     throw new RangeError("Woven-shirt hem turn is outside its supported range.");
   }
-  const construction = [
+  const construction = bandCollar ? [
+    "Fuse the outer collar band and front placket areas according to the selected fabric and interfacing instructions.",
+    "Join the separate front plackets to the two centre-front edges; press the folds and work the marked buttonholes.",
+    `Attach ${buttonCount} front buttons at the marked even spacing; W07 has no collar-band button or buttonhole.`,
+    "Sew the yoke to the lower back with the enclosed shoulder construction; match the yoke notches.",
+    "Join the outer and inner band layers along the collar edge and both centre-front ends; turn the band and secure the inner layer to enclose the neckline seam.",
+    "Attach the outer collar-band neckline edge to the front/back-yoke neckline; keep the two finished band ends meeting at the centre-front opening.",
+    "Sew the patch pocket to its placement mark, set the sleeves, and attach the folded sleeve bands.",
+    "Close side seams above the marked vents, finish the vent edges, and turn the curved hem.",
+  ] : campCollar ? [
+    "Fuse the collar and front placket areas according to the selected fabric and interfacing instructions.",
+    "Join the separate front plackets to the two centre-front edges; press the folds and work the marked buttonholes.",
+    `Attach ${buttonCount} front buttons at the marked even spacing; W06 has no stand button.`,
+    "Sew the yoke to the lower back with the enclosed shoulder construction; match the yoke notches.",
+    "Join the upper and under camp-collar layers around their outer edges, then attach both collar layers directly into the front/back-yoke neckline seam.",
+    "Sew the patch pocket to its placement mark, set the sleeves, and attach the folded sleeve bands.",
+    "Close side seams above the marked vents, finish the vent edges, and turn the curved hem.",
+  ] : [
     "Fuse the collar, stand, and front placket areas according to the selected fabric and interfacing instructions.",
     "Join the front plackets to the two centre-front edges; press the folds and work the marked buttonholes.",
     `Attach ${buttonCount} front buttons at the marked even spacing, plus one additional button on the collar stand.`,
@@ -817,6 +989,10 @@ const WOVEN_SHIRT_TECH_PACK = (
     "Sew the patch pocket to its placement mark, set the sleeves, and attach the folded sleeve bands.",
     "Close side seams above the marked vents, finish the vent edges, and turn the curved hem.",
   ];
+  if (dartedBlouse) {
+    construction.splice(4, 0,
+      "On each mirrored front, bring the marked side bust-dart legs together, stitch from the side mouth toward the marked apex, and secure the thread. The dart is editable digital construction, not a physical fit standard.");
+  }
   if (hemTurn !== WOVEN_DEFAULT_HEM_ALLOWANCE) {
     construction.splice(construction.length - 1, 0,
       `Apply a ${hemTurn.toFixed(1)} cm turn-under allowance to the front body and lower-back body hems only; the sleeve hem remains at the default ${WOVEN_DEFAULT_HEM_ALLOWANCE.toFixed(1)} cm allowance. This is a cutting allowance, not a finished POM.`);
@@ -824,8 +1000,8 @@ const WOVEN_SHIRT_TECH_PACK = (
   return {
     bom: [
       { material: "Lightweight woven fabric", placement: "Body, sleeves, yoke, collar & pocket", qty: "1.5 m" },
-      { material: "Fusible interfacing", placement: "Collar, stand & front plackets", qty: "0.35 m" },
-      { material: "Buttons", placement: "Front placket + collar stand", qty: `${buttonCount} front + 1 stand` },
+      { material: "Fusible interfacing", placement: bandCollar ? "Collar band & front plackets" : campCollar ? "Collar & front plackets" : "Collar, stand & front plackets", qty: "0.35 m" },
+      { material: "Buttons", placement: campCollar || bandCollar ? "Front placket" : "Front placket + collar stand", qty: campCollar || bandCollar ? `${buttonCount} front` : `${buttonCount} front + 1 stand` },
       { material: "Woven brand label", placement: "Centre back neck", qty: "1" },
       { material: "Care/content label", placement: "Left side seam", qty: "1" },
       { material: "All-purpose thread", placement: "All seams", qty: "1 spool" },
@@ -839,12 +1015,30 @@ export const WOVEN_SHIRT: GarmentRecipe = {
   label: "Woven shirt",
   region: "upper",
   editRole: "front",
+  a0Overflow: true,
+  tiledPdfLocalCoordinates: true,
   fields: WOVEN_SHIRT_FIELDS,
   styles: WOVEN_SHIRT_STYLES,
   draft: (m, options = {}) => draftWovenShirt(m, options),
   grammar: WOVEN_SHIRT_GRAMMAR,
   notches: WOVEN_SHIRT_NOTCHES,
+  notchesForOptions: (options, block) => Object.prototype.hasOwnProperty.call(options, "campCollarDepth")
+    ? WOVEN_SHIRT_CAMP_COLLAR_NOTCHES
+    : Object.prototype.hasOwnProperty.call(options, "bandCollarHeight")
+      ? WOVEN_SHIRT_BAND_COLLAR_NOTCHES
+      : Object.prototype.hasOwnProperty.call(options, "bustDartIntakeCm")
+        ? block && !block.roles.front.dart ? WOVEN_SHIRT_NOTCHES : WOVEN_SHIRT_DARTED_NOTCHES
+        : WOVEN_SHIRT_NOTCHES,
   poms: WOVEN_SHIRT_POMS,
+  pomsForOptions: (options) => Object.prototype.hasOwnProperty.call(options, "campCollarDepth")
+    ? WOVEN_SHIRT_CAMP_COLLAR_POMS
+    : Object.prototype.hasOwnProperty.call(options, "bandCollarHeight")
+      ? WOVEN_SHIRT_BAND_COLLAR_POMS
+      : Object.prototype.hasOwnProperty.call(options, "bustDartIntakeCm")
+        ? WOVEN_SHIRT_DARTED_POMS
+      : Object.prototype.hasOwnProperty.call(options, "boxySideProfile")
+        ? [...WOVEN_SHIRT_POMS, ...WOVEN_SHIRT_BOXY_PROFILE_POMS]
+        : WOVEN_SHIRT_POMS,
   grade: WOVEN_SHIRT_GRADE,
   sizes: TSHIRT_SIZES,
   checks: () => [],
@@ -853,6 +1047,9 @@ export const WOVEN_SHIRT: GarmentRecipe = {
   techPack: WOVEN_SHIRT_TECH_PACK(7),
   techPackForOptions: (options) => WOVEN_SHIRT_TECH_PACK(
     Number(options.buttonCount ?? 7), Number(options.hemTurn ?? WOVEN_HEM_TURN_OPTION.defaultValue),
+    Object.prototype.hasOwnProperty.call(options, "campCollarDepth"),
+    Object.prototype.hasOwnProperty.call(options, "bandCollarHeight"),
+    Object.prototype.hasOwnProperty.call(options, "bustDartIntakeCm"),
   ),
   options: WOVEN_SHIRT_OPTION_DEFINITIONS,
   allowances: WOVEN_SHIRT_ALLOWANCES,
@@ -883,32 +1080,203 @@ const WOVEN_SKIRT_BOM: readonly BomRow[] = [
   { material: "All-purpose thread", placement: "All seams", qty: "1 spool" },
 ];
 
+const SKIRT_TECH_PACK: TechPack = {
+  bom: WOVEN_SKIRT_BOM,
+  constructionNotice: "Draft guidance only; verify waistband joins, zipper method, and hip-notch placement before sewing or production.",
+  construction: [
+    "Overlock the exposed raw edges of the panels and waistband pieces.",
+    "Join each waistband to its matching front or back panel waist edge, matching the center fold and side endpoint.",
+    "Install one invisible zipper in a side opening, continuing from the waistband top through the upper skirt side seam to the hip notch.",
+    "Sew the opposite side seam from waistband to hem; close the zipper-side seam from the hip notch to the hem and secure the zipper end.",
+    "Turn up and hem the skirt.",
+  ],
+};
+
+function skirtTechPackForOptions(options: GarmentOptions): TechPack {
+  if (isCircleSkirtProfile(options)) {
+    const { fullnessPercent } = circleSkirtOptions(options);
+    return {
+      bom: [],
+      constructionNotice: "K07 Circle is an InfiniDrip digital-pattern model. Its fullness and retained waistband/side-opening path are software choices; physical fit, comfort, wear, fabric behavior, materials, sewn construction and production are not validated.",
+      construction: [
+        `K07 drafts two equal annular-sector panels at ${fullnessPercent}% software fullness. The modeled waist radius is derived from waist plus ease; radial length follows the editable skirt length.`,
+        "The two curved front/back waistband panels use inner edges matched to the modeled waist arcs; their 3.5 cm band depth is a software default, not a sewn construction standard. The right radial edge is a digital side-opening path; no zipper product, hardware or sewn method is specified.",
+        "Waist and hem POMs report cubic-curve geometry. DXF and polyline outputs approximate those curves; they do not preserve circle semantics or promise lossless CLO interchange.",
+        "The shared size run and grade rules are not validated for K07. No sewn sample, physical fit, coverage, comfort, wear, material behavior, B1 approval, supplier suitability or production readiness is established.",
+      ],
+      measurementSpecNote: "K07 values describe the modeled digital waist-plus-ease, curve lengths and software fullness. The shared size run is not validated K07 grading or a physical size chart.",
+      measurementSpecToleranceColumn: false,
+      fitRecordStatusNote: "Digital circle-skirt geometry only; no sewn K07 sample or physical fit assessment is recorded.",
+      fitRecordPassColumn: false,
+      fitRecordToleranceColumn: false,
+    };
+  }
+  if (isWrapSkirtProfile(options)) {
+    const { frontOverlapCm, overlapFacingWidthCm } = wrapSkirtOptions(options);
+    return {
+      bom: [],
+      constructionNotice: "Digital K06 front-overlap skirt guidance only. Overlap and facing widths are InfiniDrip software settings; the existing waistband and side-zipper path are retained. Physical coverage, fit, materials, sewing performance and production are not validated.",
+      construction: [
+        `K06 uses a front-overlap software setting of ${frontOverlapCm} cm and a separate digital overlap facing ${overlapFacingWidthCm} cm wide. The open front edges and facing are drafted pieces, not a sewn sample or coverage guarantee.`,
+        "The existing Skirt waistband and side-zipper path are retained as software construction choices. This profile does not model a tie, button, buttonhole or reversible closure.",
+        "Front and back POMs report authored digital widths; the overlap is included in the front width. These measurements are not fabric consumption, marker efficiency or a material specification.",
+        "The generic Skirt size run is not validated K06 grading. Physical fit, coverage in motion, comfort, wear, material behavior, B1 approval, supplier suitability and production remain unvalidated.",
+      ],
+    };
+  }
+  if (isTieredSkirtProfile(options)) {
+    const { tierCount, gatherRatio } = tieredSkirtOptions(options);
+    return {
+      bom: [],
+      constructionNotice: "Digital K05 tiered-skirt guidance only. Tier count and gathered-join ratio are software choices; materials, consumption, physical fit, comfort, wear, validated grading, supplier suitability and production are unspecified or unvalidated.",
+      construction: [
+        `K05 models ${tierCount} total tiers: one shaped upper tier ending at hip depth and ${tierCount - 1} separate constant-width lower cut tiers. The lower panel lengths divide the remaining digital skirt length evenly.`,
+        `Gather each lower tier's cut top edge to the preceding panel's hem seam at a ${gatherRatio.toFixed(2)} software ratio. The ratio is a product setting, not a sourced fabric-specific or sewing standard.`,
+        "The top tier reuses the generic skirt's separate waistband and side-zipper path, which ends at the hip seam; lower tiers join at gathered horizontal seams.",
+        "The Tier cut-width POMs describe authored digital panel dimensions before gathering. They are not marker efficiency, fabric consumption or material quantities.",
+        "The generic Skirt size run is not validated K05 grading. No sewn sample, physical fit, comfort, wear, material behavior or production review is represented.",
+      ],
+    };
+  }
+  if (isBoxPleatedSkirtProfile(options)) {
+    const count = options[SKIRT_BOX_PLEAT_COUNT_OPTION_ID] ?? SKIRT_BOX_PLEAT_COUNT_OPTION.defaultValue;
+    const spacing = options[SKIRT_BOX_PLEAT_SPACING_OPTION_ID] ?? SKIRT_BOX_PLEAT_SPACING_OPTION.defaultValue;
+    return {
+      bom: [],
+      constructionNotice: "Digital box-pleat layout guide only. The existing straight Skirt outline has no added cut fullness; pleat construction, material quantity, physical fit and production are unspecified or unvalidated. This is not a sewing-ready pleat pattern.",
+      construction: [
+        `The ${count} groups and ${spacing} cm spacing describe fold, roll and placement annotations only. These are InfiniDrip software choices, not sourced physical standards or pleat-intake dimensions.`,
+        "The guide overlays the existing straight Skirt cut outline with no added cut fullness. It does not model pleat intake, a sewn fold or a construction sequence.",
+        "The base Skirt's existing waistband and side-zipper pattern details remain; this profile does not claim to remove or validate them.",
+        "No material quantity, graded fit, comfort, wear, sample sewing or production readiness is established.",
+      ],
+    };
+  }
+  if (isGatheredSkirtProfile(options)) {
+    const { gatherRatio, casingDepthCm } = {
+      gatherRatio: options[SKIRT_GATHER_RATIO_OPTION_ID] ?? SKIRT_GATHER_RATIO_OPTION.defaultValue,
+      casingDepthCm: options[SKIRT_CASING_DEPTH_OPTION_ID] ?? SKIRT_CASING_DEPTH_OPTION.defaultValue,
+    };
+    return {
+      bom: [],
+      constructionNotice: "Digital pattern guidance only. The gathered cut waist, casing depth and all construction notes are software choices; elastic specification, material compatibility, physical fit, grading, sewing performance and production are unspecified or unvalidated.",
+      construction: [
+        `K03 models a cut-waist width at ${gatherRatio} times the measured waist, gathered to that measured waist as a digital target; shared ease affects the modeled hip only. This ratio is a software setting, not a sourced fabric or sewing standard.`,
+        `Fold the casing inward on the marked fold line; the ${casingDepthCm} cm placement line is a digital stitch guide, not an elastic-width specification.`,
+        "Match the front and back side-seam notches, then join the casing-side, upper-side and lower-side segments continuously.",
+        "No separate waistband, zipper, elastic length, elastic width, material quantity or physical sewing method is specified.",
+        "Turn and finish the skirt hem using a separately selected material and sewing method; neither is validated by this digital draft.",
+      ],
+    };
+  }
+  if (Object.prototype.hasOwnProperty.call(options, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID)) {
+    return {
+      ...SKIRT_TECH_PACK,
+      bom: [],
+      constructionNotice: "Digital pattern guidance only. The A-line-like hem sweep and construction steps are unvalidated; material selection, consumption, sewing performance, physical fit, grading and production are unspecified or unvalidated.",
+      construction: [
+        "This digital A-line-like profile uses a software-selected hem sweep over a dartless skirt block; it does not model literal dart transfer.",
+        ...SKIRT_TECH_PACK.construction,
+      ],
+    };
+  }
+  if (Object.prototype.hasOwnProperty.call(options, SKIRT_PENCIL_HEM_TAPER_OPTION_ID)) {
+    return {
+      ...SKIRT_TECH_PACK,
+      bom: [],
+      constructionNotice: "Digital pattern guidance only. The Pencil-like hem taper and construction steps are unvalidated; material selection, consumption, sewing performance, physical fit, grading and production are unspecified or unvalidated.",
+      construction: [
+        "This digital Pencil-like profile uses a software-selected inward hem taper over a dartless skirt block; it does not model conventional darts or a center-back vent.",
+        ...SKIRT_TECH_PACK.construction,
+      ],
+    };
+  }
+  return SKIRT_TECH_PACK;
+}
+
 export const SKIRT: GarmentRecipe = {
   name: "skirt",
   label: "Skirt",
   editRole: "front",
   fields: ["waist", "hip", "hipDepth", "length", "ease"],
   styles: SKIRT_STYLES,
-  draft: draftSkirt,
+  draft: (m, options = {}) => draftSkirt(m, options),
   grammar: SKIRT_GRAMMAR,
   notches: SKIRT_NOTCHES,
   poms: SKIRT_POMS,
+  pomsForOptions: (options) => isCircleSkirtProfile(options)
+    ? circleSkirtPoms(options)
+    : isWrapSkirtProfile(options)
+    ? wrapSkirtPoms(options)
+    : isTieredSkirtProfile(options)
+    ? tieredSkirtPoms(tieredSkirtOptions(options).tierCount)
+    : isGatheredSkirtProfile(options)
+    ? SKIRT_GATHERED_POMS
+    : Object.prototype.hasOwnProperty.call(options, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID)
+    ? [...SKIRT_POMS, SKIRT_A_LINE_HEM_POM]
+    : Object.prototype.hasOwnProperty.call(options, SKIRT_PENCIL_HEM_TAPER_OPTION_ID)
+      ? [...SKIRT_POMS, SKIRT_PENCIL_HEM_POM]
+      : SKIRT_POMS,
+  notchesForOptions: (options) => isBiasCutSkirtProfile(options)
+    ? biasCutSkirtNotches()
+    : isCircleSkirtProfile(options)
+    ? circleSkirtNotches()
+    : isWrapSkirtProfile(options)
+    ? wrapSkirtNotches()
+    : isTieredSkirtProfile(options)
+    ? tieredSkirtNotches(options)
+    : isGatheredSkirtProfile(options) ? SKIRT_GATHERED_NOTCHES : SKIRT_NOTCHES,
   grade: SKIRT_GRADE,
   sizes: TSHIRT_SIZES, // the same size run drives every garment
   checks: skirtPanelChecks,
   guidance: skirtGuidance,
-  sizeMetric: frontHemWidth, // the front hem grows with the hip → orders the run
+  sizeMetric: (block) => circleSkirtTopology(block) ? circleSkirtHemSizeMetric(block) : frontHemWidth(block),
   allowances: WOVEN_SKIRT_ALLOWANCES,
-  techPack: {
-    bom: WOVEN_SKIRT_BOM,
-    constructionNotice: "Draft guidance only; verify waistband joins, zipper method, and hip-notch placement before sewing or production.",
-    construction: [
-      "Overlock the exposed raw edges of the panels and waistband pieces.",
-      "Join each waistband to its matching front or back panel waist edge, matching the center fold and side endpoint.",
-      "Install one invisible zipper in a side opening, continuing from the waistband top through the upper skirt side seam to the hip notch.",
-      "Sew the opposite side seam from waistband to hem; close the zipper-side seam from the hip notch to the hem and secure the zipper end.",
-      "Turn up and hem the skirt.",
-    ],
+  techPack: SKIRT_TECH_PACK,
+  techPackForOptions: skirtTechPackForOptions,
+  a0OverflowForOptions: (options) => isCircleSkirtProfile(options) || isGatheredSkirtProfile(options)
+    || isTieredSkirtProfile(options) || isWrapSkirtProfile(options) || isBiasCutSkirtProfile(options),
+  options: [SKIRT_A_LINE_HEM_SWEEP_OPTION, SKIRT_PENCIL_HEM_TAPER_OPTION,
+    SKIRT_GATHER_RATIO_OPTION, SKIRT_CASING_DEPTH_OPTION,
+    SKIRT_BOX_PLEAT_COUNT_OPTION, SKIRT_BOX_PLEAT_SPACING_OPTION,
+    SKIRT_TIER_COUNT_OPTION, SKIRT_TIER_GATHER_RATIO_OPTION,
+    SKIRT_WRAP_OVERLAP_OPTION, SKIRT_WRAP_FACING_WIDTH_OPTION, SKIRT_CIRCLE_FULLNESS_OPTION],
+  draftReview: (m, options = {}) => {
+    const biasCutProblem = biasCutSkirtProblem(options);
+    if (biasCutProblem) {
+      return { block: null, notes: [{ level: "warn", field: "waist", text: biasCutProblem }] };
+    }
+    const circleProblem = circleSkirtProblem(m, options);
+    if (circleProblem) {
+      const field = circleProblem.includes("fullness") || circleProblem.includes("setting") || circleProblem.includes("profile")
+        ? `option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}`
+        : circleProblem.includes("length") ? "length"
+        : circleProblem.includes("ease") ? "ease" : "waist";
+      return { block: null, notes: [{ level: "warn", field, text: circleProblem }] };
+    }
+    const wrapProblem = wrapSkirtProblem(m, options);
+    if (wrapProblem) {
+      const field = wrapProblem.includes("facing width") ? `option-${SKIRT_WRAP_FACING_WIDTH_OPTION_ID}`
+        : wrapProblem.includes("front overlap") || wrapProblem.includes("front-overlap")
+        ? `option-${SKIRT_WRAP_OVERLAP_OPTION_ID}`
+        : wrapProblem.includes("length") ? "length"
+        : wrapProblem.includes("hip depth") ? "hipDepth" : "ease";
+      return { block: null, notes: [{ level: "warn", field, text: wrapProblem }] };
+    }
+    const tieredProblem = tieredSkirtProblem(m, options);
+    if (tieredProblem) {
+      const field = tieredProblem.includes("tier count") ? `option-${SKIRT_TIER_COUNT_OPTION_ID}`
+        : tieredProblem.includes("gathered join ratio") ? `option-${SKIRT_TIER_GATHER_RATIO_OPTION_ID}`
+        : tieredProblem.includes("total skirt length") ? "length"
+        : tieredProblem.includes("hip depth") ? "hipDepth" : "ease";
+      return { block: null, notes: [{ level: "warn", field, text: tieredProblem }] };
+    }
+    const problem = boxPleatGuideProblem(m, options);
+    if (problem) return {
+      block: null,
+      notes: [{ level: "warn", field: `option-${SKIRT_BOX_PLEAT_SPACING_OPTION_ID}`, text: problem }],
+    };
+    return { block: draftSkirt(m, options), notes: [] };
   },
 };
 
@@ -929,9 +1297,19 @@ export const TROUSER: GarmentRecipe = {
   sizes: TROUSER_SIZES,
   checks: () => [],
   guidance: (block, m, options = {}) => trouserGuidance(block, m, options as Partial<TrouserOptions>),
-  sizeMetric: (block) => edgeLength(pieceEdge(rolePiece(block, "frontLeft"), "waist")),
+  draftReview: (m, options = {}) => {
+    const trouserOptions = options as Partial<TrouserOptions>;
+    const drafted = draftTrouserWithPockets(m, trouserOptions);
+    if (trouserOptions[TROUSER_CARGO_PROFILE_ROUTE_KEY] !== 1) return { block: drafted, notes: [] };
+    const notes = trouserGuidance(drafted, m, trouserOptions);
+    return { block: notes.some((note) => note.level === "warn") ? null : drafted, notes };
+  },
+  sizeMetric: trouserWaistSizeMetric,
+  pomsForOptions: (options) => trouserPomsForOptions(options as Partial<TrouserOptions>),
+  notchesForOptions: (options) => trouserNotchesForOptions(options as Partial<TrouserOptions>),
   techPack: TROUSER_TECH_PACK,
-  options: TROUSER_OPTION_DEFINITIONS,
+  techPackForOptions: trouserTechPackForOptions,
+  options: TROUSER_SHARED_OPTION_DEFINITIONS,
   allowances: TROUSER_ALLOWANCES,
 };
 

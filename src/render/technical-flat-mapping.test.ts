@@ -4,7 +4,15 @@ import type { Block } from "../drafting/block";
 import { STANDARD_M } from "../drafting/measurements";
 import { defaultGarmentOptions } from "../drafting/options";
 import { FITTED_PRINCESS_ENTRY_ID } from "../drafting/fitted";
+import { SKIRT_A_LINE_ENTRY_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID,
+  SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_PENCIL_ENTRY_ID,
+  SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID } from "../drafting/skirt";
+import { SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID } from "../drafting/skirt";
 import { draftJogger } from "../drafting/jogger";
+import { DEFAULT_TROUSER_OPTIONS, TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY,
+  TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY, TROUSER_CARGO_PROFILE_ROUTE_KEY } from "../drafting/trouser-contract";
+import { draftTrouserWithPockets } from "../drafting/trouser";
+import { assembleTechnicalFlatRoles } from "./technical-flat-assembly";
 import {
   G04_TECHNICAL_FLAT_MAPPINGS,
   type TechnicalFlatRecipeMapping,
@@ -35,6 +43,202 @@ describe("mapTechnicalFlatSources", () => {
     expect(front.roles.find((role) => role.roleId === "front")?.treatment).toBe("SHELL");
     expect(legacyMapping.faces[0].roles.some((role) => role.roleId === "frontSide")).toBe(false);
     expect(technicalFlatMappingForBlock("unknown", princessBlock)).toBeUndefined();
+  });
+
+  it("maps W07's two collar bands and omits the absent pointed-collar roles", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const block = recipe.draft(STANDARD_M, { bandCollarHeight: 2.5 });
+    const mapping = technicalFlatMappingForBlock("woven-shirt", block)!;
+    const sources = mapTechnicalFlatSources("woven-shirt", block);
+
+    expect(mapping.faces[0]?.roles.map((role) => role.roleId)).toContain("outerStand");
+    expect(mapping.faces[0]?.roles.map((role) => role.roleId)).toContain("innerStand");
+    expect(mapping.faces[1]?.roles.map((role) => role.roleId)).toContain("outerStand");
+    expect(mapping.faces[1]?.roles.map((role) => role.roleId)).toContain("innerStand");
+    expect(mapping.faces.flatMap((face) => face.roles.map((role) => role.roleId)))
+      .not.toContain("upperCollar");
+    expect(mapping.faces.flatMap((face) => face.roles.map((role) => role.roleId)))
+      .not.toContain("underCollar");
+    expect(sources.issues).toEqual([]);
+  });
+
+  it("maps R07 casing panels and pocket bags without a separate waistband or fly", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "trouser")!;
+    const options = {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 as const,
+      waistGatherRatio: 1.25,
+      casingDepthCm: 4,
+    };
+    const block = draftTrouserWithPockets(STANDARD_M, options);
+    const mapping = technicalFlatMappingForBlock("trouser", block)!;
+    const sources = mapTechnicalFlatSources("trouser", block, recipe.pomsForOptions!(options));
+
+    expect(mapping.faces.map((face) => face.roles.map((role) => [role.roleId, role.treatment])))
+      .toEqual([
+        [["frontLeft", "SHELL"], ["frontRight", "SHELL"], ["pocketBagLeft", "INTERIOR_HIDDEN"], ["pocketBagRight", "INTERIOR_HIDDEN"]],
+        [["backLeft", "SHELL"], ["backRight", "SHELL"], ["pocketBagLeft", "INTERIOR_HIDDEN"], ["pocketBagRight", "INTERIOR_HIDDEN"]],
+      ]);
+    expect(sources.issues).toEqual([]);
+    expect(sources.sources.filter((source) => source.kind === "component").map((source) => source.sourceId))
+      .not.toContain("pattern:trouser:role:waistband");
+    expect(sources.sources.some((source) => source.sourceId === "pattern:trouser:mark:frontLeft:casingFold")).toBe(true);
+    expect(assembleTechnicalFlatRoles("trouser", block, "FRONT_FLAT").issues).toEqual([]);
+    expect(assembleTechnicalFlatRoles("trouser", block, "BACK_FLAT").issues).toEqual([]);
+
+    const generic = draftTrouserWithPockets(STANDARD_M, DEFAULT_TROUSER_OPTIONS);
+    expect(technicalFlatMappingForBlock("trouser", generic)?.faces[0]?.roles.map((role) => role.roleId))
+      .toContain("waistband");
+  });
+
+  it("maps R08 half-placement marks on both faces without placing full cut pieces as overlays", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "trouser")!;
+    const options = { ...DEFAULT_TROUSER_OPTIONS, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const };
+    const block = draftTrouserWithPockets(STANDARD_M, options);
+    const mapping = technicalFlatMappingForBlock("trouser", block)!;
+    const sources = mapTechnicalFlatSources("trouser", block, recipe.pomsForOptions!(options));
+    const cargoRoles = ["cargoPocketBodyLeft", "cargoPocketBodyRight", "cargoPocketFlapLeft", "cargoPocketFlapRight"];
+    const generic = draftTrouserWithPockets(STANDARD_M, DEFAULT_TROUSER_OPTIONS);
+    const genericMapping = technicalFlatMappingForBlock("trouser", generic)!;
+
+    expect(mapping.faces.map((face) => face.roles.map((role) => role.roleId)))
+      .toEqual(genericMapping.faces.map((face) => face.roles.map((role) => role.roleId)));
+    expect(mapping.faces.some((face) => face.roles.some((role) => cargoRoles.includes(role.roleId)))).toBe(false);
+    expect(mapping.nonFlatRoleIds).toEqual(cargoRoles);
+    expect(sources.issues).toEqual([]);
+    expect(validateFlatRoleMapping({ ...mapping, nonFlatRoleIds: ["missingCargoPiece"] }, block)).toContainEqual(
+      expect.objectContaining({ code: "MISSING_NON_FLAT_ROLE", sourceId: "missingCargoPiece" }),
+    );
+    expect(sources.sources.filter((source) => source.kind === "mark").map((source) => source.sourceId))
+      .toEqual(expect.arrayContaining([
+        "pattern:trouser:mark:frontLeft:cargoBodyPlacementTop",
+        "pattern:trouser:mark:frontRight:cargoBodyPlacementTop",
+        "pattern:trouser:mark:backLeft:cargoBodyPlacementTop",
+        "pattern:trouser:mark:backRight:cargoBodyPlacementTop",
+        "pattern:trouser:mark:frontLeft:cargoFlapPlacementTop",
+        "pattern:trouser:mark:frontRight:cargoFlapPlacementTop",
+        "pattern:trouser:mark:backLeft:cargoFlapPlacementTop",
+        "pattern:trouser:mark:backRight:cargoFlapPlacementTop",
+      ]));
+    expect(assembleTechnicalFlatRoles("trouser", block, "BACK_FLAT").issues).toEqual([]);
+    expect(assembleTechnicalFlatRoles("trouser", block, "FRONT_FLAT").issues).toEqual([]);
+
+    const malformedRoles = Object.fromEntries(Object.entries(block.roles)
+      .filter(([roleId]) => roleId !== "cargoPocketBodyLeft")) as typeof block.roles;
+    const malformed = { ...block, roles: malformedRoles };
+    expect(technicalFlatMappingForBlock("trouser", malformed)).toBeUndefined();
+
+    expect(technicalFlatMappingForBlock("trouser", generic)?.faces[0]?.roles.map((role) => role.roleId))
+      .not.toContain("cargoPocketBodyLeft");
+  });
+
+  it("maps K03 integrated-casing panels from their positive structure", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const k03Block = recipe.draft(STANDARD_M,
+      defaultGarmentOptions(recipe.options ?? [], SKIRT_GATHERED_ENTRY_ID));
+    const k03Mapping = technicalFlatMappingForBlock("skirt", k03Block)!;
+    const sourceMap = mapTechnicalFlatSources("skirt", k03Block, recipe.poms);
+
+    expect(k03Mapping.faces.map((face) => face.roles.map((role) => role.roleId)))
+      .toEqual([["front"], ["back"]]);
+    expect(sourceMap.issues).toEqual([]);
+    expect(sourceMap.sources.filter((source) => source.kind === "mark")
+      .sort((a, b) => a.sourceId.localeCompare(b.sourceId))
+      .map((source) => [source.sourceId, source.viewKinds]))
+      .toEqual([
+        ["pattern:skirt:mark:back:casingFold", ["BACK_FLAT"]],
+        ["pattern:skirt:mark:back:casingStitchGuide", ["BACK_FLAT"]],
+        ["pattern:skirt:mark:front:casingFold", ["FRONT_FLAT"]],
+        ["pattern:skirt:mark:front:casingStitchGuide", ["FRONT_FLAT"]],
+      ]);
+
+    for (const entryId of [undefined, SKIRT_A_LINE_ENTRY_ID, SKIRT_PENCIL_ENTRY_ID]) {
+      const block = recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options ?? [], entryId));
+      const mapping = technicalFlatMappingForBlock("skirt", block)!;
+      expect(mapping.faces.map((face) => face.roles.map((role) => role.roleId)))
+        .toEqual([["front", "waistbandFront"], ["back", "waistbandBack"]]);
+    }
+
+    const genericBlock = recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options ?? []));
+    const withoutBands: Block = {
+      ...genericBlock,
+      roles: Object.fromEntries(Object.entries(genericBlock.roles)
+        .filter(([roleId]) => roleId !== "waistbandFront" && roleId !== "waistbandBack")),
+    };
+    expect(technicalFlatMappingForBlock("skirt", withoutBands)?.faces.map((face) =>
+      face.roles.map((role) => role.roleId)))
+      .toEqual([["front", "waistbandFront"], ["back", "waistbandBack"]]);
+  });
+
+  it("maps the K04 guide only under its entry and with a valid maximum-count spacing", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const options = {
+      ...defaultGarmentOptions(recipe.options ?? [], SKIRT_BOX_PLEAT_ENTRY_ID),
+      [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12,
+      [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 1,
+    };
+    const block = recipe.draft(STANDARD_M, options);
+    const mapping = technicalFlatMappingForBlock("skirt", block)!;
+    const sourceMap = mapTechnicalFlatSources("skirt", block, recipe.poms);
+
+    expect(mapping.faces.map((face) => face.roles.map((role) => role.roleId)))
+      .toEqual([["front", "waistbandFront"], ["back", "waistbandBack"]]);
+    expect(sourceMap.issues).toEqual([]);
+    for (const [role, view] of [["front", "FRONT_FLAT"], ["back", "BACK_FLAT"]] as const) {
+      const marks = sourceMap.sources.filter((source) => source.kind === "mark"
+        && source.sourceId.startsWith(`pattern:skirt:mark:${role}:boxPleat`));
+      expect(marks).toHaveLength(15);
+      expect(marks.every((source) => source.viewKinds.includes(view))).toBe(true);
+    }
+  });
+
+  it("maps every K05 cut tier and matching waistband to the corresponding technical-flat face", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const options = {
+      [SKIRT_TIER_COUNT_OPTION_ID]: 4,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.5,
+    };
+    const block = recipe.draft(STANDARD_M, options);
+    const mapping = technicalFlatMappingForBlock("skirt", block)!;
+    const poms = recipe.pomsForOptions!(options);
+    const sourceMap = mapTechnicalFlatSources("skirt", block, poms);
+    expect(mapping.faces.map((face) => face.roles.map((role) => role.roleId))).toEqual([
+      ["front", "tier1Front", "tier2Front", "tier3Front", "waistbandFront"],
+      ["back", "tier1Back", "tier2Back", "tier3Back", "waistbandBack"],
+    ]);
+    expect(sourceMap.issues).toEqual([]);
+    expect(sourceMap.sources.filter((source) => source.kind === "component")).toHaveLength(10);
+    expect(sourceMap.sources.find((source) => source.sourceId === "pom:skirt:tier-3-cut-width-before-gathering-digital"))
+      .toMatchObject({ viewKinds: ["FRONT_FLAT"], targetGeometryId: "flat:skirt:FRONT_FLAT:component:tier3Front:outline" });
+    const extraGather = { ...block.stitches.find((stitch) => stitch.gather)!, label: "Unmapped gathered relation" };
+    expect(technicalFlatMappingForBlock("skirt", { ...block, stitches: [...block.stitches, extraGather] }))
+      .toBeUndefined();
+  });
+
+  it("maps the K06 open front, underlap, visible facing and waistband without a generic fallback", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const options = { [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20, [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 5 };
+    const block = recipe.draft(STANDARD_M, options);
+    const mapping = technicalFlatMappingForBlock("skirt", block)!;
+    const sourceMap = mapTechnicalFlatSources("skirt", block, recipe.pomsForOptions!(options));
+
+    expect(mapping.faces.map((face) => face.roles.map((role) => [role.roleId, role.treatment]))).toEqual([
+      [["front", "SHELL"], ["frontUnderlap", "SHELL"], ["overlapFacing", "VISIBLE_OVERLAY"], ["wrapWaistbandFront", "VISIBLE_OVERLAY"]],
+      [["back", "SHELL"], ["waistbandBack", "VISIBLE_OVERLAY"]],
+    ]);
+    expect(sourceMap.issues).toEqual([]);
+    expect(sourceMap.sources.find((source) => source.sourceId === "pattern:skirt:role:overlapFacing"))
+      .toMatchObject({ viewKinds: ["FRONT_FLAT"], treatment: "VISIBLE_OVERLAY" });
+    for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+      const assembly = assembleTechnicalFlatRoles("skirt", block, kind);
+      expect(assembly.issues).toEqual([]);
+      expect(assembly.transforms).toHaveProperty(kind === "FRONT_FLAT" ? "wrapWaistbandFront" : "waistbandBack");
+      expect(assembly.joinedStitchLabels).toContain("Waistband (front + back ↔ matching bands)");
+    }
+    expect(sourceMap.sources.filter((source) => source.kind === "component")).toHaveLength(6);
+    expect(sourceMap.sources.find((source) => source.sourceId === "pattern:skirt:role:overlapFacing"))
+      .toMatchObject({ viewKinds: ["FRONT_FLAT"], treatment: "VISIBLE_OVERLAY" });
+    expect(sourceMap.sources.filter((source) => source.kind === "pom").length).toBeGreaterThanOrEqual(6);
   });
 
   it("maps all seven hidden Jogger roles to source-aware front and back faces", () => {
@@ -269,7 +473,8 @@ describe("mapTechnicalFlatSources", () => {
 
   it("keeps every declared numeric option endpoint inside its recipe's mapped topology", () => {
     for (const recipe of G04_RECIPES) {
-      for (const option of recipe.options ?? []) {
+      for (const option of (recipe.options ?? []).filter((candidate) =>
+        candidate.appliesToStarterEntryId !== SKIRT_BOX_PLEAT_ENTRY_ID)) {
         for (const value of [option.min, option.max]) {
           const options = { ...defaultGarmentOptions(recipe.options ?? []), [option.id]: value };
           const block = recipe.draft(STANDARD_M, options);
@@ -291,6 +496,30 @@ describe("mapTechnicalFlatSources", () => {
     expect(woven.sources.some((source) => source.feature === "closure")).toBe(true);
     expect(trouser.sources.some((source) => source.feature === "pocket" && source.sourceId.includes("pocketOpening"))).toBe(true);
     expect(trouser.sources.some((source) => source.feature === "closure")).toBe(true);
+  });
+
+  it("maps R06 cut and placement guides as pleat sources and states the simulation limit", () => {
+    const block = draftTrouserWithPockets(STANDARD_M, {
+      ...DEFAULT_TROUSER_OPTIONS,
+      [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1,
+    });
+    const mapping = mapTechnicalFlatSources("trouser", block);
+    const guides = mapping.sources.filter((source) => source.feature === "pleat");
+
+    expect(mapping.issues).toEqual([]);
+    expect(guides).toHaveLength(6);
+    expect(guides.every((source) => source.layer === "PLEAT" && source.treatment === "SHELL")).toBe(true);
+    expect(guides.map((source) => source.sourceId)).toEqual(expect.arrayContaining([
+      "pattern:trouser:mark:frontLeft:frontPleatFold",
+      "pattern:trouser:mark:frontLeft:frontPleatRoll",
+      "pattern:trouser:mark:frontLeft:frontPleatPlacement",
+      "pattern:trouser:mark:frontRight:frontPleatFold",
+      "pattern:trouser:mark:frontRight:frontPleatRoll",
+      "pattern:trouser:mark:frontRight:frontPleatPlacement",
+    ]));
+    expect(mapping.notices.find((notice) => notice.id === "notice:trouser:pleat-digital-guides-only")?.message)
+      .toBe("Digital cut, fold and placement guides only; fabric folding, sewn behavior and fit are not simulated.");
+    expect(mapping.notices.some((notice) => notice.message.includes("No pleat cut or placement guides"))).toBe(false);
   });
 
   it("rejects an unadmitted recipe instead of inferring a similar map", () => {

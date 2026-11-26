@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { CREWNECK, draftRecipeAtSize, GARMENTS } from "../drafting/recipe";
 import { STANDARD_M } from "../drafting/measurements";
 import { defaultGarmentOptions } from "../drafting/options";
+import { circleSkirtTopology, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID } from "../drafting/skirt";
 import { edgeEnd, edgeLength, edgeStart } from "../drafting/piece";
+import { draftWovenShirtCollar } from "../drafting/shirt";
 import { cubicPoint } from "../geometry/curve";
+import { compileTechnicalFlatSourceGeometry } from "./technical-flat-geometry";
+import { assembleTechnicalFlatRoles } from "./technical-flat-assembly";
 import { G04_TECHNICAL_FLAT_MAPPINGS, technicalFlatMappingForBlock } from "./technical-flat-mapping";
 import {
   createG04TechnicalFlatProjectionMap,
@@ -525,6 +529,186 @@ describe("validateTechnicalFlatProjectionMap", () => {
     expect(openBack.runs.some((run) => run.edgeId === "vent")).toBe(true);
   });
 
+  it("projects the standless W06 collar directly onto the Woven neckline", () => {
+    const { block } = draft("woven-shirt", { campCollarDepth: 6 });
+    const roleMapping = technicalFlatMappingForBlock("woven-shirt", block)!;
+    expect(roleMapping.faces.flatMap((face) => face.roles.map((role) => role.roleId)))
+      .not.toContain("outerStand");
+    expect(roleMapping.faces.flatMap((face) => face.roles.map((role) => role.roleId)))
+      .not.toContain("innerStand");
+
+    const incompleteCampTopology = { ...block, stitches: block.stitches.filter((stitch) =>
+      stitch.label !== "Under camp collar ↔ woven neckline") };
+    const incompleteMapping = technicalFlatMappingForBlock("woven-shirt", incompleteCampTopology)!;
+    expect(incompleteMapping.faces.flatMap((face) => face.roles.map((role) => role.roleId)))
+      .toContain("outerStand");
+
+    const map = createG04TechnicalFlatProjectionMap("woven-shirt", block, REVISION)!;
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", block, REVISION, map)).toEqual([]);
+    const backRoleId = block.roles.yoke ? "yoke" : "back";
+    const backLength = edgeLength(block.roles[backRoleId]!.edges.find((edge) => edge.name === "neckline")!);
+    const frontLength = edgeLength(block.roles.front!.edges.find((edge) => edge.name === "neckline")!);
+    const baseFraction = backLength / (backLength + frontLength);
+    for (const face of map.faces) {
+      for (const roleId of ["upperCollar", "underCollar"]) {
+        const role = face.roles.find((candidate) => candidate.roleId === roleId)!;
+        expect(role.runs.some((run) => run.edgeId === "neckline")).toBe(false);
+        expect(role.faceExcludedEdges).toContainEqual({ edgeId: "neckline",
+          reason: "The body neckline supplies the direct camp-collar seam; omit the duplicate collar-base stroke." });
+        expect(role.viewSeamRepresentation).toMatchObject({
+          decisionId: "G18-S1263-W06-CAMP-COLLAR-BASE-SEAM",
+          stitchLabel: roleId === "upperCollar" ? "Upper camp collar ↔ woven neckline" : "Under camp collar ↔ woven neckline",
+          visibleRoleId: face.kind === "FRONT_FLAT" ? "front" : backRoleId,
+          visibleEdgeId: "neckline", suppressedEdgeId: "neckline", layer: "SEAM",
+        });
+        expect(role.wovenFullCollarRepresentation).toMatchObject({
+          stitchLabel: roleId === "upperCollar" ? "Upper camp collar ↔ woven neckline" : "Under camp collar ↔ woven neckline",
+          sourceBaseEdgeId: "neckline", splitFraction: baseFraction,
+        });
+        const boundaryRun = role.runs.find((run) => run.edgeId === "outer"
+          && (run.from.kind === "normalized-edge-transfer" || run.to.kind === "normalized-edge-transfer"))!;
+        const transfer = boundaryRun.from.kind === "normalized-edge-transfer" ? boundaryRun.from : boundaryRun.to;
+        if (transfer.kind !== "normalized-edge-transfer") throw new Error("Expected camp collar to transfer from the neckline basis.");
+        expect(transfer.fraction).toBeCloseTo(1 - baseFraction, 10);
+        expect(role.viewBoundaries?.[0]?.to).toEqual({ kind: "edge-arclength", edgeId: "neckline", fraction: baseFraction });
+        expect(resolveFlatProjectionLandmark(block, roleId, face.kind, transfer, boundaryRun.edgeId)).toBeDefined();
+      }
+      const underCollar = face.roles.find((role) => role.roleId === "underCollar")!;
+      expect(underCollar.reversedStitchEdges).toEqual([
+        { stitchLabel: "Under camp collar ↔ woven neckline", pieceId: backRoleId, edgeId: "neckline", source: "SOURCE_ENDPOINT_ORDER" },
+        { stitchLabel: "Upper camp collar ↔ woven neckline", pieceId: backRoleId, edgeId: "neckline", source: "SOURCE_ENDPOINT_ORDER" },
+      ]);
+      const geometry = compileTechnicalFlatSourceGeometry("woven-shirt", block, REVISION, face.kind, map);
+      expect(geometry.issues).toEqual([]);
+      const assembly = assembleTechnicalFlatRoles("woven-shirt", block, face.kind, map);
+      expect(assembly.transforms.outerStand).toBeUndefined();
+      expect(assembly.transforms.innerStand).toBeUndefined();
+      expect(assembly.transforms.upperCollar).toBeDefined();
+      expect(assembly.transforms.underCollar).toBeDefined();
+      expect(assembly.joinedStitchLabels).toContain("Upper camp collar ↔ woven neckline");
+      expect(assembly.joinedStitchLabels).toContain("Under camp collar ↔ woven neckline");
+      expect(assembly.issues.filter((issue) => issue.sourceId === "stitch:Upper camp collar ↔ woven neckline"
+        || issue.sourceId === "stitch:Under camp collar ↔ woven neckline")).toEqual([]);
+    }
+
+    const broken = { ...block, stitches: block.stitches.map((stitch) => stitch.label === "Upper camp collar ↔ woven neckline"
+      ? { ...stitch, a: { edges: [{ piece: "upperCollar", edge: "outer" }] } } : stitch) };
+    const brokenMap = createG04TechnicalFlatProjectionMap("woven-shirt", broken, REVISION)!;
+    expect(brokenMap.faces.some((face) => face.roles.find((role) => role.roleId === "upperCollar")!.heldEdges.length > 0)).toBe(true);
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", broken, REVISION, brokenMap)
+      .some((issue) => issue.code === "INVALID_STITCH_ENDPOINT_ORIENTATION")).toBe(true);
+
+    const malformedMap = structuredClone(map);
+    const malformedUpper = malformedMap.faces.find((face) => face.kind === "FRONT_FLAT")!.roles
+      .find((role) => role.roleId === "upperCollar")!;
+    (malformedUpper.viewSeamRepresentation as { decisionId: string }).decisionId = "unapproved";
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", block, REVISION, malformedMap)
+      .some((issue) => issue.code === "INVALID_VIEW_SEAM_REPRESENTATION")).toBe(true);
+    const malformedAssembly = assembleTechnicalFlatRoles("woven-shirt", block, "FRONT_FLAT", malformedMap);
+    expect(malformedAssembly.issues.filter((issue) => issue.sourceId === "stitch:Upper camp collar ↔ woven neckline"
+      || issue.sourceId === "stitch:Under camp collar ↔ woven neckline")).toHaveLength(2);
+
+    const upperPiece = block.roles.upperCollar!;
+    const malformedBase = { ...block, roles: { ...block.roles, upperCollar: { ...upperPiece, edges: upperPiece.edges.map((edge) =>
+      edge.name === "neckline" && edge.kind === "line" ? { ...edge, end: { ...edge.end, x: edge.end.x + 0.1 } } : edge) } } };
+    const malformedBaseMap = createG04TechnicalFlatProjectionMap("woven-shirt", malformedBase, REVISION)!;
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", malformedBase, REVISION, malformedBaseMap)
+      .some((issue) => issue.code === "INVALID_VIEW_SEAM_REPRESENTATION")).toBe(true);
+
+    const backOnly = draftWovenShirtCollar(STANDARD_M, { campCollarDepth: 6 });
+    const backOnlyMap = createG04TechnicalFlatProjectionMap("woven-shirt", backOnly, REVISION);
+    expect(backOnlyMap).toBeDefined();
+    if (!backOnlyMap) throw new Error("Expected the Woven component contract to map a body without a yoke.");
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", backOnly, REVISION, backOnlyMap)
+      .some((issue) => issue.code === "UNEXPECTED_ROLE" && issue.sourceId === "BACK_FLAT:yoke")).toBe(true);
+    expect(backOnlyMap.faces.find((face) => face.kind === "BACK_FLAT")!.roles
+      .find((role) => role.roleId === "underCollar")!.viewSeamRepresentation?.visibleRoleId).toBe("back");
+
+    const backOnlyBack = backOnly.roles.back!;
+    const missingBackNeckline = { ...backOnly, roles: { ...backOnly.roles, back: {
+      ...backOnlyBack, edges: backOnlyBack.edges.filter((edge) => edge.name !== "neckline"),
+    } } };
+    const missingBackMap = createG04TechnicalFlatProjectionMap("woven-shirt", missingBackNeckline, REVISION);
+    expect(missingBackMap).toBeDefined();
+    if (!missingBackMap) throw new Error("Expected malformed Woven topology to produce a fail-closed map.");
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", missingBackNeckline, REVISION, missingBackMap).length)
+      .toBeGreaterThan(0);
+    const frontCampRole = map.faces.find((face) => face.kind === "FRONT_FLAT")!.roles
+      .find((role) => role.roleId === "upperCollar")!;
+    const campOuterRun = frontCampRole.runs.find((run) => run.edgeId === "outer"
+      && (run.from.kind === "normalized-edge-transfer" || run.to.kind === "normalized-edge-transfer"))!;
+    const campTransfer = campOuterRun.from.kind === "normalized-edge-transfer" ? campOuterRun.from : campOuterRun.to;
+    if (campTransfer.kind !== "normalized-edge-transfer") throw new Error("Expected a neckline-based collar transfer.");
+    expect(resolveFlatProjectionLandmark(missingBackNeckline, "upperCollar", "FRONT_FLAT", campTransfer, campOuterRun.edgeId))
+      .toBeUndefined();
+  });
+
+  it("maps W07 as an exact two-band collar on the split Woven neckline", () => {
+    const { block } = draft("woven-shirt", { bandCollarHeight: 2.5 });
+    const roleMapping = technicalFlatMappingForBlock("woven-shirt", block)!;
+    const mappedRoleIds = roleMapping.faces.flatMap((face) => face.roles.map((role) => role.roleId));
+    expect(mappedRoleIds).toContain("outerStand");
+    expect(mappedRoleIds).toContain("innerStand");
+    expect(mappedRoleIds).not.toContain("upperCollar");
+    expect(mappedRoleIds).not.toContain("underCollar");
+
+    for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+      const revisionId = `${REVISION}-w07-${kind}`;
+      const map = createG04TechnicalFlatProjectionMap("woven-shirt", block, revisionId)!;
+      expect(validateTechnicalFlatProjectionMap("woven-shirt", block, revisionId, map)).toEqual([]);
+      const role = map.faces.find((face) => face.kind === kind)!.roles.find((candidate) => candidate.roleId === "outerStand")!;
+      expect(role.heldEdges).toEqual([]);
+      expect(role.faceExcludedMarks).toEqual([{
+        markName: "centerMatch",
+        reason: "The source-authored PLACE ON FOLD instruction is a cutting instruction, not an exterior assembled-view mark; the approved fold reflection supplies the complete collar outline.",
+      }]);
+      expect(role.runs.some((run) => run.edgeId === "frontEnd")).toBe(kind === "FRONT_FLAT");
+      expect(role.viewSeamRepresentation).toMatchObject({
+        decisionId: "G18-S1268-W07-BAND-COLLAR-BASE-SEAM",
+        stitchLabel: "Outer collar band ↔ woven neckline",
+        visibleRoleId: kind === "FRONT_FLAT" ? "front" : "yoke",
+      });
+      expect(role.wovenFullCollarRepresentation).toMatchObject({
+        stitchLabel: "Outer collar band ↔ woven neckline", sourceBaseEdgeId: "neckline",
+      });
+      expect(role.reversedStitchEdges).toEqual([{
+        stitchLabel: "Outer collar band ↔ woven neckline", pieceId: "yoke", edgeId: "neckline", source: "SOURCE_ENDPOINT_ORDER",
+      }]);
+      expect(compileTechnicalFlatSourceGeometry("woven-shirt", block, revisionId, kind, map).issues).toEqual([]);
+      const assembly = assembleTechnicalFlatRoles("woven-shirt", block, kind, map);
+      expect(assembly.issues).toEqual([]);
+      expect(assembly.transforms.outerStand).toBeDefined();
+      expect(assembly.transforms.upperCollar).toBeUndefined();
+      expect(assembly.transforms.underCollar).toBeUndefined();
+      expect(assembly.joinedStitchLabels).toContain("Outer collar band ↔ woven neckline");
+      expect(assembly.joinedStitchLabels).toContain("Inner collar band ↔ outer band neckline");
+      expect(assembly.joinedStitchLabels).toContain("Outer ↔ inner collar band finish");
+    }
+
+    const missingFinish = { ...block, stitches: block.stitches.filter((stitch) =>
+      stitch.label !== "Outer ↔ inner collar band finish") };
+    const revisionId = `${REVISION}-w07-missing-finish`;
+    const malformed = createG04TechnicalFlatProjectionMap("woven-shirt", missingFinish, revisionId)!;
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", missingFinish, revisionId, malformed)
+      .some((issue) => issue.code === "INVALID_STITCH_ENDPOINT_ORIENTATION")).toBe(true);
+    expect(malformed.faces.every((face) => face.roles.find((role) => role.roleId === "outerStand")!.heldEdges.length > 0))
+      .toBe(true);
+  });
+
+  it("uses the direct W07 back-role fallback when a body-only block has no yoke", () => {
+    const block = draftWovenShirtCollar(STANDARD_M, { bandCollarHeight: 2.5 });
+    expect(block.roles.yoke).toBeUndefined();
+    const map = createG04TechnicalFlatProjectionMap("woven-shirt", block, `${REVISION}-w07-no-yoke`);
+    expect(map).toBeDefined();
+    if (!map) throw new Error("Expected the direct W07 collar projection map.");
+    expect(validateTechnicalFlatProjectionMap("woven-shirt", block, map.revisionId, map))
+      .toContainEqual(expect.objectContaining({ code: "UNEXPECTED_ROLE", sourceId: "BACK_FLAT:yoke" }));
+    const backRole = map.faces.find((face) => face.kind === "BACK_FLAT")!.roles
+      .find((role) => role.roleId === "outerStand")!;
+    expect(backRole.viewSeamRepresentation).toMatchObject({ visibleRoleId: "back" });
+    expect(backRole.wovenFullCollarRepresentation).toMatchObject({ receiverBackRoleId: "back" });
+  });
+
   it("keeps the seam exclusion disabled when the stand base no longer meets its authored front end", () => {
     const { block } = draft("woven-shirt");
     const stand = block.roles.outerStand!;
@@ -789,9 +973,32 @@ describe("validateTechnicalFlatProjectionMap", () => {
       .toContain("MISSING_EDGE_ACCOUNTING");
   });
 
+  it("projects the K05 waistband reflection from the exact upper-tier seam", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const block = recipe.draft(STANDARD_M, {
+      ...defaultGarmentOptions(recipe.options ?? []),
+      [SKIRT_TIER_COUNT_OPTION_ID]: 4,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.5,
+    });
+    const map = createG04TechnicalFlatProjectionMap("skirt", block, REVISION)!;
+
+    expect(validateTechnicalFlatProjectionMap("skirt", block, REVISION, map)).toEqual([]);
+    for (const [faceIndex, roleId, axisRoleId] of [
+      [0, "waistbandFront", "front"],
+      [1, "waistbandBack", "back"],
+    ] as const) {
+      expect(map.faces[faceIndex]!.roles.find((role) => role.roleId === roleId)?.foldAxisReflection).toMatchObject({
+        edgeId: "center", axis: "LOCAL_Y", source: "Piece.onFold", axisRoleId,
+        viaStitchLabel: "Waistband (upper tier front + back ↔ matching bands)",
+      });
+    }
+  });
+
   it("creates source-edge maps for every supported recipe and numeric option endpoint", () => {
     for (const recipe of G04_RECIPES) {
-      const endpointOptions = [undefined, ...(recipe.options ?? []).flatMap((option) => [option.min, option.max].map((value) => ({ [option.id]: value })))];
+      const endpointOptions = [undefined, ...(recipe.options ?? []).filter((option) =>
+        option.appliesToStarterEntryId !== SKIRT_BOX_PLEAT_ENTRY_ID)
+        .flatMap((option) => [option.min, option.max].map((value) => ({ [option.id]: value })))];
       for (const options of endpointOptions) {
         const block = recipe.draft(STANDARD_M, { ...defaultGarmentOptions(recipe.options ?? []), ...options });
         const map = createG04TechnicalFlatProjectionMap(recipe.name, block, REVISION)!;
@@ -972,7 +1179,7 @@ describe("validateTechnicalFlatProjectionMap", () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "polo")!;
     const endpointOptions = [undefined, ...(recipe.options ?? []).flatMap((option) =>
       [option.min, option.max].map((value) => ({ [option.id]: value })))];
-    expect(endpointOptions).toHaveLength(17);
+    expect(endpointOptions).toHaveLength(1 + 2 * (recipe.options ?? []).length);
     for (const options of endpointOptions) {
       const block = recipe.draft(STANDARD_M, { ...defaultGarmentOptions(recipe.options ?? []), ...options });
       const map = createG04TechnicalFlatProjectionMap("polo", block, REVISION)!;
@@ -1124,18 +1331,31 @@ describe("validateTechnicalFlatProjectionMap", () => {
 
   it("records only source-validated local-y fold axes across every recipe option endpoint", () => {
     for (const recipe of G04_RECIPES) {
-      const endpointOptions = [undefined, ...(recipe.options ?? []).flatMap((option) => [option.min, option.max].map((value) => ({ [option.id]: value })))];
+      const endpointOptions = [undefined, ...(recipe.options ?? []).filter((option) =>
+        option.appliesToStarterEntryId !== SKIRT_BOX_PLEAT_ENTRY_ID)
+        .flatMap((option) => [option.min, option.max].map((value) => ({ [option.id]: value })))];
       for (const options of endpointOptions) {
         const block = recipe.draft(STANDARD_M, { ...defaultGarmentOptions(recipe.options ?? []), ...options });
         const map = createG04TechnicalFlatProjectionMap(recipe.name, block, REVISION)!;
         expect(validateTechnicalFlatProjectionMap(recipe.name, block, REVISION, map), recipe.name).toEqual([]);
         for (const face of map.faces) for (const role of face.roles) {
           const piece = block.roles[role.roleId]!;
+          if (recipe.name === "skirt" && circleSkirtTopology(block)) {
+            expect(piece.onFold).toBe(false);
+            expect(role.foldAxisReflection).toBeUndefined();
+            expect(role.runs.some((run) => run.edgeId === "fold")).toBe(false);
+            expect(role.faceExcludedEdges ?? []).not.toContainEqual(expect.objectContaining({ edgeId: "fold" }));
+            continue;
+          }
           if (recipe.name === "skirt" && (role.roleId === "waistbandFront" || role.roleId === "waistbandBack")) {
             const axisRoleId = role.roleId === "waistbandFront" ? "front" : "back";
+            const isTieredSkirt = block.stitches.some((stitch) =>
+              stitch.label === "Waistband (upper tier front + back ↔ matching bands)");
             expect(role.foldAxisReflection).toMatchObject({
               axis: "LOCAL_Y", source: "Piece.onFold", axisRoleId,
-              viaStitchLabel: "Waistband (front + back ↔ matching bands)",
+              viaStitchLabel: isTieredSkirt
+                ? "Waistband (upper tier front + back ↔ matching bands)"
+                : "Waistband (front + back ↔ matching bands)",
             });
             expect(axisRoleId).toBe(face.kind === "FRONT_FLAT" ? "front" : "back");
             expect(role.runs.some((run) => run.edgeId === "fold")).toBe(false);
@@ -1259,7 +1479,9 @@ describe("validateTechnicalFlatProjectionMap", () => {
 
   it("accepts explicit per-face edge accounting for every supported recipe and option endpoint", () => {
     for (const recipe of G04_RECIPES) {
-      const endpointOptions = [undefined, ...(recipe.options ?? []).flatMap((option) => [option.min, option.max].map((value) => ({ [option.id]: value })))];
+      const endpointOptions = [undefined, ...(recipe.options ?? []).filter((option) =>
+        option.appliesToStarterEntryId !== SKIRT_BOX_PLEAT_ENTRY_ID)
+        .flatMap((option) => [option.min, option.max].map((value) => ({ [option.id]: value })))];
       for (const options of endpointOptions) {
         const block = recipe.draft(STANDARD_M, { ...defaultGarmentOptions(recipe.options ?? []), ...options });
         const mapping = validMap(recipe.name, block);

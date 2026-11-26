@@ -6,6 +6,7 @@ import { Measurements, derive, necklineEdge, NecklineParams, NECKLINE_DEFAULT } 
 import { BLUEPRINT as T } from "./theme";
 import { armholePathCommand, necklinePathCommand } from "./neckline-path";
 import { sleevelessArmhole } from "../drafting/armhole";
+import type { ResolvedDart } from "../drafting/dart";
 import { poloDetailsSvg } from "./polo-details";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
@@ -26,8 +27,10 @@ export const DEFAULT_FABRIC = FABRICS[0].color;
 export interface PoloVisual {
   readonly placketLength: number;
   readonly placketWidth: number;
+  readonly buttonCount?: number;
   readonly standHeight: number;
   readonly collarLeafDepth: number;
+  readonly collarProfile?: "pointed" | "band";
   readonly standFrontRise?: number;
   readonly collarPointExtension?: number;
   readonly sideVentDepth?: number;
@@ -35,7 +38,7 @@ export interface PoloVisual {
 }
 
 /** Finished woven-shirt details used only by the assembled schematic. */
-export interface WovenShirtVisual {
+type WovenShirtVisualCommon = {
   readonly neckWidthHalf: number;
   readonly frontNeckDepth: number;
   readonly backNeckDepth: number;
@@ -43,15 +46,27 @@ export interface WovenShirtVisual {
   readonly buttonSpacing: number;
   readonly frontOverlap: number;
   readonly placketWidth: number;
-  readonly standHeight: number;
-  readonly collarLeafDepth: number;
   readonly yokeDepth: number;
   readonly pocketWidth: number;
   readonly pocketHeight: number;
   readonly sleeveBandDepth: number;
   readonly sideVentDepth: number;
   readonly hemTurn: number;
-}
+  readonly bodyWidths?: {
+    readonly chestHalf: number;
+    readonly waistHalf: number;
+    readonly hipHalf: number;
+  };
+  readonly hipStationY?: number;
+  /** W08 pattern-derived side-dart geometry for the assembled front schematic. */
+  readonly bustDart?: ResolvedDart;
+};
+
+export type WovenShirtVisual = WovenShirtVisualCommon & (
+  | { readonly collarProfile?: "pointed"; readonly standHeight: number; readonly collarLeafDepth: number; readonly campCollarDepth?: never; readonly bandCollarHeight?: never }
+  | { readonly collarProfile: "camp"; readonly campCollarDepth?: number; readonly standHeight?: never; readonly collarLeafDepth?: never; readonly bandCollarHeight?: never }
+  | { readonly collarProfile: "band"; readonly bandCollarHeight: number; readonly standHeight?: never; readonly collarLeafDepth?: never; readonly campCollarDepth?: never }
+);
 
 // One full garment silhouette, centred on x = 0. `hasSleeve` (Slice 60): a
 // garment with no sleeve role (a tank) stops at the armhole instead of
@@ -66,15 +81,15 @@ function silhouettePath(
   strapWidth?: number, polo?: PoloVisual, shirt?: WovenShirtVisual
 ): string {
   const d = derive(m);
-  const half = d.chestWidthHalf;        // half the body width
+  const half = shirt?.bodyWidths?.chestHalf ?? d.chestWidthHalf; // half the body width
   const sh = d.shoulderHalf;            // shoulder point
   const slope = d.shoulderSlope;
   const ad = m.armholeDepth;
   const len = m.length;
-  const waistHalf = (m.waist + m.ease) / 4;
-  const hipHalf = (m.hip + m.ease) / 4;
+  const waistHalf = shirt?.bodyWidths?.waistHalf ?? (m.waist + m.ease) / 4;
+  const hipHalf = shirt?.bodyWidths?.hipHalf ?? (m.hip + m.ease) / 4;
   const waistY = ad + (len - ad) * 0.35;
-  const hipY = waistY + m.hipDepth;
+  const hipY = shirt?.hipStationY ?? waistY + m.hipDepth;
   const ventTop = len - (shirt?.sideVentDepth ?? 0);
   const poloVentDepth = polo?.sideVentDepth ?? 0;
   const poloHemY = len + (position === "back" ? polo?.backHemDrop ?? 0 : 0);
@@ -131,14 +146,15 @@ function silhouettePath(
 // Dashed armhole seams (both sides) — where the sleeve meets the body. Only
 // meaningful when there IS a sleeve; a sleeveless garment's armhole is a
 // single finished (bound) edge, not a seam between two pieces.
-function armholeSeams(m: Measurements): string {
+function armholeSeams(m: Measurements, chestHalf?: number): string {
   const d = derive(m);
+  const underarmHalf = chestHalf ?? d.chestWidthHalf;
   const seam = (x1: number, y1: number, x2: number, y2: number): string =>
     `<line x1="${round(x1)}" y1="${round(y1)}" x2="${round(x2)}" y2="${round(y2)}" ` +
     `stroke="rgba(0,0,0,0.28)" stroke-width="1" stroke-dasharray="3 2" ` +
     `vector-effect="non-scaling-stroke"/>`;
-  return seam(d.shoulderHalf, d.shoulderSlope, d.chestWidthHalf, m.armholeDepth) +
-         seam(-d.shoulderHalf, d.shoulderSlope, -d.chestWidthHalf, m.armholeDepth);
+  return seam(d.shoulderHalf, d.shoulderSlope, underarmHalf, m.armholeDepth) +
+         seam(-d.shoulderHalf, d.shoulderSlope, -underarmHalf, m.armholeDepth);
 }
 
 function renderOne(m: Measurements, position: "front" | "back", fabric: string,
@@ -149,8 +165,8 @@ function renderOne(m: Measurements, position: "front" | "back", fabric: string,
   const path = `<path d="${silhouettePath(m, position, hasSleeve, neckline, strapWidth, polo, shirt)}" data-edge="ease" fill="${fabric}" ` +
     `stroke="${T.line}" stroke-width="1.4" stroke-linejoin="round" ` +
     `vector-effect="non-scaling-stroke"/>`;
-  const seams = hasSleeve ? armholeSeams(m) : "";
-  const poloV2 = polo !== undefined && (polo.standFrontRise !== undefined || polo.collarPointExtension !== undefined || polo.sideVentDepth !== undefined || polo.backHemDrop !== undefined);
+  const seams = hasSleeve ? armholeSeams(m, shirt?.bodyWidths?.chestHalf) : "";
+  const poloV2 = polo !== undefined && (polo.collarProfile === "band" || polo.standFrontRise !== undefined || polo.collarPointExtension !== undefined || polo.sideVentDepth !== undefined || polo.backHemDrop !== undefined);
   const group = `<g transform="translate(${round(cx)} ${round(top)})">${path}${seams}` +
     (polo && (position === "front" || poloV2) ? poloDetails(m, position, frontNeckline, backNeckline, polo) : "") +
     (shirt ? wovenShirtDetails(m, position, shirt) : "") + `</g>`;
@@ -164,7 +180,8 @@ function poloDetails(m: Measurements, position: "front" | "back", frontNeckline:
                      backNeckline: NecklineParams, polo: PoloVisual): string {
   const d = derive(m);
   const bodyLength = m.length + (position === "back" ? polo.backHemDrop ?? 0 : 0);
-  return `<g color="rgba(0,0,0,0.5)">${poloDetailsSvg({
+  const detailColor = polo.collarProfile === "band" ? T.line : "rgba(0,0,0,0.5)";
+  return `<g color="${detailColor}">${poloDetailsSvg({
     neckWidthHalf: d.neckWidthHalf, frontNeckDepth: d.frontNeckDepth, backNeckDepth: d.backNeckDepth,
     shoulderHalf: d.shoulderHalf, armholeDepth: m.armholeDepth,
     neckline: position === "front" ? frontNeckline : backNeckline,
@@ -175,11 +192,19 @@ function poloDetails(m: Measurements, position: "front" | "back", frontNeckline:
 
 function wovenShirtDetails(m: Measurements, position: "front" | "back", shirt: WovenShirtVisual): string {
   const d = derive(m);
+  const campCollar = shirt.collarProfile === "camp";
+  const bandCollar = shirt.collarProfile === "band";
+  const standHeight = campCollar || bandCollar ? 0 : shirt.standHeight;
+  const campCollarDepth = campCollar && typeof shirt.campCollarDepth === "number" && Number.isFinite(shirt.campCollarDepth)
+    ? shirt.campCollarDepth
+    : null;
+  const bandCollarHeight = bandCollar && "bandCollarHeight" in shirt && Number.isFinite(shirt.bandCollarHeight)
+    ? shirt.bandCollarHeight : null;
   const count = Number.isFinite(shirt.buttonCount)
     ? Math.max(0, Math.min(20, Math.round(shirt.buttonCount)))
     : 0;
   const neckDepth = position === "front" ? shirt.frontNeckDepth : shirt.backNeckDepth;
-  const firstY = Math.max(5, neckDepth + shirt.standHeight);
+  const firstY = Math.max(5, neckDepth + (bandCollar ? bandCollarHeight ?? 0 : standHeight));
   const buttons = Array.from({ length: count }, (_, i) =>
     `<circle cx="${round(shirt.frontOverlap)}" cy="${round(firstY + i * shirt.buttonSpacing)}" r="0.45" fill="none" stroke="currentColor" data-edge="woven-button"/>`
   ).join("");
@@ -192,22 +217,37 @@ function wovenShirtDetails(m: Measurements, position: "front" | "back", shirt: W
   const pocketY = Math.max(firstY + shirt.buttonSpacing, neckDepth + shirt.yokeDepth);
   const pocketX = Math.max(2, d.chestWidthHalf - shirt.pocketWidth - 2);
   const ventY = Math.max(m.armholeDepth + 2, m.length - shirt.sideVentDepth);
-  const stand = `<path d="M ${round(-shirt.neckWidthHalf)} 0 Q 0 ${round(shirt.standHeight)} ${round(shirt.neckWidthHalf)} 0" ` +
+  const stand = campCollar || bandCollar ? "" :
+    `<path d="M ${round(-shirt.neckWidthHalf)} 0 Q 0 ${round(standHeight)} ${round(shirt.neckWidthHalf)} 0" ` +
     `fill="none" stroke="currentColor" data-edge="option-standHeight"/>`;
-  const neckEase = `<path d="M ${round(-shirt.neckWidthHalf)} 0 Q 0 ${round(shirt.standHeight + 0.8)} ${round(shirt.neckWidthHalf)} 0" ` +
+  const neckEase = campCollar ? "" :
+    `<path d="M ${round(-shirt.neckWidthHalf)} 0 Q 0 ${round(standHeight + 0.8)} ${round(shirt.neckWidthHalf)} 0" ` +
     `fill="none" stroke="currentColor" stroke-dasharray="1 1" data-edge="option-neckEase"/>`;
-  const collar = `<path d="M ${round(-shirt.neckWidthHalf)} 0 L ${round(-shirt.neckWidthHalf - shirt.collarLeafDepth * 0.35)} ${round(neckDepth + shirt.collarLeafDepth)} ` +
-    `L 0 ${round(neckDepth + shirt.collarLeafDepth * 0.35)} L ${round(shirt.neckWidthHalf + shirt.collarLeafDepth * 0.35)} ${round(neckDepth + shirt.collarLeafDepth)} ` +
-    `L ${round(shirt.neckWidthHalf)} 0" fill="none" stroke="currentColor" data-edge="option-collarLeafDepth"/>`;
+  const collar = bandCollar
+    ? bandCollarHeight === null ? ""
+      : `<path d="M ${round(-shirt.neckWidthHalf)} 0 Q 0 ${round(neckDepth + bandCollarHeight)} ${round(shirt.neckWidthHalf)} 0" ` +
+        `fill="none" stroke="currentColor" data-edge="option-bandCollarHeight"/>`
+    : campCollar
+    ? campCollarDepth === null ? ""
+      : position === "front"
+        ? `<path d="M ${round(-shirt.neckWidthHalf)} 0 L ${round(-(shirt.neckWidthHalf + campCollarDepth * 0.3))} ${round(neckDepth + campCollarDepth)} ` +
+          `L -0.4 ${round(neckDepth + campCollarDepth * 0.35)} M ${round(shirt.neckWidthHalf)} 0 ` +
+          `L ${round(shirt.neckWidthHalf + campCollarDepth * 0.3)} ${round(neckDepth + campCollarDepth)} L 0.4 ${round(neckDepth + campCollarDepth * 0.35)}" ` +
+          `fill="none" stroke="currentColor" data-edge="option-campCollarDepth"/>`
+        : `<path d="M ${round(-shirt.neckWidthHalf)} 0 Q 0 ${round(campCollarDepth * 0.3)} ${round(shirt.neckWidthHalf)} 0" ` +
+          `fill="none" stroke="currentColor" data-edge="option-campCollarDepth"/>`
+    : `<path d="M ${round(-shirt.neckWidthHalf)} 0 L ${round(-shirt.neckWidthHalf - shirt.collarLeafDepth * 0.35)} ${round(neckDepth + shirt.collarLeafDepth)} ` +
+      `L 0 ${round(neckDepth + shirt.collarLeafDepth * 0.35)} L ${round(shirt.neckWidthHalf + shirt.collarLeafDepth * 0.35)} ${round(neckDepth + shirt.collarLeafDepth)} ` +
+      `L ${round(shirt.neckWidthHalf)} 0" fill="none" stroke="currentColor" data-edge="option-collarLeafDepth"/>`;
   const yoke = position === "back"
     ? `<line x1="${round(-d.chestWidthHalf)}" y1="${round(shirt.yokeDepth)}" x2="${round(d.chestWidthHalf)}" ` +
       `y2="${round(shirt.yokeDepth)}" stroke="currentColor" stroke-dasharray="2 2" data-edge="option-yokeDepth"/>`
     : "";
   const front = position === "front"
-    ? `<line x1="${round(shirt.frontOverlap)}" y1="${round(firstY - shirt.standHeight)}" ` +
+    ? `<line x1="${round(shirt.frontOverlap)}" y1="${round(firstY - standHeight)}" ` +
       `x2="${round(shirt.frontOverlap)}" y2="${round(ventY)}" stroke="currentColor" ` +
       `stroke-width="${round(Math.max(0.5, shirt.placketWidth / 3))}" data-edge="option-placketWidth"/>` +
-      `<line x1="0" y1="${round(firstY - shirt.standHeight)}" x2="${round(shirt.frontOverlap)}" y2="${round(firstY - shirt.standHeight)}" stroke="currentColor" data-edge="option-frontOverlap"/>` +
+      `<line x1="0" y1="${round(firstY - standHeight)}" x2="${round(shirt.frontOverlap)}" y2="${round(firstY - standHeight)}" stroke="currentColor" data-edge="option-frontOverlap"/>` +
       `<rect x="${round(pocketX)}" y="${round(pocketY)}" width="${round(shirt.pocketWidth)}" ` +
       `height="${round(shirt.pocketHeight)}" fill="none" stroke="currentColor" data-edge="option-pocketWidth"/>` +
       `<line x1="${round(pocketX + shirt.pocketWidth)}" y1="${round(pocketY)}" x2="${round(pocketX + shirt.pocketWidth)}" y2="${round(pocketY + shirt.pocketHeight)}" stroke="currentColor" data-edge="option-pocketHeight"/>` + buttons + buttonCountCue + buttonSpacingCue
@@ -219,8 +259,29 @@ function wovenShirtDetails(m: Measurements, position: "front" | "back", shirt: W
   const vent = `<line x1="${round(d.chestWidthHalf)}" y1="${round(ventY)}" x2="${round(d.chestWidthHalf)}" y2="${round(m.length)}" ` +
     `stroke="currentColor" stroke-dasharray="2 2" data-edge="option-sideVentDepth"/>`;
   const hemTurn = `<line x1="${round(-d.chestWidthHalf)}" y1="${round(m.length)}" x2="${round(d.chestWidthHalf)}" y2="${round(m.length)}" stroke="currentColor" stroke-dasharray="1 1" data-edge="option-hemTurn"/>`;
+  const bustDart = position === "front" && shirt.bustDart
+    ? wovenBustDartDetails(shirt.bustDart)
+    : "";
   return `<g data-garment-detail="woven-shirt" data-position="${position}" color="rgba(0,0,0,0.52)">` +
-    stand + neckEase + collar + yoke + front + sleeveBand + vent + hemTurn + `</g>`;
+    stand + neckEase + collar + yoke + front + bustDart + sleeveBand + vent + hemTurn + `</g>`;
+}
+
+function wovenBustDartDetails(dart: ResolvedDart): string {
+  const sides = [
+    { label: "right", sign: 1 },
+    { label: "left", sign: -1 },
+  ] as const;
+  const legs = sides.flatMap((side) => [
+    { label: "upper", mouth: dart.mouth[0] },
+    { label: "lower", mouth: dart.mouth[1] },
+  ].map((leg) =>
+    `<path d="M ${round(side.sign * leg.mouth.x)} ${round(leg.mouth.y)} ` +
+    `L ${round(side.sign * dart.apex.x)} ${round(dart.apex.y)}" fill="none" stroke="currentColor" ` +
+    `stroke-width="0.65" vector-effect="non-scaling-stroke" data-edge="option-bustDartLeg" ` +
+    `data-dart-side="${side.label}" data-dart-leg="${leg.label}"/>`
+  )).join("");
+  return `<g data-garment-detail="woven-shirt-bust-dart" data-dart-count="mirrored-pair">` +
+    `<title>Mirrored side bust darts, positioned from the W08 digital pattern</title>${legs}</g>`;
 }
 
 /** The assembled view: front and back silhouettes side by side, in fabric

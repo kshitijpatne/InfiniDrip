@@ -1,7 +1,7 @@
 import type { Block } from "../drafting/block";
 import type { Edge, Piece } from "../drafting/piece";
 import type { PatternMark } from "../drafting/pattern-mark";
-import type { EdgeRef, InterfaceRef, Stitch } from "../drafting/stitch";
+import type { InterfaceRef, Stitch } from "../drafting/stitch";
 import { cubicLength, cubicPoint } from "../geometry";
 import type { FlatPoint, TechnicalFlatViewKind } from "./technical-flat";
 import { technicalFlatMappingForBlock } from "./technical-flat-mapping";
@@ -47,7 +47,14 @@ interface Rigid { readonly rotation: number; readonly offset: FlatPoint }
 interface Relation { readonly from: string; readonly to: string; readonly toFrom: Rigid; readonly label: string; readonly endpointResidualCm: number }
 
 export function isApprovedWovenBaseSeamDisplay(stitchLabel: string, decisionId?: string): boolean {
-  return stitchLabel === "Outer stand ↔ woven neckline" && decisionId === "G04-S342-WOVEN-COLLAR-BASE-SEAM";
+  return (stitchLabel === "Outer stand ↔ woven neckline" && decisionId === "G04-S342-WOVEN-COLLAR-BASE-SEAM")
+    || (stitchLabel === "Outer collar band ↔ woven neckline"
+      && decisionId === "G18-S1268-W07-BAND-COLLAR-BASE-SEAM");
+}
+
+export function isApprovedWovenCampCollarBaseSeamDisplay(stitchLabel: string, decisionId?: string): boolean {
+  return (stitchLabel === "Upper camp collar ↔ woven neckline" || stitchLabel === "Under camp collar ↔ woven neckline")
+    && decisionId === "G18-S1263-W06-CAMP-COLLAR-BASE-SEAM";
 }
 
 export function isApprovedPoloEaseResidualDisplay(stitchLabel: string, decisionId?: string): boolean {
@@ -176,7 +183,17 @@ function stitchRelations(block: Block, stitch: Stitch, visible: ReadonlySet<stri
   if (!a || !b) return null;
   const totalA = a.reduce((sum, segment) => sum + segment.length, 0);
   const totalB = b.reduce((sum, segment) => sum + segment.length, 0);
-  const allowedDifference = stitch.ease ? Math.max(Math.abs(stitch.ease.lo), Math.abs(stitch.ease.hi)) + 0.1 : 0.1;
+  if (stitch.gather) {
+    const cutLength = stitch.gather.cutSide === "a" ? totalA : totalB;
+    const targetLength = stitch.gather.cutSide === "a" ? totalB : totalA;
+    if (stitch.ease !== undefined || !Number.isFinite(stitch.gather.ratio) || stitch.gather.ratio <= 1
+      || !Number.isFinite(cutLength) || cutLength <= 0
+      || !Number.isFinite(targetLength) || targetLength <= 0
+      || Math.abs(cutLength - targetLength * stitch.gather.ratio) > 0.1) return null;
+  }
+  const allowedDifference = stitch.gather
+    ? Math.abs(totalA - totalB) + 0.1
+    : stitch.ease ? Math.max(Math.abs(stitch.ease.lo), Math.abs(stitch.ease.hi)) + 0.1 : 0.1;
   if (Math.abs(totalA - totalB) > allowedDifference) return null;
 
   const groups = new Map<string, { from: string; to: string; source: FlatPoint[]; target: FlatPoint[] }>();
@@ -331,6 +348,16 @@ function exactJoggerBackRise(stitch: Stitch): boolean {
     && right.piece === "backRight" && right.edge === "centerBack" && right.reversed === true;
 }
 
+function exactElasticPullonFrontSeam(stitch: Stitch): boolean {
+  const [left] = stitch.a.edges;
+  const [right] = stitch.b.edges;
+  return stitch.ease === undefined && stitch.gather === undefined
+    && stitch.a.edges.length === 1 && stitch.b.edges.length === 1
+    && !!left && !!right && "edge" in left && "edge" in right
+    && left.piece === "frontLeft" && left.edge === "centerFront" && !left.reversed
+    && right.piece === "frontRight" && right.edge === "centerFront" && right.reversed === true;
+}
+
 /** Map exact zero-ease four-panel waist-interface intervals from the one lower
  * waistband edge to each sewn leg panel. These are placements of source
  * subintervals, not additional pattern pieces. */
@@ -349,14 +376,22 @@ function waistbandFragments(block: Block, kind: TechnicalFlatViewKind, recipeId:
   if (!band || band.kind !== "line" || !finitePoint(band.start) || !finitePoint(band.end)) return [];
   const refs = stitch.a.edges;
   const expected = ["backLeft", "frontLeft", "frontRight", "backRight"];
-  const panelRefs: EdgeRef[] = [];
+  const panelRefs: InterfaceRef[] = [];
   for (const [index, ref] of refs.entries()) {
-    if (!("edge" in ref) || ref.piece !== expected[index] || ref.edge !== "waist") return [];
+    if (ref.piece !== expected[index]
+      || ("edge" in ref ? ref.edge !== "waist" : ref.mark !== "frontWaistAfterPleat")) return [];
     panelRefs.push(ref);
   }
   const panelEdges = panelRefs.map((ref) => {
-    const edge = block.roles[ref.piece]?.edges.find((candidate) => candidate.name === ref.edge);
-    return edge?.kind === "line" && finitePoint(edge.start) && finitePoint(edge.end) ? { ref, edge } : undefined;
+    const piece = block.roles[ref.piece];
+    const edge = "edge" in ref
+      ? piece?.edges.find((candidate) => candidate.name === ref.edge)
+      : piece?.marks?.find((candidate) => candidate.name === ref.mark);
+    const start = edge && "start" in edge ? edge.start : undefined;
+    const end = edge && "start" in edge ? edge.end : undefined;
+    return start && end && finitePoint(start) && finitePoint(end)
+      ? { ref, edge: { kind: "line" as const, name: "waist", start, end } }
+      : undefined;
   });
   if (panelEdges.some((entry) => !entry)) return [];
   const lengths = panelEdges.map((entry) => Math.hypot(entry!.edge.end.x - entry!.edge.start.x,
@@ -412,6 +447,14 @@ export function assembleTechnicalFlatRoles(recipeId: string, block: Block, kind:
     ? projectionMap?.faces.find((candidate) => candidate.kind === kind)?.roles
       .find((role) => role.roleId === "outerStand")?.viewSeamRepresentation
     : undefined;
+  const isWovenCampCollarView = recipeId === "woven-shirt" && !block.roles.outerStand && !block.roles.innerStand
+    && block.roles.upperCollar !== undefined && block.roles.underCollar !== undefined;
+  const approvedWovenCampCollarBaseSeams = projectionIsValid && isWovenCampCollarView
+    ? new Map([
+      ["Upper camp collar ↔ woven neckline", "G18-S1263-W06-CAMP-COLLAR-BASE-SEAM"],
+      ["Under camp collar ↔ woven neckline", "G18-S1263-W06-CAMP-COLLAR-BASE-SEAM"],
+    ])
+    : new Map<string, string>();
   const approvedWovenSleeveCap = projectionIsValid && recipeId === "woven-shirt"
     ? projectionMap?.faces.find((candidate) => candidate.kind === kind)?.roles
       .find((role) => role.roleId === "sleeve")?.wovenSleeveCapRepresentation
@@ -452,11 +495,27 @@ export function assembleTechnicalFlatRoles(recipeId: string, block: Block, kind:
   const sourcePlacedStitchLabels = new Set<string>();
   const exactJoggerBackPair = recipeId === "jogger" && kind === "BACK_FLAT"
     && hasExactMirroredPanelPair(block.roles.backLeft, block.roles.backRight, "centerBack");
+  const elasticPullonFrontPair = recipeId === "trouser" && kind === "FRONT_FLAT"
+    && !block.roles.waistband
+    && block.roles.frontLeft?.marks?.some((mark) => mark.name === "casingFold") === true
+    && hasExactMirroredPanelPair(block.roles.frontLeft, block.roles.frontRight, "centerFront");
+  const elasticPullonFrontSeamLabel = "Center-front seam (left ↔ right)";
+  const elasticPullonFrontSeams = elasticPullonFrontPair
+    ? block.stitches.filter((stitch) => stitch.label === elasticPullonFrontSeamLabel) : [];
+  const exactElasticFrontSeam = elasticPullonFrontPair && elasticPullonFrontSeams.length === 1
+    && exactElasticPullonFrontSeam(elasticPullonFrontSeams[0]!);
+  if (elasticPullonFrontPair && !exactElasticFrontSeam) issues.push({ code: "UNRESOLVED_STITCH_REFERENCE",
+    sourceId: `stitch:${elasticPullonFrontSeamLabel}`,
+    message: "The R07 front pair requires its exact left-to-right center-front seam before the mirrored panels can be placed." });
   const waistbandStitchLabel = recipeId === "shorts"
     ? "Waistband (four leg panels ↔ separate waistband)"
     : recipeId === "jogger" ? "Jogger waist to separate casing"
       : "Waistband (four legs ↔ separate waistband)";
   for (const stitch of block.stitches) {
+    if (elasticPullonFrontPair && stitch.label === elasticPullonFrontSeamLabel) {
+      if (exactElasticFrontSeam) sourcePlacedStitchLabels.add(stitch.label);
+      continue;
+    }
     if (exactJoggerBackPair && stitch.label === "Jogger centre-back rise") {
       const matchingStitches = block.stitches.filter((candidate) => candidate.label === stitch.label);
       if (matchingStitches.length === 1 && exactJoggerBackRise(stitch)) {
@@ -494,7 +553,9 @@ export function assembleTechnicalFlatRoles(recipeId: string, block: Block, kind:
         : stitchResults;
       relations.push(...projectedResults);
       const residual = projectedResults.find((candidate) => candidate.endpointResidualCm > 0.25
+        && stitch.gather === undefined
         && !isApprovedWovenBaseSeamDisplay(candidate.label, approvedWovenBaseSeam?.decisionId)
+        && !isApprovedWovenCampCollarBaseSeamDisplay(candidate.label, approvedWovenCampCollarBaseSeams.get(candidate.label))
         && !(candidate.label === "Woven sleeve-cap ease" && approvedWovenSleeveCap?.decisionId === "G04-S344-WOVEN-SLEEVE-CAP-PROJECTION")
         && !(candidate.label === approvedCrewneckSleeveCap?.stitchLabel
           && approvedCrewneckSleeveCap.decisionId === "G07-S1113-CREWNECK-SLEEVE-CAP-VIEW")
@@ -528,6 +589,12 @@ export function assembleTechnicalFlatRoles(recipeId: string, block: Block, kind:
         solved[relation.from] = expected; queue.push(relation.from);
       }
     }
+  }
+  if (elasticPullonFrontPair && exactElasticFrontSeam) {
+    // The authored R07 panels are exact local-x mirrors. Keep both grainlines
+    // upright; fitting the curved seam endpoints alone can rotate one panel
+    // 180 degrees and turn the technical front into two stacked pieces.
+    solved.frontRight = solved.frontLeft!;
   }
   if (recipeId === "jogger") {
     const [leftRoleId, rightRoleId, centerEdgeId] = kind === "FRONT_FLAT"

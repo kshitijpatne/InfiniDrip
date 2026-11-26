@@ -3,8 +3,8 @@ import type { PieceNotches } from "../drafting/tshirt-notches";
 import { grainlineChevronPoints, resolveGrainline, resolveNotch } from "../render/notch";
 import { flattenPiece, polylineBounds } from "./layout";
 import { createPrintPlan, type PrintPlan } from "./print-layout";
-import { translatePatternMarks } from "./pattern-mark";
-import { assemblePdf, PAGE_A4, polylinePath, pt, tileStream, type PageSize } from "./pdf";
+import { translatePatternMarks, type PatternMarkPdfLabelLayout } from "./pattern-mark";
+import { assemblePdf, boxPleatGuideKeyPages, PAGE_A4, polylinePath, pt, tileStream, type PageSize } from "./pdf";
 
 function mapStream(plan: PrintPlan, page: PageSize, overlap: number): string {
   const { layout, cols, rows, tiles } = plan;
@@ -47,11 +47,12 @@ export function exportPrintPdf(
   page: PageSize = PAGE_A4,
   overlap = 1,
   notches: readonly PieceNotches[] = [],
+  markLabelLayout: PatternMarkPdfLabelLayout = "inline",
 ): string {
   if (page.width < 12 || page.height <= 17) throw new RangeError("The print guide requires paper at least 12 cm wide and over 17 cm high.");
   const flats = pieces.map(piece => flattenPiece(piece, allowance));
   const plan = createPrintPlan(flats, page, overlap);
-  const marks = pieces.map((piece, index) => {
+  const positioned = pieces.map((piece, index) => {
     const all = [...piece.marks ?? []];
     const table = notches.find(rule => rule.pieceName === piece.name);
     if (table) {
@@ -69,10 +70,18 @@ export function exportPrintPdf(
       }
     }
     const original = polylineBounds(flats[index].cut), placed = polylineBounds(plan.layout.pieces[index].cut);
-    return translatePatternMarks(all, placed.minX - original.minX, placed.minY - original.minY);
+    const dx = placed.minX - original.minX, dy = placed.minY - original.minY;
+    return {
+      marks: translatePatternMarks(all, dx, dy),
+      labelAnchor: piece.labelAnchor ? { x: piece.labelAnchor.x + dx, y: piece.labelAnchor.y + dy } : undefined,
+    };
   });
+  const marks = positioned.map(entry => entry.marks);
+  const labelAnchors = positioned.map(entry => entry.labelAnchor);
   return assemblePdf([
     mapStream(plan, page, overlap),
-    ...plan.tiles.map(tile => tileStream(tile, plan.layout, marks, plan.cols, plan.rows, page, true, 1)),
+    ...plan.tiles.map(tile => tileStream(tile, plan.layout, marks, plan.cols, plan.rows, page, true,
+      { printableInsetX: 1, markLabelLayout, labelAnchors })),
+    ...boxPleatGuideKeyPages(marks, markLabelLayout, page),
   ], page);
 }

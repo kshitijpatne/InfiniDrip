@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CREWNECK, FITTED_PRINCESS_ENTRY_ID, GARMENTS, STANDARD_M, defaultGarmentOptions, pomsForRecipeOptions, pointMark } from "../drafting";
+import { CREWNECK, FITTED_PRINCESS_ENTRY_ID, GARMENTS, SKIRT_CIRCLE_FULLNESS_OPTION_ID,
+  SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID,
+  STANDARD_M, defaultGarmentOptions, pomsForRecipeOptions, pointMark } from "../drafting";
 import { edgeEnd, edgeStart, pieceEdge } from "../drafting/piece";
-import { appendApprovedViewPairReflection, appendOppositeSideReflection, appendPhysicalPairReflection, applyWovenFrontApprovedViewClips, compileTechnicalFlatLiveView, crewneckDetachedBandRoles, mapPoloCollarPointKeyedCallout, mapPoloSourceCenteredKeyedCallouts, mapPoloDimensionCallouts, mapWovenButtonSpacingKeyedCallout, mapWovenPlacketWidthKeyedCallout, placeTechnicalFlatPrimitive, projectCrewneckSleeveFillClosures, projectPoloSleeveFillClosures, projectWovenSleeveFillClosures, reflectFoldPrimitive, reflectPhysicalPairPrimitive, reflectPrimitiveAcrossLine, technicalFlatAssemblyNotices, technicalFlatPrimitiveRole } from "./technical-flat-live";
+import { TROUSER_CARGO_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY } from "../drafting/trouser-contract";
+import { appendApprovedViewPairReflection, appendOppositeSideReflection, appendPhysicalPairReflection, applyWovenFrontApprovedViewClips, compileTechnicalFlatLiveView, crewneckDetachedBandRoles, mapPoloCollarPointKeyedCallout, mapPoloSourceCenteredKeyedCallouts, mapPoloDimensionCallouts, mapWovenButtonSpacingKeyedCallout, mapWovenPlacketWidthKeyedCallout, placeTechnicalFlatPrimitive, projectCrewneckSleeveFillClosures, projectPoloSleeveFillClosures, projectWovenSleeveFillClosures, reflectFoldPrimitive, reflectPhysicalPairPrimitive, reflectPrimitiveAcrossLine, technicalFlatAssemblyNotices, technicalFlatPrimitiveRole, wovenCampCollarBaseSeamBoundaries } from "./technical-flat-live";
 import { assembleTechnicalFlatRoles } from "./technical-flat-assembly";
 import { G04_TECHNICAL_FLAT_MAPPINGS } from "./technical-flat-mapping";
 import { transformFlatPoint } from "./technical-flat-transform";
@@ -183,6 +186,49 @@ describe("approved Woven front view conventions", () => {
     expect(missing.issues.length).toBeGreaterThan(0);
     expect(missing.primitives).toBe(missingInput);
   });
+
+  it("uses only present-role placket masks for an exact W06 camp-collar topology", () => {
+    const woven = GARMENTS.find((recipe) => recipe.name === "woven-shirt")!;
+    const campCollarBlock = woven.draft(STANDARD_M, { campCollarDepth: 6 });
+    const path = (id: string, role: string, edgeIds: string[]): FlatPathPrimitive => ({ kind: "path", id,
+      layer: "GARMENT_SILHOUETTE", feature: "silhouette",
+      source: { sourceClass: "PATTERN_DERIVED", sourceId: `pattern:woven-shirt:role:${role}`, revisionId },
+      sourceEdgeIds: edgeIds, commands: edgeIds.flatMap((_, index) => [
+        { op: "move" as const, point: { x: index, y: 0 } }, { op: "line" as const, point: { x: index + 1, y: 0 } },
+      ]) });
+    const buttonTop = "pattern:woven-shirt:role:buttonPlacket:edge:top";
+    const buttonOuter = "pattern:woven-shirt:role:buttonPlacket:edge:outerRaw";
+    const buttonholeTop = "pattern:woven-shirt:role:buttonholePlacket:edge:top";
+    const buttonholeOuter = "pattern:woven-shirt:role:buttonholePlacket:edge:outerRaw";
+    const button = path("button", "buttonPlacket", [buttonTop, buttonOuter]);
+    const buttonhole = path("buttonhole", "buttonholePlacket", [buttonholeTop, buttonholeOuter]);
+    const clipped = applyWovenFrontApprovedViewClips([button, buttonhole], revisionId, campCollarBlock);
+
+    expect(campCollarBlock.roles).not.toHaveProperty("outerStand");
+    expect(campCollarBlock.roles).not.toHaveProperty("innerStand");
+    expect(clipped.issues).toEqual([]);
+    const viewClips = clipped.primitives.filter((primitive): primitive is FlatPathPrimitive => primitive.kind === "path"
+      && primitive.viewClip !== undefined);
+    expect(viewClips).toHaveLength(4);
+    expect(viewClips.map((primitive) => primitive.viewClip?.roleIds)).toEqual([
+      ["underCollar", "upperCollar"], ["pocket", "underCollar", "upperCollar"],
+      ["underCollar", "upperCollar"], ["underCollar", "upperCollar"],
+    ]);
+    expect(viewClips.every((primitive) => !primitive.viewClip?.roleIds.includes("outerStand"))).toBe(true);
+
+    const malformed = { ...campCollarBlock, stitches: campCollarBlock.stitches.map((stitch) => stitch.label
+      === "Upper camp collar ↔ woven neckline" ? { ...stitch, b: { edges: [
+        { piece: "front", edge: "sideUpper" }, { piece: "yoke", edge: "neckline" },
+      ] } } : stitch) };
+    const failClosed = applyWovenFrontApprovedViewClips([button, buttonhole], revisionId, malformed);
+    expect(failClosed.issues.map((issue) => issue.sourceId)).toContain("pattern:woven-shirt:role:front:edge:neckline");
+    expect(failClosed.issues.map((issue) => issue.sourceId)).toContain("pattern:woven-shirt:role:front:edge:shoulder");
+
+    const missingJoin = { ...campCollarBlock,
+      stitches: campCollarBlock.stitches.filter((stitch) => stitch.label !== "Upper camp collar ↔ woven neckline") };
+    const incomplete = applyWovenFrontApprovedViewClips([button, buttonhole], revisionId, missingJoin);
+    expect(incomplete.issues.map((issue) => issue.sourceId)).toContain("pattern:woven-shirt:role:front:edge:neckline");
+  });
 });
 
 describe("projectPoloSleeveFillClosures", () => {
@@ -363,6 +409,64 @@ describe("projectCrewneckSleeveFillClosures", () => {
 });
 
 describe("compileTechnicalFlatLiveView", () => {
+  it("renders R08 side-seam placement marks on each flat face and keeps cargo POMs table-only", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "trouser")!;
+    const options = { ...defaultGarmentOptions(recipe.options ?? []),
+      [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const, cargoPocketWidthCm: 19, cargoPocketHeightCm: 21,
+      cargoPleatIntakeCm: 3, cargoFlapDepthCm: 6, cargoPocketVerticalOffsetCm: 1.5 };
+    const block = recipe.draft(STANDARD_M, options);
+    const liveRecipe = { ...recipe, poms: pomsForRecipeOptions(recipe, options) };
+    const revisionId = "r08-cargo-pom-source-r1";
+    for (const [kind, panelRoles] of [
+      ["FRONT_FLAT", ["frontLeft", "frontRight"]], ["BACK_FLAT", ["backLeft", "backRight"]],
+    ] as const) {
+      const result = compileTechnicalFlatLiveView({ recipe: liveRecipe, block, revisionId,
+        kind, placements: [], colorHex: "#456789", texture: "woven", shine: 0 });
+      expect(result.issues, kind).toEqual([]);
+      expect(result.view, kind).not.toBeNull();
+      const sourceIds = result.view!.primitives.map((primitive) => primitive.source.sourceId);
+      for (const roleId of panelRoles) {
+        expect(sourceIds).toContain(`pattern:trouser:mark:${roleId}:cargoBodyPlacementTop`);
+        expect(sourceIds).toContain(`pattern:trouser:mark:${roleId}:cargoFlapPlacementTop`);
+      }
+      const callouts = result.view!.primitives.filter((primitive): primitive is FlatCalloutPrimitive => primitive.kind === "callout");
+      expect(callouts.some((callout) => callout.source.sourceId.includes("cargo-pocket"))).toBe(false);
+      expect(sourceIds.some((sourceId) => sourceId.startsWith("pattern:trouser:role:cargoPocket"))).toBe(false);
+    }
+  });
+
+  it("binds R07 casing and edge POMs to exact source identities on each flat face", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "trouser")!;
+    const options = { ...defaultGarmentOptions(recipe.options ?? []),
+      [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 as const, waistGatherRatio: 1.25, casingDepthCm: 4 };
+    const block = recipe.draft(STANDARD_M, options);
+    const liveRecipe = { ...recipe, poms: pomsForRecipeOptions(recipe, options) };
+    const front = compileTechnicalFlatLiveView({ recipe: liveRecipe, block, revisionId: "r07-pom-front-r1",
+      kind: "FRONT_FLAT", placements: [], colorHex: "#456789", texture: "woven", shine: 0 });
+    const back = compileTechnicalFlatLiveView({ recipe: liveRecipe, block, revisionId: "r07-pom-back-r1",
+      kind: "BACK_FLAT", placements: [], colorHex: "#456789", texture: "woven", shine: 0 });
+
+    expect(front.issues.filter((issue) => issue.stage === "pom")).toEqual([]);
+    expect(back.issues.filter((issue) => issue.stage === "pom")).toEqual([]);
+    const frontCallouts = front.view!.primitives.filter((primitive): primitive is FlatCalloutPrimitive => primitive.kind === "callout");
+    const backCallouts = back.view!.primitives.filter((primitive): primitive is FlatCalloutPrimitive => primitive.kind === "callout");
+    expect(frontCallouts.find((callout) => callout.source.sourceId === "pom:trouser:gather-to-waist-reference-digital")?.anchor)
+      .toMatchObject({ primitiveId: "flat:trouser:FRONT_FLAT:mark:frontLeft:casingStitchGuide",
+        sourceEntityId: "pattern:trouser:mark:frontLeft:casingStitchGuide" });
+    expect(frontCallouts.find((callout) => callout.source.sourceId === "pom:trouser:casing-depth-digital")?.anchor)
+      .toMatchObject({ primitiveId: "flat:trouser:FRONT_FLAT:mark:frontLeft:casingFold",
+        sourceEntityId: "pattern:trouser:mark:frontLeft:casingFold" });
+    expect(frontCallouts.find((callout) => callout.source.sourceId === "pom:trouser:waist-opening-before-gathering-digital-seamline")?.anchor)
+      .toMatchObject({ primitiveId: "flat:trouser:FRONT_FLAT:component:frontLeft:outline",
+        sourceEntityId: "pattern:trouser:role:frontLeft:edge:waist" });
+    expect(frontCallouts.find((callout) => callout.source.sourceId === "pom:trouser:front-rise-digital-gather-to-waist-reference")?.anchor)
+      .toMatchObject({ primitiveId: "flat:trouser:FRONT_FLAT:component:frontLeft:outline",
+        sourceEntityId: "pattern:trouser:role:frontLeft:edge:centerFront" });
+    expect(backCallouts.find((callout) => callout.source.sourceId === "pom:trouser:back-rise-digital-gather-to-waist-reference")?.anchor)
+      .toMatchObject({ primitiveId: "flat:trouser:BACK_FLAT:component:backLeft:outline",
+        sourceEntityId: "pattern:trouser:role:backLeft:edge:centerBack" });
+  });
+
   it("renders the F03 center-front and mirrored side-front pair from one revision", () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
     const options = defaultGarmentOptions(recipe.options ?? [], FITTED_PRINCESS_ENTRY_ID);
@@ -641,12 +745,13 @@ describe("compileTechnicalFlatLiveView", () => {
     });
   });
 
-  it("maps the approved Polo dimensions to exact transformed sources across all 17 configurations", () => {
+  it("maps the approved Polo dimensions to exact transformed sources across all supported option endpoints", () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "polo")!;
     const optionSets = [defaultGarmentOptions(recipe.options ?? []), ...(recipe.options ?? []).flatMap((option) => [
       { ...defaultGarmentOptions(recipe.options ?? []), [option.id]: option.min },
       { ...defaultGarmentOptions(recipe.options ?? []), [option.id]: option.max },
     ])];
+    expect(optionSets).toHaveLength(1 + 2 * (recipe.options ?? []).length);
     for (const options of optionSets) {
       const block = recipe.draft(STANDARD_M, options);
       for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
@@ -949,6 +1054,130 @@ describe("compileTechnicalFlatLiveView", () => {
       && primitive.id === "flat:woven-shirt:FRONT_FLAT:component:sleeve:outline");
     expect(sleeveOutline?.kind === "path" ? sleeveOutline.sourceEdgeIds?.some((sourceId) =>
       sourceId.endsWith(":edge:capLeft") || sourceId.endsWith(":edge:capRight")) : false).toBe(false);
+  });
+
+  it("renders both W06 collar fills from the exact same-revision body neckline while preserving front placket clips", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const block = recipe.draft(STANDARD_M, { campCollarDepth: 6 });
+    for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+      const revisionId = `live-w06-camp-collar-${kind}`;
+      const result = compileTechnicalFlatLiveView({ recipe, block, revisionId, kind, placements: [],
+        colorHex: "#456789", texture: "woven", shine: 0 });
+      expect(result.issues, kind).toEqual([]);
+      expect(result.view, kind).not.toBeNull();
+      expect(result.colorway, kind).not.toBeNull();
+      const bodyRoleId = kind === "FRONT_FLAT" ? "front" : "yoke";
+      const bodyEdgeId = `pattern:woven-shirt:role:${bodyRoleId}:edge:neckline`;
+      const bodyOutlineId = `flat:woven-shirt:${kind}:component:${bodyRoleId}:outline`;
+      const bodyReflectionId = `${bodyOutlineId}${kind === "FRONT_FLAT" ? ":physical-pair-reflection" : ":fold-reflection"}`;
+      const boundaries = result.view!.primitives.filter((primitive): primitive is FlatPathPrimitive => primitive.kind === "path"
+        && primitive.colorwayBoundaryOnly === true
+        && primitive.source.sourceId.includes("G18-S1263-W06-CAMP-COLLAR-BASE-SEAM"));
+      expect(boundaries).toHaveLength(4);
+      for (const roleId of ["upperCollar", "underCollar"] as const) {
+        const roleBoundaries = boundaries.filter((primitive) => primitive.source.sourceId.startsWith(`view:woven-shirt:role:${roleId}:`));
+        expect(roleBoundaries.map((primitive) => primitive.id)).toEqual([
+          `flat:woven-shirt:${kind}:component:${roleId}:view-boundary:w06-visible-base-seam`,
+          `flat:woven-shirt:${kind}:component:${roleId}:view-boundary:w06-visible-base-seam:attached-fold-reflection`,
+        ]);
+        for (const [index, bodyId] of [bodyOutlineId, bodyReflectionId].entries()) {
+          const owner = result.view!.primitives.find((primitive): primitive is FlatPathPrimitive => primitive.kind === "path"
+            && primitive.id === bodyId);
+          const boundary = roleBoundaries[index];
+          expect(owner?.kind).toBe("path");
+          expect(boundary).toMatchObject({ source: { revisionId }, sourceEdgeIds: [bodyEdgeId] });
+          if (!owner || !boundary) throw new Error(`Expected exact ${bodyRoleId} neckline geometry for ${kind}.`);
+          const groups: FlatPathPrimitive["commands"][] = [];
+          let current: FlatPathPrimitive["commands"][number][] = [];
+          for (const command of owner.commands) {
+            if (command.op === "move" && current.length) { groups.push(current); current = []; }
+            current.push(command);
+          }
+          if (current.length) groups.push(current);
+          const edgeIndex = owner.sourceEdgeIds!.indexOf(bodyEdgeId);
+          expect(edgeIndex).toBeGreaterThanOrEqual(0);
+          expect(boundary.commands).toEqual(groups[edgeIndex]);
+        }
+      }
+      const rendered = renderTechnicalFlatSvg(result.view!, { measureText: () => ({ widthCm: 2, ascentCm: 0.3, descentCm: 0.1 }),
+        colorway: result.colorway! });
+      expect(rendered.issues, kind).toEqual([]);
+      if (kind === "FRONT_FLAT") expect(rendered.svg).toContain('data-view-clip="G04-S406-WOVEN-COLLAR-OVER-PLACKETS"');
+    }
+
+  });
+
+  it("renders W07 band-only front/back flats with one visible outer band and matched neckline seams", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const block = recipe.draft(STANDARD_M, { bandCollarHeight: 2.5 });
+    for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+      const revisionId = `live-w07-band-collar-${kind}`;
+      const result = compileTechnicalFlatLiveView({ recipe, block, revisionId, kind, placements: [],
+        colorHex: "#456789", texture: "woven", shine: 0 });
+      expect(result.issues, kind).toEqual([]);
+      expect(result.view, kind).not.toBeNull();
+      expect(result.colorway, kind).not.toBeNull();
+      const outerBand = result.view!.primitives.find((primitive) => primitive.kind === "path"
+        && primitive.id === `flat:woven-shirt:${kind}:component:outerStand:outline`);
+      expect(outerBand?.kind).toBe("path");
+      expect(result.view!.primitives.some((primitive) => primitive.id.includes(":component:innerStand:"))).toBe(false);
+      expect(result.view!.primitives.some((primitive) => primitive.id.includes(":component:upperCollar:"))).toBe(false);
+      expect(result.view!.primitives.some((primitive) => primitive.id.includes(":component:underCollar:"))).toBe(false);
+      const visibleNecklineRole = kind === "FRONT_FLAT" ? "front" : "yoke";
+      expect(result.view!.primitives.some((primitive) => primitive.kind === "path"
+        && primitive.id.startsWith(`flat:woven-shirt:${kind}:view-seam:${visibleNecklineRole}:neckline`)
+        && primitive.layer === "SEAM"
+        && primitive.sourceEdgeIds?.includes(`pattern:woven-shirt:role:${visibleNecklineRole}:edge:neckline`))).toBe(true);
+      const clips = result.view!.primitives.filter((primitive): primitive is FlatPathPrimitive =>
+        primitive.kind === "path" && primitive.viewClip !== undefined);
+      if (kind === "FRONT_FLAT") {
+        expect(clips.some((primitive) => primitive.viewClip?.decisionId === "G04-S406-WOVEN-COLLAR-OVER-PLACKETS")).toBe(true);
+      }
+      expect(clips.some((primitive) => primitive.viewClip?.decisionId === "G04-S457-WOVEN-NECKLINE-LEAF-MASK")).toBe(false);
+      expect(clips.every((primitive) => primitive.viewClip!.roleIds.every((roleId) => block.roles[roleId] !== undefined))).toBe(true);
+      const rendered = renderTechnicalFlatSvg(result.view!, {
+        measureText: () => ({ widthCm: 2, ascentCm: 0.3, descentCm: 0.1 }), colorway: result.colorway!,
+      });
+      expect(rendered.issues, kind).toEqual([]);
+      expect(rendered.svg).toContain(`data-colorway-fill-for="flat:woven-shirt:${kind}:component:outerStand:outline"`);
+      expect(rendered.svg).not.toContain(`component:upperCollar:outline`);
+      expect(rendered.svg).not.toContain(`component:underCollar:outline`);
+      if (kind === "FRONT_FLAT") expect(rendered.svg).toContain('data-view-clip="G04-S406-WOVEN-COLLAR-OVER-PLACKETS"');
+    }
+  });
+
+  it("withholds W06 collar closures when a body outline repeats its neckline lineage", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "woven-shirt")!;
+    const block = recipe.draft(STANDARD_M, { campCollarDepth: 6 });
+    const revisionId = "live-w06-ambiguous-neckline";
+    const bodyEdgeId = "pattern:woven-shirt:role:yoke:edge:neckline";
+    const owner: FlatPathPrimitive = { kind: "path", id: "flat:woven-shirt:BACK_FLAT:component:yoke:outline",
+      layer: "GARMENT_SILHOUETTE", feature: "silhouette",
+      source: { sourceClass: "PATTERN_DERIVED", sourceId: "pattern:woven-shirt:role:yoke", revisionId },
+      sourceEdgeIds: [bodyEdgeId, bodyEdgeId], commands: [
+        { op: "move", point: { x: 0, y: 0 } }, { op: "line", point: { x: 1, y: 0 } },
+        { op: "move", point: { x: 0, y: 1 } }, { op: "line", point: { x: 1, y: 1 } },
+      ] };
+    const result = wovenCampCollarBaseSeamBoundaries([owner], block, revisionId, "BACK_FLAT");
+    expect(result.primitives).toEqual([]);
+    expect(result.issues).toEqual(expect.arrayContaining([expect.objectContaining({
+      message: expect.stringContaining("one unambiguous neckline subpath"),
+    })]));
+    const { sourceEdgeIds: _sourceEdgeIds, ...outlineWithoutLineage } = owner;
+    const missingLineage = wovenCampCollarBaseSeamBoundaries([outlineWithoutLineage], block, revisionId, "BACK_FLAT");
+    expect(missingLineage.issues).toEqual(expect.arrayContaining([expect.objectContaining({
+      message: expect.stringContaining("one source-edge identity per yoke outline subpath"),
+    })]));
+    const shortSubpath = wovenCampCollarBaseSeamBoundaries([{ ...owner, sourceEdgeIds: [bodyEdgeId],
+      commands: owner.commands.slice(0, 1) }], block, revisionId, "BACK_FLAT");
+    expect(shortSubpath.issues).toEqual(expect.arrayContaining([expect.objectContaining({
+      message: expect.stringContaining("one unambiguous neckline subpath"),
+    })]));
+    const nonMoveStart = wovenCampCollarBaseSeamBoundaries([{ ...owner, sourceEdgeIds: [bodyEdgeId],
+      commands: [{ op: "line", point: { x: 0, y: 0 } }, { op: "line", point: { x: 1, y: 0 } }] }], block, revisionId, "BACK_FLAT");
+    expect(nonMoveStart.issues).toEqual(expect.arrayContaining([expect.objectContaining({
+      message: expect.stringContaining("one unambiguous neckline subpath"),
+    })]));
   });
 
   it("fails closed when the approved Woven left closure has no assembled center axis or cannot reflect", () => {
@@ -1290,6 +1519,19 @@ describe("compileTechnicalFlatLiveView", () => {
       message: expect.stringContaining("Artwork on the Shorts waistband is withheld") }));
   });
 
+  it("compiles Jogger casing fragments and withholds casing artwork until fragment-clipped", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "jogger")!;
+    const block = recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options ?? []));
+    const result = compileTechnicalFlatLiveView({ recipe, block, revisionId: "live-jogger-casing-art",
+      kind: "BACK_FLAT", placements: [
+        { id: "casing-art", kind: "print", pieceRole: "waistband", widthCm: 1, heightCm: 1,
+          transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 }, zOrder: 1, sourceName: "Casing artwork" },
+      ], colorHex: "#456789", texture: "woven", shine: 0 });
+    expect(result.view).toBeNull();
+    expect(result.issues).toContainEqual(expect.objectContaining({ stage: "overlay",
+      message: expect.stringContaining("Artwork on the Jogger casing is withheld") }));
+  });
+
   it("keeps a recipe without an overlay face explicitly unsupported", () => {
     const base = GARMENTS.find((candidate) => candidate.name === "tank")!;
     const recipe = { ...base, name: "unmapped-recipe" };
@@ -1349,6 +1591,56 @@ describe("compileTechnicalFlatLiveView", () => {
       expect(outline.commands).not.toEqual(reflected.commands);
       expect(paths.some((primitive) => primitive.kind === "path" && primitive.feature === "seam"
         && primitive.source.sourceId.includes("view-boundary"))).toBe(false);
+    }
+  });
+
+  it("overlays K07 circle waist arcs with matching waistband seams on both faces", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    for (const fullness of [25, 50, 75, 100]) {
+      const options = { ...defaultGarmentOptions(recipe.options ?? []), [SKIRT_CIRCLE_FULLNESS_OPTION_ID]: fullness };
+      const block = recipe.draft(STANDARD_M, options);
+      const liveRecipe = { ...recipe, poms: pomsForRecipeOptions(recipe, options) };
+      for (const [kind, bandRole] of [
+        ["FRONT_FLAT", "waistbandFront"],
+        ["BACK_FLAT", "waistbandBack"],
+      ] as const) {
+        const result = compileTechnicalFlatLiveView({ recipe: liveRecipe, block, revisionId: `live-k07-${fullness}-${kind}`, kind,
+          placements: [], colorHex: "#456789", texture: "smooth", shine: 0 });
+        expect(result.issues, `${fullness}% ${kind}`).toEqual([]);
+        expect(result.view, `${fullness}% ${kind}`).not.toBeNull();
+        expect(result.view!.notices, `${fullness}% ${kind}`).not.toContainEqual(expect.objectContaining({
+          sourceId: expect.stringMatching(/^stitch:Circle (front|back) waist ↔ waistband seam$/),
+          message: expect.stringContaining("RMS separation across matched seam landmarks"),
+        }));
+        expect(result.view!.primitives.some((primitive) => primitive.kind === "path"
+          && primitive.source.sourceId === `pattern:skirt:role:${bandRole}`), `${fullness}% ${kind}`).toBe(true);
+      }
+    }
+  });
+
+  it("renders maximum K05 tier panels, reflected waistband, and mapped cut-width POMs on both faces", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const options = {
+      ...defaultGarmentOptions(recipe.options ?? []),
+      [SKIRT_TIER_COUNT_OPTION_ID]: 4,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.5,
+    };
+    const block = recipe.draft(STANDARD_M, options);
+    const liveRecipe = { ...recipe, poms: pomsForRecipeOptions(recipe, options) };
+    for (const [kind, bandRole, lastTierRole] of [
+      ["FRONT_FLAT", "waistbandFront", "tier3Front"],
+      ["BACK_FLAT", "waistbandBack", "tier3Back"],
+    ] as const) {
+      const result = compileTechnicalFlatLiveView({ recipe: liveRecipe, block, revisionId: `live-k05-max-${kind}`, kind,
+        placements: [], colorHex: "#456789", texture: "smooth", shine: 0 });
+      expect(result.issues, kind).toEqual([]);
+      expect(result.view, kind).not.toBeNull();
+      const paths = result.view!.primitives.filter((primitive) => primitive.kind === "path");
+      expect(paths.some((primitive) => primitive.source.sourceId === `pattern:skirt:role:${lastTierRole}`), kind).toBe(true);
+      expect(paths.some((primitive) => primitive.source.sourceId === `pattern:skirt:role:${bandRole}`
+        && primitive.id.endsWith(":attached-fold-reflection")), kind).toBe(true);
+      expect(result.view!.primitives.some((primitive) => primitive.kind === "callout"
+        && primitive.source.sourceId === "pom:skirt:tier-3-cut-width-before-gathering-digital"), kind).toBe(true);
     }
   });
 
@@ -1532,7 +1824,7 @@ describe("compileTechnicalFlatLiveView", () => {
       { ...defaultGarmentOptions(recipe.options ?? []), [option.id]: option.min },
       { ...defaultGarmentOptions(recipe.options ?? []), [option.id]: option.max },
     ])];
-    expect(optionSets).toHaveLength(17);
+    expect(optionSets).toHaveLength(1 + 2 * (recipe.options ?? []).length);
     for (const options of optionSets) {
       const block = recipe.draft(STANDARD_M, options);
       for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {

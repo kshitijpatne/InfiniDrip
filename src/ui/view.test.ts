@@ -5,7 +5,8 @@ import { STANDARD_M, GARMENTS, TSHIRT_SIZES, TEE, WOVEN_SHIRT, WOVEN_SHIRT_OPTIO
 import { garmentToggleMarkup, dartControlsMarkup, exportButtonsMarkup, fieldHistoryDialogContent, fieldObservationSummary, patternAnnotationKeyMarkup, customOneSizeSpecMarkup } from "./view";
 import { DEFAULT_FABRIC } from "../render";
 import { UI_INLINE } from "./ui-theme";
-import { matchStyle, styleNames, SKIRT_STYLES, TEE_STYLES } from "../style";
+import { matchStyle, styleNames, SKIRT_STYLES, TEE_STYLES, TROUSER_STYLES } from "../style";
+import { DEFAULT_TROUSER_OPTIONS } from "../drafting/trouser-contract";
 import { controlsMarkup, appShellMarkup, guidanceMarkup, styleMarkup, surfaceMarkup, nestIntelMarkup, nestIntelReadout, fabricSwatchesMarkup, fabricStretchMarkup, specTableMarkup, viewToggleMarkup, bodyCroquisToggleMarkup, technicalFlatFaceToggleMarkup, fabricWidthMarkup, checkMarkup, editorHintMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup } from "./view";
 import { ARTWORK_CATALOG, ARTWORK_CATEGORIES } from "../surface/artwork-library/catalog";
 import { assessArtworkUse } from "../surface/artwork-library/search";
@@ -568,13 +569,20 @@ describe("inspectionMarkup", () => {
 
 describe("woven option controls", () => {
   it("groups construction options and shows units plus correction help", () => {
-    const html = controlsMarkup(STANDARD_M, WOVEN_SHIRT.fields, WOVEN_SHIRT_OPTION_DEFINITIONS, {}, "woven-shirt");
+    const genericOptions = WOVEN_SHIRT_OPTION_DEFINITIONS.filter((option) => option.appliesToStyle === undefined && option.appliesToStarterEntryId === undefined);
+    const html = controlsMarkup(STANDARD_M, WOVEN_SHIRT.fields, genericOptions, {}, "woven-shirt");
     expect((html.match(/data-option-group=/g) || [])).toHaveLength(5);
     expect(html).toContain('data-field-unit="option-buttonCount"');
     expect(html).toContain(">buttons<");
     expect(html).toContain('data-field-unit="option-neckEase"');
     expect(html).toContain("one additional button belongs on the collar stand");
     expect(html).toContain('aria-describedby="error-option-buttonCount help-option-buttonCount"');
+
+    const w03Options = WOVEN_SHIRT_OPTION_DEFINITIONS.filter((option) =>
+      option.appliesToStyle === undefined || option.appliesToStyle === "Oversized loose-drop woven shirt");
+    const w03 = controlsMarkup(STANDARD_M, WOVEN_SHIRT.fields, w03Options, {}, "woven-shirt");
+    expect(w03).toContain('data-option="shoulderExtension"');
+    expect(w03).toContain('data-option="shoulderDrop"');
   });
 
   it("keeps unitless custom options usable", () => {
@@ -1010,6 +1018,42 @@ describe("styleMarkup", () => {
     const html = styleMarkup("Classic tee", matchStyle(STANDARD_M, "Classic tee", TEE_STYLES), styleNames(TEE_STYLES), false);
     expect(html).not.toContain("✓ You're making a Classic tee");
     expect(html).toContain("matches Classic tee on paper");
+  });
+
+  it("withholds style confirmation when a target requires unavailable option context", () => {
+    const html = styleMarkup(
+      "Wide-leg trouser",
+      matchStyle(STANDARD_M, "Wide-leg trouser", TROUSER_STYLES),
+      styleNames(TROUSER_STYLES),
+      true,
+    );
+    expect(html).toContain("Wider digital leg at thigh, knee and hem");
+    expect(html).toContain("Option values are unavailable");
+    expect(html).not.toContain("You're making a Wide-leg trouser");
+  });
+
+  it("renders option-target corrections with their field labels and units", () => {
+    const options = { ...DEFAULT_TROUSER_OPTIONS, thighEase: 12, kneeEase: 12, legOpening: 52 };
+    const html = styleMarkup(
+      "Relaxed straight trouser",
+      matchStyle(STANDARD_M, "Relaxed straight trouser", TROUSER_STYLES, options),
+      styleNames(TROUSER_STYLES),
+      true,
+    );
+    expect(html).toContain("Thigh ease -0.5 cm");
+    expect(html).toContain("Knee ease -0.5 cm");
+    expect(html).toContain("Leg opening -0.5 cm");
+    expect(html).not.toContain("You're making a Relaxed straight trouser");
+
+    const wideLeg = styleMarkup(
+      "Wide-leg trouser",
+      matchStyle(STANDARD_M, "Wide-leg trouser", TROUSER_STYLES, { ...DEFAULT_TROUSER_OPTIONS }),
+      styleNames(TROUSER_STYLES),
+      true,
+    );
+    expect(wideLeg).toContain("Thigh ease +4 cm");
+    expect(wideLeg).toContain("Knee ease +7 cm");
+    expect(wideLeg).toContain("Leg opening +12 cm");
   });
 });
 

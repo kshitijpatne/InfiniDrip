@@ -5,7 +5,7 @@ import { distance, point } from "../geometry";
 import { Block, block, rolePiece } from "./block";
 import { bodice } from "./bodice";
 import { Measurements } from "./measurements";
-import { GarmentOption } from "./options";
+import { GarmentOption, GarmentOptions } from "./options";
 import { Edge, Piece, edgeEnd, edgeLength, edgeStart, pieceEdge } from "./piece";
 import { lineMark, pointMark } from "./pattern-mark";
 import { sleeve as sleeveComponent } from "./sleeve";
@@ -23,8 +23,13 @@ import { componentNode, composeBlock, garmentGrammar } from "./grammar";
 import { buildPoloCollarGeometry, PoloCollarGeometry, PoloCollarIssueCode, PoloNecklineInputs, reversePoloEdge } from "./polo-collar";
 
 export interface PoloOptions {
+  readonly buttonCount: number;
   readonly placketLength: number;
   readonly placketWidth: number;
+  /** Internal route supplied only by the P07 starter origin; not a UI control. */
+  readonly zipperClosureProfile?: number;
+  /** Internal route supplied only by the P08 starter origin; not a UI control. */
+  readonly bandCollarProfile?: number;
   readonly standHeight: number;
   readonly collarLeafDepth: number;
   readonly standFrontRise: number;
@@ -33,18 +38,37 @@ export interface PoloOptions {
   readonly backHemDrop: number;
 }
 
-export const POLO_OPTION_DEFINITIONS: readonly GarmentOption[] = [
-  { id: "placketLength", label: "Finished placket length", unit: "cm", group: "Front closure", help: "Sets the finished slit length; shorten it if the placket reaches the vent or hem allowance.", defaultValue: 14, min: 14, max: 30, step: 0.5 },
-  { id: "placketWidth", label: "Finished placket width", unit: "cm", group: "Front closure", help: "Sets the finished folded placket face; keep it inside the declared 2–4 cm range.", defaultValue: 3, min: 2, max: 4, step: 0.5 },
+type PoloOptionDefinition = GarmentOption & { readonly unit: string };
+
+export const POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID = "zipperClosureProfile";
+export const POLO_ZIPPER_CLOSURE_PROFILE_VALUE = 1;
+export const POLO_ZIP_PLACKET_STARTER_ENTRY_ID = "polo-zip-placket-digital-v1";
+export const POLO_BAND_COLLAR_PROFILE_OPTION_ID = "bandCollarProfile";
+export const POLO_BAND_COLLAR_PROFILE_VALUE = 1;
+export const POLO_BAND_COLLAR_STARTER_ENTRY_ID = "polo-band-collar-half-placket-digital-v1";
+
+export function usesPoloZipperClosure(options: Partial<PoloOptions>): boolean {
+  return options.zipperClosureProfile === POLO_ZIPPER_CLOSURE_PROFILE_VALUE;
+}
+
+export function usesPoloBandCollar(options: Partial<PoloOptions>): boolean {
+  return options.bandCollarProfile === POLO_BAND_COLLAR_PROFILE_VALUE;
+}
+
+export const POLO_OPTION_DEFINITIONS: readonly PoloOptionDefinition[] = [
+  { id: "buttonCount", label: "Front button count", unit: "buttons", group: "Front closure", help: "Choose two or three buttons; matching marks and the Tech Pack follow this count.", defaultValue: 3, min: 2, max: 3, step: 1, excludedForStarterEntryIds: [POLO_ZIP_PLACKET_STARTER_ENTRY_ID] },
+  { id: "placketLength", label: "Finished placket length", unit: "cm", group: "Front closure", help: "Sets the finished slit length; shorten it if the placket reaches the vent or hem allowance.", defaultValue: 14, min: 14, max: 30, step: 0.5, preserveInvalidWhenRestored: true },
+  { id: "placketWidth", label: "Finished placket width", unit: "cm", group: "Front closure", help: "Sets the finished folded placket face; keep it inside the declared 2–4 cm range.", defaultValue: 3, min: 2, max: 4, step: 0.5, preserveInvalidWhenRestored: true },
   { id: "standHeight", label: "Finished stand height", unit: "cm", group: "Neck & collar", help: "Raises the collar stand above the neckline; reduce it if it exceeds the collar leaf.", defaultValue: 2, min: 1, max: 3, step: 0.5 },
-  { id: "collarLeafDepth", label: "Finished pointed collar leaf", unit: "cm", group: "Neck & collar", help: "Sets the collar leaf depth from the stand; increase it when the point extension dominates.", defaultValue: 5, min: 4, max: 7, step: 0.5 },
+  { id: "collarLeafDepth", label: "Finished pointed collar leaf", unit: "cm", group: "Neck & collar", help: "Sets the collar leaf depth from the stand; increase it when the point extension dominates.", defaultValue: 5, min: 4, max: 7, step: 0.5, excludedForStarterEntryIds: [POLO_BAND_COLLAR_STARTER_ENTRY_ID] },
   { id: "standFrontRise", label: "Stand front rise", unit: "cm", group: "Neck & collar", help: "Lifts the front stand toward the centre front; reduce it if the shaped seam reverses or cannot preserve length.", defaultValue: 0.75, min: 0, max: 2, step: 0.25 },
-  { id: "collarPointExtension", label: "Collar point extension", unit: "cm", group: "Neck & collar", help: "Extends the collar point beyond the centre-front base; reduce it if the outline self-intersects.", defaultValue: 1.5, min: 0.5, max: 3, step: 0.25 },
+  { id: "collarPointExtension", label: "Collar point extension", unit: "cm", group: "Neck & collar", help: "Extends the collar point beyond the centre-front base; reduce it if the outline self-intersects.", defaultValue: 1.5, min: 0.5, max: 3, step: 0.25, excludedForStarterEntryIds: [POLO_BAND_COLLAR_STARTER_ENTRY_ID] },
   { id: "sideVentDepth", label: "Side vent depth", unit: "cm", group: "Hem & vents", help: "Opens the side seam from the hem; set to 0 cm to close the vent, or increase it when the sewn reserve is too short.", defaultValue: 6, min: 0, max: 15, step: 0.5 },
   { id: "backHemDrop", label: "Back hem drop", unit: "cm", group: "Hem & vents", help: "Extends only the back hem below the front; reduce it when it exceeds the vent depth or when vents are disabled.", defaultValue: 1.5, min: 0, max: 5, step: 0.5 },
 ];
 
 export const DEFAULT_POLO_OPTIONS: PoloOptions = {
+  buttonCount: 3,
   placketLength: 14,
   placketWidth: 3,
   standHeight: 2,
@@ -58,9 +82,22 @@ export const DEFAULT_POLO_OPTIONS: PoloOptions = {
 /** Uses a supplied live value verbatim. Guardrails report bad values; they do
  * not silently turn a person’s chosen design back into a default. */
 export function resolvePoloOptions(values: Partial<PoloOptions> = {}): PoloOptions {
+  const zipperClosureProfile = usesPoloZipperClosure(values)
+    ? POLO_ZIPPER_CLOSURE_PROFILE_VALUE
+    : undefined;
+  const bandCollarProfile = usesPoloBandCollar(values)
+    ? POLO_BAND_COLLAR_PROFILE_VALUE
+    : undefined;
   return {
-    placketLength: finiteOr(values.placketLength, DEFAULT_POLO_OPTIONS.placketLength),
-    placketWidth: finiteOr(values.placketWidth, DEFAULT_POLO_OPTIONS.placketWidth),
+    buttonCount: typeof values.buttonCount === "number" ? values.buttonCount : DEFAULT_POLO_OPTIONS.buttonCount,
+    placketLength: zipperClosureProfile !== undefined && typeof values.placketLength === "number"
+      ? values.placketLength
+      : finiteOr(values.placketLength, DEFAULT_POLO_OPTIONS.placketLength),
+    placketWidth: zipperClosureProfile !== undefined && typeof values.placketWidth === "number"
+      ? values.placketWidth
+      : finiteOr(values.placketWidth, DEFAULT_POLO_OPTIONS.placketWidth),
+    ...(zipperClosureProfile === undefined ? {} : { zipperClosureProfile }),
+    ...(bandCollarProfile === undefined ? {} : { bandCollarProfile }),
     standHeight: finiteOr(values.standHeight, DEFAULT_POLO_OPTIONS.standHeight),
     collarLeafDepth: finiteOr(values.collarLeafDepth, DEFAULT_POLO_OPTIONS.collarLeafDepth),
     standFrontRise: finiteOr(values.standFrontRise, DEFAULT_POLO_OPTIONS.standFrontRise),
@@ -68,6 +105,14 @@ export function resolvePoloOptions(values: Partial<PoloOptions> = {}): PoloOptio
     sideVentDepth: finiteOr(values.sideVentDepth, DEFAULT_POLO_OPTIONS.sideVentDepth),
     backHemDrop: finiteOr(values.backHemDrop, DEFAULT_POLO_OPTIONS.backHemDrop),
   };
+}
+
+/** Returns actionable validation copy without changing the selected count. */
+export function poloButtonCountError(buttonCount: number): string | null {
+  if (!Number.isFinite(buttonCount)) return "Front button count must be a finite number; choose 2 or 3 buttons.";
+  if (buttonCount < 2 || buttonCount > 3) return `Front button count (${buttonCount}) must be 2 or 3 buttons.`;
+  if (!Number.isInteger(buttonCount)) return `Front button count (${buttonCount}) must be a whole number; choose 2 or 3 buttons.`;
+  return null;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -114,6 +159,11 @@ function placketPiece(
   const foldX = faceStart + options.placketWidth;
   const turnX = foldX + options.placketWidth;
   const markKind = role === "buttonPlacket" ? "button" : "buttonhole";
+  // Preserve a complete legacy preview while an invalid raw choice is shown
+  // with blocking guidance; never draft a truncated or fractional mark set.
+  const buttonCentres = poloButtonCountError(options.buttonCount) === null
+    ? BUTTON_CENTRES.slice(0, options.buttonCount)
+    : BUTTON_CENTRES;
   return {
     name: role === "buttonPlacket" ? "button placket" : "buttonhole placket",
     onFold: false,
@@ -127,10 +177,41 @@ function placketPiece(
       lineMark("placementLine", "attachmentLine", point(faceStart, 0), point(faceStart, options.placketLength), "SEW TO FRONT SLIT", "instruction"),
       lineMark("foldLine", "placketFold", point(foldX, 0), point(foldX, options.placketLength), "FOLD", "instruction"),
       lineMark("foldLine", "turnUnder", point(turnX, 0), point(turnX, options.placketLength), "TURN UNDER", "instruction"),
-      ...BUTTON_CENTRES.map((y, index) => pointMark(
+      ...buttonCentres.map((y, index) => pointMark(
         markKind, `${markKind}-${index + 1}`, point(faceStart + options.placketWidth / 2, y),
         markKind === "button" ? "BUTTON" : "BUTTONHOLE"
       )),
+    ],
+  };
+}
+
+/** One centered P07 finish strip. The two attachment marks connect to the
+ * opened front slit; the center fold and paired tape paths are schematic
+ * placement data, not a physical zipper-tape-width specification. */
+function zipperFinishPiece(options: PoloOptions): Piece {
+  const cutWidth = options.placketWidth * 2 + PLACKET_SEAM_ALLOWANCE * 2;
+  const centerX = cutWidth / 2;
+  const tapeOffset = options.placketWidth / 4;
+  const leftTapeX = centerX - tapeOffset;
+  const rightTapeX = centerX + tapeOffset;
+  const length = options.placketLength;
+  return {
+    name: "zipper finish",
+    onFold: false,
+    edges: [
+      { kind: "line", name: "top", start: point(0, 0), end: point(cutWidth, 0) },
+      { kind: "line", name: "attachmentRight", start: point(cutWidth, 0), end: point(cutWidth, length) },
+      { kind: "line", name: "bottom", start: point(cutWidth, length), end: point(0, length) },
+      { kind: "line", name: "attachmentLeft", start: point(0, length), end: point(0, 0) },
+    ],
+    marks: [
+      lineMark("placementLine", "zipperFinishAttachmentLeft", point(PLACKET_SEAM_ALLOWANCE, 0), point(PLACKET_SEAM_ALLOWANCE, length), "LEFT FINISH ATTACHMENT", "instruction"),
+      lineMark("placementLine", "zipperFinishAttachmentRight", point(cutWidth - PLACKET_SEAM_ALLOWANCE, 0), point(cutWidth - PLACKET_SEAM_ALLOWANCE, length), "RIGHT FINISH ATTACHMENT", "instruction"),
+      lineMark("foldLine", "zipperFinishFold", point(centerX, 0), point(centerX, length), "FOLD AT CENTER", "instruction"),
+      lineMark("placementLine", "zipperTapeLeft", point(leftTapeX, 0), point(leftTapeX, length), "LEFT TAPE PATH — SCHEMATIC", "instruction"),
+      lineMark("placementLine", "zipperTapeRight", point(rightTapeX, 0), point(rightTapeX, length), "RIGHT TAPE PATH — SCHEMATIC", "instruction"),
+      pointMark("placementPoint", "zipperTopAnchor", point(centerX, 0), "ZIPPER TOP ANCHOR", "instruction"),
+      pointMark("placementPoint", "zipperBottomAnchor", point(centerX, length), "ZIPPER BOTTOM / REINFORCEMENT", "instruction"),
     ],
   };
 }
@@ -209,19 +290,34 @@ function poloBack(m: Measurements, options: PoloOptions): Piece {
   };
 }
 
-export const POLO_SHELL_STITCHES = (): readonly Stitch[] => [
-  ...sleevedTopStitches(["side"], false),
-  {
-    label: "Button placket ↔ left front slit",
-    a: iface(markRef("front", "placketOpening", "left")),
-    b: iface(markRef("buttonPlacket", "attachmentLine", "left")),
-  },
-  {
-    label: "Buttonhole placket ↔ right front slit",
-    a: iface(markRef("front", "placketOpening", "right")),
-    b: iface(markRef("buttonholePlacket", "attachmentLine", "right")),
-  },
-];
+export const POLO_SHELL_STITCHES = (rawOptions: Partial<PoloOptions> = {}): readonly Stitch[] => {
+  const closureStitches: readonly Stitch[] = usesPoloZipperClosure(rawOptions)
+    ? [
+        {
+          label: "Zipper finish left ↔ left front opening",
+          a: iface(markRef("front", "placketOpening", "left")),
+          b: iface(markRef("zipperFinish", "zipperFinishAttachmentLeft", "left")),
+        },
+        {
+          label: "Zipper finish right ↔ right front opening",
+          a: iface(markRef("front", "placketOpening", "right")),
+          b: iface(markRef("zipperFinish", "zipperFinishAttachmentRight", "right")),
+        },
+      ]
+    : [
+        {
+          label: "Button placket ↔ left front slit",
+          a: iface(markRef("front", "placketOpening", "left")),
+          b: iface(markRef("buttonPlacket", "attachmentLine", "left")),
+        },
+        {
+          label: "Buttonhole placket ↔ right front slit",
+          a: iface(markRef("front", "placketOpening", "right")),
+          b: iface(markRef("buttonholePlacket", "attachmentLine", "right")),
+        },
+      ];
+  return [...sleevedTopStitches(["side"], false), ...closureStitches];
+};
 
 /** Drafts only components resolved for Slice 69. `options` remains in the
  * signature so Slice 70 can add collar/stand without changing this contract. */
@@ -231,13 +327,18 @@ export function draftPoloShell(m: Measurements, rawOptions: Partial<PoloOptions>
   const back = poloBack(m, options);
   const armhole = edgeLength(pieceEdge(front, "armhole")) + edgeLength(pieceEdge(back, "armhole"));
   const sleeve = sleeveComponent(m, { targetArmhole: armhole }).pieces.sleeve;
+  const closurePieces: Record<string, Piece> = usesPoloZipperClosure(options)
+    ? { zipperFinish: zipperFinishPiece(options) }
+    : {
+        buttonPlacket: placketPiece("buttonPlacket", options),
+        buttonholePlacket: placketPiece("buttonholePlacket", options),
+      };
   return block({
     front,
     back,
     sleeve,
-    buttonPlacket: placketPiece("buttonPlacket", options),
-    buttonholePlacket: placketPiece("buttonholePlacket", options),
-  }, POLO_SHELL_STITCHES());
+    ...closurePieces,
+  }, POLO_SHELL_STITCHES(options));
 }
 
 function namedEdge(edge: Edge, name: string): Edge {
@@ -304,13 +405,24 @@ function collarPiece(name: string, geometry: PoloCollarGeometry): Piece {
   };
 }
 
-function poloCollarStitches(): readonly Stitch[] {
+function poloCollarStitches(rawOptions: Partial<PoloOptions> = {}): readonly Stitch[] {
+  const necklineStitch: Stitch = {
+    label: usesPoloBandCollar(rawOptions) ? "Outer band ↔ polo neckline" : "Outer stand ↔ polo neckline",
+    a: iface(edgeRef("outerStand", "frontNeckline"), edgeRef("outerStand", "backNeckline")),
+    b: iface(edgeRef("front", "neckline"), edgeRef("back", "neckline")),
+  };
+  if (usesPoloBandCollar(rawOptions)) {
+    return [
+      necklineStitch,
+      {
+        label: "Outer band ↔ inner band edge",
+        a: iface(edgeRef("outerStand", "backCollar"), edgeRef("outerStand", "frontCollar"), edgeRef("outerStand", "frontEnd")),
+        b: iface(edgeRef("innerStand", "backCollar"), edgeRef("innerStand", "frontCollar"), edgeRef("innerStand", "frontEnd")),
+      },
+    ];
+  }
   return [
-    {
-      label: "Outer stand ↔ polo neckline",
-      a: iface(edgeRef("outerStand", "frontNeckline"), edgeRef("outerStand", "backNeckline")),
-      b: iface(edgeRef("front", "neckline"), edgeRef("back", "neckline")),
-    },
+    necklineStitch,
     {
       label: "Under collar ↔ outer stand",
       a: iface(edgeRef("underCollar", "backCollarBase"), edgeRef("underCollar", "frontCollarBase")),
@@ -356,26 +468,54 @@ const poloBackComponent = (m: Measurements, options: PoloOptions): ComponentResu
 };
 
 const poloPlacketsComponent = (_m: Measurements, options: PoloOptions): ComponentResult => ({
-  pieces: {
-    buttonPlacket: placketPiece("buttonPlacket", options),
-    buttonholePlacket: placketPiece("buttonholePlacket", options),
-  },
+  pieces: usesPoloZipperClosure(options)
+    ? { zipperFinish: zipperFinishPiece(options) }
+    : {
+        buttonPlacket: placketPiece("buttonPlacket", options),
+        buttonholePlacket: placketPiece("buttonholePlacket", options),
+      },
   stitches: [],
-  interfaces: {
-    button: iface(edgeRef("buttonPlacket", "attachmentRaw")),
-    buttonhole: iface(edgeRef("buttonholePlacket", "attachmentRaw")),
-  },
+  interfaces: usesPoloZipperClosure(options)
+    ? {
+        zipperLeft: iface(markRef("zipperFinish", "zipperFinishAttachmentLeft", "left")),
+        zipperRight: iface(markRef("zipperFinish", "zipperFinishAttachmentRight", "right")),
+      }
+    : {
+        button: iface(edgeRef("buttonPlacket", "attachmentRaw")),
+        buttonhole: iface(edgeRef("buttonholePlacket", "attachmentRaw")),
+      },
 });
 
 const poloCollarComponent = (
   _m: Measurements,
   params: { readonly options: PoloOptions; readonly neckline: PoloNecklineInputs },
 ): ComponentResult => {
-  const result = buildPoloCollarGeometry(params.neckline, params.options);
+  const result = buildPoloCollarGeometry(params.neckline, {
+    standHeight: params.options.standHeight,
+    standFrontRise: params.options.standFrontRise,
+    collarLeafDepth: params.options.collarLeafDepth,
+    collarPointExtension: params.options.collarPointExtension,
+  });
   if (!result.geometry) {
     throw new Error(result.issues.map((entry) => entry.text).join(" "));
   }
   const geometry = result.geometry;
+  if (usesPoloBandCollar(params.options)) {
+    return {
+      pieces: {
+        outerStand: standPiece("outer collar band", geometry),
+        innerStand: standPiece("inner collar band", geometry),
+      },
+      stitches: [],
+      interfaces: {
+        neckline: iface(
+          edgeRef("outerStand", "frontNeckline"),
+          edgeRef("outerStand", "backNeckline"),
+        ),
+        collar: iface(edgeRef("outerStand", "backCollar"), edgeRef("outerStand", "frontCollar")),
+      },
+    };
+  }
   return {
     pieces: {
       outerStand: standPiece("outer collar stand", geometry),
@@ -437,7 +577,10 @@ export const POLO_GRAMMAR = garmentGrammar(
       ["front", "back"],
     ),
   ],
-  () => [...POLO_SHELL_STITCHES(), ...poloCollarStitches()],
+  (context) => {
+    const options = resolvePoloOptions(context.options);
+    return [...POLO_SHELL_STITCHES(options), ...poloCollarStitches(options)];
+  },
 );
 
 /** Completes the Slice 70 draft. Four layer pieces are emitted instead of a
@@ -465,15 +608,50 @@ const POLO_COLLAR_ISSUE_FIELDS: Readonly<Record<PoloCollarIssueCode, string>> = 
  * warning names the correction rather than altering it behind the maker's back. */
 export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<PoloOptions> = {}): Note[] {
   const options = resolvePoloOptions(rawOptions);
+  const zipperClosure = usesPoloZipperClosure(options);
+  const bandCollar = usesPoloBandCollar(options);
   const notes = [...sleevedTopGuidance(block, m)];
   for (const definition of POLO_OPTION_DEFINITIONS) {
-    const value = options[definition.id as keyof PoloOptions];
+    if (bandCollar && (definition.id === "collarLeafDepth" || definition.id === "collarPointExtension")) continue;
+    const rawValue = rawOptions[definition.id as keyof PoloOptions];
+    const value = typeof rawValue === "number"
+      ? rawValue
+      : options[definition.id as keyof PoloOptions] as number;
+    if (definition.id === "buttonCount") continue;
+    const label = bandCollar && definition.id === "standHeight"
+      ? "Finished band height"
+      : zipperClosure && definition.id === "placketLength"
+      ? "Modeled zipper opening length"
+      : zipperClosure && definition.id === "placketWidth"
+        ? "Finished zipper-placket width"
+        : definition.label;
+    if (definition.id === "placketLength" || definition.id === "placketWidth") {
+      if (!Number.isFinite(value)) {
+        notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} must be a finite number; enter a value from ${definition.min}–${definition.max} ${definition.unit}.` });
+        continue;
+      }
+      if (value < definition.min || value > definition.max) {
+        notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} (${value} ${definition.unit}) is outside the declared ${definition.min}–${definition.max} ${definition.unit} range — adjust it into that range.` });
+        continue;
+      }
+      const stepsFromMinimum = (value - definition.min) / definition.step;
+      if (Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) > 1e-8) {
+        notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} must use ${definition.step} ${definition.unit} increments from ${definition.min} ${definition.unit}.` });
+      }
+      continue;
+    }
     if (value < definition.min || value > definition.max) {
-      notes.push({ field: `option-${definition.id}`, level: "warn", text: `${definition.label} (${value} cm) is outside the declared ${definition.min}–${definition.max} cm range — adjust it into that range.` });
+      const unit = definition.unit;
+      notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} (${value} ${unit}) is outside the declared ${definition.min}–${definition.max} ${unit} range — adjust it into that range.` });
+      continue;
     }
   }
+  const buttonCountError = poloButtonCountError(options.buttonCount);
+  if (!zipperClosure && buttonCountError) {
+    notes.push({ field: "option-buttonCount", level: "warn", text: buttonCountError });
+  }
   const minimumLength = BUTTON_CENTRES[BUTTON_CENTRES.length - 1] + MIN_BUTTON_END_CLEARANCE;
-  if (options.placketLength < minimumLength) {
+  if (!zipperClosure && options.placketLength < minimumLength) {
     notes.push({ field: "option-placketLength", level: "warn", text: `Placket (${options.placketLength} cm) is too short for the fixed button group — increase it to at least ${minimumLength} cm.` });
   }
   const frontNeckline = edgeStart(pieceEdge(block.roles.front, "neckline"));
@@ -481,16 +659,23 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
   if (frontNeckline.y + options.placketLength > frontVentTopY - 2) {
     const target = Math.max(0, frontVentTopY - 2 - frontNeckline.y);
     const region = options.sideVentDepth === 0 ? "hem allowance" : "front vent region";
-    notes.push({ field: "option-placketLength", level: "warn", text: `Placket reaches the ${region} — shorten it to ${target.toFixed(1)} cm or less.` });
+    const label = zipperClosure ? "Modeled zipper opening" : "Placket";
+    notes.push({ field: "option-placketLength", level: "warn", text: `${label} reaches the ${region} — shorten it to ${target.toFixed(1)} cm or less.` });
   }
-  if (options.standHeight > options.collarLeafDepth) {
+  if (!bandCollar && options.standHeight > options.collarLeafDepth) {
     notes.push({ field: "option-standHeight", level: "warn", text: "Stand is deeper than the collar leaf — reduce stand height or increase collar leaf depth." });
   }
   const collarResult = buildPoloCollarGeometry({
     front: pieceEdge(block.roles.front, "neckline"),
     back: pieceEdge(block.roles.back, "neckline"),
-  }, options);
+  }, {
+    standHeight: options.standHeight,
+    standFrontRise: options.standFrontRise,
+    collarLeafDepth: options.collarLeafDepth,
+    collarPointExtension: options.collarPointExtension,
+  });
   for (const issue of collarResult.issues) {
+    if (bandCollar && (issue.code === "collar-point-dominates" || issue.code === "collar-outline-self-intersects")) continue;
     notes.push({
       field: POLO_COLLAR_ISSUE_FIELDS[issue.code],
       level: "warn",
@@ -518,7 +703,9 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
       const sideSeamField = options.sideVentDepth === 0 && options.backHemDrop > 0
         ? "option-backHemDrop"
         : "option-sideVentDepth";
-      notes.push({ field: stitch.label === "Side seam (front ↔ back)" ? sideSeamField : "option-placketLength", level: "warn", text: `${stitch.label} measures ${measuredA.toFixed(1)} cm versus ${measuredB.toFixed(1)} cm — correct the named interface before sewing.` });
+      const field = stitch.label === "Side seam (front ↔ back)" ? sideSeamField : "option-placketLength";
+      const action = zipperClosure && field === "option-placketLength" ? "adjust the modeled zipper opening" : "correct the named interface";
+      notes.push({ field, level: "warn", text: `${stitch.label} measures ${measuredA.toFixed(1)} cm versus ${measuredB.toFixed(1)} cm — ${action} before sewing.` });
     }
   }
   return notes;
@@ -706,6 +893,52 @@ export const POLO_BODY_POMS: readonly Pom[] = TSHIRT_POMS
   .filter((pom) => pom.label !== "Body length (HPS–hem)")
   .map(mapPoloBodyPom);
 
+const POLO_BUTTON_CLOSURE_POM_LABELS = new Set([
+  "Finished placket length",
+  "Finished placket width",
+  "Button spacing",
+]);
+
+export function poloPomsForOptions(rawOptions: GarmentOptions): readonly Pom[] {
+  if (usesPoloBandCollar(rawOptions)) {
+    return [
+      ...POLO_BODY_POMS,
+      ...POLO_POMS
+        .filter((pom) => pom.label !== "Finished pointed collar leaf" && pom.label !== "Collar point extension")
+        .map((pom) => pom.label === "Finished collar stand height" ? { ...pom, label: "Finished band height" } : pom),
+    ];
+  }
+  if (!usesPoloZipperClosure(rawOptions)) return [...POLO_BODY_POMS, ...POLO_POMS];
+  const zipperLength: Pom = {
+    label: "Modeled zipper opening length",
+    tolerance: 0.3,
+    measure: (drafted) => edgeLength(pieceEdge(rolePiece(drafted, "zipperFinish"), "attachmentLeft")),
+    anchor: (drafted) => edgeStart(pieceEdge(rolePiece(drafted, "zipperFinish"), "attachmentLeft")),
+    anchorRoleId: "zipperFinish",
+    anchorEdgeId: "attachmentLeft",
+  };
+  const zipperWidth: Pom = {
+    label: "Finished zipper-placket width",
+    tolerance: 0.2,
+    measure: (drafted) => {
+      const piece = rolePiece(drafted, "zipperFinish");
+      const attachment = piece.marks?.find((mark) => mark.name === "zipperFinishAttachmentLeft");
+      const fold = piece.marks?.find((mark) => mark.name === "zipperFinishFold");
+      if (!attachment || !fold || !("start" in attachment) || !("start" in fold)) {
+        throw new Error("Polo zipper-finish attachment and fold marks are missing");
+      }
+      return distance(attachment.start, fold.start);
+    },
+    frontMarkAnchor: { roleId: "zipperFinish", markName: "zipperFinishFold", point: "start" },
+  };
+  return [
+    ...POLO_BODY_POMS,
+    zipperLength,
+    zipperWidth,
+    ...POLO_POMS.filter((pom) => !POLO_BUTTON_CLOSURE_POM_LABELS.has(pom.label)),
+  ];
+}
+
 /** Notches and grainlines for every Polo piece. Sleeve/body tables are reused
  * verbatim because those pieces are the current tee geometry, not lookalikes. */
 export const POLO_NOTCHES: readonly PieceNotches[] = [
@@ -739,3 +972,32 @@ export const POLO_NOTCHES: readonly PieceNotches[] = [
     grainline: { topEdge: "backCollarBase", topT: 0.5, bottomEdge: "outer", bottomT: 0.5 },
   })),
 ];
+
+export function poloNotchesForOptions(rawOptions: GarmentOptions): readonly PieceNotches[] {
+  if (usesPoloBandCollar(rawOptions)) {
+    return [
+      ...POLO_NOTCHES.filter((entry) => !entry.pieceName.includes("collar") && !entry.pieceName.includes("stand")),
+      ...["outer collar band", "inner collar band"].map((pieceName) => ({
+        pieceName,
+        notches: [
+          { edgeName: "backCollar", t: 0 },
+          { edgeName: "backCollar", t: 1 },
+          { edgeName: "frontCollar", t: 1 },
+        ],
+        grainline: { topEdge: "backCollar", topT: 0.5, bottomEdge: "backNeckline", bottomT: 0.5 },
+      })),
+    ];
+  }
+  if (!usesPoloZipperClosure(rawOptions)) return POLO_NOTCHES;
+  return [
+    ...POLO_NOTCHES.filter((entry) => entry.pieceName !== "button placket" && entry.pieceName !== "buttonhole placket"),
+    {
+      pieceName: "zipper finish",
+      notches: [
+        { edgeName: "attachmentLeft", t: 0.5 },
+        { edgeName: "attachmentRight", t: 0.5 },
+      ],
+      grainline: { topEdge: "top", topT: 0.5, bottomEdge: "bottom", bottomT: 0.5 },
+    },
+  ];
+}

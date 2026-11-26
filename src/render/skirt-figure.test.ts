@@ -2,6 +2,10 @@
 import { describe, it, expect } from "vitest";
 import { STANDARD_M, Measurements, skirtWidths } from "../drafting";
 import { renderSkirtGarment, renderSkirtBody } from "./skirt-figure";
+import { SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID,
+  SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID } from "../drafting/skirt";
+import { SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID } from "../drafting/skirt";
+import { SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID } from "../drafting/skirt";
 import { lowerCroquisFigure } from "./croquis";
 
 const parse = (svg: string): Document => new DOMParser().parseFromString(svg, "image/svg+xml");
@@ -115,6 +119,73 @@ describe("renderSkirtGarment (assembled view)", () => {
     };
     expect(panelWidth({ ...STANDARD_M, hip: 130 })).toBeGreaterThan(panelWidth(STANDARD_M));
   });
+
+  it("draws the same quarter-panel sweep as the pattern and keeps the zero-sweep view byte-identical", () => {
+    const sweep = 12;
+    const options = { hemSweepCm: sweep };
+    const base = renderSkirtGarment(STANDARD_M, "#3A4150");
+    const zero = renderSkirtGarment(STANDARD_M, "#3A4150", { hemSweepCm: 0 });
+    const flared = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", options));
+    expect(zero).toBe(base);
+    const path = [...flared.querySelectorAll('path[data-edge="ease"]')][0]!;
+    const hem = vertices(path.getAttribute("d")!).filter((vertex) => vertex.y === STANDARD_M.length);
+    expect(Math.max(...hem.map(({ x }) => x))).toBeCloseTo((STANDARD_M.hip + STANDARD_M.ease) / 4 + sweep / 4, 8);
+  });
+});
+
+describe("K06 front-overlap wrap-skirt preview", () => {
+  it("shows the open overlap, separate facing and editable software widths", () => {
+    const defaultOptions = { [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20, [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 5 };
+    const defaultDoc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", defaultOptions));
+    expect(defaultDoc.querySelector('[data-part="wrap-skirt-front"]')).not.toBeNull();
+    expect(defaultDoc.querySelector('[data-part="wrap-skirt-facing"]')?.getAttribute("width")).toBe("5");
+    expect(defaultDoc.querySelector('[data-part="wrap-skirt-underlap-edge"]')?.getAttribute("x1")).toBe("20");
+    expect(defaultDoc.querySelector('[data-part="wrap-skirt-summary"]')?.textContent)
+      .toContain("overlap 20 cm · facing 5 cm");
+
+    const editedDoc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_WRAP_OVERLAP_OPTION_ID]: 35,
+      [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 7.5,
+    }));
+    expect(editedDoc.querySelector('[data-part="wrap-skirt-facing"]')?.getAttribute("width")).toBe("7.5");
+    expect(editedDoc.querySelector('[data-part="wrap-skirt-underlap-edge"]')?.getAttribute("x1")).toBe("35");
+    expect(editedDoc.querySelector('[data-part="wrap-skirt-summary"]')?.textContent)
+      .toContain("overlap 35 cm · facing 7.5 cm");
+  });
+
+  it("withholds the wrap preview when a retained setting is invalid", () => {
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_WRAP_OVERLAP_OPTION_ID]: 50,
+      [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 5,
+    }));
+    expect(doc.querySelector('[data-part="wrap-skirt-preview-paused"]')?.textContent)
+      .toContain("Wrap-skirt preview paused");
+    expect(doc.querySelector('[data-part="wrap-skirt-front"]')).toBeNull();
+    expect(doc.querySelector('[data-part="wrap-skirt-facing"]')).toBeNull();
+  });
+});
+
+describe("K07 Circle-skirt preview", () => {
+  it("renders the curved front, back and software fullness summary", () => {
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_CIRCLE_FULLNESS_OPTION_ID]: 75,
+    }));
+    expect(doc.querySelector('[data-part="circle-skirt-front"]')?.getAttribute("d")).toContain("C");
+    expect(doc.querySelector('[data-part="circle-skirt-back"]')?.getAttribute("d")).toContain("C");
+    expect(doc.querySelector('[data-part="circle-skirt-summary"]')?.textContent)
+      .toContain("75% SOFTWARE FULLNESS");
+    expect(doc.querySelector('[data-part="circle-skirt-side-opening"]')).not.toBeNull();
+  });
+
+  it("pauses the preview when retained Circle settings conflict with another profile", () => {
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_CIRCLE_FULLNESS_OPTION_ID]: 75,
+      [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20,
+    }));
+    expect(doc.querySelector('[data-part="circle-skirt-preview-paused"]')?.textContent)
+      .toContain("Circle-skirt preview paused");
+    expect(doc.querySelector('[data-part="circle-skirt-front"]')).toBeNull();
+  });
 });
 
 describe("renderSkirtBody (annotated body view)", () => {
@@ -167,6 +238,22 @@ describe("renderSkirtBody (annotated body view)", () => {
     const doc = wellFormed(svg);
     expect(pathOf(svg, "silhouette")).toBe(figure.silhouettePath);
     expect(doc.querySelector('[data-part="cloth"]')).not.toBeNull();
+  });
+
+  it("blends the option sweep from hip to hem in the cloth view without changing the body", () => {
+    const options = { hemSweepCm: 12 };
+    const base = wellFormed(renderSkirtBody(STANDARD_M));
+    const zero = renderSkirtBody(STANDARD_M, { hemSweepCm: 0 });
+    const flaredSvg = renderSkirtBody(STANDARD_M, options);
+    const flared = wellFormed(flaredSvg);
+    expect(zero).toBe(renderSkirtBody(STANDARD_M));
+    expect(flared.querySelector('[data-part="silhouette"]')!.getAttribute("d"))
+      .toBe(base.querySelector('[data-part="silhouette"]')!.getAttribute("d"));
+    const clothVertices = vertices(flared.querySelector('[data-part="cloth"]')!.getAttribute("d")!);
+    const hemHalf = (STANDARD_M.hip + STANDARD_M.ease) / 4 + 12 / 4 + 1.5;
+    expect(Math.max(...clothVertices.filter(({ y }) => y === STANDARD_M.length).map(({ x }) => x)))
+      .toBeCloseTo(hemHalf, 8);
+    expect(viewBoxOf(flaredSvg)[2]).toBeGreaterThan(viewBoxOf(renderSkirtBody(STANDARD_M))[2]);
   });
 });
 
@@ -361,5 +448,122 @@ describe("renderSkirtBody — real waist/hip width sync (Slice 61)", () => {
       expect(halfWidthAt(pts, 0)).toBeCloseTo(waistHalf, 1);
       expect(halfWidthAt(pts, m.hipDepth)).toBeCloseTo(hipHalf, 1);
     }
+  });
+});
+describe("rendered K02 Pencil-like skirt views", () => {
+  const options = { [SKIRT_PENCIL_HEM_TAPER_OPTION_ID]: 8 };
+
+  it("draws the assembled hem two centimeters inside the hip on each quarter", () => {
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", options));
+    const front = [...doc.querySelectorAll('path[data-edge="ease"]')][0]!;
+    const hem = vertices(front.getAttribute("d")!).filter((vertex) => vertex.y === STANDARD_M.length);
+    expect(Math.max(...hem.map(({ x }) => x)))
+      .toBeCloseTo((STANDARD_M.hip + STANDARD_M.ease) / 4 - 2, 8);
+    expect(() => renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_PENCIL_HEM_TAPER_OPTION_ID]: 120,
+    })).toThrow(/positive finite quarter-panel width/);
+  });
+
+  it("draws the annotated body cloth with the same inward hem taper", () => {
+    const doc = wellFormed(renderSkirtBody(STANDARD_M, options));
+    const cloth = doc.querySelector('path[data-part="cloth"]')!;
+    const hem = vertices(cloth.getAttribute("d")!).filter((vertex) => vertex.y === STANDARD_M.length);
+    expect(Math.max(...hem.map(({ x }) => x)))
+      .toBeCloseTo((STANDARD_M.hip + STANDARD_M.ease) / 4 - 2 + 1.5, 8);
+    expect(doc.querySelector('[data-dim="length"]')).not.toBeNull();
+  });
+});
+
+describe("rendered K03 gathered pull-on skirt view", () => {
+  const options = { [SKIRT_GATHER_RATIO_OPTION_ID]: 1.5, [SKIRT_CASING_DEPTH_OPTION_ID]: 4 };
+
+  it("shows the modeled gathered waist and casing guide without changing the body dimensions", () => {
+    const svg = renderSkirtGarment(STANDARD_M, "#3A4150", options);
+    const doc = wellFormed(svg);
+    expect(doc.querySelectorAll('path[data-part="gathered-skirt"]')).toHaveLength(2);
+    expect(doc.querySelectorAll('line[data-part="casing-stitch-guide"]')).toHaveLength(2);
+    expect(doc.querySelectorAll('[data-part="gather-marks"] line')).toHaveLength(18);
+    expect(doc.querySelectorAll('path[data-edge="ease"]')).toHaveLength(0);
+    expect(wellFormed(renderSkirtBody(STANDARD_M, options)).querySelector('[data-dim="waist"]'))
+      .not.toBeNull();
+    expect(wellFormed(renderSkirtGarment({ ...STANDARD_M, hipDepth: 0 }, "#3A4150", options))
+      .querySelectorAll('line[data-part="casing-stitch-guide"]')).toHaveLength(2);
+    const highEase = { ...STANDARD_M, waist: 50, ease: 30 };
+    const highEaseDoc = wellFormed(renderSkirtGarment(highEase, "#3A4150", options));
+    const highEasePanel = highEaseDoc.querySelector<SVGPathElement>('path[data-part="gathered-skirt"]')!;
+    const highEaseWaist = vertices(highEasePanel.getAttribute("d")!);
+    expect(highEaseWaist[0]!.x).toBe(-highEase.waist / 4);
+    expect(highEaseWaist[1]!.x).toBe(highEase.waist / 4);
+  });
+});
+
+describe("rendered K04 box-pleat guide view", () => {
+  const options = { [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 4, [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3 };
+
+  it("shows symmetric fold, roll and placement marks on both assembled panels", () => {
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", options));
+    const plain = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150"));
+    expect(doc.querySelector('[data-part="box-pleat-summary"]')!.textContent).toContain("4 groups · 3 cm spacing");
+    expect(doc.querySelectorAll('[data-part="box-pleat-guides-front"] line')).toHaveLength(10);
+    expect(doc.querySelectorAll('[data-part="box-pleat-guides-back"] line')).toHaveLength(10);
+    expect(doc.querySelectorAll('[data-part="box-pleat-fold"]')).toHaveLength(8);
+    expect(doc.querySelectorAll('[data-part="box-pleat-roll"]')).toHaveLength(4);
+    expect(doc.querySelectorAll('[data-part="box-pleat-placement"]')).toHaveLength(8);
+    expect([...doc.querySelectorAll('path[data-edge="ease"]')].map((path) => path.getAttribute("d")))
+      .toEqual([...plain.querySelectorAll('path[data-edge="ease"]')].map((path) => path.getAttribute("d")));
+  });
+
+  it("pauses the assembled garment preview when guide groups overlap", () => {
+    const paused = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12,
+      [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3,
+    }));
+    expect(paused.querySelector('[data-part="box-pleat-preview-paused"]')?.textContent)
+      .toContain("preview paused");
+    expect(paused.querySelector('path[data-edge="ease"]')).toBeNull();
+  });
+
+  it("uses the registered defaults when the partial K04 options omit both values", () => {
+    const options = { [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: undefined } as unknown as Record<string, number>;
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#765", options));
+    expect(doc.querySelector('[data-part="box-pleat-summary"]')?.textContent).toContain("4 groups · 3 cm spacing");
+    expect(doc.querySelectorAll('[data-part="box-pleat-guides-front"] line')).toHaveLength(10);
+  });
+});
+
+describe("rendered K05 tiered gathered skirt view", () => {
+  it("shows the software tier count, gathered joins and width growth on both assembled panels", () => {
+    const doc = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_TIER_COUNT_OPTION_ID]: 3,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.25,
+    }));
+    expect(doc.querySelector('[data-part="tiered-skirt-summary"]')?.textContent)
+      .toContain("3 tiers · gather ratio 1.25");
+    const front = doc.querySelector<SVGPathElement>('path[data-part="tiered-skirt"][data-face="front"]')!;
+    const points = vertices(front.getAttribute("d")!);
+    expect(points).toEqual(expect.arrayContaining([
+      { x: 27.5, y: 20 }, { x: 34.375, y: 45 }, { x: 42.969, y: 70 },
+      { x: -42.969, y: 70 }, { x: -34.375, y: 45 }, { x: -27.5, y: 20 },
+    ]));
+    expect(doc.querySelectorAll('path[data-part="tiered-skirt"]')).toHaveLength(2);
+    expect(doc.querySelectorAll('[data-part="tier-gather-marks"] line')).toHaveLength(36);
+    expect(doc.querySelectorAll('path[data-edge="ease"]')).toHaveLength(0);
+  });
+
+  it("renders a two-tier 1.50 edit and pauses invalid settings with a visible correction state", () => {
+    const edited = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_TIER_COUNT_OPTION_ID]: 2,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.5,
+    }));
+    expect(edited.querySelector('[data-part="tiered-skirt-summary"]')?.textContent)
+      .toContain("2 tiers · gather ratio 1.50");
+    expect(edited.querySelectorAll('[data-part="tier-gather-marks"] line')).toHaveLength(18);
+    const paused = wellFormed(renderSkirtGarment(STANDARD_M, "#3A4150", {
+      [SKIRT_TIER_COUNT_OPTION_ID]: 5,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.25,
+    }));
+    expect(paused.querySelector('[data-part="tiered-skirt-preview-paused"]')?.textContent)
+      .toContain("preview paused");
+    expect(paused.querySelector('path[data-part="tiered-skirt"]')).toBeNull();
   });
 });

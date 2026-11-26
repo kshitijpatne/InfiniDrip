@@ -3,7 +3,8 @@ import { DEFAULT_APPEARANCE } from "./appearance";
 import { FITTED_PRINCESS_ENTRY_ID, GARMENTS, HOODIE_FIELDS, HOODIE_OPTION_DEFINITIONS, JEANS_FIELDS, STANDARD_M, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, defaultGarmentOptions, type GarmentRecipe } from "../drafting";
 import { DEFAULT_WORKSPACE, deserializeRecovery, serialize, serializeRecovery } from "./persist";
 import { migrateLegacySaveFile, type RecoveryPayload, type StyleRecord } from "./project-records";
-import { starterEntryById, starterOriginForEntry } from "./starter-registry";
+import { TROUSER_BARREL_LEG_ENTRY_ID, starterEntryById, starterOriginForEntry } from "./starter-registry";
+import { TROUSER_OPTION_DEFINITIONS } from "../drafting/trouser-contract";
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
 import {
   appendRecoveryFieldObservations,
@@ -69,11 +70,27 @@ function recoveryFor(style: StyleRecord, changes: {
 }
 
 describe("C03 field definitions and append-only observations", () => {
+  it("defines and validates all fields for a recipe without an option catalog", () => {
+    const source = GARMENTS.find((candidate) => candidate.name === "tee")!;
+    const recipe = { ...source, name: "tee-optionless-provenance-test", options: undefined };
+    const recipes = GARMENTS as unknown as GarmentRecipe[];
+    recipes.push(recipe);
+    try {
+      const definitions = getFieldDefinitions(recipe.name);
+      expect(definitions).toHaveLength(recipe.fields.length);
+      expect(definitions.every((definition) => definition.inputKind === "measurement")).toBe(true);
+      expect(() => assertRecipeFieldCoverage([recipe])).not.toThrow();
+    } finally {
+      recipes.splice(recipes.indexOf(recipe), 1);
+    }
+  });
+
   it("covers every editable input exactly once across all twelve current recipes", () => {
     expect(GARMENTS).toHaveLength(12);
     expect(() => assertRecipeFieldCoverage()).not.toThrow();
     expect(getAllFieldDefinitions().length).toBe(
-      GARMENTS.reduce((sum, recipe) => sum + recipe.fields.length + (recipe.options?.length ?? 0), 0),
+      GARMENTS.reduce((sum, recipe) => sum + recipe.fields.length
+        + (recipe.name === "trouser" ? TROUSER_OPTION_DEFINITIONS.length : recipe.options?.length ?? 0), 0),
     );
     for (const recipe of GARMENTS) {
       const definitions = getFieldDefinitions(recipe.name);
@@ -121,9 +138,70 @@ describe("C03 field definitions and append-only observations", () => {
     const recoveredRacerback = appendRecoveryFieldObservations(
       racerbackRecord, racerback, racerbackRecovery, "2026-09-24T16:00:03.000Z",
     );
+    const reconciledRacerback = reconcileDesignFieldObservations(
+      racerbackRecord, racerback, racerback.design, "2026-09-24T16:00:04.000Z",
+    );
     expect(recoveredPlain.observations.some((observation) => observation.inputKey === TANK_RACERBACK_BACK_CUT_IN_OPTION_ID)).toBe(false);
     expect(reconciledPlain.observations.some((observation) => observation.inputKey === TANK_RACERBACK_BACK_CUT_IN_OPTION_ID)).toBe(false);
     expect(recoveredRacerback.observations.some((observation) => observation.inputKey === TANK_RACERBACK_BACK_CUT_IN_OPTION_ID)).toBe(true);
+    expect(currentFieldObservation(reconciledRacerback, option!)?.canonicalValue).toBe(4.5);
+  });
+
+  it("records the R04-only Trouser curve control without adding it to generic or capture inputs", () => {
+    const definition = getFieldDefinition("trouser", "barrelBowCm", "option", TROUSER_BARREL_LEG_ENTRY_ID);
+    expect(definition).toMatchObject({
+      id: "style.trouser.barrel-bow-cm",
+      semanticKind: "STYLE_CONTROL",
+      referenceFrame: "design-control",
+      min: 0.5,
+      max: 4,
+      step: 0.5,
+      defaultValue: 2,
+    });
+    expect(getFieldDefinition("trouser", "barrelBowCm", "option", null)).toBeUndefined();
+    expect(getFieldDefinitions("trouser")).toContainEqual(definition);
+    expect(getCaptureFieldDefinitions("trouser").some((field) => field.inputKey === "barrelBowCm")).toBe(false);
+
+    const plainTrouser = styleFor("trouser");
+    const entry = starterEntryById(TROUSER_BARREL_LEG_ENTRY_ID)!;
+    const barrelLeg: StyleRecord = {
+      ...plainTrouser,
+      design: {
+        ...plainTrouser.design,
+        measurements: { ...plainTrouser.design.measurements, ...entry.configuration.measurements },
+        workspace: {
+          ...plainTrouser.design.workspace,
+          targetStyle: entry.configuration.targetStyle,
+          starterOrigin: starterOriginForEntry(entry),
+        },
+        garmentOptions: {
+          ...plainTrouser.design.garmentOptions,
+          trouser: { ...entry.configuration.options },
+        },
+      },
+    };
+    const initial = createFieldObservationRecord(barrelLeg, TIME, "first-run-default");
+    expect(currentFieldObservation(initial, definition!)).toMatchObject({ rawValue: "2", canonicalValue: 2 });
+    const recovered = recoveryFor(barrelLeg, { rawOptions: { trouser: { barrelBowCm: "3" } } });
+    const changedPayload: RecoveryPayload = {
+      ...recovered,
+      garmentOptions: {
+        ...recovered.garmentOptions,
+        trouser: { ...recovered.garmentOptions.trouser, barrelBowCm: 3 },
+      },
+    };
+    const next = appendRecoveryFieldObservations(
+      initial,
+      barrelLeg,
+      changedPayload,
+      "2026-09-24T16:00:01.000Z",
+      { recipeId: "trouser", inputKind: "option", inputKey: "barrelBowCm" },
+    );
+    expect(currentFieldObservation(next, definition!)).toMatchObject({
+      rawValue: "3",
+      canonicalValue: 3,
+      provenance: "USER_SELECTED",
+    });
   });
 
   it("builds Hoodie measurement and option provenance from its recipe-owned contract", () => {
@@ -211,6 +289,11 @@ describe("C03 field definitions and append-only observations", () => {
     const scopedOption = GARMENTS.find((recipe) => recipe.name === "fitted")!.options!
       .find((option) => option.id === "princessSeamShaping")!;
     expect(scopedOption.appliesToStarterEntryId).toBe(FITTED_PRINCESS_ENTRY_ID);
+    const allWovenFields = getFieldDefinitions("woven-shirt");
+    const wovenCaptureFields = getCaptureFieldDefinitions("woven-shirt");
+    expect(allWovenFields.some((definition) => definition.inputKey === "shoulderExtension")).toBe(true);
+    expect(wovenCaptureFields.some((definition) => definition.inputKey === "shoulderExtension")).toBe(false);
+    expect(wovenCaptureFields.some((definition) => definition.inputKey === "shoulderDrop")).toBe(false);
     expect(getCaptureFieldDefinitions("missing-recipe")).toEqual([]);
   });
 
@@ -236,6 +319,22 @@ describe("C03 field definitions and append-only observations", () => {
       sourceLabel: expect.stringContaining("inherits the shared measurement"),
     });
     expect(parseFieldObservationRecord(record).ok).toBe(true);
+
+    const missingRecipeOptionBag: StyleRecord = {
+      ...base,
+      design: {
+        ...base.design,
+        measurements: { ...base.design.measurements, ease: 6 },
+        garmentOptions: {},
+      },
+    };
+    const missingBagRecord = createFieldObservationRecord(missingRecipeOptionBag, TIME, "existing-local-style");
+    expect(currentFieldObservation(missingBagRecord, definition)).toMatchObject({
+      rawValue: "6",
+      canonicalValue: 6,
+      provenance: "INHERITED",
+      sourceLabel: expect.stringContaining("inherits the shared measurement"),
+    });
   });
 
   it("keeps an unset optional V-depth inactive instead of labeling it as inherited", () => {
@@ -269,10 +368,12 @@ describe("C03 field definitions and append-only observations", () => {
 
   it("records first-run defaults as presets and legacy values as unresolved, without confidence claims", () => {
     const style = styleFor();
+    const chestDefinition = getFieldDefinition("tee", "chest")!;
+    expect(currentFieldObservation(undefined, chestDefinition)).toBeUndefined();
     expect(() => createFieldObservationRecord(style, "yesterday", "first-run-default"))
       .toThrow("canonical UTC ISO time");
     const preset = createFieldObservationRecord(style, TIME, "first-run-default");
-    const chest = currentFieldObservation(preset, getFieldDefinition("tee", "chest")!);
+    const chest = currentFieldObservation(preset, chestDefinition);
     expect(chest).toMatchObject({
       rawValue: "100",
       canonicalValue: 100,
@@ -282,11 +383,18 @@ describe("C03 field definitions and append-only observations", () => {
       recordedAt: TIME,
     });
     const imported = createFieldObservationRecord(style, TIME, "legacy-save");
-    expect(currentFieldObservation(imported, getFieldDefinition("tee", "chest")!)).toMatchObject({
+    expect(currentFieldObservation(imported, chestDefinition)).toMatchObject({
       provenance: "UNRESOLVED",
       sourceLabel: expect.stringContaining("original value source"),
       recordedAt: null,
       canonicalValue: 100,
+    });
+    const packageV1 = createFieldObservationRecord(style, TIME, "package-v1");
+    expect(currentFieldObservation(packageV1, chestDefinition)?.sourceLabel).toContain("version 1");
+    const copied = createFieldObservationRecord(style, TIME, "copied-style");
+    expect(currentFieldObservation(copied, chestDefinition)).toMatchObject({
+      provenance: "INHERITED",
+      sourceLabel: expect.stringContaining("Inherited from another local style"),
     });
     expect(getFieldDefinition("tee", "chest")?.defaultValue).toBe(STANDARD_M.chest);
   });
@@ -294,7 +402,7 @@ describe("C03 field definitions and append-only observations", () => {
   it("seeds a custom style's field history from its exact selected capture provenance", () => {
     const style = styleFor("woven-shirt");
     let session = createMeasurementCaptureSession("3f0c6a2e-8d1b-4c5e-9a7f-2b6d8e1c4a90", "woven-shirt", TIME, style.id);
-    const definitions = getFieldDefinitions("woven-shirt");
+    const definitions = getCaptureFieldDefinitions("woven-shirt");
     definitions.forEach((definition, index) => {
       const isOption = definition.inputKind === "option";
       const provenance = isOption || definition.semanticKind !== "BODY_MEASURE"
@@ -366,7 +474,7 @@ describe("C03 field definitions and append-only observations", () => {
     })).toThrow("ready recipe-matched capture");
 
     let ready = empty;
-    getFieldDefinitions("woven-shirt").forEach((definition, index) => {
+    getCaptureFieldDefinitions("woven-shirt").forEach((definition, index) => {
       const isOption = definition.inputKind === "option";
       ready = addCaptureReadingForField(ready, definition.id, {
         id: `00000000-0000-4000-8000-${String(index + 101).padStart(12, "0")}`,
@@ -614,6 +722,17 @@ describe("C03 field definitions and append-only observations", () => {
     } as unknown as RecoveryPayload;
     const defaulted = appendRecoveryFieldObservations(original, style, sparseStored, "2026-09-24T16:00:02.000Z");
     expect(currentFieldObservation(defaulted, option)).toMatchObject({ rawValue: String(option.defaultValue), canonicalValue: option.defaultValue });
+    const missingOptionBag = {
+      ...base,
+      rawOptions: {},
+      garmentOptions: {},
+    } as unknown as RecoveryPayload;
+    const recoveredMissingBag = appendRecoveryFieldObservations(
+      original, style, missingOptionBag, "2026-09-24T16:00:03.000Z",
+    );
+    expect(currentFieldObservation(recoveredMissingBag, option)).toMatchObject({
+      rawValue: String(option.defaultValue), canonicalValue: option.defaultValue,
+    });
 
     expect(() => appendRecoveryFieldObservations(original, { ...style, id: PROJECT_ID }, base, TIME))
       .toThrow("must match the style");
@@ -684,6 +803,14 @@ describe("C03 field definitions and append-only observations", () => {
       canonicalValue: 5,
       provenance: "INHERITED",
       validationStatus: "VALID",
+      sourceLabel: expect.stringContaining("inherits the shared measurement"),
+    });
+    const reconciledReset = reconcileDesignFieldObservations(
+      selected, resetStyle, resetStyle.design, "2026-09-24T16:00:03.000Z",
+    );
+    expect(currentFieldObservation(reconciledReset, definition)).toMatchObject({
+      rawValue: "5",
+      provenance: "INHERITED",
       sourceLabel: expect.stringContaining("inherits the shared measurement"),
     });
     expect(parseFieldObservationRecord(reset).ok).toBe(true);

@@ -12,15 +12,21 @@ export interface PatternLabelPose {
   readonly rotation: 0 | 90;
 }
 
+export interface PatternLabelAnchor {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** Keep recipe-specific narrow-piece labels inside their cut bounds and clear of marks. */
 export function patternLabelPose(
   pieceName: string,
   labelText: string,
   bounds: PatternLabelBounds,
   baseFontSize: number,
+  anchor?: PatternLabelAnchor,
 ): PatternLabelPose {
-  const centerX = bounds.minX + bounds.width / 2;
-  const centerY = bounds.minY + bounds.height / 2;
+  const centerX = anchor?.x ?? bounds.minX + bounds.width / 2;
+  const centerY = anchor?.y ?? bounds.minY + bounds.height / 2;
   const normalizedName = pieceName.toLowerCase();
   if (normalizedName === "jogger waistband casing") {
     return {
@@ -37,6 +43,33 @@ export function patternLabelPose(
       y: centerY,
       fontSize: Math.min(baseFontSize, widthFit),
       rotation: 0,
+    };
+  }
+  if (normalizedName === "wrap overlap front" || normalizedName === "wrap underlap front") {
+    return {
+      x: bounds.minX + bounds.width * 0.25,
+      y: centerY,
+      fontSize: baseFontSize,
+      rotation: 0,
+    };
+  }
+  if (normalizedName === "wrap waistband front" || normalizedName === "wrap waistband back") {
+    return {
+      x: bounds.minX + bounds.width * 0.25,
+      y: centerY,
+      fontSize: baseFontSize,
+      rotation: 0,
+    };
+  }
+  if (normalizedName === "wrap overlap facing") {
+    const labelSpan = Math.max(1, labelText.length * 0.58);
+    const heightFit = Math.max(0, bounds.height - 1) / labelSpan;
+    const widthFit = bounds.width * 0.3;
+    return {
+      x: bounds.minX + bounds.width * 0.25,
+      y: bounds.minY + bounds.height * 0.25,
+      fontSize: Math.min(baseFontSize, heightFit, widthFit),
+      rotation: 90,
     };
   }
   if (/^(?:shorts|jogger) (?:fly shield|fly underlap|pocket bag (?:left|right))$/iu.test(pieceName)) {

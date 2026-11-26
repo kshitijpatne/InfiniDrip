@@ -4,9 +4,10 @@
 import { activateModalFocus } from "./modal-focus";
 import { G04_TECHNICAL_FLAT_MAPPINGS } from "../render/technical-flat-mapping";
 
-import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, fabricEaseNote, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, optionalOptionStatusMessage, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance } from "../drafting";
-import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
+import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, fabricEaseNote, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipStationY, wovenShirtBodyHalfWidths, wovenShirtHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, recipeA0OverflowEnabled, optionalOptionStatusMessage, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance, dartOf, lineMark } from "../drafting";
+import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, draftRecipeReviewAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
 import { block, blockPieces } from "../drafting";
+import { grainlineMarkSegments, resolveGrainline } from "../render/notch";
 import { teeNeckbandTechPackOptions, teeVBandTechPackOptions } from "../drafting/vneck-band-output";
 import {
   TEE_NECKBAND_OPTIONS,
@@ -23,7 +24,7 @@ import {
 } from "../drafting/tshirt";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
-import { exportSvg, exportDxf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { exportSvg, exportDxf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -69,10 +70,15 @@ import { mountFlatReading } from "./flat-reading";
 import { mountViewMenu } from "./view-menu";
 import "./enhancements/inspection/inspection-toolbar.css";
 import { applyInspectionToolbarCandidate } from "./enhancements/inspection/inspection-toolbar";
+import { a0ExportStatus } from "./a0-export-status";
 import { saveToStorage, loadFromStorage, readFromStorage, serialize, deserialize, DEFAULT_WORKSPACE, defaultStretchFabricForGarment, Workspace, SaveFile, RecoveryFile, readRecoveryFromStorage, saveRecoveryToStorage, clearRecoveryFromStorage } from "./persist";
-import { FITTED_CAP_SLEEVE_LENGTH_LABEL, FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL, starterRouteOptions, starterControlError, starterEntryById, starterOriginForEntry, type StarterOrigin } from "./starter-registry";
+import { starterOptionDefinitions, FITTED_CAP_SLEEVE_LENGTH_LABEL, FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL, POLO_BAND_COLLAR_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_LENGTH_LABEL, POLO_CLASSIC_TWO_BUTTON_ENTRY_ID, POLO_CROPPED_ENTRY_ID, POLO_LONGLINE_ENTRY_ID, POLO_LOW_EASE_ENTRY_ID, POLO_RELAXED_ENTRY_ID, POLO_ZIP_PLACKET_ENTRY_ID, TROUSER_BARREL_LEG_ENTRY_ID, TROUSER_BOOTCUT_ENTRY_ID, TROUSER_CARGO_ENTRY_ID, TROUSER_CLASSIC_STRAIGHT_ENTRY_ID, TROUSER_PLEATED_FRONT_ENTRY_ID, TROUSER_ELASTIC_PULLON_ENTRY_ID, TROUSER_TAPERED_ENTRY_ID, TROUSER_WIDE_LEG_ENTRY_ID, WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID, WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID, WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID, WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID, WOVEN_SHIRT_OVERSIZED_LOOSE_DROP_ENTRY_ID, WOVEN_SHIRT_TUNIC_LONGLINE_ENTRY_ID, starterControlError, starterEntryById, starterMeasurementFields, starterOriginForEntry, type StarterOrigin, starterRouteOptions } from "./starter-registry";
+import { TROUSER_BARREL_BOW_OPTION, TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY, TROUSER_BOOTCUT_PROFILE_ROUTE_KEY, TROUSER_CARGO_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY, TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY, TROUSER_TAPERED_PROFILE_ROUTE_KEY, TROUSER_OPTION_DEFINITIONS } from "../drafting/trouser-contract";
+import { poloBandCollarRecipeForOutput, poloClassicLongSleeveRecipeForOutput, poloCroppedRecipeForOutput, poloLonglineRecipeForOutput, poloLowEaseRecipeForOutput, poloRelaxedRecipeForOutput, poloZipPlacketRecipeForOutput } from "./polo-starter-output";
+import { DEFAULT_POLO_OPTIONS, POLO_BAND_COLLAR_PROFILE_OPTION_ID, POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID } from "../drafting/polo";
 import { FITTED_CAP_SLEEVE_ENTRY_ID, FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID } from "../drafting/fitted";
 import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY_ID, TANK_N08_ENTRY_ID, TANK_N08_PROFILE_ROUTE_KEY, TANK_N08_SHELF_DROP_OPTION_ID, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, tankN06ArmholeLengthNote, tankNotchesForOptions, tankRacerbackControlOffsetCm } from "../drafting/tank";
+import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_ENTRY_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
@@ -328,6 +334,10 @@ const correctionStepForField = (field: string): JourneyStep =>
   field.startsWith("surface-") ? "fit" : field.startsWith("nesting-") || field === "fabric-width" ? "output" : "measure";
 
 function starterFieldLabelOverrides(entryId: string | null | undefined): Readonly<Record<string, string>> {
+  if (entryId === SKIRT_GATHERED_ENTRY_ID) return { waist: "Waist (gathered-to reference)" };
+  if (entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID) {
+    return { sleeveLength: POLO_CLASSIC_LONG_SLEEVE_LENGTH_LABEL };
+  }
   if (entryId === FITTED_CAP_SLEEVE_ENTRY_ID) return { sleeveLength: FITTED_CAP_SLEEVE_LENGTH_LABEL };
   if (entryId === FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID) {
     return { sleeveLength: FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL };
@@ -419,7 +429,7 @@ export function guidedCaptureStageBlocker(
     const values = selectedCaptureValues(session)!;
     const length = values.length;
     const hipStationY = wovenHipStationY(length, values.armholeDepth, values.hipDepth);
-    if (hipStationY > length) {
+    if (hipStationY > length && starterEntryId !== WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID) {
       return {
         message: `Current Woven shirt geometry puts the hip station at y=${hipStationY.toFixed(2)} cm, below the hem at y=${length} cm. Increase top length or reduce underarm drop or hip depth; recorded values stay unchanged.`,
         field: session.fields.find((candidate) => candidate.inputKey === "hipDepth")!.fieldId,
@@ -937,6 +947,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // Persist deserialization normalizes legacy workspaces to Set-in before mount.
   let teeConstruction: TeeConstruction = initialWorkspace.teeConstruction!;
   let recipe: GarmentRecipe = garmentForConstruction(initialWorkspace.garment, teeConstruction);
+  const activeMeasurementFields = (forRecipe: GarmentRecipe = recipe) =>
+    starterMeasurementFields(starterOrigin?.recipeId === forRecipe.name ? starterOrigin.entryId : null, forRecipe.fields);
   const initialTeeNeckbandOptions: GarmentOptions = Object.fromEntries(
     TEE_NECKBAND_OPTIONS.map((option) => [
       option.id,
@@ -952,7 +964,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const artworkAssetStore = options.artworkAssetStore ?? defaultArtworkAssetStore();
   const artworkInspector = options.inspectArtworkFile ?? inspectArtworkFile;
   let appearanceOpen = false;
-  root.innerHTML = appShellMarkup(measurements, fabric, recipe.sizes, recipe.fields,
+  root.innerHTML = appShellMarkup(measurements, fabric, recipe.sizes, activeMeasurementFields(),
     initialWorkspace.stretchFabric, recipe.name, appearance, activeFieldObservations(), uiqMaterialEnabled,
     uiqOperationalClarityEnabled, initialTeeNeckbandOptions, starterOrigin?.entryId ?? null, teeConstruction,
     starterFieldLabelOverrides(starterOrigin?.entryId));
@@ -986,6 +998,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let teeVBandOutputError = "";
   const teeNeckbandHelp = root.querySelector<HTMLElement>("#tee-neckband-control-help")!;
   const teeNeckbandDescription = root.querySelector<HTMLElement>("#export-tee-neckband-description")!;
+  const a0Description = root.querySelector<HTMLElement>("#export-a0-description")!;
   let technicalFlatTextMeasurer: TechnicalFlatMeasureText | null = null;
   const guidanceHost = root.querySelector<HTMLDivElement>("#guidance-host")!;
   const styleHost = root.querySelector<HTMLDivElement>("#style-host")!;
@@ -1978,7 +1991,33 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const currentWorkspace = (): Workspace => ({ garment: recipe.name, targetStyle, stretchFabric: stretchFabric.name,
     view, bodyCroquisView, exportStep, fabricWidth, nestScope, starterOrigin, teeConstruction });
   const exportRecipeName = (): string =>
-    starterOrigin?.entryId === TANK_N08_ENTRY_ID && recipe.name === "tank" ? "shelf-lined-tank"
+    starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID && recipe.name === "trouser" ? "cargo-trouser"
+      : starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID && recipe.name === "trouser" ? "bootcut-trouser"
+      : starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID && recipe.name === "trouser" ? "elastic-pullon-trouser"
+      : starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID && recipe.name === "trouser" ? "pleated-front-trouser"
+      : starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID && recipe.name === "trouser" ? "barrel-leg-trouser"
+      : starterOrigin?.entryId === TROUSER_TAPERED_ENTRY_ID && recipe.name === "trouser" ? "tapered-trouser"
+      : starterOrigin?.entryId === TROUSER_WIDE_LEG_ENTRY_ID && recipe.name === "trouser" ? "wide-leg-trouser"
+      : starterOrigin?.entryId === TROUSER_CLASSIC_STRAIGHT_ENTRY_ID && recipe.name === "trouser" ? "classic-straight-trouser"
+      : starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID && recipe.name === "skirt" ? "bias-cut-skirt"
+      : starterOrigin?.entryId === SKIRT_CIRCLE_ENTRY_ID && recipe.name === "skirt" ? "circle-skirt"
+      : starterOrigin?.entryId === SKIRT_PENCIL_ENTRY_ID && recipe.name === "skirt" ? "pencil-like-skirt"
+      : starterOrigin?.entryId === SKIRT_A_LINE_ENTRY_ID && recipe.name === "skirt" ? "a-line-like-skirt"
+      : starterOrigin?.entryId === SKIRT_GATHERED_ENTRY_ID && recipe.name === "skirt" ? "gathered-pull-on-skirt"
+      : starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID && recipe.name === "skirt" ? "pleated-skirt-box-pleat-guide"
+      : starterOrigin?.entryId === SKIRT_TIERED_ENTRY_ID && recipe.name === "skirt" ? "tiered-gathered-skirt"
+      : starterOrigin?.entryId === SKIRT_WRAP_ENTRY_ID && recipe.name === "skirt" ? "wrap-skirt-front-overlap"
+      : starterOrigin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && recipe.name === "woven-shirt" ? "woven-shirt-band-collar"
+      : starterOrigin?.entryId === WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID && recipe.name === "woven-shirt" ? "woven-shirt-camp-collar"
+      : starterOrigin?.entryId === WOVEN_SHIRT_TUNIC_LONGLINE_ENTRY_ID && recipe.name === "woven-shirt" ? "woven-shirt-tunic-longline"
+      : starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID && recipe.name === "polo" ? "polo-band-collar"
+      : starterOrigin?.entryId === POLO_ZIP_PLACKET_ENTRY_ID && recipe.name === "polo" ? "polo-zip-placket"
+      : starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && recipe.name === "polo" ? "polo-low-ease"
+      : starterOrigin?.entryId === POLO_LONGLINE_ENTRY_ID && recipe.name === "polo" ? "polo-longline"
+      : starterOrigin?.entryId === POLO_CROPPED_ENTRY_ID && recipe.name === "polo" ? "polo-cropped"
+      : starterOrigin?.entryId === POLO_RELAXED_ENTRY_ID && recipe.name === "polo" ? "polo-relaxed"
+      : starterOrigin?.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID && recipe.name === "polo" ? "polo-classic-long-sleeve"
+      : starterOrigin?.entryId === TANK_N08_ENTRY_ID && recipe.name === "tank" ? "shelf-lined-tank"
       : starterOrigin?.entryId === TANK_N04_ENTRY_ID && recipe.name === "tank" ? "square-neck-tank"
       : starterOrigin?.entryId === TANK_RACERBACK_ENTRY_ID && recipe.name === "tank" ? "racerback-tank"
       : recipe.name === "tee" && teeConstruction === "raglan" ? "tee-raglan" : recipe.name;
@@ -2009,7 +2048,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       nestScope: "single" as const,
     };
     const result = deserialize(serialize(STANDARD_M, DEFAULT_FABRIC,
-      { [blankRecipe.name]: defaultGarmentOptions(blankRecipe.options ?? []) }, workspace, DEFAULT_APPEARANCE));
+      { [blankRecipe.name]: defaultGarmentOptions(blankRecipe.options ?? [], undefined, workspace.targetStyle) },
+      workspace, DEFAULT_APPEARANCE));
     if (!result.ok) throw new Error(`Default style is invalid: ${result.error}`);
     const { ok: _ok, ...design } = result;
     return design;
@@ -2020,11 +2060,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const currentRawMeasurements = (): Partial<Record<keyof Measurements, string>> =>
     Object.fromEntries([...root.querySelectorAll<HTMLInputElement>("input[data-field]")]
       .map((input) => [input.dataset.field, input.value])) as Partial<Record<keyof Measurements, string>>;
+  const optionDefinitionsForRecipe = (
+    forRecipe: GarmentRecipe = recipe, origin: Pick<StarterOrigin, "entryId"> | null = starterOrigin,
+  ) => starterOptionDefinitions(forRecipe, origin?.entryId);
   const currentRawOptions = (): Record<string, Record<string, string>> => ({
     [recipe.name]: Object.fromEntries([...root.querySelectorAll<HTMLInputElement>("input[data-option]")]
       .filter((input) => {
         const id = input.dataset.option!;
-        const definition = recipe.options?.find((option) => option.id === id);
+        const definition = optionDefinitionsForRecipe().find((option) => option.id === id);
         return !definition?.optional || Object.prototype.hasOwnProperty.call(garmentOptions[recipe.name] ?? {}, id);
       })
       .map((input) => [input.dataset.option, input.value])),
@@ -2116,15 +2159,37 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
    * values stay verbatim so guidance can explain an invalid combination. */
   const activeOptionDefinitions = (
     forRecipe: GarmentRecipe = recipe, style = targetStyle, origin = starterOrigin,
-  ) => (forRecipe.options ?? []).filter((option) =>
+  ) => optionDefinitionsForRecipe(forRecipe, origin).filter((option) =>
     (option.appliesToStyle === undefined || option.appliesToStyle === style)
-      && optionAppliesToStarterEntry(option, origin?.entryId));
-  const recipeOptions = (forRecipe: GarmentRecipe = recipe): GarmentOptions => {
-    const options = garmentOptionsForStyle(
-      forRecipe.options ?? [], garmentOptions[forRecipe.name] ?? {}, targetStyle, true, starterOrigin?.entryId,
+      && optionAppliesToStarterEntry(option, origin?.entryId))
+      .map((option) => {
+        if (origin?.entryId === WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt" && option.id === "buttonCount") {
+          return { ...option, help: "Use 6 or 7 whole front-placket buttons. This standless W06 collar has no additional stand button." };
+        }
+        if (origin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt" && option.id === "buttonCount") {
+          return { ...option, help: "Use 6 or 7 whole front-placket buttons. W07 has no additional collar-band button or buttonhole." };
+        }
+        if (origin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt" && option.id === "bandCollarHeight") {
+          return { ...option, label: "Finished collar-band height", help: "Sets the finished digital height of both band layers; this is an editable software choice, not a physical standard." };
+        }
+        if (origin?.entryId === POLO_BAND_COLLAR_ENTRY_ID && forRecipe.name === "polo" && option.id === "standHeight") {
+          return { ...option, label: "Finished band height", help: "Sets the modeled height of the two-layer collar band; this is an editable software choice, not a physical standard." };
+        }
+        if (origin?.entryId !== POLO_ZIP_PLACKET_ENTRY_ID || forRecipe.name !== "polo") return option;
+        if (option.id === "placketLength") {
+          return { ...option, label: "Modeled zipper opening length", help: "Sets the modeled centered zipper opening length; this is a software choice, not a physical zipper specification." };
+        }
+        if (option.id === "placketWidth") {
+          return { ...option, label: "Finished zipper-placket width", help: "Sets the visible finished digital placket area; it does not specify a physical zipper-tape width." };
+        }
+        return option;
+      });
+  const recipeUserOptions = (forRecipe: GarmentRecipe): GarmentOptions =>
+    garmentOptionsForStyle(
+      optionDefinitionsForRecipe(forRecipe), garmentOptions[forRecipe.name] ?? {}, targetStyle, true, starterOrigin?.entryId,
     );
-    return starterRouteOptions(forRecipe, options, targetStyle, starterOrigin?.entryId);
-  };
+  const recipeOptions = (forRecipe: GarmentRecipe = recipe): GarmentOptions =>
+    starterRouteOptions(forRecipe, recipeUserOptions(forRecipe), targetStyle, starterOrigin?.entryId);
   const racerbackBodyControlOffsetCm = (): number | undefined =>
     starterOrigin?.entryId === TANK_RACERBACK_ENTRY_ID && recipe.name === "tank"
       ? tankRacerbackControlOffsetCm(recipeOptions()[TANK_RACERBACK_BACK_CUT_IN_OPTION_ID] ?? 0)
@@ -2149,7 +2214,61 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       || hasActiveFittedScoopNeckband(forRecipe, options)));
   const recipeDisplayLabel = (forRecipe: GarmentRecipe = recipe,
     options: GarmentOptions = recipeOptions(forRecipe)): string =>
-    starterOrigin?.entryId === TANK_N04_ENTRY_ID && forRecipe.name === "tank"
+    starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Bootcut trouser"
+      : starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Cargo trouser"
+      : starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Elastic-waist pull-on trouser"
+      : starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Barrel-leg trouser"
+      : starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Pleated-front trouser"
+      : starterOrigin?.entryId === TROUSER_TAPERED_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Tapered trouser"
+      : starterOrigin?.entryId === TROUSER_WIDE_LEG_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Wide-leg trouser"
+      : starterOrigin?.entryId === TROUSER_CLASSIC_STRAIGHT_ENTRY_ID && forRecipe.name === "trouser"
+      ? "Classic straight trouser"
+      : starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Bias-cut skirt · 45° grainline"
+      : starterOrigin?.entryId === SKIRT_CIRCLE_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Circle skirt · software-defined fullness"
+      : starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Pleated skirt · box-pleat guide"
+      : starterOrigin?.entryId === SKIRT_TIERED_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Tiered skirt · gathered panels"
+      : starterOrigin?.entryId === SKIRT_WRAP_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Wrap skirt · front overlap"
+      : starterOrigin?.entryId === SKIRT_GATHERED_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Gathered pull-on skirt"
+      : starterOrigin?.entryId === SKIRT_PENCIL_ENTRY_ID && forRecipe.name === "skirt"
+      ? "Pencil-like skirt"
+      : starterOrigin?.entryId === SKIRT_A_LINE_ENTRY_ID && forRecipe.name === "skirt"
+      ? "A-line-like skirt"
+      : starterOrigin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt"
+      ? "Band-collar Woven Shirt"
+      : starterOrigin?.entryId === WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt"
+      ? "Camp-collar Woven Shirt"
+      : starterOrigin?.entryId === WOVEN_SHIRT_TUNIC_LONGLINE_ENTRY_ID && forRecipe.name === "woven-shirt"
+      ? "Tunic / Longline Woven Shirt"
+      : starterOrigin?.entryId === WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID && forRecipe.name === "woven-shirt"
+      ? "Cropped Boxy Woven Shirt"
+      : starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Band-collar half-placket"
+      : starterOrigin?.entryId === POLO_ZIP_PLACKET_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Zip-placket"
+      : starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Low-ease"
+      : starterOrigin?.entryId === POLO_LONGLINE_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Longline"
+      : starterOrigin?.entryId === POLO_CROPPED_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Cropped"
+      : starterOrigin?.entryId === POLO_RELAXED_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Relaxed"
+      : starterOrigin?.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID && forRecipe.name === "polo"
+      ? "Polo Classic long-sleeve"
+      : starterOrigin?.entryId === TANK_N04_ENTRY_ID && forRecipe.name === "tank"
       ? "Square-neck Tank"
       : starterOrigin?.entryId === TANK_N05_ENTRY_ID && forRecipe.name === "tank"
       ? "V-neck Tank"
@@ -2173,8 +2292,160 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? "Fitted V-neck Tee"
         : forRecipe.name === "fitted" && hasActiveFittedScoopNeckband(forRecipe, options)
           ? "Fitted Scoop-neck Tee" : forRecipe.label;
-  const starterOutputStatusNote = (): string | undefined =>
-    starterOrigin?.entryId === TANK_N08_ENTRY_ID
+  const stylesForCurrentStarter = (forRecipe: GarmentRecipe = recipe) => forRecipe.styles.filter((style) =>
+    style.appliesToStarterEntryId === undefined || style.appliesToStarterEntryId === starterOrigin?.entryId);
+  const starterOutputStatusNote = (format: "tech-pack" | "projector" = "tech-pack"): string | undefined => {
+    const isK01Starter = starterOrigin?.entryId === SKIRT_A_LINE_ENTRY_ID && recipe.name === "skirt";
+    const isK02Starter = starterOrigin?.entryId === SKIRT_PENCIL_ENTRY_ID && recipe.name === "skirt";
+    const isK03Starter = starterOrigin?.entryId === SKIRT_GATHERED_ENTRY_ID && recipe.name === "skirt";
+    const isK04Starter = starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID && recipe.name === "skirt";
+    const isK05Starter = starterOrigin?.entryId === SKIRT_TIERED_ENTRY_ID && recipe.name === "skirt";
+    const isK06Starter = starterOrigin?.entryId === SKIRT_WRAP_ENTRY_ID && recipe.name === "skirt";
+    const isK07Starter = starterOrigin?.entryId === SKIRT_CIRCLE_ENTRY_ID && recipe.name === "skirt";
+    const isK08Starter = starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID && recipe.name === "skirt";
+    const isR01Starter = starterOrigin?.entryId === TROUSER_CLASSIC_STRAIGHT_ENTRY_ID && recipe.name === "trouser";
+    const isR02Starter = starterOrigin?.entryId === TROUSER_WIDE_LEG_ENTRY_ID && recipe.name === "trouser";
+    const isR03Starter = starterOrigin?.entryId === TROUSER_TAPERED_ENTRY_ID && recipe.name === "trouser";
+    const isR04Starter = starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID && recipe.name === "trouser";
+    const isR05Starter = starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID && recipe.name === "trouser";
+    const isR06Starter = starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID && recipe.name === "trouser";
+    const isR07Starter = starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID && recipe.name === "trouser";
+    const isR08Starter = starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID && recipe.name === "trouser";
+    const isW03Starter = starterOrigin?.entryId === WOVEN_SHIRT_OVERSIZED_LOOSE_DROP_ENTRY_ID && recipe.name === "woven-shirt";
+    const isW04Starter = starterOrigin?.entryId === WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID && recipe.name === "woven-shirt";
+    const isW05Starter = starterOrigin?.entryId === WOVEN_SHIRT_TUNIC_LONGLINE_ENTRY_ID && recipe.name === "woven-shirt";
+    const isW06Starter = starterOrigin?.entryId === WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID && recipe.name === "woven-shirt";
+    const isW07Starter = starterOrigin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && recipe.name === "woven-shirt";
+    if (format === "projector") return isR08Starter
+      ? "Digital R08 cargo Trouser; pocket dimensions, pleat intake and placement are software references. Pocket capacity, physical fit, material response, grading and production are not validated."
+      : isR07Starter
+      ? "Digital R07 elastic-waist pull-on Trouser; the opening ratio and casing depth are software references. Elastic specification, physical pull-on fit, fabric response, grading and comfort are not validated."
+      : isR06Starter
+      ? "Digital R06 pleated-front trouser; intake, position and stitch-down depth are software settings. Fabric response, stitched behavior, grading and physical fit are not validated."
+      : isR05Starter
+      ? "Digital R05 Bootcut trouser; the opening and knee-to-hem flare are software choices, not footwear measurements or fit claims; physical fit, material behavior and grading are not validated."
+      : isR04Starter
+      ? "Digital R04 Barrel-leg trouser; the outer-leg curve control is a software control-point offset. Physical fit, material behavior and grading are not validated."
+      : isR03Starter
+      ? "Digital R03 Tapered trouser; the balanced four-panel taper is software geometry. Foot clearance, physical fit and grading are not validated."
+      : isR02Starter
+      ? "Digital R02 Wide-leg trouser; option values are editable software choices, and physical fit and grading are not validated."
+      : isR01Starter
+      ? "Digital R01 Classic straight trouser; ease and dimensions are software defaults, and physical fit and grading are not validated."
+      : isK08Starter
+      ? "Digital K08 bias-cut skirt markers: the body-panel grainline is fixed at 45° to the CF/CB reference and intended to align parallel to selvage. Fabric response, nap/print direction and cutting layout are not modeled; grading and physical fit are not validated."
+      : isK07Starter
+      ? "Digital K07 circle-skirt geometry; fullness is a software setting, curves are flattened in outputs, and grading, material behavior and physical fit are not validated."
+      : isK06Starter
+      ? "Digital K06 front-overlap skirt with separate facing; overlap/facing widths are software settings, and physical coverage, fit, material behavior and grading are not validated."
+      : isK05Starter
+      ? "Digital K05 tiered skirt; gather ratios are software settings, and size grading, material behavior and physical fit are not validated."
+      : isK04Starter
+      ? "Digital box-pleat guide only; the straight Skirt outline has no added cut fullness, and the K04 size run and physical fit are not validated."
+      : isK03Starter
+      ? "Digital K03 gathered pull-on skirt; the size run, elastic specification and physical fit are not validated."
+      : isK01Starter ? "Digital A-line-like hem sweep; grading is not validated."
+      : isK02Starter ? "Digital Pencil-like hem taper; grading is not validated."
+        : isW03Starter ? "W03 grade is not validated." : isW04Starter
+      ? "W04 grade is not validated. The W04 hip station is a digital crop reference, not a physical hip-location or fit measure."
+      : isW05Starter ? "W05 grade is not validated." : isW06Starter ? "W06 grade is not validated."
+        : isW07Starter ? "W07 grade is not validated." : undefined;
+    if (isR03Starter) {
+      return "Digital R03 Tapered trouser profile. Ease, dimensions and taper are editable software choices, not sourced standards or fit claims. No instep measurement or sewn sample is available; foot clearance, physical fit, comfort, wear, grading, B1 approval and production readiness are not established.";
+    }
+    if (isR04Starter) {
+      const options = recipeOptions();
+      return `Digital R04 Barrel-leg trouser profile. The ${options.barrelBowCm} cm outer-leg curve control and dimensions are editable software choices, not sourced standards or fit claims. The R04 profile uses the existing four-panel Trouser draft. No sewn sample, physical fit, comfort, wear, material behavior, validated grading, B1 approval or production readiness is established.`;
+    }
+    if (isR05Starter) {
+      const options = recipeOptions();
+      return `Digital R05 Bootcut trouser profile. The ${options.legOpening} cm opening and knee-starting flare are editable software choices, not footwear measurements or fit targets. No sewn sample, boot clearance, physical fit, comfort, wear, material behavior, validated grading, B1 approval, supplier suitability or production readiness is established.`;
+    }
+    if (isR07Starter) {
+      const options = recipeOptions();
+      return `Digital R07 elastic-waist pull-on Trouser profile. The waist opening before gathering is ${((measurements.waist + measurements.ease) * options.waistGatherRatio).toFixed(1)} cm from a ${options.waistGatherRatio} digital ratio; casing depth is ${options.casingDepthCm} cm with a fixed 0.6 cm turn-under guide. Elastic width, length, material and compatibility are unspecified. No sewn sample, physical pull-on fit, comfort, wear, fabric response, validated grading, B1 approval or production readiness is established.`;
+    }
+    if (isR08Starter) {
+      const options = recipeOptions();
+      return `Digital R08 cargo Trouser profile. The paired pocket bodies use ${options.cargoPocketWidthCm} cm finished width, ${options.cargoPocketHeightCm} cm digital height and ${options.cargoPleatIntakeCm} cm centered cut intake; flap depth is ${options.cargoFlapDepthCm} cm and vertical offset is ${options.cargoPocketVerticalOffsetCm} cm from the digital mid-thigh anchor. The hook-and-loop mark is a placement reference. Materials, fastener performance, pocket capacity, physical fit, comfort, wear, fabric response, validated grading, B1 approval and production readiness are not established.`;
+    }
+    if (isR06Starter) {
+      const options = recipeOptions();
+      return `Digital R06 pleated-front trouser profile. Each front panel adds a ${options.frontPleatIntakeCm} cm digital cut intake at ${options.frontPleatOffsetCm} cm from centre front with an ${options.frontPleatStitchDepthCm} cm stitch-down guide. Fold direction is toward the pocket. Fabric response, stitched behavior, physical fit, grading, B1 approval and production readiness are not established.`;
+    }
+    if (isR01Starter) {
+      return "Digital R01 Classic straight trouser profile. The 7 cm ease and 78 cm inseam defaults are editable product software choices, not fit standards. The generic Trouser size run is not validated grading for R01. No sewn sample, physical fit, comfort, wear, material behavior, B1 approval or production readiness is established.";
+    }
+    if (isR02Starter) {
+      return "Digital R02 Wide-leg trouser profile. Thigh ease=12 cm, knee ease=12 cm and leg opening=52 cm are editable software choices, not sourced standards or physical fit claims. The generic Trouser size run is not validated grading for R02. No sewn sample, physical fit, comfort, wear, material behavior, B1 approval or production readiness is established.";
+    }
+    if (isK08Starter) {
+      return "Digital K08 bias-cut skirt profile. Front and back body-panel grainline markers are fixed at 45 degrees to the CF/CB reference and intended to align parallel to fabric selvage. Fabric response, bias stretch, drape, recovery, nap/print direction and cutting layout are not modeled. The generic Skirt size run is not validated grading for K08. No sewn sample, physical fit, coverage, comfort, wear, material behavior, B1 approval or production readiness is established.";
+    }
+    if (isK07Starter) {
+      return "Digital K07 circle-skirt geometry only. Fullness is an editable software setting; waist and hem POMs follow modeled curves. SVG, DXF, PDF and projector paths approximate curves with output points. The shared size run and grading are not validated for K07. No sewn sample, physical fit, coverage, comfort, wear, material behavior, B1 approval or production readiness is established.";
+    }
+    if (isW03Starter) {
+      return "Digital W03 oversized loose-drop woven Shirt. The 28 cm ease default, 4 cm shoulder extension and 3 cm shoulder drop are InfiniDrip software choices, not physical standards. Multi-size values in these whole-run files have not been validated for W03 grading; the default run uses the generic Woven Shirt size range. Physical fit, comfort, wear, materials, grading, sewing and production remain unvalidated.";
+    }
+    if (isW04Starter) {
+      return "Digital W04 cropped boxy Woven Shirt. The starting profile uses a 54 cm modeled HPS-to-hem length, 24 cm shared ease, 100% boxy side profile, 6 front buttons and 6 cm button spacing. These are editable InfiniDrip software defaults, not physical standards or validated fit targets. The W04 hip-width station is a digital crop reference. When the body-derived station would fall below the crop, W04 places it 1 cm above the side-vent opening; it is not a physical hip-location or fit measure. The generic Woven Shirt size run is not a validated W04 grade. Physical fit, comfort, wear, materials, grading, sewing and production remain unvalidated.";
+    }
+    if (isW05Starter) {
+      return "Digital W05 Tunic / Longline Woven Shirt pattern. The 90 cm modeled HPS-to-hem length and 18 cm shared ease are editable InfiniDrip software defaults selected within existing Longline woven shirt ranges, not sourced physical standards or validated fit targets. The 3 cm side vent and 1 cm hem turn are also editable software choices. The generic Woven Shirt size run is not a validated W05 grade; physical fit, comfort, wear, materials, grading, sewing and production remain unvalidated.";
+    }
+    if (isW06Starter) {
+      const options = recipeOptions();
+      return `Digital W06 Camp-collar Woven Shirt. The ${options.campCollarDepth} cm modeled camp-collar depth, 72 cm modeled length and 21 cm ease are editable InfiniDrip software choices, not physical standards or validated fit targets. The upper and under collar layers join directly to the neckline; the existing separate front plackets remain, with no stand, stand button, stand buttonhole or cut-on front facing. The generic Woven Shirt size run is not a validated W06 grade; physical fit, comfort, wear, materials, grading, sewing and production remain unvalidated.`;
+    }
+    if (isW07Starter) {
+      const options = recipeOptions();
+      return `Digital W07 Band-collar Woven Shirt. The ${options.bandCollarHeight} cm band height, 72 cm modeled length and 21 cm ease are editable InfiniDrip software choices, not physical standards or validated fit targets. Two band layers meet at the center-front opening with the existing separate full-front plackets; no pointed collar leaf or extra collar-band button/buttonhole is modeled. The generic Woven Shirt size run is not a validated W07 grade; physical fit, comfort, wear, materials, grading, sewing and production remain unvalidated.`;
+    }
+    if (isK01Starter) {
+      const sweep = recipeOptions()[SKIRT_A_LINE_HEM_SWEEP_OPTION_ID];
+      return `Digital A-line-like skirt using a ${sweep} cm whole-garment hem-sweep software setting over a dartless block. This does not model literal dart transfer. Physical fit, comfort, wear, grading, materials, consumption, sewing performance and production remain unspecified or unvalidated.`;
+    }
+    if (isK02Starter) {
+      const taper = recipeOptions()[SKIRT_PENCIL_HEM_TAPER_OPTION_ID];
+      return "Digital Pencil-like skirt using a " + taper +
+        " cm whole-garment hem-taper software setting over a dartless block. It does not model conventional darts or a center-back vent; walking performance, physical fit, comfort, wear, grading, materials, consumption and production remain unspecified or unvalidated.";
+    }
+    if (isK03Starter) {
+      const options = recipeOptions();
+      return `Digital K03 gathered pull-on skirt. The ${options[SKIRT_GATHER_RATIO_OPTION_ID]} gathering ratio and ${options[SKIRT_CASING_DEPTH_OPTION_ID]} cm casing guide are editable software choices, not physical standards. Elastic dimensions/material, fabric-specific gathering, sewing performance, the generic Skirt size run, physical fit, comfort, wear and production remain unspecified or unvalidated.`;
+    }
+    if (isK04Starter) {
+      const options = recipeOptions();
+      return `Digital box-pleat guide only: ${options[SKIRT_BOX_PLEAT_COUNT_OPTION_ID]} illustrative guide groups at ${options[SKIRT_BOX_PLEAT_SPACING_OPTION_ID]} cm spacing over the existing straight Skirt outline. These are software choices; no cut fullness, pleat intake, sewing-ready construction, validated grading, physical fit, comfort, wear, material performance or production readiness is established.`;
+    }
+    if (isK05Starter) {
+      const options = recipeOptions();
+      return `Digital K05 tiered skirt with ${options[SKIRT_TIER_COUNT_OPTION_ID]} total tiers and ${options[SKIRT_TIER_GATHER_RATIO_OPTION_ID]} per-join cut-to-seam software ratio. The upper tier keeps the generic waistband and zipper path to hip depth; lower-tier cut-width measurements are digital pattern dimensions, not material consumption. The generic size run is not validated K05 grading. Physical fit, comfort, wear, fabric-specific gathering, materials, sewing performance and production remain unvalidated.`;
+    }
+    if (isK06Starter) {
+      const options = recipeOptions();
+      return `Digital K06 front-overlap Wrap skirt with ${options[SKIRT_WRAP_OVERLAP_OPTION_ID]} cm overlap and a separate ${options[SKIRT_WRAP_FACING_WIDTH_OPTION_ID]} cm facing, both software settings. The existing Skirt waistband and side-zipper path are retained; tie/button closure is not modeled. POMs report digital geometry, not fabric consumption. The generic size run is not validated K06 grading; physical coverage, fit, comfort, wear, materials, sewing performance and production remain unvalidated.`;
+    }
+    if (starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID && recipe.name === "polo") {
+      const options = recipeOptions();
+      return `Digital P08 band-collar half-placket Polo pattern. The ${options.standHeight} cm band height, ${options.placketLength} cm opening, ${options.placketWidth} cm finished width and ${options.buttonCount} buttons are editable software choices, not physical standards. Two collar-band layers and paired button-placket pieces are modeled; no pointed collar leaf or collar-band button is included. The generic Polo size run is not a validated P08 grade; physical fit, comfort, wear, materials, grading, sewing and production remain unvalidated.`;
+    }
+    if (starterOrigin?.entryId === POLO_ZIP_PLACKET_ENTRY_ID && recipe.name === "polo") {
+      const options = recipeOptions();
+      return `Digital P07 Zip-placket Polo pattern. The ${options.placketLength} cm modeled opening and ${options.placketWidth} cm finished zipper-placket width are editable software choices, not physical standards or a selected zipper specification. The generic Polo size run is not a validated P07 grade; physical fit, comfort, wear, zipper compatibility/performance, materials, grading, sewing, and production remain unvalidated.`;
+    }
+    return starterOrigin?.entryId === POLO_LONGLINE_ENTRY_ID
+      ? "Digital P06 Longline Polo pattern. The 10 cm ease default and 89 cm modeled HPS-to-hem length, with editable 7–18 cm and 78–100 cm ranges, are software choices, not physical standards, hem targets, or validated fit targets. The generic Polo size run is not a validated P06 grade; physical fit, hem placement, comfort, wear, materials, grading, sewing, and production remain unvalidated."
+      : starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID
+      ? "Digital P05 Low-ease Polo pattern. The 5 cm ease default and editable 3–6 cm range are InfiniDrip software choices, not sourced physical standards or validated fit targets. No darted or independently shaped waist construction is added. The generic Polo size run is not a validated P05 grade; physical fit, comfort, wear, materials, grading, and production remain unvalidated."
+      : starterOrigin?.entryId === POLO_CROPPED_ENTRY_ID
+      ? "Digital P04 Cropped Polo pattern. The 53 cm default and 44–57 cm range are editable software choices measured from modeled high point shoulder to hem, not a physical crop position or validated fit target. The generic Polo size run is not a validated P04 grade; physical fit, coverage, comfort, wear, materials, grading, and production remain unvalidated."
+      : starterOrigin?.entryId === POLO_RELAXED_ENTRY_ID
+      ? "Digital P03 Relaxed Polo. The 15 cm ease default is an editable software choice, not a sourced physical standard or validated fit target. The generic Polo size run is not a validated P03 grade; physical fit, comfort, wear, materials, grading, and production remain unvalidated."
+      : starterOrigin?.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID
+      ? "Digital P02 Classic long-sleeve Polo pattern. Sleeve length is a software setting below the modeled cap base; the sleeve POM includes cap height. The generic Polo size run is not a validated P02 grade. The source-linked 2 cm sleeve-hem reference is not physically validated; physical fit, comfort, wear, materials, sewing, and production remain unvalidated."
+      : starterOrigin?.entryId === TANK_N08_ENTRY_ID
       ? "Digital N08 shelf-lined Tank pattern. The shelf hem is set by a software offset below the underarm; it is not an underbust, support, or physical-fit target. Elastic dimensions/material, sewing method, grade validation, fit, comfort, wear and production remain unspecified or unvalidated."
       : starterOrigin?.entryId === TANK_N06_ENTRY_ID
       ? "Digital N06 Cropped Tank shell. The 53 cm body length and 7 cm ease are editable software defaults; no physical crop location, validated grade, material, finish, or construction method is specified. Physical fit, comfort, wear and production remain unvalidated."
@@ -2193,6 +2464,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : starterOrigin?.entryId === FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID
           ? "Digital draft only; physical fit unvalidated. No elbow-to-wrist endpoint is guaranteed."
           : undefined;
+  };
   const styleMatchMeasurements = (): Measurements => {
     const overrides = Object.fromEntries(activeOptionDefinitions()
       .filter((option) => option.fallbackMeasurement !== undefined && recipeOptions()[option.id] !== undefined)
@@ -2200,13 +2472,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return Object.keys(overrides).length === 0 ? measurements : { ...measurements, ...overrides };
   };
   const currentSemanticSourceInputs = (): SemanticEditSourceInputs => {
-    const sourceMeasurements = new Set<string>(recipe.fields);
+    const sourceMeasurements = new Set<string>(activeMeasurementFields());
     // Tank shoulderWidth is deliberately not converted to strapWidth, but it is
     // a visible fit input that must still trigger explicit edit review/rebase.
     if (recipe.name === "tank") sourceMeasurements.add("shoulderWidth");
     const optionValues = recipeOptions();
     const sourceOptions: Record<string, number> = {};
-    for (const option of recipe.options ?? []) {
+    for (const option of optionDefinitionsForRecipe()) {
       const value = optionValues[option.id];
       if (value !== undefined) sourceOptions[option.id] = value;
     }
@@ -2298,7 +2570,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!semanticEdits) {
       const source = view === "edit" ? currentSemanticState()?.source : null;
       if (source?.status === "failed" && source.baseBlock === null) return null;
-      return draftRecipeAtSize(recipe, measurements, step, recipeOptions());
+      return draftRecipeReviewAtSize(recipe, measurements, step, recipeOptions()).block;
     }
     return currentSemanticState()?.evaluation?.sizes.find((size) => size.step === step)?.block ?? null;
   };
@@ -2312,7 +2584,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : recipe.allowances;
     const poms = pomsForRecipeOptions(recipe, options);
     const withStarterTechPack = (outputRecipe: GarmentRecipe): GarmentRecipe =>
-      starterOrigin?.entryId === TANK_N08_ENTRY_ID
+      starterOrigin?.entryId === POLO_ZIP_PLACKET_ENTRY_ID && recipe.name === "polo"
+        ? poloZipPlacketRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID && recipe.name === "polo"
+        ? poloBandCollarRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && recipe.name === "polo"
+        ? poloLowEaseRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === POLO_LONGLINE_ENTRY_ID && recipe.name === "polo"
+        ? poloLonglineRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === POLO_CROPPED_ENTRY_ID && recipe.name === "polo"
+        ? poloCroppedRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === POLO_RELAXED_ENTRY_ID && recipe.name === "polo"
+        ? poloRelaxedRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID && recipe.name === "polo"
+        ? poloClassicLongSleeveRecipeForOutput(outputRecipe, options)
+        : starterOrigin?.entryId === TANK_N08_ENTRY_ID
         ? shelfLinedTankRecipeForOutput(outputRecipe, stretchFabric, options)
         : starterOrigin?.entryId === TANK_N07_ENTRY_ID
         ? longlineTankRecipeForOutput(outputRecipe, stretchFabric)
@@ -2327,6 +2613,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : starterOrigin?.entryId === "tank-classic-scoop-digital-v1"
           || starterOrigin?.entryId === "tank-high-neck-digital-v1"
           ? tankStarterRecipeForOutput(outputRecipe, stretchFabric)
+          : starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID && recipe.name === "skirt"
+          ? { ...outputRecipe, notchesForOptions: () => biasCutSkirtNotches() }
+           : starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID && recipe.name === "trouser"
+           ? { ...outputRecipe, techPack: outputRecipe.techPackForOptions!.call(outputRecipe, options) }
+        : starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID && recipe.name === "trouser"
+        ? { ...outputRecipe, techPack: outputRecipe.techPackForOptions!.call(outputRecipe, options) }
+          : starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID && recipe.name === "trouser"
+          ? {
+            ...outputRecipe,
+            techPack: outputRecipe.techPackForOptions!.call(outputRecipe, options),
+          }
           : outputRecipe;
     if (!semanticEdits) return withStarterTechPack({ ...recipe, allowances, poms, label });
     const evaluation = requireSemanticEditEvaluation(currentSemanticState()?.evaluation);
@@ -2342,6 +2639,96 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         return requireSemanticEditSize(evaluation, step);
       },
     });
+  };
+  // Both callers route only the canonical Trouser recipe, which declares its shared option list.
+  const barrelLegRecipeForOutput = (canonicalTrouserRecipe: GarmentRecipe): GarmentRecipe => ({
+    ...canonicalTrouserRecipe,
+    options: [...canonicalTrouserRecipe.options!, TROUSER_BARREL_BOW_OPTION],
+    draft: (value: Measurements, options: GarmentOptions = {}) =>
+      canonicalTrouserRecipe.draft(value, { ...options, [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1 }),
+  });
+  const bootcutRecipeForOutput = (canonicalTrouserRecipe: GarmentRecipe): GarmentRecipe => ({
+    ...canonicalTrouserRecipe,
+    draft: (value: Measurements, options: GarmentOptions = {}) =>
+      canonicalTrouserRecipe.draft(value, { ...options, [TROUSER_BOOTCUT_PROFILE_ROUTE_KEY]: 1 }),
+  });
+  const pleatedFrontRecipeForOutput = (canonicalTrouserRecipe: GarmentRecipe): GarmentRecipe => ({
+    ...canonicalTrouserRecipe,
+    options: [...canonicalTrouserRecipe.options!, ...TROUSER_OPTION_DEFINITIONS.filter((option) =>
+      option.appliesToStarterEntryId === TROUSER_PLEATED_FRONT_ENTRY_ID)],
+    draft: (value: Measurements, options: GarmentOptions = {}) =>
+      canonicalTrouserRecipe.draft(value, { ...options, [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 }),
+    notchesForOptions: (options, block) => canonicalTrouserRecipe.notchesForOptions!(
+      { ...options, [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 }, block),
+    pomsForOptions: (options) => canonicalTrouserRecipe.pomsForOptions!(
+      { ...options, [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 }),
+  });
+  const elasticPullonRecipeForOutput = (canonicalTrouserRecipe: GarmentRecipe): GarmentRecipe => ({
+    ...canonicalTrouserRecipe,
+    label: "Elastic-waist pull-on trouser",
+    options: [
+      ...canonicalTrouserRecipe.options!.filter((option) => option.id !== "waistbandDepth" && option.id !== "flyLength"),
+      ...TROUSER_OPTION_DEFINITIONS.filter((option) =>
+        option.appliesToStarterEntryId === TROUSER_ELASTIC_PULLON_ENTRY_ID),
+    ],
+    draft: (value: Measurements, options: GarmentOptions = {}) =>
+      canonicalTrouserRecipe.draft(value, { ...options, [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 }),
+    notchesForOptions: (options, block) => canonicalTrouserRecipe.notchesForOptions!(
+      { ...options, [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 }, block),
+    pomsForOptions: (options) => canonicalTrouserRecipe.pomsForOptions!(
+      { ...options, [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 }),
+    techPack: canonicalTrouserRecipe.techPackForOptions!.call(canonicalTrouserRecipe,
+      { ...recipeOptions(canonicalTrouserRecipe), [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 }),
+  });
+  const cargoTrouserRecipeForOutput = (canonicalTrouserRecipe: GarmentRecipe): GarmentRecipe => ({
+    ...canonicalTrouserRecipe,
+    label: "Cargo trouser",
+    options: [...canonicalTrouserRecipe.options!, ...TROUSER_OPTION_DEFINITIONS.filter((option) =>
+      option.appliesToStarterEntryId === TROUSER_CARGO_ENTRY_ID)],
+    draft: (value: Measurements, options: GarmentOptions = {}) =>
+      canonicalTrouserRecipe.draft(value, { ...options, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 }),
+    notchesForOptions: (options, block) => canonicalTrouserRecipe.notchesForOptions!(
+      { ...options, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 }, block),
+    pomsForOptions: (options) => canonicalTrouserRecipe.pomsForOptions!({
+      ...options, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1,
+    }),
+    techPack: canonicalTrouserRecipe.techPackForOptions!.call(canonicalTrouserRecipe,
+      { ...recipeOptions(canonicalTrouserRecipe), [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 }),
+  });
+  const recipeForTechPackOutputs = (): GarmentRecipe => {
+    const outputRecipe = recipeForCurrentOutputs();
+    return starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID && outputRecipe.name === "skirt"
+      ? {
+        ...outputRecipe,
+        label: "Bias-cut skirt - 45-degree digital grainline",
+        techPackOverviewGrainlines: biasCutSkirtNotches().filter((entry) =>
+          entry.pieceName === "front" || entry.pieceName === "back"),
+      }
+      : starterOrigin?.entryId === SKIRT_CIRCLE_ENTRY_ID && outputRecipe.name === "skirt"
+      ? { ...outputRecipe, label: "Circle skirt - software-defined fullness" }
+      : starterOrigin?.entryId === SKIRT_TIERED_ENTRY_ID && outputRecipe.name === "skirt"
+      ? { ...outputRecipe, label: "Tiered skirt - gathered panels" }
+      : starterOrigin?.entryId === SKIRT_WRAP_ENTRY_ID && outputRecipe.name === "skirt"
+      ? { ...outputRecipe, label: "Wrap skirt - front overlap" }
+      : starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID && outputRecipe.name === "trouser"
+      ? pleatedFrontRecipeForOutput({ ...outputRecipe, label: "Pleated-front Trouser" })
+      : starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID && outputRecipe.name === "trouser"
+      ? elasticPullonRecipeForOutput(outputRecipe)
+      : starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID && outputRecipe.name === "trouser"
+      ? cargoTrouserRecipeForOutput(outputRecipe)
+      : outputRecipe;
+  };
+  const pdfMarkLabelLayout = (outputRecipe: GarmentRecipe): "inline" | "staggered-box-pleat-guides" | "line-aligned-box-pleat-guides" | "line-aligned-pleated-front-guides" =>
+    outputRecipe.name === "trouser" && starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID
+      ? "line-aligned-pleated-front-guides"
+      : outputRecipe.name === "skirt" && starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID
+      ? "line-aligned-box-pleat-guides"
+      : "inline";
+  const guideCurrentRecipe = (value: Measurements, options: GarmentOptions = recipeOptions()): Note[] => {
+    const guidanceRecipe = starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && recipe.name === "polo"
+      ? poloLowEaseRecipeForOutput(recipe, options)
+      : recipe;
+    return guide(guidanceRecipe, value, options);
   };
   const allowancesForOptions = (options: GarmentOptions): AllowanceSpec => recipe.name === "woven-shirt"
     ? wovenShirtAllowances(options.hemTurn)
@@ -2551,7 +2938,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const inputErrors = (): Map<string, string> => {
     const errors = new Map<string, string>();
     const activeStarterId = activeStarterEntry()?.entryId ?? null;
-    for (const field of FIELDS.filter((f) => recipe.fields.includes(f.id))) {
+    const activeFields = new Set<string>(activeMeasurementFields());
+    for (const field of FIELDS.filter((candidate) => activeFields.has(candidate.id))) {
       const error = starterControlError(activeStarterId, field.id, measurements[field.id])
         ?? inputError(measurements[field.id], field);
       if (error) errors.set(field.id, error);
@@ -2559,6 +2947,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (activeStarterId === TANK_N06_ENTRY_ID && !errors.has("armholeDepth") && !errors.has("length")) {
       const relation = tankN06ArmholeLengthNote(measurements);
       if (relation) errors.set("armholeDepth", relation.text);
+    }
+    if (activeStarterId === SKIRT_A_LINE_ENTRY_ID && recipe.name === "skirt"
+        && !errors.has("length") && !errors.has("hipDepth") && measurements.length <= measurements.hipDepth) {
+      errors.set("length", `Length (${measurements.length} cm) does not clear the hip depth (${measurements.hipDepth} cm). Lengthen the skirt or reduce the hip depth; the K01 preview and exports stay paused.`);
+    }
+    if (activeStarterId === SKIRT_PENCIL_ENTRY_ID && recipe.name === "skirt"
+        && !errors.has("length") && !errors.has("hipDepth") && measurements.length <= measurements.hipDepth) {
+      errors.set("length", "Length (" + measurements.length + " cm) does not clear the hip depth (" +
+        measurements.hipDepth + " cm). Lengthen the skirt or reduce the hip depth; the K02 preview and exports stay paused.");
     }
     for (const option of activeOptionDefinitions()) {
       const value = recipeOptions()[option.id];
@@ -2652,7 +3049,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     try {
       const jeansAssessment = currentJeansUiAssessment();
       if (jeansAssessment && (!jeansAssessment.draft.ready || !jeansAssessment.sizeRun.ready)) return false;
-      const guidance = jeansAssessment?.guidance ?? guide(recipe, measurements, recipeOptions());
+      const guidance = jeansAssessment?.guidance ?? guideCurrentRecipe(measurements, recipeOptions());
       if (guidance.some((note) => note.level === "warn") || materialCompatibilityNote() !== null) return false;
       return (jeansAssessment?.report ?? garmentReportForCurrentStyle(recipe)).ok;
     } catch {
@@ -2668,6 +3065,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       placketWidth: options.placketWidth,
       standHeight: options.standHeight,
       collarLeafDepth: options.collarLeafDepth,
+      ...(starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID
+        ? { collarProfile: "band" as const, buttonCount: options.buttonCount }
+        : {}),
       standFrontRise: options.standFrontRise,
       collarPointExtension: options.collarPointExtension,
       sideVentDepth: options.sideVentDepth,
@@ -2677,6 +3077,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const wovenShirtVisual = () => {
     if (recipe.name !== "woven-shirt") return undefined;
     const options = recipeOptions();
+    const hasBoxyProfile = options.boxySideProfile !== undefined;
+    const w08Front = starterOrigin?.entryId === WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID
+      ? semanticSizeBlock(selectedOutputStep())?.roles.front
+      : undefined;
+    const bustDart = w08Front ? dartOf(w08Front) : null;
+    const campCollar = starterOrigin?.entryId === WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID;
+    const bandCollar = starterOrigin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID;
     const neckWidthHalf = (measurements.neck + options.neckEase) / 4;
     return {
       neckWidthHalf,
@@ -2686,14 +3093,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       buttonSpacing: options.buttonSpacing,
       frontOverlap: options.frontOverlap,
       placketWidth: options.placketWidth,
-      standHeight: options.standHeight,
-      collarLeafDepth: options.collarLeafDepth,
+      ...(bandCollar
+        ? { collarProfile: "band" as const, bandCollarHeight: options.bandCollarHeight }
+        : campCollar
+        ? { collarProfile: "camp" as const, campCollarDepth: options.campCollarDepth }
+        : { collarProfile: "pointed" as const, standHeight: options.standHeight, collarLeafDepth: options.collarLeafDepth }),
       yokeDepth: options.yokeDepth,
       pocketWidth: options.pocketWidth,
       pocketHeight: options.pocketHeight,
       sleeveBandDepth: options.sleeveBandDepth,
       sideVentDepth: options.sideVentDepth,
       hemTurn: options.hemTurn,
+      ...(bustDart ? { bustDart } : {}),
+      ...(hasBoxyProfile ? { bodyWidths: wovenShirtBodyHalfWidths(measurements, options.boxySideProfile) } : {}),
+      ...(hasBoxyProfile ? { hipStationY: wovenShirtHipStationY(measurements, options.sideVentDepth, true) } : {}),
     };
   };
   const wovenBodyNeckline = () => {
@@ -2742,7 +3155,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const visibleTarget = hasTarget(analysisHost);
     const assembledTarget = hasTarget(assembledHost);
     const optionLabel = field.startsWith("option-")
-      ? recipe.options?.find((option) => option.id === field.slice("option-".length))?.label
+      ? activeOptionDefinitions().find((option) => option.id === field.slice("option-".length))?.label
       : undefined;
     const label = optionLabel ?? (field.startsWith("option-")
       ? field.slice("option-".length).replace(/([A-Z])/g, " $1").toLowerCase()
@@ -2818,9 +3231,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         .find((candidate) => candidate.dataset.field === definition.inputKey);
       if (input) input.value = rawValue;
     } else {
+      const storedOptions = { ...recipeUserOptions(recipe), [definition.inputKey]: canonicalValue };
+      delete storedOptions[TROUSER_TAPERED_PROFILE_ROUTE_KEY];
+      delete storedOptions[TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY];
       garmentOptions = {
         ...garmentOptions,
-        [recipe.name]: { ...recipeOptions(), [definition.inputKey]: canonicalValue },
+        [recipe.name]: storedOptions,
       };
       const input = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-option]")]
         .find((candidate) => candidate.dataset.option === definition.inputKey);
@@ -2875,7 +3291,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         && measurementCaptureReadiness(measurementCapture).ready))
       && unappliedRecordedValues() === null
       && inputErrors().size === 0
-      && implausibleFields(measurements, recipe.fields).length === 0,
+      && implausibleFields(measurements, activeMeasurementFields()).length === 0,
     styleReviewed,
     checksOk: designValid(),
     checkReviewed,
@@ -3156,6 +3572,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     projectManager?.refresh();
   };
   const selectedOutputStep = (): number => customOneSizeStyle() ? 0 : exportStep;
+  const isK04Starter = (): boolean => starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID && recipe.name === "skirt";
+  const k04ReviewAtSize = (step: number) => draftRecipeReviewAtSize(recipe, measurements, step, recipeOptions());
+  const k04SizeProblem = (step: number): Note | undefined => {
+    if (!isK04Starter()) return undefined;
+    const review = k04ReviewAtSize(step);
+    return review.block ? undefined : review.notes.find((note) => note.level === "warn");
+  };
+  const k04RunProblems = (): Note[] => {
+    if (!isK04Starter() || customOneSizeStyle()) return [];
+    return recipe.sizes.filter((size) => size.step !== 0).flatMap((size) => {
+      const problem = k04SizeProblem(size.step);
+      return problem ? [{ ...problem, text: `${size.label}: ${problem.text}` }] : [];
+    });
+  };
+  const k04RunProblem = (): Note | undefined => k04SizeProblem(0) ?? k04RunProblems()[0];
   const garmentReportForCurrentStyle = (checkRecipe: GarmentRecipe) =>
     garmentReport(checkRecipe, measurements, recipeOptions(), { includeSizeRun: !customOneSizeStyle() });
   const fittedDartClearanceNotesAt = (sizeMeasurements: Measurements): Note[] =>
@@ -3171,7 +3602,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const fittedRunClearanceValid = (): boolean => fittedRunClearanceNotes().length === 0;
   const guidanceReviewLabel = (note: Note, field: string): string => {
     if (note.level === "warn") return "Review correction";
-    const fieldLabel = recipe.options?.find((option) => option.id === field)?.label
+    const fieldLabel = activeOptionDefinitions().find((option) => option.id === field)?.label
       ?? FIELDS.find((candidate) => candidate.id === field)?.label;
     return fieldLabel ? `Review ${fieldLabel}` : "Review guidance";
   };
@@ -3309,7 +3740,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (captureBlocker) return captureBlocker;
     }
     const error = inputErrors().entries().next().value;
-    const implausible = implausibleFields(measurements, recipe.fields)[0];
+    const implausible = implausibleFields(measurements, activeMeasurementFields())[0];
     if (error) return { message: error[1], field: error[0], step: correctionStepForField(error[0]) };
     if (implausible) return {
       message: "Review the highlighted measurement before continuing.", field: implausible, step: "measure",
@@ -4104,6 +4535,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       markerControl.disabled = markerSelectionBlocked();
       markerControl.title = markerAvailabilityTitle();
     }
+    let oversizedA0Names: string[] = [];
+    let a0CanOverflow = false;
+    if (canExport()) {
+      oversizedA0Names = a0OversizedPieceNames(exportPieces(), exportAllowances());
+      a0CanOverflow = recipeA0OverflowEnabled(recipe, recipeOptions());
+    }
+    const a0Status = a0ExportStatus(oversizedA0Names, a0CanOverflow);
+    a0Description.textContent = a0Status.description;
     root.querySelectorAll<HTMLButtonElement>('#export-host button[id^="export-"]').forEach((button) => {
       const needsArtwork = button.id === "export-surface-sheet" && surfacePlacementsNow().length === 0;
       const packageSizeUnsupported = customOneSizeStyle()
@@ -4121,8 +4560,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const neckbandTechPackUnavailable = button.id === "export-tee-selected-techpack" && hasSelectedSizeVBandControls()
         && (hasConflictingTeeNecklineOptions(recipeOptions())
           || (necklineOutputActive && teeVBandOutputError !== ""));
-      button.disabled = !allowed || needsArtwork || neckbandOutputUnavailable || neckbandTechPackUnavailable;
-      button.title = !allowed
+      button.disabled = !allowed || needsArtwork || neckbandOutputUnavailable || neckbandTechPackUnavailable
+        || (button.id === "export-a0" && a0Status.disabled);
+      button.title = button.id === "export-a0" && a0Status.title !== null
+        ? a0Status.title
+        : !allowed
         ? packageSizeUnsupported
           ? "CAD exchange packages currently support registered recipe sizes, not custom one-size styles."
           : customOneSizeStyle() && (button.id === "export-techpack" || button.id === "export-projector")
@@ -4162,7 +4604,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         canvasHost.querySelector<HTMLElement>("#inspection-toolbar")!.classList.add("uiq-inspection-toolbar--opaque");
       }
       renderGuidance([...errors.entries()].map(([field, text]) => ({ level: "warn", field, text })));
-      styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, recipe.styles), styleNames(recipe.styles), false) + gradePlanPanel() + renderSurface();
+      const visibleStyles = stylesForCurrentStarter();
+      styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles, recipeOptions()), styleNames(visibleStyles), false) + gradePlanPanel() + renderSurface();
       syncSurfaceValidity();
       syncSurfaceAssetPreviews();
       renderJourney();
@@ -4179,7 +4622,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const materialNote = materialCompatibilityNote();
       renderGuidance(materialNote ? [...notes, materialNote] : notes);
       updateMaterialClarity(materialNote ? [...notes, materialNote] : notes);
-      styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, recipe.styles), styleNames(recipe.styles), false) + gradePlanPanel() + renderSurface();
+      const visibleStyles = stylesForCurrentStarter();
+      styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles), styleNames(visibleStyles), false) + gradePlanPanel() + renderSurface();
       syncSurfaceValidity();
       syncSurfaceAssetPreviews();
       renderJourney();
@@ -4251,10 +4695,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : recipeOptions();
     const guidanceNotes: Note[] = [
       ...(sourceCannotDraft ? [] : [
-        ...(jeansAssessment?.guidance ?? guide(recipe, measurements, constructionGuidanceOptions).filter((note) =>
+        ...(jeansAssessment?.guidance ?? guideCurrentRecipe(measurements, constructionGuidanceOptions).filter((note) =>
           recipe.name !== "fitted" || customOneSizeStyle()
             || note.field !== "option-bustApexVertical")),
         ...fittedRunClearanceNotes(),
+        ...k04RunProblems(),
       ]),
       ...failedChecks,
       ...(semanticEdits && semanticState?.source.status === "checking"
@@ -4276,7 +4721,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       view === "fabric" && !previewActive ? "flex" : "none";
     bodyCroquisHost.style.display = view === "body" && !previewActive ? "flex" : "none";
     let canvasContent: string;
-    if (view === "nest" && customOneSizeStyle()) {
+    if (view === "nest" && k04RunProblem()) {
+      canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04RunProblem()!.text)}</p>`;
+    } else if (view === "nest" && customOneSizeStyle()) {
       const run = currentGradePlanRun();
       canvasContent = run.wholeRunReady
         ? renderNest(run.sizes.map((size) => ({
@@ -4289,7 +4736,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : `<p role="status" data-semantic-output-paused>Graded nesting is paused. Review or rebase the saved edits in Edit.</p>`;
     } else if (view === "fabric") {
       renderNestIntel(NaN, NaN);
-      if (fabricWidthError()) {
+      const k04FabricProblem = nestScope === "marker" ? k04RunProblem() : k04SizeProblem(selectedOutputStep());
+      if (k04FabricProblem) {
+        canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04FabricProblem.text)}</p>`;
+      } else if (fabricWidthError()) {
         canvasContent = `<p role="status">${fabricWidthError()} Correct the width to calculate a current layout and estimate.</p>`;
       } else if (recipe.name === "fitted" && nestScope === "marker" && !fittedRunClearanceValid()) {
         canvasContent = `<p role="status">${escapeUiText(markerAvailabilityTitle())}</p>`;
@@ -4343,9 +4793,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     } else if (view === "edit") {
       const sourceCannotDraft = semanticState?.source.status === "failed" && !semanticState.source.baseBlock;
       const draft = semanticSizeBlock(selectedOutputStep())
-        ?? (sourceCannotDraft ? null : draftRecipeAtSize(recipe, measurements, selectedOutputStep(), recipeOptions()));
+        ?? (sourceCannotDraft ? null
+          : draftRecipeReviewAtSize(recipe, measurements, selectedOutputStep(), recipeOptions()).block);
       if (!draft) {
-        canvasContent = '<p role="alert" data-semantic-source-unavailable>The current recipe pattern could not be generated. Resolve the source issue before editing.</p>' +
+        const k04Problem = k04SizeProblem(selectedOutputStep());
+        canvasContent = k04Problem
+          ? `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`
+          : '<p role="alert" data-semantic-source-unavailable>The current recipe pattern could not be generated. Resolve the source issue before editing.</p>' +
           semanticEditorHintMarkup(semanticOutputIssues(), editRoleId, {
             status: "failed", roles: [], canUndo: false, canRedo: false,
             canRebase: false, hasEdits: semanticEdits !== null, feedback: semanticEditFeedback,
@@ -4389,7 +4843,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         semanticSizeBlock(0), measurements, outputRecipe.poms, semanticSizeReady(0), outputRecipe.name,
       );
     } else if (view === "spec") {
-      if (!semanticRunReady()) {
+      if (k04RunProblem()) {
+        canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04RunProblem()!.text)}</p>`;
+      } else if (!semanticRunReady()) {
         canvasContent = `<p role="status" data-semantic-output-paused>Graded specifications are paused. Review or rebase the saved edits in Edit.</p>`;
       } else {
         const outputRecipe = recipeForCurrentOutputs();
@@ -4400,15 +4856,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
     } else if (view === "flat") {
       const outputRecipe = recipeForCurrentOutputs();
+      const technicalFlatRecipe = starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID
+        && outputRecipe.name === "trouser"
+        ? bootcutRecipeForOutput(outputRecipe)
+        : starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID
+        && outputRecipe.name === "trouser"
+        ? barrelLegRecipeForOutput(outputRecipe)
+        : starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID
+        && outputRecipe.name === "trouser"
+        ? pleatedFrontRecipeForOutput(outputRecipe)
+        : starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID
+        && outputRecipe.name === "trouser"
+        ? elasticPullonRecipeForOutput(outputRecipe)
+        : starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID
+        && outputRecipe.name === "trouser"
+        ? cargoTrouserRecipeForOutput(outputRecipe)
+        : outputRecipe;
       const outputStep = selectedOutputStep();
+      const k04Problem = k04SizeProblem(outputStep);
       const flatRevisionId = `live-draft:${recipe.name}:${designRevision}:${outputRevision}`;
       const sizeReady = semanticSizeReady(outputStep);
       technicalFlatTextMeasurer ??= createBrowserTechnicalFlatTextMeasurer(root.ownerDocument);
-      canvasContent = technicalFlatPanelMarkup({
-        recipe: outputRecipe,
+      canvasContent = k04Problem
+        ? `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`
+        : technicalFlatPanelMarkup({
+        recipe: technicalFlatRecipe,
         measurements: gradeMeasurements(measurements, recipe.grade, outputStep),
-        rawOptions: recipeOptions(outputRecipe),
+        rawOptions: recipeUserOptions(technicalFlatRecipe),
         starterEntryId: starterOrigin?.entryId,
+        style: targetStyle,
         revisionId: flatRevisionId,
         kind: technicalFlatFace,
         placements: surfacePlacementsNow(),
@@ -4460,7 +4936,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
                 : bodyCroquisView === "back"
                   ? renderJoggerBody(measurements, recipeOptions(), "back")
                   : renderJoggerBodyPair(measurements, recipeOptions())
-              : renderSkirtBody(measurements);
+              : renderSkirtBody(measurements, recipeOptions());
       } else if (isHoodie) {
         canvasContent = bodyCroquisView === "front"
           ? renderHoodieBody(measurements, recipeOptions(), "front")
@@ -4475,15 +4951,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         canvasContent = renderBodyPair(measurements, hasSleeve, recipe.frontNeckline?.(measurements, recipeOptions()), recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape(), racerbackBodyControlOffsetCm());
       }
     } else {
+      const k04Problem = k04SizeProblem(selectedOutputStep());
       const block = semanticSizeBlock(selectedOutputStep());
-      if (!semanticSizeReady(selectedOutputStep()) || block === null) {
+      if (k04Problem) {
+        canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`;
+      } else if (!semanticSizeReady(selectedOutputStep()) || block === null) {
         canvasContent = `<p role="status" data-semantic-output-paused>Pattern output is paused for this size. Review or rebase the saved edits in Edit.</p>`;
       } else {
         const outputRecipe = recipeForCurrentOutputs();
         const pieces = blockPieces(block);
         canvasContent = renderBlueprint(
           pieces,
-          { active: pieces[0].name, notches: notchesForRecipeOptions(outputRecipe, recipeOptions(outputRecipe)), allowances: outputRecipe.allowances,
+          { active: pieces[0].name, notches: notchesForRecipeOptions(outputRecipe, recipeOptions(outputRecipe), block), allowances: outputRecipe.allowances,
             layout: recipe.name === "polo" ? "polo" : "linear", annotationMode: "external", palette: UI_CANVAS });
         canvasContent += patternAnnotationKeyMarkup(
           pieces,
@@ -4507,7 +4986,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             ? renderShortsGarment(measurements, fabric, recipeOptions())
             : isJogger
               ? renderJoggerGarment(measurements, fabric, recipeOptions())
-              : renderSkirtGarment(measurements, fabric);
+              : renderSkirtGarment(measurements, fabric, recipeOptions());
     const assembledPreview = applyAppearanceToSvg(assembled, fabric, appearance);
     const assembledEditNotice = semanticEdits
       ? '<p class="semantic-edit-preview-notice" role="status">Saved pattern edits are not reflected in this schematic illustration. Pattern-linked 3D simulation is not available.</p>'
@@ -4529,13 +5008,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     renderGuidance(guidanceNotes);
     updateMaterialClarity(guidanceNotes);
     // Style = prescriptive: the gap from current measurements to the chosen target.
-    styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, recipe.styles), styleNames(recipe.styles), plausible) + gradePlanPanel() + renderSurface();
+    const visibleStyles = stylesForCurrentStarter();
+    styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles, recipeOptions()), styleNames(visibleStyles), plausible) + gradePlanPanel() + renderSurface();
     syncSurfaceValidity();
     syncSurfaceAssetPreviews();
     // Amber-outline any measurement input whose value is out of plausible range
     // (same outline convention as the fabric swatches). Controls aren't re-rendered
     // per draw, so this is applied imperatively.
-    const flagged = new Set<string>(implausibleFields(measurements, recipe.fields));
+    const flagged = new Set<string>(implausibleFields(measurements, activeMeasurementFields()));
     root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
       inp.style.outline = flagged.has(inp.dataset.field!) ? `2px solid ${UI_INLINE.lineActive}` : "";
     });
@@ -5535,7 +6015,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncBodyCroquisButton(bodyCroquisBtns.front, bodyCroquisView === "front");
     syncBodyCroquisButton(bodyCroquisBtns.back, bodyCroquisView === "back");
     syncBodyCroquisButton(bodyCroquisBtns.side, bodyCroquisView === "side");
-    if (!recipe.styles.some((style) => style.name === targetStyle)) targetStyle = recipe.styles[0].name;
+    const availableStyles = stylesForCurrentStarter();
+    if (!availableStyles.some((style) => style.name === targetStyle)) targetStyle = availableStyles[0].name;
     afterSelection?.();
     syncGarmentCards();
     editedFront = null; // a new garment or construction invalidates the semantic source and preview
@@ -5552,7 +6033,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // Re-render the measurement panel to this garment's fields (a skirt shows
     // waist/hip, not chest/sleeve), then re-attach its listeners.
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
-      measurements, recipe.fields, activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
+      measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
       starterFieldLabelOverrides(starterOrigin?.entryId));
     wireMeasurementInputs();
     const constructionSelect = root.querySelector<HTMLSelectElement>("#tee-construction");
@@ -5578,13 +6059,108 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   GARMENTS.forEach((g) => {
     root.querySelector<HTMLButtonElement>(`#garment-${g.name}`)!
-      .addEventListener("click", () => setGarment(g.name));
+      .addEventListener("click", () => {
+        if (g.name === "polo" && (starterOrigin?.entryId === POLO_CLASSIC_TWO_BUTTON_ENTRY_ID
+          || starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID
+          || starterOrigin?.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID
+          || starterOrigin?.entryId === POLO_RELAXED_ENTRY_ID
+          || starterOrigin?.entryId === POLO_CROPPED_ENTRY_ID
+          || starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID
+          || starterOrigin?.entryId === POLO_LONGLINE_ENTRY_ID
+          || starterOrigin?.entryId === POLO_ZIP_PLACKET_ENTRY_ID)) {
+          garmentOptions = {
+            ...garmentOptions,
+            polo: { ...garmentOptions.polo!, buttonCount: DEFAULT_POLO_OPTIONS.buttonCount },
+          };
+          if (starterOrigin.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID) {
+            measurements = { ...measurements, sleeveLength: STANDARD_M.sleeveLength };
+          }
+          starterOrigin = null;
+        }
+        // Selecting the generic Skirt while a skirt blank is active does not
+        // change the recipe name, so setGarment's recipe-change cleanup cannot
+        // clear the entry-scoped controls on its own.
+        if (g.name === "skirt" && (starterOrigin?.entryId === SKIRT_A_LINE_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_PENCIL_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_GATHERED_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_TIERED_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_WRAP_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_CIRCLE_ENTRY_ID
+            || starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID)) starterOrigin = null;
+        // A Trouser blank shares its recipe root with the generic selector.
+        // Selecting the root clears only the catalog identity and keeps the
+        // maker's current editable measurements and options.
+        if (g.name === "trouser" && (starterOrigin?.entryId === TROUSER_CLASSIC_STRAIGHT_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_WIDE_LEG_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_TAPERED_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID
+          || starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID)) {
+          if (starterOrigin.entryId === TROUSER_BARREL_LEG_ENTRY_ID || starterOrigin.entryId === TROUSER_BOOTCUT_ENTRY_ID
+            || starterOrigin.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID
+            || starterOrigin.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID
+            || starterOrigin.entryId === TROUSER_CARGO_ENTRY_ID) {
+            const trouserOptions = { ...(garmentOptions.trouser ?? {}) };
+            if (starterOrigin.entryId === TROUSER_BARREL_LEG_ENTRY_ID) {
+              delete trouserOptions.barrelBowCm;
+              delete trouserOptions[TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY];
+            }
+            if (starterOrigin.entryId === TROUSER_BOOTCUT_ENTRY_ID) {
+              delete trouserOptions[TROUSER_BOOTCUT_PROFILE_ROUTE_KEY];
+            }
+            if (starterOrigin.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID) {
+              delete trouserOptions.frontPleatIntakeCm;
+              delete trouserOptions.frontPleatOffsetCm;
+              delete trouserOptions.frontPleatStitchDepthCm;
+              delete trouserOptions[TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY];
+            }
+            if (starterOrigin.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID) {
+              delete trouserOptions.waistGatherRatio;
+              delete trouserOptions.casingDepthCm;
+              delete trouserOptions[TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY];
+            }
+            if (starterOrigin.entryId === TROUSER_CARGO_ENTRY_ID) {
+              delete trouserOptions.cargoPocketWidthCm;
+              delete trouserOptions.cargoPocketHeightCm;
+              delete trouserOptions.cargoPleatIntakeCm;
+              delete trouserOptions.cargoFlapDepthCm;
+              delete trouserOptions.cargoPocketVerticalOffsetCm;
+              delete trouserOptions[TROUSER_CARGO_PROFILE_ROUTE_KEY];
+            }
+            garmentOptions = { ...garmentOptions, trouser: trouserOptions };
+          }
+          starterOrigin = null;
+        }
+        setGarment(g.name);
+      });
   });
   root.querySelectorAll<HTMLButtonElement>("[data-starter-entry-id]").forEach((button) => {
     button.addEventListener("click", () => {
       const entry = starterEntryById(button.dataset.starterEntryId ?? "");
       if (!entry) return;
       setGarment(entry.recipeId, () => {
+        if (starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID
+          && entry.entryId !== TROUSER_CARGO_ENTRY_ID) {
+          const trouserOptions = { ...(garmentOptions.trouser ?? {}) };
+          delete trouserOptions.cargoPocketWidthCm;
+          delete trouserOptions.cargoPocketHeightCm;
+          delete trouserOptions.cargoPleatIntakeCm;
+          delete trouserOptions.cargoFlapDepthCm;
+          delete trouserOptions.cargoPocketVerticalOffsetCm;
+          delete trouserOptions[TROUSER_CARGO_PROFILE_ROUTE_KEY];
+          garmentOptions = { ...garmentOptions, trouser: trouserOptions };
+        }
+        if (starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID
+          && entry.entryId !== TROUSER_ELASTIC_PULLON_ENTRY_ID) {
+          const trouserOptions = { ...(garmentOptions.trouser ?? {}) };
+          delete trouserOptions.waistGatherRatio;
+          delete trouserOptions.casingDepthCm;
+          delete trouserOptions[TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY];
+          garmentOptions = { ...garmentOptions, trouser: trouserOptions };
+        }
         targetStyle = entry.configuration.targetStyle;
         measurements = { ...measurements, ...entry.configuration.measurements };
         garmentOptions = {
@@ -5795,9 +6371,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const recipeId = recipe.name;
       input.addEventListener("input", () => {
         const value = input.value.trim() === "" ? NaN : Number(input.value);
+        const storedOptions = { ...(garmentOptions[recipe.name] ?? {}), ...recipeOptions(), [id]: value };
+        delete storedOptions[TROUSER_TAPERED_PROFILE_ROUTE_KEY];
+        delete storedOptions[TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY];
+        delete storedOptions[TROUSER_BOOTCUT_PROFILE_ROUTE_KEY];
+        delete storedOptions[TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY];
+        delete storedOptions[TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY];
+        delete storedOptions[TROUSER_CARGO_PROFILE_ROUTE_KEY];
         garmentOptions = {
           ...garmentOptions,
-          [recipe.name]: { ...(garmentOptions[recipe.name] ?? {}), ...recipeOptions(), [id]: value },
+          [recipe.name]: storedOptions,
         };
         editedFront = null;
         markOutputDirty();
@@ -5812,7 +6395,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelectorAll<HTMLButtonElement>("[data-set-option]").forEach((button) => {
       button.addEventListener("click", () => {
         const id = button.dataset.setOption!;
-        const definition = recipe.options!.find((option) => option.id === id)!;
+        const definition = optionDefinitionsForRecipe().find((option) => option.id === id)!;
         const input = root.querySelector<HTMLInputElement>(`input[data-option="${id}"]`);
         if (!input) return;
         input.disabled = false;
@@ -5824,7 +6407,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelectorAll<HTMLButtonElement>("[data-reset-option]").forEach((button) => {
       button.addEventListener("click", () => {
         const id = button.dataset.resetOption!;
-        const definition = recipe.options!.find((option) => option.id === id)!;
+        const definition = optionDefinitionsForRecipe().find((option) => option.id === id)!;
         if (definition.appliesToStyle !== undefined && definition.appliesToStyle !== targetStyle) return;
         const explicit = { ...garmentOptions[recipe.name]! };
         delete explicit[id];
@@ -6081,7 +6664,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (sel.id === "style-target") {
       targetStyle = sel.value;
       root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
-        measurements, recipe.fields, activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
+        measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
         starterFieldLabelOverrides(starterOrigin?.entryId));
       wireMeasurementInputs();
       markOutputDirty();
@@ -6634,6 +7217,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : semanticSizeBlock(step));
     return exportablePieces(drafted, customPlanSize ? customPlanSize.ready : semanticSizeReady(step));
   };
+  const withBiasCutGrainlineMarks = (pieces: readonly Piece[], options: GarmentOptions): Piece[] => {
+    if (starterOrigin?.entryId !== SKIRT_BIAS_CUT_ENTRY_ID || recipe.name !== "skirt") return [...pieces];
+    const grainlines = notchesForRecipeOptions(recipe, options);
+    return pieces.map((piece) => {
+      const rule = grainlines.find((entry) => entry.pieceName === piece.name);
+      if (!rule || (piece.name !== "front" && piece.name !== "back")) return piece;
+      const grainline = resolveGrainline(piece, rule.grainline);
+      const marks = grainlineMarkSegments(grainline, 0.3, rule.grainline.chevronsFollowGrainline).map((segment, index) => lineMark(
+        "placementLine",
+        `k08-${piece.name}-grainline-${index + 1}`,
+        segment.start,
+        segment.end,
+      ));
+      return { ...piece, marks: [...(piece.marks ?? []), ...marks] };
+    });
+  };
   const exportAllowances = (): AllowanceSpec => {
     const planned = customOneSizeStyle() ? selectedGradePlanSize() : null;
     return planned?.options ? allowancesForOptions(planned.options) : currentAllowances();
@@ -6642,15 +7241,38 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (customOneSizeStyle()) throw new Error("CAD package export currently requires a registered recipe size.");
     const step = selectedOutputStep();
     const sourceBlock = requireDxfInterchangeSourceBlock(semanticSizeBlock(step));
-    const outputRecipe = recipeForCurrentOutputs();
+    const sourceRecipe = recipeForCurrentOutputs();
+    const outputRecipe = starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID && sourceRecipe.name === "trouser"
+      ? bootcutRecipeForOutput(sourceRecipe)
+      : starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID && sourceRecipe.name === "trouser"
+      ? barrelLegRecipeForOutput(sourceRecipe)
+      : starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID && sourceRecipe.name === "trouser"
+      ? pleatedFrontRecipeForOutput(sourceRecipe)
+      : starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID && sourceRecipe.name === "trouser"
+      ? elasticPullonRecipeForOutput(sourceRecipe)
+      : starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID && sourceRecipe.name === "trouser"
+      ? cargoTrouserRecipeForOutput(sourceRecipe)
+      : starterOrigin?.entryId === TROUSER_TAPERED_ENTRY_ID && sourceRecipe.name === "trouser"
+      ? { ...sourceRecipe, draft: (sizeMeasurements: Measurements, options: GarmentOptions = {}) =>
+        sourceRecipe.draft(sizeMeasurements, { ...options, [TROUSER_TAPERED_PROFILE_ROUTE_KEY]: 1 }) }
+      : sourceRecipe;
     const packageOptions = { ...recipeOptions(outputRecipe) };
+    if (starterOrigin?.entryId === POLO_ZIP_PLACKET_ENTRY_ID) delete packageOptions[POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID];
+    if (starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID) delete packageOptions[POLO_BAND_COLLAR_PROFILE_OPTION_ID];
     if (starterOrigin?.entryId === TANK_N08_ENTRY_ID) delete packageOptions[TANK_N08_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === SKIRT_BIAS_CUT_ENTRY_ID) delete packageOptions[SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === TROUSER_TAPERED_ENTRY_ID) delete packageOptions[TROUSER_TAPERED_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === TROUSER_BARREL_LEG_ENTRY_ID) delete packageOptions[TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID) delete packageOptions[TROUSER_BOOTCUT_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === TROUSER_PLEATED_FRONT_ENTRY_ID) delete packageOptions[TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === TROUSER_ELASTIC_PULLON_ENTRY_ID) delete packageOptions[TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY];
+    if (starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID) delete packageOptions[TROUSER_CARGO_PROFILE_ROUTE_KEY];
     return createDxfInterchangePackage(outputRecipe, {
       label: selectedSizeLabel(recipe.sizes, step),
       step,
       measurements: gradeMeasurements(measurements, recipe.grade, step),
       block: sourceBlock,
-    }, packageOptions, starterOrigin?.entryId);
+    }, packageOptions, starterOrigin?.entryId, targetStyle);
   };
   // The desktop shell's only bridge into this app (Slice 46): when running
   // inside Electron, `window.electronAPI` is set by electron/preload.cts via
@@ -6945,7 +7567,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     && (!(hasActiveVBand(recipe, recipeOptions()) || hasActiveFittedScoopNeckband(recipe, recipeOptions()))
       || teeVBandOutputError === "") && canExport());
   onExport("#export-dxf", () => {
-    download(`${exportRecipeName()}-${exportSizeLabel()}.dxf`, exportDxf(exportPieces(), exportAllowances()), "image/vnd.dxf");
+    download(`${exportRecipeName()}-${exportSizeLabel()}.dxf`, exportDxf(
+      withBiasCutGrainlineMarks(exportPieces(), recipeOptions()), exportAllowances(),
+    ), "image/vnd.dxf");
   });
   onExport("#export-cad-dxf", () => {
     void createPackageForCurrentSelection().then((candidate) =>
@@ -6962,8 +7586,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   });
   onExport("#export-pdf", () => {
+    const outputRecipe = recipeForCurrentOutputs();
     download(`${exportRecipeName()}-${exportSizeLabel()}.pdf`, exportPrintPdf(
-      exportPieces(), exportAllowances(), undefined, 1.0, notchesForRecipeOptions(recipeForCurrentOutputs(), recipeOptions())
+      exportPieces(), exportAllowances(), undefined, 1.0, notchesForRecipeOptions(outputRecipe, recipeOptions()),
+      pdfMarkLabelLayout(outputRecipe),
     ), "application/pdf");
   });
   onExport("#export-tee-selected-techpack", () => {
@@ -7003,19 +7629,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // graded table), so it uses live measurements and ignores the size picker.
   // The overview is explicitly not to scale; cutting files remain separate.
   onExport("#export-techpack", () => {
+    const techPackRecipe = recipeForTechPackOutputs();
     const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
     const vNeckActive = isTeeVNeckActive(recipeOptions()) && !hasConflictingTeeNecklineOptions(recipeOptions());
     const wholeRunOptions = vNeckActive
       ? { ...recipeOptions(), ...currentTeeNeckbandOptions() }
       : recipeOptions();
     const output = planRun
-      ? exportTechPackV2ForGradePlan(recipeForCurrentOutputs(), planRun.map((size) => ({
+      ? exportTechPackV2ForGradePlan(techPackRecipe, planRun.map((size) => ({
         label: size.label, measurements: size.measurements!,
         options: vNeckActive ? { ...size.options!, ...currentTeeNeckbandOptions() } : size.options!,
         block: size.block!,
       })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
         pomExceptionRows(planRun), starterOutputStatusNote(), false)
-      : exportTechPackV2(recipeForCurrentOutputs(), measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
+      : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
         starterOutputStatusNote());
     download(`${exportRecipeName()}-techpack.pdf`, output, "application/pdf");
   }, canExportRun, true);
@@ -7029,7 +7656,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       options: size.options!,
     }));
     download(`${exportRecipeName()}-projector.svg`, exportProjectorSvg(
-      recipeForCurrentOutputs(), measurements, recipeOptions(), projectorRun, planRun ? pomExceptionRows(planRun) : [],
+      recipeForCurrentOutputs(), measurements, recipeOptions(), projectorRun, planRun ? pomExceptionRows(planRun) : [], starterOutputStatusNote("projector"),
     ), "image/svg+xml");
   }, canExportRun, true);
   // The print sheet carries one style's artwork at true scale, so like the
@@ -7038,8 +7665,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     download(`${exportRecipeName()}-surface-sheet.svg`, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
   }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null);
   onExport("#export-a0", () => {
+    const options = recipeOptions();
     download(`${exportRecipeName()}-${exportSizeLabel()}-A0.pdf`, exportA0Pdf(
-      exportPieces(), exportAllowances(), notchesForRecipeOptions(recipe, recipeOptions()), undefined, recipe.a0Overflow === true
+      exportPieces(), exportAllowances(), notchesForRecipeOptions(recipe, options), undefined,
+      recipeA0OverflowEnabled(recipe, options), pdfMarkLabelLayout(recipe)
     ), "application/pdf");
   });
 
@@ -7177,7 +7806,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     hoveredDim = null;
     focusedDim = null;
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
-      measurements, recipe.fields, activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
+      measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
       starterFieldLabelOverrides(starterOrigin?.entryId));
     wireMeasurementInputs();
     syncGarmentCards();
@@ -7292,7 +7921,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     nestScope = snapshot.nestScope;
     syncGarmentCards();
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
-      measurements, recipe.fields, activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
+      measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
       starterFieldLabelOverrides(starterOrigin?.entryId));
     wireMeasurementInputs();
     syncGarmentChoices();
@@ -7476,6 +8105,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             || (gradePlanSelectedLabel !== null && selectedGradePlanSize()?.poms.some((pom) => pom.exceptionReason !== null) === true)
           : !canExport() || !styleReviewed || !checkReviewed || !baseDesignValid()) return null;
         const currentRecipe = recipeForCurrentOutputs();
+        const techPackRecipe = recipeForTechPackOutputs();
         const selectedPlanSize = customRun
           ? customRun.find((size) => gradePlanLabelKey(size.label)
             === gradePlanLabelKey(gradePlanSelectedLabel ?? gradePlanState!.plan!.baseSizeLabel!))
@@ -7499,21 +8129,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           ? { ...recipeOptions(), ...liveBandOptions }
           : recipeOptions();
         const techPack = customRun
-          ? exportTechPackV2ForGradePlan(currentRecipe, customRun.map((size) => ({
+          ? exportTechPackV2ForGradePlan(techPackRecipe, customRun.map((size) => ({
             label: size.label, measurements: size.measurements!,
             options: vNeckActive && !vNeckConflict ? { ...size.options!, ...liveBandOptions } : size.options!,
             block: size.block!,
           })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
             pomExceptionRows(customRun), starterOutputStatusNote(), false)
-          : exportTechPackV2(currentRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
+          : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
             starterOutputStatusNote());
+        const selectedSizeOptions = recipeOptions(currentRecipe);
         const artifacts = [
-          { artifactId: "selected-size-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}.svg`, mediaType: "image/svg+xml", content: exportSvg(pieces, allowances, notchesForRecipeOptions(currentRecipe, recipeOptions(currentRecipe))) },
-          { artifactId: "selected-size-dxf", extension: "dxf", displayName: `${exportRecipeName()}-${label}.dxf`, mediaType: "image/vnd.dxf", content: exportDxf(pieces, allowances) },
-          { artifactId: "selected-size-tiled-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}.pdf`, mediaType: "application/pdf", content: exportPrintPdf(pieces, allowances, undefined, 1.0, notchesForRecipeOptions(currentRecipe, recipeOptions(currentRecipe))) },
-          { artifactId: "selected-size-a0-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}-A0.pdf`, mediaType: "application/pdf", content: exportA0Pdf(pieces, allowances, notchesForRecipeOptions(currentRecipe, recipeOptions(currentRecipe)), undefined, recipe.a0Overflow === true) },
+          { artifactId: "selected-size-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}.svg`, mediaType: "image/svg+xml", content: exportSvg(pieces, allowances, notchesForRecipeOptions(currentRecipe, selectedSizeOptions)) },
+          { artifactId: "selected-size-dxf", extension: "dxf", displayName: `${exportRecipeName()}-${label}.dxf`, mediaType: "image/vnd.dxf", content: exportDxf(withBiasCutGrainlineMarks(pieces, selectedSizeOptions), allowances) },
+          { artifactId: "selected-size-tiled-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}.pdf`, mediaType: "application/pdf", content: exportPrintPdf(
+            pieces, allowances, undefined, 1.0, notchesForRecipeOptions(currentRecipe, selectedSizeOptions), pdfMarkLabelLayout(currentRecipe),
+          ) },
+          { artifactId: "selected-size-a0-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}-A0.pdf`, mediaType: "application/pdf", content: exportA0Pdf(pieces, allowances, notchesForRecipeOptions(currentRecipe, selectedSizeOptions), undefined, recipeA0OverflowEnabled(currentRecipe, selectedSizeOptions), pdfMarkLabelLayout(currentRecipe)) },
           { artifactId: "whole-run-tech-pack-pdf", extension: "pdf", displayName: `${exportRecipeName()}-techpack.pdf`, mediaType: "application/pdf", content: techPack },
-          { artifactId: "whole-run-projector-svg", extension: "svg", displayName: `${exportRecipeName()}-projector.svg`, mediaType: "image/svg+xml", content: exportProjectorSvg(currentRecipe, measurements, recipeOptions(), projectorRun, customRun ? pomExceptionRows(customRun) : []) },
+          { artifactId: "whole-run-projector-svg", extension: "svg", displayName: `${exportRecipeName()}-projector.svg`, mediaType: "image/svg+xml", content: exportProjectorSvg(currentRecipe, measurements, recipeOptions(), projectorRun, customRun ? pomExceptionRows(customRun) : [], starterOutputStatusNote("projector")) },
           { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle) },
         ];
         if (canFreezeVBand && frozenBandSettings) {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { STANDARD_M, derive, necklineEdge, NECKLINE_DEFAULT } from "../drafting";
+import { createHash } from "node:crypto";
+import { STANDARD_M, derive, necklineEdge, NECKLINE_DEFAULT, dartOf, draftWovenShirtBody } from "../drafting";
 import { tankFrontNeckline, tankBackNeckline } from "../drafting/tank";
 import { renderGarment, FABRICS, DEFAULT_FABRIC } from "./garment";
 import { poloDetailsSvg } from "./polo-details";
@@ -217,6 +218,50 @@ describe("renderGarment — Polo V2", () => {
   });
 });
 
+describe("renderGarment — P08 band-collar schematic", () => {
+  it("uses the active neckline fallback when optional P08 front and back inputs are omitted", () => {
+    const common = {
+      neckWidthHalf: 7, frontNeckDepth: 8, shoulderHalf: 22.5, armholeDepth: 24,
+      neckline: NECKLINE_DEFAULT, placketLength: 14, placketWidth: 3,
+      standHeight: 2, collarLeafDepth: 5, collarProfile: "band" as const,
+    };
+    const front = poloDetailsSvg({ ...common, position: "front" });
+    const back = poloDetailsSvg({ ...common, position: "back" });
+
+    expect(front).toContain('data-position="front"');
+    expect(back).toContain('data-position="back"');
+    expect(`${front}${back}`).not.toContain("NaN");
+    expect(`${front}${back}`).not.toContain('data-edge="option-collarLeafDepth"');
+  });
+
+  it("shows the band-only collar on front and back with the paired half-placket", () => {
+    const svg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, {
+      placketLength: 14, placketWidth: 3, standHeight: 2, collarLeafDepth: 5,
+      collarProfile: "band", buttonCount: 2, standFrontRise: 0,
+    });
+    expect((svg.match(/data-garment-detail="polo"/g) ?? []).length).toBe(2);
+    expect((svg.match(/<circle/g) ?? []).length).toBe(2);
+    expect(svg).toContain('data-edge="option-standHeight"><path');
+    expect(svg).toContain('data-edge="option-placketLength"><rect');
+    expect(svg).toContain('color="#DCE7F2"');
+    expect(svg).not.toContain('data-edge="option-collarLeafDepth"');
+    expect(svg).not.toContain('data-edge="option-collarPointExtension"');
+  });
+
+  it("renders the selected third P08 button without changing the default two-button marks", () => {
+    const twoButtons = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, {
+      placketLength: 14, placketWidth: 3, standHeight: 2, collarLeafDepth: 5,
+      collarProfile: "band", buttonCount: 2, standFrontRise: 0,
+    });
+    const threeButtons = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, {
+      placketLength: 14, placketWidth: 3, standHeight: 2, collarLeafDepth: 5,
+      collarProfile: "band", buttonCount: 3, standFrontRise: 0,
+    });
+    expect((twoButtons.match(/<circle/g) ?? []).length).toBe(2);
+    expect((threeButtons.match(/<circle/g) ?? []).length).toBe(3);
+  });
+});
+
 describe("renderGarment — woven shirt integration", () => {
   const shirt = {
     neckWidthHalf: 10, frontNeckDepth: 8, backNeckDepth: 3,
@@ -241,6 +286,25 @@ describe("renderGarment — woven shirt integration", () => {
     expect(svg).toContain("C "); // the woven curved hem
   });
 
+  it("shows both mirrored side bust darts from the W08 pattern on the assembled front only", () => {
+    const draft = draftWovenShirtBody(STANDARD_M, {
+      bustDartIntakeCm: 4,
+      bustDartTargetAcrossFrontPercent: 55,
+      bustDartTargetFromUnderarmToHemPercent: 28,
+    });
+    const bustDart = dartOf(draft.roles.front)!;
+    const svg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT,
+      undefined, undefined, { ...shirt, bustDart });
+    const front = svg.match(/<g data-garment-detail="woven-shirt" data-position="front"[\s\S]*?<\/g>/)![0];
+    const back = svg.match(/<g data-garment-detail="woven-shirt" data-position="back"[\s\S]*?<\/g>/)![0];
+
+    expect(front).toContain('data-garment-detail="woven-shirt-bust-dart" data-dart-count="mirrored-pair"');
+    expect((front.match(/data-edge="option-bustDartLeg"/g) ?? []).length).toBe(4);
+    expect(front).toContain('data-dart-side="right" data-dart-leg="upper"');
+    expect(front).toContain('data-dart-side="left" data-dart-leg="lower"');
+    expect(back).not.toContain("woven-shirt-bust-dart");
+  });
+
   it("keeps back-only yoke construction out of the front and uses selected collar/hem dimensions", () => {
     const svg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, shirt);
     const front = svg.match(/<g data-garment-detail="woven-shirt" data-position="front"[\s\S]*?<\/g>/)![0];
@@ -260,8 +324,78 @@ describe("renderGarment — woven shirt integration", () => {
     expect((long.match(/data-edge="woven-button"/g) ?? []).length).toBe(6);
   });
 
+  it("renders W04 transformed torso stations and matching underarm seams", () => {
+    const measurements = { ...STANDARD_M, chest: 88, waist: 96, hip: 104, ease: 24, length: 54 };
+    const base = renderGarment(measurements, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, shirt);
+    const boxy = renderGarment(measurements, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, {
+      ...shirt,
+      bodyWidths: { chestHalf: 32, waistHalf: 32, hipHalf: 32 },
+      hipStationY: 50,
+      sideVentDepth: 3,
+    });
+    expect(boxy).not.toBe(base);
+    expect(boxy).toContain("L 32 24");
+    expect(boxy).toContain("L 32 50");
+    expect(boxy).toContain("L 32 51");
+    expect(boxy).toContain("L 32 54");
+    expect(boxy).toContain('x2="32" y2="24"');
+  });
+
   it("does not draw buttons for a non-finite button count", () => {
     const svg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, { ...shirt, buttonCount: Number.NaN });
     expect(svg).not.toContain('data-edge="woven-button"');
+  });
+
+  it("keeps the W01-W05 assembled woven schematic byte-identical", () => {
+    const svg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, shirt);
+    expect(createHash("sha256").update(svg).digest("hex")).toBe("a92f5fb7d2421792319359f3e1be30868c278e5477bc36488a26186704e390d6");
+  });
+
+  it("renders a finite W06 standless camp-collar schematic driven by collar depth", () => {
+    const campShirt = (campCollarDepth: number): Parameters<typeof renderGarment>[7] => ({
+      neckWidthHalf: 10, frontNeckDepth: 8, backNeckDepth: 3,
+      buttonCount: 6, buttonSpacing: 8, frontOverlap: 1.5, placketWidth: 3,
+      collarProfile: "camp", campCollarDepth,
+      yokeDepth: 10, pocketWidth: 12, pocketHeight: 13, sleeveBandDepth: 3, sideVentDepth: 3, hemTurn: 1,
+    });
+    const svg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, campShirt(6));
+    const shallow = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, campShirt(4));
+    const deep = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, campShirt(8));
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    expect(svg).not.toContain('data-edge="option-standHeight"');
+    expect(svg).not.toContain('data-edge="option-collarLeafDepth"');
+    expect(svg).toContain('data-edge="option-campCollarDepth"');
+    expect((svg.match(/data-edge="option-campCollarDepth"/g) ?? []).length).toBe(2);
+    expect(shallow).not.toBe(deep);
+
+    const invalidDepth = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, undefined, campShirt(Number.NaN));
+    expect(invalidDepth).not.toMatch(/NaN|Infinity/);
+    expect(invalidDepth).not.toContain('data-edge="option-campCollarDepth"');
+  });
+
+  it("renders W07's two-layer band collar without pointed leaves or an extra collar closure", () => {
+    const bandShirt = (bandCollarHeight: number): Parameters<typeof renderGarment>[7] => ({
+      neckWidthHalf: 10, frontNeckDepth: 8, backNeckDepth: 3,
+      buttonCount: 7, buttonSpacing: 8, frontOverlap: 1.5, placketWidth: 3,
+      collarProfile: "band", bandCollarHeight,
+      yokeDepth: 10, pocketWidth: 12, pocketHeight: 13, sleeveBandDepth: 3, sideVentDepth: 3, hemTurn: 1,
+    });
+    const defaultSvg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT,
+      undefined, undefined, bandShirt(2.5));
+    const lowSvg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT,
+      undefined, undefined, bandShirt(1.5));
+    const highSvg = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT,
+      undefined, undefined, bandShirt(3.5));
+    expect(defaultSvg).not.toMatch(/NaN|Infinity/);
+    expect(defaultSvg).toContain('data-edge="option-bandCollarHeight"');
+    expect((defaultSvg.match(/data-edge="option-bandCollarHeight"/g) ?? []).length).toBe(2);
+    expect(defaultSvg).not.toContain('data-edge="option-standHeight"');
+    expect(defaultSvg).not.toContain('data-edge="option-collarLeafDepth"');
+    expect(lowSvg).not.toBe(highSvg);
+    expect(defaultSvg.match(/data-edge="woven-button"/g) ?? []).toHaveLength(7);
+    const invalid = renderGarment(STANDARD_M, "#123456", true, NECKLINE_DEFAULT, NECKLINE_DEFAULT,
+      undefined, undefined, bandShirt(Number.NaN));
+    expect(invalid).not.toMatch(/NaN|Infinity/);
+    expect(invalid).not.toContain('data-edge="option-bandCollarHeight"');
   });
 });

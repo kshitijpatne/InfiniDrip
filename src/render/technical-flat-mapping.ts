@@ -27,6 +27,8 @@ export interface FlatFaceMapping {
 export interface TechnicalFlatRecipeMapping {
   readonly recipeId: string;
   readonly faces: readonly [FlatFaceMapping, FlatFaceMapping];
+  /** Roles that are intentionally kept outside the flat faces, such as full cut pieces shown in a pattern tray. */
+  readonly nonFlatRoleIds?: readonly string[];
   /** Source-coordinate role for front anchors and optional back anchors. */
   readonly pomAnchorRole: string;
   /** Optional source role for recipe methods that define a back-face landmark. */
@@ -99,11 +101,140 @@ export const G04_TECHNICAL_FLAT_MAPPINGS: Readonly<Record<string, TechnicalFlatR
     "front", "back"),
 };
 
+const GATHERED_SKIRT_TECHNICAL_FLAT_MAPPING = makeMapping(
+  "skirt", [shell("front")], [shell("back")], "front", "back",
+);
+
+function hasIntegratedGatheredCasingPanel(piece: Block["roles"][string] | undefined): boolean {
+  if (!piece?.onFold || piece.edges.filter((edge) => edge.name === "casingSide").length !== 1) return false;
+  return ["casingFold", "casingStitchGuide"].every((markName) =>
+    piece.marks?.some((mark) => mark.name === markName) === true);
+}
+
+function tieredSkirtTechnicalFlatMapping(block: Block): TechnicalFlatRecipeMapping | undefined {
+  const frontTiers = Object.keys(block.roles).flatMap((roleId) => {
+    const match = /^tier(\d+)Front$/.exec(roleId);
+    return match ? [Number(match[1])] : [];
+  }).sort((a, b) => a - b);
+  const backTiers = Object.keys(block.roles).flatMap((roleId) => {
+    const match = /^tier(\d+)Back$/.exec(roleId);
+    return match ? [Number(match[1])] : [];
+  }).sort((a, b) => a - b);
+  const hasGatheredJoins = block.stitches.some((stitch) => stitch.gather !== undefined
+    && stitch.label.startsWith("Gathered tier "));
+  if (!hasGatheredJoins) return undefined;
+  if (frontTiers.length === 0 || frontTiers.length !== backTiers.length
+    || frontTiers.some((tier, index) => tier !== index + 1 || backTiers[index] !== tier)
+    || block.stitches.filter((stitch) => stitch.gather !== undefined).length !== frontTiers.length) return undefined;
+  return makeMapping("skirt",
+    [shell("front"), ...frontTiers.map((tier) => shell(`tier${tier}Front`)), overlay("waistbandFront")],
+    [shell("back"), ...backTiers.map((tier) => shell(`tier${tier}Back`)), overlay("waistbandBack")],
+    "front", "back");
+}
+
+function hasTieredSkirtTopology(block: Block): boolean {
+  return Object.keys(block.roles).some((roleId) => /^tier\d+(Front|Back)$/.test(roleId))
+    || block.stitches.some((stitch) => stitch.label.startsWith("Gathered tier "));
+}
+
+function wrapSkirtTechnicalFlatMapping(block: Block): TechnicalFlatRecipeMapping | undefined {
+  const front = block.roles.front;
+  const underlap = block.roles.frontUnderlap;
+  const facing = block.roles.overlapFacing;
+  const back = block.roles.back;
+  const hasOpenFront = front?.onFold === false && underlap?.onFold === false
+    && front.edges.some((edge) => edge.name === "centerFront")
+    && underlap.edges.some((edge) => edge.name === "centerFront");
+  const hasSeparateFacing = facing?.onFold === false && facing.edges.some((edge) => edge.name === "join")
+    && block.stitches.some((stitch) => stitch.label === "Overlap facing (open center-front edge ↔ facing join)");
+  if (!hasOpenFront || !hasSeparateFacing || !back) return undefined;
+  return makeMapping("skirt",
+    [shell("front"), shell("frontUnderlap"), overlay("overlapFacing"), overlay("wrapWaistbandFront")],
+    [shell("back"), overlay("waistbandBack")],
+    "front", "back");
+}
+
+function elasticPullonTrouserMapping(block: Block): TechnicalFlatRecipeMapping | undefined {
+  const legRoles = ["frontLeft", "frontRight", "backLeft", "backRight"] as const;
+  const hasCasingPanels = legRoles.every((role) => {
+    const piece = block.roles[role];
+    const hasWaist = piece?.edges.some((edge) => edge.name === "waist" && edge.kind === "line");
+    const hasFold = piece?.marks?.some((mark) => mark.name === "casingFold");
+    const hasStitchGuide = piece?.marks?.some((mark) => mark.name === "casingStitchGuide");
+    return hasWaist && hasFold && hasStitchGuide;
+  });
+  if (!hasCasingPanels || block.roles.waistband || block.roles.flyShield || block.roles.flyUnderlap) return undefined;
+  return makeMapping("trouser",
+    [shell("frontLeft"), shell("frontRight"), interior("pocketBagLeft"), interior("pocketBagRight")],
+    [shell("backLeft"), shell("backRight"), interior("pocketBagLeft"), interior("pocketBagRight")],
+    "frontLeft", "backLeft");
+}
+
+function cargoTrouserMapping(block: Block): TechnicalFlatRecipeMapping | undefined {
+  const cargoRoles = ["cargoPocketBodyLeft", "cargoPocketBodyRight", "cargoPocketFlapLeft", "cargoPocketFlapRight"];
+  const cargoRolesPresent = cargoRoles.some((roleId) => block.roles[roleId] !== undefined);
+  if (!cargoRolesPresent) return undefined;
+  const placementMarks = [
+    ["frontLeft", "cargoBodyPlacementTop"], ["frontLeft", "cargoFlapPlacementTop"],
+    ["frontRight", "cargoBodyPlacementTop"], ["frontRight", "cargoFlapPlacementTop"],
+    ["backLeft", "cargoBodyPlacementTop"], ["backLeft", "cargoFlapPlacementTop"],
+    ["backRight", "cargoBodyPlacementTop"], ["backRight", "cargoFlapPlacementTop"],
+  ] as const;
+  const hasAllPlacementMarks = placementMarks.every(([roleId, markName]) =>
+    block.roles[roleId]?.marks?.some((mark) => mark.name === markName));
+  if (cargoRoles.some((roleId) => !block.roles[roleId]) || !hasAllPlacementMarks) return undefined;
+  return { ...G04_TECHNICAL_FLAT_MAPPINGS.trouser, nonFlatRoleIds: cargoRoles };
+}
+
 /** Resolve topology-specific role membership while preserving the legacy
  * single-front map for F01/F02 and other recipes using the same root. */
 export function technicalFlatMappingForBlock(recipeId: string, block: Block): TechnicalFlatRecipeMapping | undefined {
   const mapping = G04_TECHNICAL_FLAT_MAPPINGS[recipeId];
-  if (!mapping || recipeId !== "fitted" || !block.roles.frontSide) return mapping;
+  const roles = block.roles;
+  const hasIntegratedGatheredCasing = recipeId === "skirt"
+    && hasIntegratedGatheredCasingPanel(roles.front)
+    && hasIntegratedGatheredCasingPanel(roles.back);
+  const hasTieredSkirt = recipeId === "skirt" && hasTieredSkirtTopology(block);
+  const tieredSkirtMapping = recipeId === "skirt" ? tieredSkirtTechnicalFlatMapping(block) : undefined;
+  const wrapSkirtMapping = recipeId === "skirt" ? wrapSkirtTechnicalFlatMapping(block) : undefined;
+  const hasW07BandCollar = roles?.outerStand?.name === "outer woven collar band"
+    && roles?.innerStand?.name === "inner woven collar band"
+    && !roles?.upperCollar && !roles?.underCollar;
+  const hasW06CampCollarNeckline = block.stitches.some((stitch) => stitch.label === "Upper camp collar ↔ woven neckline")
+    && block.stitches.some((stitch) => stitch.label === "Under camp collar ↔ woven neckline");
+  const elasticPullonMapping = recipeId === "trouser"
+    && block.roles.frontLeft?.marks?.some((mark) => mark.name === "casingFold")
+    ? elasticPullonTrouserMapping(block)
+    : undefined;
+  const cargoMapping = recipeId === "trouser" ? cargoTrouserMapping(block) : undefined;
+  const hasCargoRoles = recipeId === "trouser"
+    && ["cargoPocketBodyLeft", "cargoPocketBodyRight", "cargoPocketFlapLeft", "cargoPocketFlapRight"]
+      .some((roleId) => block.roles[roleId] !== undefined);
+  if (mapping && recipeId === "woven-shirt" && hasW07BandCollar) {
+    const [front, back] = mapping.faces;
+    const withoutPointedLeaves = (face: FlatFaceMapping): FlatFaceMapping => ({
+      ...face,
+      roles: face.roles.filter((role) => role.roleId !== "upperCollar" && role.roleId !== "underCollar"),
+    });
+    return { ...mapping, faces: [withoutPointedLeaves(front), withoutPointedLeaves(back)] };
+  }
+  if (mapping && recipeId === "woven-shirt" && hasW06CampCollarNeckline
+    && !roles?.outerStand && !roles?.innerStand
+    && roles?.upperCollar && roles?.underCollar) {
+    const [front, back] = mapping.faces;
+    const withoutStandRoles = (face: FlatFaceMapping): FlatFaceMapping => ({
+      ...face,
+      roles: face.roles.filter((role) => role.roleId !== "outerStand" && role.roleId !== "innerStand"),
+    });
+    return { ...mapping, faces: [withoutStandRoles(front), withoutStandRoles(back)] };
+  }
+  if (hasCargoRoles) return cargoMapping;
+  if (wrapSkirtMapping) return wrapSkirtMapping;
+  if (elasticPullonMapping) return elasticPullonMapping;
+  if (tieredSkirtMapping) return tieredSkirtMapping;
+  if (hasTieredSkirt) return undefined;
+  if (mapping && hasIntegratedGatheredCasing) return GATHERED_SKIRT_TECHNICAL_FLAT_MAPPING;
+  if (!mapping || recipeId !== "fitted" || !roles?.frontSide) return mapping;
   const [front, back] = mapping.faces;
   return {
     ...mapping,
@@ -130,6 +261,7 @@ export interface FlatSourceMapping {
 export type FlatMappingIssueCode =
   | "UNSUPPORTED_RECIPE"
   | "MISSING_MAPPED_ROLE"
+  | "MISSING_NON_FLAT_ROLE"
   | "UNMAPPED_BLOCK_ROLE"
   | "DUPLICATE_FACE_ROLE"
   | "INVALID_LAYER_ORDER_REFERENCE"
@@ -199,6 +331,13 @@ export function validateFlatRoleMapping(mapping: TechnicalFlatRecipeMapping, blo
           message: `Mapped role “${role.roleId}” must name an earlier visible role in ${faceMapping.kind} for its behind-layer relation.` });
       }
     }
+  }
+  for (const roleId of mapping.nonFlatRoleIds ?? []) {
+    if (!block.roles[roleId]) {
+      issues.push({ code: "MISSING_NON_FLAT_ROLE", sourceId: roleId,
+        message: `Declared non-flat role “${roleId}” is absent from the drafted block.` });
+    }
+    mappedRoles.add(roleId);
   }
   for (const roleId of Object.keys(block.roles)) {
     if (!mappedRoles.has(roleId)) {
@@ -272,10 +411,11 @@ export function mapTechnicalFlatSources(
       for (const mark of piece.marks ?? []) {
         const isClosure = mark.kind === "button" || mark.kind === "buttonhole";
         const isPocket = /pocket/i.test(role.roleId) || /pocket/i.test(mark.name);
+        const isPleat = mark.name.startsWith("frontPleat");
         sources.push({
           id: `flat:${recipeId}:${faceMapping.kind}:mark:${role.roleId}:${mark.name}`,
-          kind: "mark", feature: isClosure ? "closure" : isPocket ? "pocket" : "annotation",
-          layer: isClosure ? "CLOSURE" : isPocket ? "CONSTRUCTION" : "ANNOTATION",
+          kind: "mark", feature: isClosure ? "closure" : isPocket ? "pocket" : isPleat ? "pleat" : "annotation",
+          layer: isClosure ? "CLOSURE" : isPocket ? "CONSTRUCTION" : isPleat ? "PLEAT" : "ANNOTATION",
           sourceId: `pattern:${recipeId}:mark:${role.roleId}:${mark.name}`,
           viewKinds: [faceMapping.kind], treatment: role.treatment,
         });
@@ -417,7 +557,7 @@ export function mapTechnicalFlatSources(
   const featurePresent = (feature: TechnicalFlatFeature): boolean => sources.some((source) => source.feature === feature);
   for (const [feature, message] of [
     ["topstitch", "Topstitch geometry is not represented by the current pattern model."],
-    ["pleat", "Pleat geometry is not represented by the current pattern model."],
+    ["pleat", "No pleat cut or placement guides are represented by the current pattern model."],
     ["dart", "No dart is declared for this drafted recipe block."],
     ["pocket", "No pocket shape or opening is represented by this drafted recipe block."],
     ["closure", "No closure marks are represented by this drafted recipe block."],
@@ -425,6 +565,12 @@ export function mapTechnicalFlatSources(
     if (!featurePresent(feature)) {
       notices.push({ id: `notice:${recipeId}:${feature}`, feature, reason: "SOURCE_NOT_REPRESENTED", message });
     }
+  }
+  if (featurePresent("pleat")) {
+    notices.push({ id: `notice:${recipeId}:pleat-digital-guides-only`, feature: "pleat",
+      reason: "SOURCE_NOT_REPRESENTED",
+      sourceId: `pattern:${recipeId}:pleat-guides`,
+      message: "Digital cut, fold and placement guides only; fabric folding, sewn behavior and fit are not simulated." });
   }
 
   return { recipeId, faces: mapping.faces, sources, notices, issues };

@@ -4,44 +4,235 @@ import { Measurements } from "./measurements";
 import { Piece, Edge, edgeEnd, edgeLength, edgeStart, pieceEdge } from "./piece";
 import { edgeRef, iface, markRef, Stitch } from "./stitch";
 import { necklineEdge, NECKLINE_DEFAULT } from "./neckline";
-import { WovenShirtOptions, resolveWovenShirtOptions, WOVEN_SHIRT_OPTION_DEFINITIONS } from "./shirt-contract";
+import { WovenShirtOptions, hasWovenShirtDartProfile, resolveWovenShirtOptions, WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID, WOVEN_SHIRT_OPTION_DEFINITIONS } from "./shirt-contract";
 import { lineMark, pointMark } from "./pattern-mark";
 import { PieceNotches } from "./tshirt-notches";
 import { Pom } from "./pom";
+import { dartIntake } from "./dart";
 import { GradeRule } from "./grading";
 import { AllowanceSpec } from "./allowance";
 import { Note } from "../guidance/note";
 import type { ComponentResult } from "./component";
 import { componentNode, composeBlock, garmentGrammar } from "./grammar";
+import { rotatePoint } from "../geometry/rotate";
+
+export interface WovenShirtBodyHalfWidths {
+  readonly chestHalf: number;
+  readonly waistHalf: number;
+  readonly hipHalf: number;
+}
+
+function interpolateWidth(from: number, to: number, progress: number): number {
+  return from + (to - from) * progress;
+}
+
+/** Resolve profile widths from body measurements without editing those measurements. */
+export function wovenShirtBodyHalfWidths(
+  m: Measurements, boxySideProfile = 0,
+): WovenShirtBodyHalfWidths {
+  const chestHalf = (m.chest + m.ease) / 4;
+  const waistHalf = (m.waist + m.ease) / 4;
+  const hipHalf = (m.hip + m.ease) / 4;
+  const boxyHalf = Math.max(chestHalf, waistHalf, hipHalf);
+  const profile = boxySideProfile / 100;
+  return {
+    chestHalf: interpolateWidth(chestHalf, boxyHalf, profile),
+    waistHalf: interpolateWidth(waistHalf, boxyHalf, profile),
+    hipHalf: interpolateWidth(hipHalf, boxyHalf, profile),
+  };
+}
+
+const WOVEN_SHIRT_SIDE_EDGE_NAMES = ["sideUpper", "sideMiddle", "sideLower"] as const;
+const WOVEN_SHIRT_DART_CONTINUATION = "dartSideContinuation";
+const WOVEN_SHIRT_DART_OPTION_IDS = [
+  "bustDartIntakeCm",
+  "bustDartTargetAcrossFrontPercent",
+  "bustDartTargetFromUnderarmToHemPercent",
+] as const;
+
+function rawWovenDartControlsAreFinite(rawOptions: Partial<WovenShirtOptions> | undefined): boolean {
+  return rawOptions === undefined || WOVEN_SHIRT_DART_OPTION_IDS.every((id) =>
+    !Object.prototype.hasOwnProperty.call(rawOptions, id) || Number.isFinite(rawOptions[id]));
+}
+
+function supportedWovenDartOption(id: string, value: number): boolean {
+  const definition = WOVEN_SHIRT_OPTION_DEFINITIONS.find((candidate) => candidate.id === id);
+  return definition !== undefined && Number.isFinite(value)
+    && value >= definition.min && value <= definition.max
+    && Number.isInteger((value - definition.min) / definition.step);
+}
+
+function rawWovenDartOptionsAreSupported(options: Partial<WovenShirtOptions>): boolean {
+  return WOVEN_SHIRT_DART_OPTION_IDS.every((id) =>
+    !Object.prototype.hasOwnProperty.call(options, id)
+    || supportedWovenDartOption(id, options[id] as number));
+}
+
+function pointOnWovenSideAtY(piece: Piece, y: number): { readonly index: number; readonly at: ReturnType<typeof point>; readonly t: number } | null {
+  for (const name of WOVEN_SHIRT_SIDE_EDGE_NAMES) {
+    const index = piece.edges.findIndex((edge) => edge.name === name);
+    // The internal woven-shirt panels always carry these three named lines.
+    const edge = piece.edges[index] as WovenShirtLineEdge;
+    const dy = edge.end.y - edge.start.y;
+    if (Math.abs(dy) < 1e-9) continue;
+    const t = (y - edge.start.y) / dy;
+    if (t > 1e-8 && t < 1 - 1e-8) {
+      return { index, t, at: lerp(edge.start, edge.end, t) };
+    }
+  }
+  return null;
+}
+
+type WovenShirtLineEdge = Extract<Edge, { kind: "line" }>;
+
+function rotateWovenSideLine(
+  edge: WovenShirtLineEdge, apex: ReturnType<typeof point>, angle: number,
+): WovenShirtLineEdge {
+  const rotate = (value: ReturnType<typeof point>) => rotatePoint(value, apex, angle);
+  // shirtPanel authors the named torso side seams and hem as straight edges.
+  return { ...edge, start: rotate(edge.start), end: rotate(edge.end) };
+}
+
+function wovenBustDartUpperMouthY(m: Measurements, options: WovenShirtOptions): number {
+  return m.armholeDepth + (m.length - m.armholeDepth)
+    * options.bustDartTargetFromUnderarmToHemPercent! / 100
+    - options.bustDartIntakeCm! / 2;
+}
+
+/** Open a W08 side dart from its closed woven front while retaining the
+ * authored side-seam lengths. A null result means the options cannot produce
+ * a safe digital opening; callers keep the undarted preview and issue guidance. */
+function openWovenShirtSideBustDart(
+  front: Piece, m: Measurements, options: WovenShirtOptions,
+): Piece | null {
+  // The active W08 profile resolves each optional contract value to its
+  // declared default before this geometry helper is called.
+  const intake = options.bustDartIntakeCm!;
+  const across = options.bustDartTargetAcrossFrontPercent!;
+  const vertical = options.bustDartTargetFromUnderarmToHemPercent!;
+  if (!["bustDartIntakeCm", "bustDartTargetAcrossFrontPercent", "bustDartTargetFromUnderarmToHemPercent"]
+    .every((id) => supportedWovenDartOption(id, options[id as keyof WovenShirtOptions] as number))) return null;
+
+  const widths = wovenShirtBodyHalfWidths(m, options.boxySideProfile);
+  const apex = point(widths.chestHalf * across / 100,
+    m.armholeDepth + (m.length - m.armholeDepth) * vertical / 100);
+  const upperMouthY = wovenBustDartUpperMouthY(m, options);
+  const split = pointOnWovenSideAtY(front, upperMouthY);
+  const apexBoundary = pointOnWovenSideAtY(front, apex.y);
+  if (!split || !Number.isFinite(apex.x) || !Number.isFinite(apex.y)
+    || !apexBoundary || apex.x >= apexBoundary.at.x || apex.x <= 0
+    || apex.y <= m.armholeDepth || apex.y >= m.length
+    || apex.x <= options.placketWidth + options.frontOverlap) return null;
+
+  // pointOnWovenSideAtY returns only named straight side-seam edges.
+  const sideEdge = front.edges[split.index] as WovenShirtLineEdge;
+  const upperMouth = split.at;
+  const radius = distance(upperMouth, apex);
+  const openingAngle = 2 * Math.asin(intake / (2 * radius));
+
+  const prefix: Edge = { ...sideEdge, end: upperMouth };
+  const lowerMouth = rotatePoint(upperMouth, apex, openingAngle);
+  const continuation: Edge = rotateWovenSideLine({
+    ...sideEdge,
+    name: WOVEN_SHIRT_DART_CONTINUATION,
+    start: upperMouth,
+  }, apex, openingAngle);
+  // shirtPanel always authors the named hem as a line before this helper runs.
+  const hem = front.edges.find((edge) => edge.name === "hem") as WovenShirtLineEdge;
+
+  const edges: Edge[] = [];
+  front.edges.forEach((edge, index) => {
+    if (index < split.index) {
+      edges.push(edge);
+      return;
+    }
+    if (index === split.index) {
+      edges.push(
+        prefix,
+        { kind: "line", name: "bustDartUpper", start: upperMouth, end: apex },
+        { kind: "line", name: "bustDartLower", start: apex, end: lowerMouth },
+        continuation,
+      );
+      return;
+    }
+    if ((WOVEN_SHIRT_SIDE_EDGE_NAMES as readonly string[]).includes(edge.name)) {
+      edges.push(rotateWovenSideLine(edge as WovenShirtLineEdge, apex, openingAngle));
+      return;
+    }
+    if (edge.name === "hem") {
+      const rotatedHem = rotateWovenSideLine(hem, apex, openingAngle);
+      edges.push({ ...rotatedHem, end: hem.end });
+      return;
+    }
+    edges.push(edge);
+  });
+
+  // The generated side chain always meets the generated hem; when the dart
+  // mouth splits sideLower, its named continuation is the final segment.
+  const openedHem = edges.find((edge) => edge.name === "hem")!;
+  const sideEnd = edges.find((edge) => (edge.name === "sideLower" || edge.name === WOVEN_SHIRT_DART_CONTINUATION)
+    && distance(edgeEnd(edge), edgeStart(openedHem)) <= 1e-7)!;
+  if (edgeLength(sideEnd) <= options.sideVentDepth) return null;
+  const candidate: Piece = {
+    ...front,
+    edges,
+    marks: [
+      ...(front.marks ?? []),
+      lineMark("placementLine", "bustDartUpperLeg", upperMouth, apex, "BUST DART", "instruction"),
+      lineMark("placementLine", "bustDartLowerLeg", lowerMouth, apex),
+    ],
+    dart: { legs: ["bustDartUpper", "bustDartLower"] },
+  };
+  // Woven fronts are authored on the positive side of centerFront; fail closed
+  // if the dart rotation would make the paired cut piece cross that axis.
+  const outlinePoints = candidate.edges.flatMap((edge) => edge.kind === "line"
+    ? [edge.start, edge.end]
+    : [edge.curve.start, edge.curve.control1, edge.curve.control2, edge.curve.end]);
+  if (!outlinePoints.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y) && x >= 0)) return null;
+  return candidate;
+}
+
+/** Keep W04's digital hip-width station above the vent opening without
+ * changing the body-derived location used by other woven-shirt profiles. */
+export function wovenShirtHipStationY(
+  m: Measurements, sideVentDepth: number, croppedBoxy = false,
+): number {
+  const bodyStationY = wovenHipStationY(m.length, m.armholeDepth, m.hipDepth);
+  return croppedBoxy ? Math.min(bodyStationY, m.length - sideVentDepth - 1) : bodyStationY;
+}
 
 /** The relaxed woven body is drafted as a half-width back on fold and a
  * separate half-width front. Fronts are cut as a mirrored pair later; keeping
  * centre front as a real edge gives the placket a named attachment boundary. */
-function shirtPanel(m: Measurements, position: "front" | "back", options: WovenShirtOptions): Piece {
-  const chestHalf = (m.chest + m.ease) / 4;
-  const waistHalf = (m.waist + m.ease) / 4;
-  const hipHalf = (m.hip + m.ease) / 4;
+function shirtPanel(
+  m: Measurements,
+  position: "front" | "back",
+  options: WovenShirtOptions,
+  croppedBoxy = false,
+  rawOptions?: Partial<WovenShirtOptions>,
+): Piece {
+  const { chestHalf, waistHalf, hipHalf } = wovenShirtBodyHalfWidths(m, options.boxySideProfile);
   const shoulderHalf = m.shoulderWidth / 2;
   const neckHalf = (m.neck + options.neckEase) / 4;
   const baseDepth = position === "front" ? neckHalf * 0.8 : neckHalf * 0.3;
   const neckline = necklineEdge(
     position, neckHalf, baseDepth, shoulderHalf, m.armholeDepth, NECKLINE_DEFAULT
   );
-  const shoulder = point(shoulderHalf, 2.5);
+  const shoulder = point(shoulderHalf + options.shoulderExtension, 2.5 + options.shoulderDrop);
   const underarm = point(chestHalf, m.armholeDepth);
   const waist = point(waistHalf, m.armholeDepth + (m.length - m.armholeDepth) * 0.35);
-  const hip = point(hipHalf, wovenHipStationY(m.length, m.armholeDepth, m.hipDepth));
+  const hip = point(hipHalf, wovenShirtHipStationY(m, options.sideVentDepth, croppedBoxy));
   const sideHem = point(hipHalf, m.length);
   const cHem = point(0, m.length);
   const armhole: Edge = {
     kind: "curve", name: "armhole", curve: {
       start: shoulder,
-      control1: point(shoulderHalf, 2.5 + (m.armholeDepth - 2.5) * 0.45),
+      control1: point(shoulder.x, shoulder.y + (m.armholeDepth - shoulder.y) * 0.45),
       control2: point(chestHalf - 2, m.armholeDepth - 3),
       end: underarm,
     },
   };
-  return {
+  const panel: Piece = {
     name: position === "front" ? "woven front" : "woven back",
     onFold: position === "back",
     edges: [
@@ -55,6 +246,9 @@ function shirtPanel(m: Measurements, position: "front" | "back", options: WovenS
       { kind: "line", name: position === "front" ? "centerFront" : "centerBack", start: cHem, end: neckline.cNeck },
     ],
   };
+  if (position !== "front" || !hasWovenShirtDartProfile(options)
+    || !rawWovenDartControlsAreFinite(rawOptions)) return panel;
+  return openWovenShirtSideBustDart(panel, m, options) ?? panel;
 }
 
 export const WOVEN_SHIRT_BODY_STITCHES: readonly Stitch[] = [
@@ -83,10 +277,13 @@ export function draftWovenShirtBody(
   m: Measurements, rawOptions: Partial<WovenShirtOptions> = {}
 ): Block {
   const options = resolveWovenShirtOptions(rawOptions);
+  const croppedBoxy = Object.prototype.hasOwnProperty.call(rawOptions, "boxySideProfile");
+  const front = shirtPanel(m, "front", options, croppedBoxy, rawOptions);
+  const back = shirtPanel(m, "back", options, croppedBoxy);
   return block({
-    front: shirtPanel(m, "front", options),
-    back: shirtPanel(m, "back", options),
-  }, WOVEN_SHIRT_BODY_STITCHES);
+    front,
+    back,
+  }, wovenBodyStitches(rawOptions, front));
 }
 
 const COLLAR_TIP_FLARE = 2;
@@ -105,13 +302,13 @@ function standPiece(name: string, necklineLength: number, height: number): Piece
   };
 }
 
-function collarPiece(name: string, necklineLength: number, depth: number): Piece {
+function collarPiece(name: string, necklineLength: number, depth: number, baseEdgeName: "stand" | "neckline" = "stand"): Piece {
   return {
     name,
     onFold: true,
     edges: [
       { kind: "line", name: "centerBack", start: point(0, depth), end: point(0, 0) },
-      { kind: "line", name: "stand", start: point(0, 0), end: point(necklineLength, 0) },
+      { kind: "line", name: baseEdgeName, start: point(0, 0), end: point(necklineLength, 0) },
       { kind: "line", name: "frontTip", start: point(necklineLength, 0), end: point(necklineLength + COLLAR_TIP_FLARE, depth) },
       { kind: "line", name: "outer", start: point(necklineLength + COLLAR_TIP_FLARE, depth), end: point(0, depth) },
     ],
@@ -142,7 +339,22 @@ export const WOVEN_SHIRT_COLLAR_STITCHES: readonly Stitch[] = [
   },
 ];
 
-function wovenCollarStitches(necklineRole: "back" | "yoke"): readonly Stitch[] {
+function wovenCampCollarStitches(necklineRole: "back" | "yoke"): readonly Stitch[] {
+  const bodyNeckline = iface(edgeRef("front", "neckline"), edgeRef(necklineRole, "neckline"));
+  return [
+    { label: "Under camp collar ↔ woven neckline", a: iface(edgeRef("underCollar", "neckline")), b: bodyNeckline },
+    { label: "Upper camp collar ↔ woven neckline", a: iface(edgeRef("upperCollar", "neckline")), b: bodyNeckline },
+    {
+      label: "Camp collar outer seam (upper ↔ under)",
+      a: iface(edgeRef("upperCollar", "frontTip"), edgeRef("upperCollar", "outer")),
+      b: iface(edgeRef("underCollar", "frontTip"), edgeRef("underCollar", "outer")),
+    },
+  ];
+}
+
+function wovenCollarStitches(necklineRole: "back" | "yoke", options?: WovenShirtOptions): readonly Stitch[] {
+  if (options?.campCollarDepth !== undefined) return wovenCampCollarStitches(necklineRole);
+  if (options?.bandCollarHeight !== undefined) return wovenBandCollarStitches(necklineRole);
   return WOVEN_SHIRT_COLLAR_STITCHES.map((stitch) => {
     if (stitch.label !== "Outer stand ↔ woven neckline") return stitch;
     return {
@@ -150,6 +362,26 @@ function wovenCollarStitches(necklineRole: "back" | "yoke"): readonly Stitch[] {
       b: iface(edgeRef("front", "neckline"), edgeRef(necklineRole, "neckline")),
     };
   });
+}
+
+function wovenBandCollarStitches(necklineRole: "back" | "yoke"): readonly Stitch[] {
+  return [
+    {
+      label: "Outer collar band ↔ woven neckline",
+      a: iface(edgeRef("outerStand", "neckline")),
+      b: iface(edgeRef("front", "neckline"), edgeRef(necklineRole, "neckline")),
+    },
+    {
+      label: "Inner collar band ↔ outer band neckline",
+      a: iface(edgeRef("innerStand", "neckline")),
+      b: iface(edgeRef("outerStand", "neckline")),
+    },
+    {
+      label: "Outer ↔ inner collar band finish",
+      a: iface(edgeRef("outerStand", "collar"), edgeRef("outerStand", "frontEnd")),
+      b: iface(edgeRef("innerStand", "collar"), edgeRef("innerStand", "frontEnd")),
+    },
+  ];
 }
 
 /** Add the four physical collar layers to an already drafted woven body. */
@@ -160,6 +392,20 @@ export function addWovenShirtCollar(
   const necklineRole = "yoke" in body.roles ? "yoke" : "back";
   const necklineLength = edgeLength(pieceEdge(body.roles.front, "neckline")) +
     edgeLength(pieceEdge(body.roles[necklineRole], "neckline"));
+  if (options.campCollarDepth !== undefined) {
+    const upperCollar = collarPiece("upper camp collar", necklineLength, options.campCollarDepth, "neckline");
+    const underCollar = collarPiece("under camp collar", necklineLength, options.campCollarDepth, "neckline");
+    return block({ ...body.roles, upperCollar, underCollar }, [
+      ...body.stitches, ...wovenCampCollarStitches(necklineRole),
+    ]);
+  }
+  if (options.bandCollarHeight !== undefined) {
+    const outerBand = standPiece("outer woven collar band", necklineLength, options.bandCollarHeight);
+    const innerBand = standPiece("inner woven collar band", necklineLength, options.bandCollarHeight);
+    return block({ ...body.roles, outerStand: outerBand, innerStand: innerBand }, [
+      ...body.stitches, ...wovenBandCollarStitches(necklineRole),
+    ]);
+  }
   const outerStand = standPiece("outer woven stand", necklineLength, options.standHeight);
   const innerStand = standPiece("inner woven stand", necklineLength, options.standHeight);
   const upperCollar = collarPiece("upper pointed woven collar", necklineLength, options.collarLeafDepth);
@@ -249,6 +495,36 @@ export const WOVEN_SHIRT_YOKE_STITCHES: readonly Stitch[] = [
   },
 ];
 
+function addWovenShirtDartStitches(stitches: readonly Stitch[]): readonly Stitch[] {
+  return [
+    ...stitches.map((stitch) => stitch.label === "Side seam (front ↔ back)"
+      ? { ...stitch, a: iface(
+          edgeRef("front", "sideUpper"),
+          edgeRef("front", "sideMiddle"),
+          edgeRef("front", "sideLower"),
+          edgeRef("front", WOVEN_SHIRT_DART_CONTINUATION),
+        ) }
+      : stitch),
+    {
+      label: "W08 bust-dart legs equal",
+      a: iface(edgeRef("front", "bustDartUpper")),
+      b: iface(edgeRef("front", "bustDartLower")),
+    },
+  ];
+}
+
+function wovenBodyStitches(rawOptions: Partial<WovenShirtOptions>, front: Piece): readonly Stitch[] {
+  return hasWovenShirtDartProfile(rawOptions) && front.dart
+    ? addWovenShirtDartStitches(WOVEN_SHIRT_BODY_STITCHES)
+    : WOVEN_SHIRT_BODY_STITCHES;
+}
+
+function wovenYokeStitches(rawOptions: Partial<WovenShirtOptions>, front: Piece): readonly Stitch[] {
+  return hasWovenShirtDartProfile(rawOptions) && front.dart
+    ? addWovenShirtDartStitches(WOVEN_SHIRT_YOKE_STITCHES)
+    : WOVEN_SHIRT_YOKE_STITCHES;
+}
+
 /** Replace the back's upper outline with a true yoke seam. The armhole curve
  * is split at the requested depth so the lower back remains a real garment
  * piece and the yoke still carries the neckline/shoulder. */
@@ -257,7 +533,7 @@ export function addWovenShirtYoke(
 ): Block {
   const options = resolveWovenShirtOptions(rawOptions);
   const pieces = splitWovenBack(body.roles.back, options);
-  return block({ ...body.roles, back: pieces.back, yoke: pieces.yoke }, WOVEN_SHIRT_YOKE_STITCHES);
+  return block({ ...body.roles, back: pieces.back, yoke: pieces.yoke }, wovenYokeStitches(rawOptions, body.roles.front));
 }
 
 export function draftWovenShirtYoke(
@@ -288,13 +564,25 @@ export const WOVEN_SHIRT_POCKET_STITCHES: readonly Stitch[] = [
   },
 ];
 
+export function wovenShirtPocketPlacement(
+  m: Measurements, options: WovenShirtOptions, hasDartGeometry = true,
+): { readonly x: number; readonly y: number } {
+  const x = m.chest / 20;
+  const baseY = m.armholeDepth + 6;
+  return {
+    x,
+    y: hasDartGeometry && hasWovenShirtDartProfile(options)
+      ? Math.min(baseY, wovenBustDartUpperMouthY(m, options) - options.pocketHeight - 1)
+      : baseY,
+  };
+}
+
 export function addWovenShirtPocket(
   yoke: Block, m: Measurements, rawOptions: Partial<WovenShirtOptions> = {}
 ): Block {
   const options = resolveWovenShirtOptions(rawOptions);
-  const pocketX = m.chest / 20;
-  const pocketY = m.armholeDepth + 6;
   const front = yoke.roles.front;
+  const { x: pocketX, y: pocketY } = wovenShirtPocketPlacement(m, options, Boolean(front.dart));
   const frontWithPlacement: Piece = {
     ...front,
     marks: [
@@ -315,14 +603,21 @@ export function draftWovenShirtPocket(
   return addWovenShirtPocket(draftWovenShirtYoke(m, rawOptions), m, rawOptions);
 }
 
-function curvedHemAndVent(piece: Piece, ventDepth: number): Piece {
+function curvedHemAndVent(piece: Piece, ventDepth: number, ventAlongSideSeam = false): Piece {
   const hem = pieceEdge(piece, "hem");
   const sideEnd = edgeStart(hem);
-  const ventTop = point(sideEnd.x, sideEnd.y - ventDepth);
+  const sideBoundary = piece.edges.find((edge) =>
+    (edge.name === "sideLower" || edge.name === WOVEN_SHIRT_DART_CONTINUATION)
+      && distance(edgeEnd(edge), sideEnd) < 1e-7);
+  const boundaryLength = sideBoundary ? edgeLength(sideBoundary) : 0;
+  const ventTop = ventAlongSideSeam && sideBoundary?.kind === "line" && boundaryLength > 0
+    ? lerp(edgeStart(sideBoundary), edgeEnd(sideBoundary), Math.max(0, (boundaryLength - ventDepth) / boundaryLength))
+    : point(sideEnd.x, sideEnd.y - ventDepth);
   const updatedEdges = piece.edges.flatMap((edge): Edge[] => {
-    if (edge.name === "sideLower") {
+    if (edge === sideBoundary) {
       if (ventDepth === 0) return [edge];
-      return [{ kind: "line", name: "sideLower", start: edgeStart(edge), end: ventTop }];
+      if (edge.kind !== "line") return [edge];
+      return [{ ...edge, end: ventTop }];
     }
     if (edge.name === "hem") {
       const curvedHem: Edge = { kind: "curve", name: "hem", curve: {
@@ -354,9 +649,10 @@ export function addWovenShirtHemVent(
   block: Block, rawOptions: Partial<WovenShirtOptions> = {}
 ): Block {
   const options = resolveWovenShirtOptions(rawOptions);
+  const ventAlongSideSeam = hasWovenShirtDartProfile(rawOptions);
   return blockFromRoles(block, {
-    front: curvedHemAndVent(block.roles.front, options.sideVentDepth),
-    back: curvedHemAndVent(block.roles.back, options.sideVentDepth),
+    front: curvedHemAndVent(block.roles.front, options.sideVentDepth, ventAlongSideSeam),
+    back: curvedHemAndVent(block.roles.back, options.sideVentDepth, ventAlongSideSeam),
   });
 }
 
@@ -390,8 +686,21 @@ function solveWovenCapHeight(width: number, target: number): number {
   return (lo + hi) / 2;
 }
 
-function wovenSleeve(m: Measurements, targetArmhole: number): Piece {
-  const width = m.bicep + m.ease * 0.5;
+function wovenArmholeLength(drafted: Block): number {
+  const back = drafted.roles.back;
+  const backEdge = back.edges.some((edge) => edge.name === "armholeLower") ? "armholeLower" : "armhole";
+  const yoke = drafted.roles.yoke;
+  const yokeUpper = yoke && yoke.edges.some((edge) => edge.name === "armholeUpper")
+    ? edgeLength(pieceEdge(yoke, "armholeUpper"))
+    : 0;
+  return edgeLength(pieceEdge(drafted.roles.front, "armhole"))
+    + yokeUpper + edgeLength(pieceEdge(back, backEdge));
+}
+
+function wovenSleeve(m: Measurements, targetArmhole: number, limitWidthToArmhole = false): Piece {
+  const easedWidth = m.bicep + m.ease * 0.5;
+  // W03's high-ease profile cannot have a sleeve-top width longer than its armscye; legacy profiles keep their exact width formula.
+  const width = limitWidthToArmhole ? Math.min(easedWidth, targetArmhole) : easedWidth;
   const capHeight = solveWovenCapHeight(width, targetArmhole + 1.5);
   const [capLeft, capRight] = wovenCapCurves(width, capHeight);
   const taper = 3;
@@ -444,10 +753,10 @@ export function addWovenShirtSleeves(
   blockWithYoke: Block, m: Measurements, rawOptions: Partial<WovenShirtOptions> = {}
 ): Block {
   const options = resolveWovenShirtOptions(rawOptions);
-  const armhole = edgeLength(pieceEdge(blockWithYoke.roles.front, "armhole")) +
-    edgeLength(pieceEdge(blockWithYoke.roles.yoke, "armholeUpper")) +
-    edgeLength(pieceEdge(blockWithYoke.roles.back, "armholeLower"));
-  const sleeve = wovenSleeve(m, armhole);
+  const armhole = wovenArmholeLength(blockWithYoke);
+  const hasLooseDropOptions = Object.prototype.hasOwnProperty.call(rawOptions, "shoulderExtension")
+    || Object.prototype.hasOwnProperty.call(rawOptions, "shoulderDrop");
+  const sleeve = wovenSleeve(m, armhole, hasLooseDropOptions || options.boxySideProfile > 0);
   const band = sleeveBand(edgeLength(pieceEdge(sleeve, "hem")), options.sleeveBandDepth);
   return block({ ...blockWithYoke.roles, sleeve, sleeveBand: band }, [
     ...blockWithYoke.stitches, ...WOVEN_SHIRT_SLEEVE_STITCHES,
@@ -583,20 +892,57 @@ export const WOVEN_SHIRT_POMS: readonly Pom[] = [
   },
 ];
 
+export const WOVEN_SHIRT_DARTED_POMS: readonly Pom[] = [
+  ...WOVEN_SHIRT_POMS,
+  { label: "Bust dart intake (modeled)", measure: (b) => dartIntake(b.roles.front) },
+];
+
+export const WOVEN_SHIRT_CAMP_COLLAR_POMS: readonly Pom[] = [
+  ...WOVEN_SHIRT_POMS,
+  {
+    label: "Camp collar depth (modeled)", tolerance: 0.2,
+    measure: (b) => edgeLength(pieceEdge(b.roles.upperCollar, "centerBack")),
+    anchor: (b) => edgeStart(pieceEdge(b.roles.upperCollar, "centerBack")),
+    anchorRoleId: "upperCollar", anchorEdgeId: "centerBack",
+  },
+];
+
+export const WOVEN_SHIRT_BAND_COLLAR_POMS: readonly Pom[] = [
+  ...WOVEN_SHIRT_POMS,
+  {
+    label: "Finished collar-band height (modeled)", tolerance: 0.2,
+    measure: (b) => edgeLength(pieceEdge(b.roles.outerStand, "centerBack")),
+    anchor: (b) => edgeStart(pieceEdge(b.roles.outerStand, "centerBack")),
+    anchorRoleId: "outerStand", anchorEdgeId: "centerBack",
+  },
+];
+
+export const WOVEN_SHIRT_BOXY_PROFILE_POMS: readonly Pom[] = [
+  {
+    label: "Body waist (finished)", tolerance: 1.3,
+    measure: (b) => 4 * edgeEnd(pieceEdge(b.roles.front, "sideUpper")).x,
+    anchor: (b) => edgeEnd(pieceEdge(b.roles.front, "sideUpper")), anchorRoleId: "front", anchorEdgeId: "sideUpper",
+  },
+  {
+    label: "W04 cropped hip station (finished)", tolerance: 1.3,
+    measure: (b) => 4 * edgeEnd(pieceEdge(b.roles.front, "sideMiddle")).x,
+    anchor: (b) => edgeEnd(pieceEdge(b.roles.front, "sideMiddle")), anchorRoleId: "front", anchorEdgeId: "sideMiddle",
+  },
+];
+
 const notch = (pieceName: string, topEdge: string, bottomEdge: string): PieceNotches => ({
   pieceName,
   notches: [{ edgeName: topEdge, t: 0.5 }],
   grainline: { topEdge, topT: 0.5, bottomEdge, bottomT: 0.5 },
 });
 
-export const WOVEN_SHIRT_NOTCHES: readonly PieceNotches[] = [
+const WOVEN_SHIRT_BODY_NOTCHES: readonly PieceNotches[] = [
   notch("woven front", "shoulder", "hem"),
   notch("woven back lower", "yokeSeam", "hem"),
   notch("woven back yoke", "shoulder", "yokeSeam"),
-  notch("outer woven stand", "collar", "neckline"),
-  notch("inner woven stand", "collar", "neckline"),
-  notch("upper pointed woven collar", "stand", "outer"),
-  notch("under pointed woven collar", "stand", "outer"),
+];
+
+const WOVEN_SHIRT_SHARED_DETAIL_NOTCHES: readonly PieceNotches[] = [
   notch("woven button placket", "top", "bottom"),
   notch("woven buttonhole placket", "top", "bottom"),
   notch("woven short sleeve", "capLeft", "hem"),
@@ -604,21 +950,65 @@ export const WOVEN_SHIRT_NOTCHES: readonly PieceNotches[] = [
   notch("woven patch pocket", "top", "bottom"),
 ];
 
+export const WOVEN_SHIRT_NOTCHES: readonly PieceNotches[] = [
+  ...WOVEN_SHIRT_BODY_NOTCHES,
+  notch("outer woven stand", "collar", "neckline"),
+  notch("inner woven stand", "collar", "neckline"),
+  notch("upper pointed woven collar", "stand", "outer"),
+  notch("under pointed woven collar", "stand", "outer"),
+  ...WOVEN_SHIRT_SHARED_DETAIL_NOTCHES,
+];
+
+export const WOVEN_SHIRT_DARTED_NOTCHES: readonly PieceNotches[] = WOVEN_SHIRT_NOTCHES.map((rule) =>
+  rule.pieceName === "woven front"
+    ? { ...rule, notches: [...rule.notches, { edgeName: "bustDartUpper", t: 0.9 }, { edgeName: "bustDartLower", t: 0.1 }] }
+    : rule);
+
+export const WOVEN_SHIRT_CAMP_COLLAR_NOTCHES: readonly PieceNotches[] = [
+  ...WOVEN_SHIRT_BODY_NOTCHES,
+  notch("upper camp collar", "neckline", "outer"),
+  notch("under camp collar", "neckline", "outer"),
+  ...WOVEN_SHIRT_SHARED_DETAIL_NOTCHES,
+];
+
+export const WOVEN_SHIRT_BAND_COLLAR_NOTCHES: readonly PieceNotches[] = [
+  ...WOVEN_SHIRT_BODY_NOTCHES,
+  notch("outer woven collar band", "collar", "neckline"),
+  notch("inner woven collar band", "collar", "neckline"),
+  ...WOVEN_SHIRT_SHARED_DETAIL_NOTCHES,
+];
+
 export function wovenShirtGuidance(
   block: Block, m: Measurements, rawOptions: Partial<WovenShirtOptions> = {}
 ): Note[] {
   const options = resolveWovenShirtOptions(rawOptions);
   const notes: Note[] = [];
-  const hipStationY = wovenHipStationY(m.length, m.armholeDepth, m.hipDepth);
-  if (hipStationY > m.length) {
+  const croppedBoxy = Object.prototype.hasOwnProperty.call(rawOptions, "boxySideProfile");
+  const rawHipStationY = wovenHipStationY(m.length, m.armholeDepth, m.hipDepth);
+  const hipStationY = wovenShirtHipStationY(m, options.sideVentDepth, croppedBoxy);
+  if (!croppedBoxy && hipStationY > m.length) {
     notes.push({
       field: "hipDepth",
       level: "warn",
       text: `The current woven-shirt hip station is at y=${hipStationY.toFixed(2)} cm, below the hem at y=${m.length} cm — increase top length or reduce the underarm drop or hip depth until the station is at or above the hem. Values stay unchanged.`,
     });
+  } else if (croppedBoxy && rawHipStationY > hipStationY) {
+    notes.push({
+      field: "hipDepth",
+      level: "info",
+      text: `W04 keeps its digital hip-width station at y=${hipStationY.toFixed(2)} cm, 1 cm above the side-vent opening at y=${(m.length - options.sideVentDepth).toFixed(2)} cm; the body-derived location remains unchanged.`,
+    });
   }
   for (const definition of WOVEN_SHIRT_OPTION_DEFINITIONS) {
-    const value = options[definition.id as keyof WovenShirtOptions];
+    if (definition.appliesToStyle !== undefined && !Object.prototype.hasOwnProperty.call(rawOptions, definition.id)) continue;
+    if (definition.appliesToStarterEntryId !== undefined && !Object.prototype.hasOwnProperty.call(rawOptions, definition.id)) continue;
+    const rawValue = rawOptions[definition.id as keyof WovenShirtOptions];
+    if (Object.prototype.hasOwnProperty.call(rawOptions, definition.id) && !Number.isFinite(rawValue)) {
+      notes.push({ field: `option-${definition.id}`, level: "warn",
+        text: `${definition.label} must be a finite number; enter a value from ${definition.min} to ${definition.max} ${definition.unit}.` });
+      continue;
+    }
+    const value = options[definition.id as keyof WovenShirtOptions] as number;
     // Every woven option declares a unit in shirt-contract.ts. Keep the
     // guidance value sourced from that contract so a count can never inherit a
     // dimensional suffix by accident.
@@ -628,7 +1018,22 @@ export function wovenShirtGuidance(
       notes.push({ field: `option-${definition.id}`, level: "warn", text: `${definition.label} (${valueLabel}) is outside the ${definition.min}–${definition.max} ${unit} design range — adjust it into that range.` });
     } else if (definition.id === "buttonCount" && !Number.isInteger(value)) {
       notes.push({ field: "option-buttonCount", level: "warn", text: `Front placket buttons (${valueLabel}) must be a whole number: choose 6 or 7.` });
+    } else if (definition.id === "boxySideProfile" && value % definition.step !== 0) {
+      notes.push({ field: "option-boxySideProfile", level: "warn", text: "Boxy side profile must use 10% increments; choose a value from 0% to 100% in steps of 10%." });
+    } else if ((definition.id === "campCollarDepth" || definition.id === "bandCollarHeight")
+      && !Number.isInteger((value - definition.min) / definition.step)) {
+      notes.push({ field: `option-${definition.id}`, level: "warn",
+        text: `${definition.label} must use ${definition.step} ${unit} increments; choose a value from ${definition.min} to ${definition.max} ${unit} in those steps.` });
+    } else if (definition.appliesToStarterEntryId === WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID
+      && !Number.isInteger((value - definition.min) / definition.step)) {
+      notes.push({ field: `option-${definition.id}`, level: "warn",
+        text: `${definition.label} must use ${definition.step} ${unit} increments; choose a supported value in the displayed range.` });
     }
+  }
+  if (hasWovenShirtDartProfile(rawOptions) && !block.roles.front.dart
+    && rawWovenDartOptionsAreSupported(rawOptions)) {
+    notes.push({ field: "option-bustDartIntakeCm", level: "warn",
+      text: "The W08 side bust dart cannot be placed inside the current front panel with these values. Reduce intake, move the dart target inward or away from the panel boundaries, then review the regenerated pattern." });
   }
   if (options.frontOverlap > options.placketWidth) {
     notes.push({ field: "option-frontOverlap", level: "warn", text: "Front overlap reaches beyond the finished placket face — reduce overlap or increase placket width." });
@@ -639,11 +1044,35 @@ export function wovenShirtGuidance(
   if (lastButton !== undefined && lastButton + 3 > frontLength) {
     notes.push({ field: "option-buttonSpacing", level: "warn", text: `The last front button leaves less than 3 cm at the placket end — reduce spacing/count or increase shirt length.` });
   }
-  if (options.standHeight > options.collarLeafDepth) {
+  if (options.campCollarDepth === undefined && options.bandCollarHeight === undefined
+    && options.standHeight > options.collarLeafDepth) {
     notes.push({ field: "option-standHeight", level: "warn", text: "Stand height is deeper than the collar leaf — reduce stand height or increase collar leaf depth." });
   }
-  if (options.yokeDepth <= 2.5 || options.yokeDepth >= m.armholeDepth) {
-    notes.push({ field: "option-yokeDepth", level: "warn", text: `Back yoke depth (${options.yokeDepth} cm) must sit between shoulder and underarm — choose a shallower yoke than the armhole depth.` });
+  const shoulderY = 2.5 + options.shoulderDrop;
+  const shoulderX = m.shoulderWidth / 2 + options.shoulderExtension;
+  const underarmX = (m.chest + m.ease) / 4;
+  const hasLooseDropOptions = Object.prototype.hasOwnProperty.call(rawOptions, "shoulderExtension")
+    || Object.prototype.hasOwnProperty.call(rawOptions, "shoulderDrop");
+  if (hasLooseDropOptions && shoulderX >= underarmX) {
+    notes.push({ field: "option-shoulderExtension", level: "warn", text: "Shoulder extension reaches the underarm width — reduce shoulder extension or increase body ease." });
+  }
+  if (hasLooseDropOptions && shoulderY >= m.armholeDepth) {
+    notes.push({ field: "option-shoulderDrop", level: "warn", text: "Shoulder drop reaches the underarm depth — reduce shoulder drop or increase armhole depth." });
+  }
+  if (options.yokeDepth <= shoulderY || options.yokeDepth >= m.armholeDepth) {
+    notes.push({ field: "option-yokeDepth", level: "warn", text: "Back yoke depth (" + options.yokeDepth + " cm) must sit below the shoulder at " + shoulderY + " cm and above the underarm at " + m.armholeDepth + " cm — move the yoke seam between those points." });
+  }
+  if (hasLooseDropOptions) {
+    const armholeLength = wovenArmholeLength(block);
+    if (m.bicep > armholeLength) {
+      notes.push({ field: "bicep", level: "warn", text: "Bicep circumference (" + m.bicep + " cm) exceeds the W03 armhole seam (" + armholeLength.toFixed(1) + " cm) — reduce the bicep value or increase armhole depth; the value stays unchanged." });
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(rawOptions, "boxySideProfile") && options.boxySideProfile > 0) {
+    const armholeLength = wovenArmholeLength(block);
+    if (m.bicep > armholeLength) {
+      notes.push({ field: "bicep", level: "warn", text: `Bicep circumference (${m.bicep} cm) exceeds the W04 armhole seam (${armholeLength.toFixed(1)} cm) — reduce the bicep value or increase armhole depth; the value stays unchanged.` });
+    }
   }
   const neckHalf = (m.neck + options.neckEase) / 4;
   if (neckHalf >= m.shoulderWidth / 2) {
@@ -693,10 +1122,13 @@ function placketPiece(
   };
 }
 
-const wovenGrammarFront = (m: Measurements, options: WovenShirtOptions): ComponentResult => {
-  const base = shirtPanel(m, "front", options);
-  const pocketX = m.chest / 20;
-  const pocketY = m.armholeDepth + 6;
+const wovenGrammarFront = (
+  m: Measurements,
+  params: { readonly options: WovenShirtOptions; readonly croppedBoxy: boolean; readonly rawOptions: Partial<WovenShirtOptions> },
+): ComponentResult => {
+  const { options, croppedBoxy, rawOptions } = params;
+  const base = shirtPanel(m, "front", options, croppedBoxy, rawOptions);
+  const { x: pocketX, y: pocketY } = wovenShirtPocketPlacement(m, options, Boolean(base.dart));
   const withPlacement: Piece = {
     ...base,
     marks: [
@@ -705,7 +1137,7 @@ const wovenGrammarFront = (m: Measurements, options: WovenShirtOptions): Compone
     ],
   };
   return {
-    pieces: { front: curvedHemAndVent(withPlacement, options.sideVentDepth) },
+    pieces: { front: curvedHemAndVent(withPlacement, options.sideVentDepth, hasWovenShirtDartProfile(options)) },
     stitches: [],
     interfaces: {
       shoulder: iface(edgeRef("front", "shoulder")),
@@ -716,11 +1148,15 @@ const wovenGrammarFront = (m: Measurements, options: WovenShirtOptions): Compone
   };
 };
 
-const wovenGrammarBackYoke = (m: Measurements, options: WovenShirtOptions): ComponentResult => {
-  const split = splitWovenBack(shirtPanel(m, "back", options), options);
+const wovenGrammarBackYoke = (
+  m: Measurements,
+  params: { readonly options: WovenShirtOptions; readonly croppedBoxy: boolean },
+): ComponentResult => {
+  const { options, croppedBoxy } = params;
+  const split = splitWovenBack(shirtPanel(m, "back", options, croppedBoxy), options);
   return {
     pieces: {
-      back: curvedHemAndVent(split.back, options.sideVentDepth),
+      back: curvedHemAndVent(split.back, options.sideVentDepth, hasWovenShirtDartProfile(options)),
       yoke: split.yoke,
     },
     stitches: [],
@@ -744,6 +1180,32 @@ const wovenGrammarCollar = (
   _m: Measurements,
   params: { readonly options: WovenShirtOptions; readonly necklineLength: number },
 ): ComponentResult => {
+  if (params.options.campCollarDepth !== undefined) {
+    return {
+      pieces: {
+        upperCollar: collarPiece("upper camp collar", params.necklineLength, params.options.campCollarDepth, "neckline"),
+        underCollar: collarPiece("under camp collar", params.necklineLength, params.options.campCollarDepth, "neckline"),
+      },
+      stitches: [],
+      interfaces: {
+        neckline: iface(edgeRef("underCollar", "neckline")),
+        collar: iface(edgeRef("underCollar", "outer")),
+      },
+    };
+  }
+  if (params.options.bandCollarHeight !== undefined) {
+    return {
+      pieces: {
+        outerStand: standPiece("outer woven collar band", params.necklineLength, params.options.bandCollarHeight),
+        innerStand: standPiece("inner woven collar band", params.necklineLength, params.options.bandCollarHeight),
+      },
+      stitches: [],
+      interfaces: {
+        neckline: iface(edgeRef("outerStand", "neckline")),
+        collar: iface(edgeRef("outerStand", "collar")),
+      },
+    };
+  }
   const outer = standPiece("outer woven stand", params.necklineLength, params.options.standHeight);
   const inner = standPiece("inner woven stand", params.necklineLength, params.options.standHeight);
   const standY = edgeStart(pieceEdge(outer, "centerBack")).y / 2;
@@ -790,7 +1252,9 @@ const wovenGrammarSleeves = (
   m: Measurements,
   params: { readonly options: WovenShirtOptions; readonly targetArmhole: number },
 ): ComponentResult => {
-  const sleeve = wovenSleeve(m, params.targetArmhole);
+  const hasLooseDropGeometry = params.options.shoulderExtension !== 0 || params.options.shoulderDrop !== 0
+    || params.options.boxySideProfile > 0;
+  const sleeve = wovenSleeve(m, params.targetArmhole, hasLooseDropGeometry);
   return {
     pieces: {
       sleeve,
@@ -810,8 +1274,15 @@ const wovenGrammarSleeves = (
 export const WOVEN_SHIRT_GRAMMAR = garmentGrammar(
   "woven-shirt",
   [
-    componentNode("front", "woven-body", wovenGrammarFront, (context) => resolveWovenShirtOptions(context.options)),
-    componentNode("back-yoke", "yoke", wovenGrammarBackYoke, (context) => resolveWovenShirtOptions(context.options), ["front"]),
+    componentNode("front", "woven-body", wovenGrammarFront, (context) => ({
+      options: resolveWovenShirtOptions(context.options),
+      croppedBoxy: Object.prototype.hasOwnProperty.call(context.options, "boxySideProfile"),
+      rawOptions: context.options as Partial<WovenShirtOptions>,
+    })),
+    componentNode("back-yoke", "yoke", wovenGrammarBackYoke, (context) => ({
+      options: resolveWovenShirtOptions(context.options),
+      croppedBoxy: Object.prototype.hasOwnProperty.call(context.options, "boxySideProfile"),
+    }), ["front"]),
     componentNode("pocket", "pocket", wovenGrammarPocket, (context) => resolveWovenShirtOptions(context.options), ["front", "back-yoke"]),
     componentNode(
       "collar",
@@ -849,10 +1320,10 @@ export const WOVEN_SHIRT_GRAMMAR = garmentGrammar(
       ["front", "back-yoke", "pocket", "collar", "plackets"],
     ),
   ],
-  () => [
-    ...WOVEN_SHIRT_YOKE_STITCHES,
+  (context) => [
+    ...wovenYokeStitches(context.options, context.block.roles.front!),
     ...WOVEN_SHIRT_POCKET_STITCHES,
-    ...wovenCollarStitches("yoke"),
+    ...wovenCollarStitches("yoke", resolveWovenShirtOptions(context.options)),
     ...WOVEN_SHIRT_PLACKET_STITCHES,
     ...WOVEN_SHIRT_SLEEVE_STITCHES,
   ],
@@ -878,6 +1349,13 @@ export function addWovenShirtPlackets(
 ): Block {
   const options = resolveWovenShirtOptions(rawOptions);
   const frontLength = edgeLength(pieceEdge(collar.roles.front, "centerFront"));
+  if (options.campCollarDepth !== undefined || options.bandCollarHeight !== undefined) {
+    return block({
+      ...collar.roles,
+      buttonPlacket: placketPiece("woven button placket", frontLength, options, "button"),
+      buttonholePlacket: placketPiece("woven buttonhole placket", frontLength, options, "buttonhole"),
+    }, [...collar.stitches, ...WOVEN_SHIRT_PLACKET_STITCHES]);
+  }
   const necklineLength = edgeLength(pieceEdge(collar.roles.outerStand, "collar"));
   const stand = collar.roles.outerStand;
   const innerStand = collar.roles.innerStand;

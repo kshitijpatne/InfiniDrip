@@ -3,21 +3,50 @@ import { CREWNECK, GARMENTS, TEE, TROUSER } from "../drafting/recipe";
 import { STANDARD_M } from "../drafting/measurements";
 import { block } from "../drafting/block";
 import { defaultGarmentOptions } from "../drafting/options";
-import { edgeRef, iface, markRef, type Stitch } from "../drafting/stitch";
-import type { Edge, Piece } from "../drafting/piece";
-import { assembleTechnicalFlatRoles, hasExactMirroredPanelPair, isApprovedPoloEaseResidualDisplay, isApprovedWovenBaseSeamDisplay } from "./technical-flat-assembly";
+import { edgeRef, iface, interfaceLength, markRef, type Stitch } from "../drafting/stitch";
+import { edgeLength, pieceEdge, type Edge, type Piece } from "../drafting/piece";
+import { assembleTechnicalFlatRoles, hasExactMirroredPanelPair, isApprovedPoloEaseResidualDisplay,
+  isApprovedWovenBaseSeamDisplay, isApprovedWovenCampCollarBaseSeamDisplay } from "./technical-flat-assembly";
 import type { TechnicalFlatViewKind } from "./technical-flat";
 import { G04_TECHNICAL_FLAT_MAPPINGS } from "./technical-flat-mapping";
 import { cubicPoint } from "../geometry";
 import { transformFlatPoint } from "./technical-flat-transform";
-import { TROUSER_OPTION_DEFINITIONS } from "../drafting/trouser-contract";
+import {
+  TROUSER_BARREL_BOW_OPTION,
+  TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY,
+  TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY,
+  TROUSER_CARGO_PROFILE_ROUTE_KEY,
+  TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY,
+  TROUSER_SHARED_OPTION_DEFINITIONS,
+} from "../drafting/trouser-contract";
 import { createG04TechnicalFlatProjectionMap } from "./technical-flat-projection";
 import { draftJogger } from "../drafting/jogger";
+import { SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID } from "../drafting/skirt";
 
 const draft = (recipe: typeof GARMENTS[number]) => recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options ?? []));
 const G04_RECIPES = GARMENTS.filter((recipe) => G04_TECHNICAL_FLAT_MAPPINGS[recipe.name] !== undefined);
 
 describe("assembleTechnicalFlatRoles", () => {
+  it("keeps R08 cut pieces separate while assembling panel placement marks on both flat faces", () => {
+    const options = { ...defaultGarmentOptions(TROUSER.options ?? []), [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const };
+    const block = TROUSER.draft(STANDARD_M, options);
+    const cargoRoles = ["cargoPocketBodyLeft", "cargoPocketBodyRight", "cargoPocketFlapLeft", "cargoPocketFlapRight"];
+    for (const [kind, panelRoles] of [
+      ["FRONT_FLAT", ["frontLeft", "frontRight"]], ["BACK_FLAT", ["backLeft", "backRight"]],
+    ] as const) {
+      const assembly = assembleTechnicalFlatRoles("trouser", block, kind);
+      expect(assembly.issues, kind).toEqual([]);
+      expect(Object.keys(assembly.transforms).filter((roleId) => cargoRoles.includes(roleId))).toEqual([]);
+      for (const roleId of panelRoles) {
+        expect(block.roles[roleId]!.marks?.map((mark) => mark.name)).toEqual(expect.arrayContaining([
+          "cargoBodyPlacementTop", "cargoFlapPlacementTop",
+        ]));
+      }
+    }
+    expect(block.stitches.flatMap((stitch) => [...stitch.a.edges, ...stitch.b.edges])
+      .some((ref) => ref.piece.startsWith("cargoPocket"))).toBe(false);
+  });
+
   it("assembles each crewneck body and one source sleeve per view while keeping detached bands outside the solver", () => {
     const source = CREWNECK.draft(STANDARD_M, defaultGarmentOptions(CREWNECK.options ?? []));
     const projection = createG04TechnicalFlatProjectionMap("crewneck", source, "assembly-crewneck-s1113-r1")!;
@@ -41,6 +70,18 @@ describe("assembleTechnicalFlatRoles", () => {
     expect(isApprovedWovenBaseSeamDisplay("Outer stand ↔ woven neckline", "unapproved")).toBe(false);
     expect(isApprovedWovenBaseSeamDisplay("Woven sleeve-cap ease", "G04-S342-WOVEN-COLLAR-BASE-SEAM")).toBe(false);
     expect(isApprovedWovenBaseSeamDisplay("Outer stand ↔ woven neckline")).toBe(false);
+    expect(isApprovedWovenBaseSeamDisplay("Outer collar band ↔ woven neckline", "G18-S1268-W07-BAND-COLLAR-BASE-SEAM")).toBe(true);
+    expect(isApprovedWovenBaseSeamDisplay("Outer collar band ↔ woven neckline", "unapproved")).toBe(false);
+    expect(isApprovedWovenBaseSeamDisplay("Outer stand ↔ woven neckline", "G18-S1268-W07-BAND-COLLAR-BASE-SEAM")).toBe(false);
+  });
+
+  it("suppresses only the exact W06 camp-collar base-seam display residuals", () => {
+    const decision = "G18-S1263-W06-CAMP-COLLAR-BASE-SEAM";
+    expect(isApprovedWovenCampCollarBaseSeamDisplay("Upper camp collar ↔ woven neckline", decision)).toBe(true);
+    expect(isApprovedWovenCampCollarBaseSeamDisplay("Under camp collar ↔ woven neckline", decision)).toBe(true);
+    expect(isApprovedWovenCampCollarBaseSeamDisplay("Outer stand ↔ woven neckline", decision)).toBe(false);
+    expect(isApprovedWovenCampCollarBaseSeamDisplay("Upper camp collar ↔ woven neckline", "unapproved")).toBe(false);
+    expect(isApprovedWovenCampCollarBaseSeamDisplay("Woven sleeve-cap ease", decision)).toBe(false);
   });
 
   it("suppresses only the exact validated S351 Polo eased-cap endpoint residual", () => {
@@ -94,15 +135,33 @@ describe("assembleTechnicalFlatRoles", () => {
     const baseOptions = defaultGarmentOptions(TROUSER.options ?? []);
     const fixtures: Array<{ readonly name: string; readonly options: Record<string, number> }> = [
       { name: "default", options: baseOptions },
-      ...TROUSER_OPTION_DEFINITIONS.flatMap((definition) => [
+      ...TROUSER_SHARED_OPTION_DEFINITIONS.flatMap((definition) => [
         { name: `${definition.id}-min`, options: { ...baseOptions, [definition.id]: definition.min } },
         { name: `${definition.id}-max`, options: { ...baseOptions, [definition.id]: definition.max } },
       ]),
       { name: "combined-supported", options: {
         ...baseOptions, frontRiseEase: 2, backRiseEase: 11, thighEase: 10, kneeEase: 7, legOpening: 48,
       } },
+      {
+        name: "R04-barrelBowCm-min",
+        options: {
+          ...baseOptions,
+          legOpening: 38,
+          [TROUSER_BARREL_BOW_OPTION.id]: TROUSER_BARREL_BOW_OPTION.min,
+          [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1,
+        },
+      },
+      {
+        name: "R04-barrelBowCm-max",
+        options: {
+          ...baseOptions,
+          legOpening: 38,
+          [TROUSER_BARREL_BOW_OPTION.id]: TROUSER_BARREL_BOW_OPTION.max,
+          [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1,
+        },
+      },
     ];
-    expect(fixtures).toHaveLength(24);
+    expect(fixtures).toHaveLength(26);
 
     for (const fixture of fixtures) {
       const source = TROUSER.draft(STANDARD_M, fixture.options);
@@ -156,6 +215,54 @@ describe("assembleTechnicalFlatRoles", () => {
       const bandViewPoint = transformFlatPoint(edgePoint(bandEdge, 0), { ...assembly.transforms[bandRoleId]!, mirrorX: false });
       expect(Math.hypot(bodyViewPoint.x - bandViewPoint.x, bodyViewPoint.y - bandViewPoint.y)).toBeLessThan(0.3);
     }
+  });
+
+  it("rigidly places K05 tiers from ratio-validated gathers without scaling authored panels", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
+    const source = recipe.draft(STANDARD_M, {
+      [SKIRT_TIER_COUNT_OPTION_ID]: 3,
+      [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.25,
+    });
+    const tierBefore = structuredClone(source.roles.tier2Front);
+    for (const [kind, bodyRole, tierRole, bandRole] of [
+      ["FRONT_FLAT", "front", "tier1Front", "waistbandFront"],
+      ["BACK_FLAT", "back", "tier1Back", "waistbandBack"],
+    ] as const) {
+      const result = assembleTechnicalFlatRoles("skirt", source, kind);
+      expect(result.issues, kind).toEqual([]);
+      expect(result.transforms[bodyRole]).toBeDefined();
+      expect(result.transforms[tierRole]).toBeDefined();
+      expect(result.transforms[bandRole]).toBeDefined();
+      expect(result.transforms[`tier2${kind === "FRONT_FLAT" ? "Front" : "Back"}`]).toBeDefined();
+      expect(result.joinedStitchLabels.filter((label) => label.startsWith("Gathered tier "))).toHaveLength(2);
+    }
+    expect(source.roles.tier2Front).toEqual(tierBefore);
+    expect(edgeLength(pieceEdge(source.roles.tier2Front!, "waist"))).toBeCloseTo(1.25 * 1.25 * 27.5, 8);
+
+    const wrongRatio = {
+      ...source,
+      stitches: source.stitches.map((stitch) => stitch.gather
+        ? { ...stitch, gather: { ...stitch.gather, ratio: 1.5 } }
+        : stitch),
+    };
+    const rejected = assembleTechnicalFlatRoles("skirt", wrongRatio, "FRONT_FLAT");
+    expect(rejected.issues).toContainEqual(expect.objectContaining({
+      code: "UNRESOLVED_STITCH_REFERENCE",
+      sourceId: expect.stringMatching(/^stitch:Gathered tier 1 join/),
+    }));
+
+    const reversedGatherSides = {
+      ...source,
+      stitches: source.stitches.map((stitch) => stitch.gather ? {
+        ...stitch,
+        a: stitch.b,
+        b: stitch.a,
+        gather: { ...stitch.gather, cutSide: "a" as const },
+      } : stitch),
+    };
+    const reversedAssembly = assembleTechnicalFlatRoles("skirt", reversedGatherSides, "FRONT_FLAT");
+    expect(reversedAssembly.issues).toEqual([]);
+    expect(reversedAssembly.joinedStitchLabels.filter((label) => label.startsWith("Gathered tier "))).toHaveLength(2);
   });
 
   it("maps the Tee front sleeve underarm to the source-matching body underarm by reversing only the view traversal", () => {
@@ -375,6 +482,40 @@ describe("assembleTechnicalFlatRoles", () => {
     }
   });
 
+  it("keeps the exact R07 mirrored front pair upright in its technical flat", () => {
+    const options = { ...defaultGarmentOptions(TROUSER.options ?? []),
+      [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1, waistGatherRatio: 1.25, casingDepthCm: 4 };
+    const source = TROUSER.draft(STANDARD_M, options);
+    const result = assembleTechnicalFlatRoles("trouser", source, "FRONT_FLAT",
+      createG04TechnicalFlatProjectionMap("trouser", source, "assembly-r07-front-r1")!);
+
+    expect(hasExactMirroredPanelPair(source.roles.frontLeft, source.roles.frontRight, "centerFront")).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.transforms.frontRight).toEqual(result.transforms.frontLeft);
+    expect(result.joinedStitchLabels).toContain("Center-front seam (left ↔ right)");
+  });
+
+  it("withholds the R07 front flat when its exact center-front seam is missing or reversed", () => {
+    const options = { ...defaultGarmentOptions(TROUSER.options ?? []),
+      [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1, waistGatherRatio: 1.25, casingDepthCm: 4 };
+    const source = TROUSER.draft(STANDARD_M, options);
+    const label = "Center-front seam (left ↔ right)";
+    const missing = block(source.roles, source.stitches.filter((stitch) => stitch.label !== label));
+    const reversed = block(source.roles, source.stitches.map((stitch) => stitch.label !== label ? stitch : {
+      ...stitch,
+      b: { ...stitch.b, edges: stitch.b.edges.map((ref) => "edge" in ref ? { ...ref, reversed: false } : ref) },
+    }));
+
+    for (const candidate of [missing, reversed]) {
+      const result = assembleTechnicalFlatRoles("trouser", candidate, "FRONT_FLAT",
+        createG04TechnicalFlatProjectionMap("trouser", candidate, "assembly-r07-front-held")!);
+      expect(result.issues).toContainEqual(expect.objectContaining({
+        code: "UNRESOLVED_STITCH_REFERENCE", sourceId: `stitch:${label}`,
+      }));
+      expect(result.transforms.frontRight).toBeUndefined();
+    }
+  });
+
   it("places the Jogger's exact mirrored panel pairs without inventing a front-rise seam", () => {
     const source = draftJogger(STANDARD_M, {});
     for (const [kind, leftRoleId, rightRoleId] of [
@@ -509,9 +650,9 @@ describe("assembleTechnicalFlatRoles", () => {
   });
 
   it("keeps source intervals and rigid attachments valid at every Trouser option endpoint", () => {
-    for (const option of TROUSER_OPTION_DEFINITIONS) {
+    for (const option of TROUSER_SHARED_OPTION_DEFINITIONS) {
       for (const value of [option.min, option.max]) {
-        const options = { ...defaultGarmentOptions(TROUSER_OPTION_DEFINITIONS), [option.id]: value };
+        const options = { ...defaultGarmentOptions(TROUSER_SHARED_OPTION_DEFINITIONS), [option.id]: value };
         const source = TROUSER.draft(STANDARD_M, options);
         const stitch = source.stitches.find((candidate) => candidate.label === "Waistband (four legs ↔ separate waistband)")!;
         const waistLengths = stitch.a.edges.map((ref) => {
@@ -537,6 +678,53 @@ describe("assembleTechnicalFlatRoles", () => {
           }
         }
       }
+    }
+  });
+
+  it("keeps R04 waist-fragment placement valid at both barrel-curve control endpoints", () => {
+    const baseOptions = {
+      ...defaultGarmentOptions(TROUSER_SHARED_OPTION_DEFINITIONS),
+      legOpening: 38,
+      [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1,
+    };
+    for (const value of [TROUSER_BARREL_BOW_OPTION.min, TROUSER_BARREL_BOW_OPTION.max]) {
+      const options = { ...baseOptions, [TROUSER_BARREL_BOW_OPTION.id]: value };
+      const source = TROUSER.draft(STANDARD_M, options);
+      for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+        const result = assembleTechnicalFlatRoles("trouser", source, kind);
+        expect(result.issues, `R04 barrelBowCm=${value}.${kind}`).toEqual([]);
+        expect(result.sourceFragments, `R04 barrelBowCm=${value}.${kind}`).toHaveLength(2);
+        expect(result.sourceFragments.every((fragment) => fragment.sourceInterval[0] >= 0
+          && fragment.sourceInterval[1] <= 1 && fragment.sourceInterval[0] < fragment.sourceInterval[1]
+          && Number.isFinite(fragment.transform.offset.x) && Number.isFinite(fragment.transform.offset.y)
+          && Number.isFinite(fragment.transform.rotationDegrees))).toBe(true);
+      }
+    }
+  });
+
+  it("assembles R06 waistband fragments against both post-fold waist marks without changing the sewn quarter", () => {
+    const options = {
+      ...defaultGarmentOptions(TROUSER_SHARED_OPTION_DEFINITIONS),
+      [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1,
+      frontPleatIntakeCm: 4,
+      frontPleatOffsetCm: 6,
+      frontPleatStitchDepthCm: 8,
+    };
+    const source = TROUSER.draft(STANDARD_M, options);
+    const waist = source.stitches.find((stitch) => stitch.label === "Waistband (four legs ↔ separate waistband)")!;
+    const seamLength = interfaceLength(source, waist.a);
+    expect(seamLength).toBeCloseTo(4 * 23.5);
+    expect(waist.a.edges.filter((ref) => ref.piece.startsWith("front"))).toEqual([
+      { piece: "frontLeft", mark: "frontWaistAfterPleat", side: "left", reversed: true },
+      { piece: "frontRight", mark: "frontWaistAfterPleat", side: "right" },
+    ]);
+    for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+      const result = assembleTechnicalFlatRoles("trouser", source, kind);
+      expect(result.issues, kind).toEqual([]);
+      expect(result.sourceFragments, kind).toHaveLength(2);
+      expect(result.sourceFragments.every((fragment) => fragment.attachedEdgeId === "waist"
+        && fragment.sourceInterval[0] >= 0 && fragment.sourceInterval[1] <= 1
+        && Number.isFinite(fragment.transform.rotationDegrees))).toBe(true);
     }
   });
 

@@ -19,7 +19,7 @@ import {
 } from "../drafting";
 import { renderBlueprint, type CanvasPalette } from "../render/canvas";
 import { DEFAULT_WORKSPACE } from "./persist";
-import { starterRouteOptions, type StarterEntry } from "./starter-registry";
+import { starterOptionDefinitions, starterRouteOptions, type StarterEntry } from "./starter-registry";
 
 export const CATALOG_PREVIEW_CAPTION = "Digital pattern";
 export const CATALOG_PREVIEW_UNAVAILABLE = "Preview unavailable";
@@ -62,7 +62,7 @@ function previewInputs(recipe: GarmentRecipe, request: CatalogPreviewRequest): P
   if (!finiteRecord(measurements) || !Object.keys(measurements).every((field) => field in STANDARD_M)) return null;
   if (!finiteRecord(options)) return null;
   // Reject rather than clamp: an out-of-range starter value is a defect to surface, not to hide.
-  const outOfRange = (recipe.options ?? []).some((definition) => {
+  const outOfRange = starterOptionDefinitions(recipe, request.starterEntryId).some((definition) => {
     const value = options[definition.id];
     return value !== undefined && (value < definition.min || value > definition.max);
   });
@@ -85,7 +85,8 @@ function previewSvg(request: CatalogPreviewRequest): { readonly recipe: GarmentR
   if (inputs === null) return null;
   const options = starterRouteOptions(
     recipe,
-    garmentOptionsForStyle(recipe.options ?? [], inputs.options, inputs.targetStyle, true, request.starterEntryId),
+    garmentOptionsForStyle(starterOptionDefinitions(recipe, request.starterEntryId), inputs.options, inputs.targetStyle,
+      true, request.starterEntryId),
     inputs.targetStyle,
     request.starterEntryId,
   );
@@ -93,7 +94,7 @@ function previewSvg(request: CatalogPreviewRequest): { readonly recipe: GarmentR
   if (block === null) return null;
   const svg = renderBlueprint(blockPieces(block), {
     active: "", // a catalog thumbnail has no selected piece
-    notches: notchesForRecipeOptions(recipe, options),
+    notches: notchesForRecipeOptions(recipe, options, block),
     allowances: recipe.allowances,
     layout: recipe.name === "polo" ? "polo" : "linear",
     annotationMode: "external",

@@ -22,8 +22,10 @@ import { upperCroquisFigure, UpperCroquisLowerShape } from "./croquis";
 export interface PoloBodyVisual {
   readonly placketLength: number;
   readonly placketWidth: number;
+  readonly buttonCount?: number;
   readonly standHeight: number;
   readonly collarLeafDepth: number;
+  readonly collarProfile?: "pointed" | "band";
   readonly standFrontRise?: number;
   readonly collarPointExtension?: number;
   readonly sideVentDepth?: number;
@@ -88,8 +90,8 @@ function seg(x1: number, y1: number, x2: number, y2: number, width: number): str
  *  `frontNeckline` (Slice 61): the garment's REAL declared neckline shape
  *  (`recipe.frontNeckline`) — defaults to crew, matching what an unspecified
  *  garment actually drafts. Fixes two bugs found comparing this view against
- *  the real pattern at identical measurements (see PROJECT-STATE.md, "Tank
- *  rework"): the torso used its own ungrounded `chest * 0.22` body-width
+ *  the real pattern at identical measurements: the torso used its own
+ *  ungrounded `chest * 0.22` body-width
  *  guess instead of `derive()`'s real `chestWidthHalf`, and the collar was a
  *  fixed decorative curve that never reflected crew vs. v vs. scoop.
  *  `strapWidth` (Slice 66): a sleeveless garment's finished strap span from
@@ -108,7 +110,7 @@ export function renderBody(
 ): string {
   const d = derive(m);
   const adjustableNeckline = frontNeckline !== NECKLINE_DEFAULT;
-  const poloV2 = polo !== undefined && (polo.standFrontRise !== undefined || polo.collarPointExtension !== undefined || polo.sideVentDepth !== undefined || polo.backHemDrop !== undefined);
+  const poloV2 = polo !== undefined && (polo.collarProfile === "band" || polo.standFrontRise !== undefined || polo.collarPointExtension !== undefined || polo.sideVentDepth !== undefined || polo.backHemDrop !== undefined);
   const poloDrop = poloV2 && position === "back" ? polo?.backHemDrop ?? 0 : 0;
   const poloVentDepth = poloV2 ? polo?.sideVentDepth ?? 0 : 0;
 
