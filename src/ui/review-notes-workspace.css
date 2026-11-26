@@ -1,0 +1,14 @@
+.review-notes-workspace {
+  border: 1px solid var(--ui-rule);
+  border-radius: 8px;
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  margin: 12px 0;
+}
+.review-notes-workspace > summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  color: var(--ui-wine);
+  font-weight: 700;
+}
+.review-notes-workspace > div { padding: 0 16px 16px; }

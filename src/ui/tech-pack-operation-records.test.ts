@@ -132,6 +132,26 @@ describe("T03 operation source record contract", () => {
     }
   });
 
+  it("names the missing construction field when an operation name uses your-decision provenance", () => {
+    const missingName = parseTechPackOperationRecordSet({
+      schemaVersion: 2,
+      recipeId: "tee",
+      operations: [operation({
+        name: { status: "USER_DECISION", value: "", rationale: "Synthetic decision" },
+      })],
+    }, "tee");
+    expect(missingName).toEqual({ ok: false, error: "Enter an operation name (up to 512 characters)." });
+
+    const missingReason = parseTechPackOperationRecordSet({
+      schemaVersion: 2,
+      recipeId: "tee",
+      operations: [operation({
+        name: { status: "USER_DECISION", value: "Join side seams", rationale: "" },
+      })],
+    }, "tee");
+    expect(missingReason).toEqual({ ok: false, error: "Add a reason for your decision (up to 512 characters)." });
+  });
+
   it("parses a complete synthetic source-backed operation without converting it to production evidence", () => {
     const raw = recordSet([operation({ facts: [
       { factId: "method", value: confirmed("Single-needle stitch") },

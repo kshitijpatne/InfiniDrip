@@ -30,6 +30,7 @@ import {
   verifyFrozenOutputManifest,
   verifyFrozenOutputManifestMetadata,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   type FrozenOutputManifestRecord,
   type RevisionManifestArtifact,
   type StyleRevisionRecord,
@@ -381,7 +382,7 @@ async function normalizeSnapshotHistory(
         || history[0]?.parentRevisionId !== null || history[0]?.revisionNumber !== 1
         || history.some((revision, at) => revision.revisionNumber !== at + 1
           || revision.parentRevisionId !== (at === 0 ? null : history[at - 1]!.revisionId))
-        || canonical(head.payload.design) !== canonical(style.design)
+        || !styleRevisionDesignMatches(head, style.design)
         || (head.payload.payloadVersion === 2
           && canonical(techPackRevisionContent(head.payload.techPack))
             !== canonical(techPackRevisionContent(style.techPack)))) {
@@ -1200,7 +1201,7 @@ function validateManifestShape(value: unknown): ProjectPackageManifest {
     }
     const head = history[history.length - 1];
     if (head?.payload.payloadVersion === 2
-      && (canonical(head.payload.design) !== canonical(style.design)
+      && (!styleRevisionDesignMatches(head, style.design)
         || canonical(techPackRevisionContent(head.payload.techPack))
           !== canonical(techPackRevisionContent(style.techPack)))) {
       throw new ProjectPackageError("invalid-package", `Style ${style.id} does not match its payload-v2 revision head.`);

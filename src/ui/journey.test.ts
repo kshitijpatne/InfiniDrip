@@ -512,3 +512,22 @@ describe("journey persistence", () => {
     });
   });
 });
+
+describe("journey blocker action", () => {
+  const blocker = { message: "Recorded value differs.", step: "measure" as const };
+  const action = { id: "journey-use-recorded", label: "Use <recorded> values" };
+
+  it("renders an escaped one-click action beside the blocker it belongs to", () => {
+    const document = stageDocument(journeyBarMarkup("refine", readiness(), blocker, { blockerAction: action }));
+    const button = document.querySelector<HTMLButtonElement>("#journey-use-recorded")!;
+    expect(button.textContent).toBe("Use <recorded> values");
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.previousElementSibling!.id).toBe("journey-blocker");
+    expect(button.nextElementSibling!.id).toBe("journey-correction");
+  });
+
+  it("renders no action without a blocker", () => {
+    const document = stageDocument(journeyBarMarkup("refine", readiness(), undefined, { blockerAction: action }));
+    expect(document.querySelector("#journey-use-recorded")).toBeNull();
+  });
+});

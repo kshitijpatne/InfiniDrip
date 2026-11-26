@@ -181,7 +181,7 @@ function validWorkspace(value: unknown): value is Workspace {
 }
 
 function normalizeWorkspace(value: Workspace): Workspace {
-  return { ...value, teeConstruction: value.teeConstruction ?? "set-in" };
+  return { ...value, starterOrigin: value.starterOrigin ?? null, teeConstruction: value.teeConstruction ?? "set-in" };
 }
 
 export function serialize(m: Measurements, fabric: string, garmentOptions: GarmentOptionsByRecipe = {}, workspace: Workspace = DEFAULT_WORKSPACE, appearance: Appearance = DEFAULT_APPEARANCE, surface: SurfaceBook = {}, nestingIntelligence: NestingIntelligence = { ...DEFAULT_NESTING_INTELLIGENCE }, semanticEdits: SemanticEditDocument | null = null): string {

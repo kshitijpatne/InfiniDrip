@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderTechPackEditor } from "./tech-pack-editor";
+import { createEmptyTechPackRecord } from "./tech-pack-records";
 import type {
   TechPackBomRow,
   TechPackColorway,
@@ -354,10 +355,17 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain('data-t01-revision-number="1"');
     expect(html).toContain('data-t01-approval-state="DRAFT"');
     expect(html).toContain("<h2 id=\"t01-editor-title\">Tech pack editor — Tee</h2>");
-    expect(html).toContain(`number 1, id ${REVISION_ID}`);
-    expect(html).toContain(`Created ${NOW}; updated ${NOW}.`);
-    expect(html).toContain("State DRAFT.");
-    expect(html).toContain('data-t01-approval-scope="empty"');
+    const disclosureStart = html.indexOf('<details class="t01-record-details" data-t01-metadata="true"><summary>Record details</summary>');
+    const disclosureEnd = html.indexOf("</details>", disclosureStart);
+    expect(disclosureStart).toBeGreaterThanOrEqual(0);
+    expect(disclosureEnd).toBeGreaterThan(disclosureStart);
+    const recordDetails = html.slice(disclosureStart, disclosureEnd);
+    expect(recordDetails).toContain(`number 1, id ${REVISION_ID}`);
+    expect(recordDetails).toContain(`Created ${NOW}; updated ${NOW}.`);
+    expect(recordDetails).toContain("State DRAFT.");
+    expect(recordDetails).toContain('data-t01-approval-scope="empty"');
+    expect(recordDetails).not.toMatch(/<details[^>]*\sopen(?:\s|>)/);
+    expect(html.indexOf('data-t01-cover="true"')).toBeGreaterThan(disclosureEnd);
     expect(html).toContain("Editable draft values only.");
   });
 
@@ -381,6 +389,58 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain('data-t01-scope="cover"');
   });
 
+  it("summarizes an untouched empty cover once while preserving each field status", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    const html = renderTechPackEditor({ record, recipeLabel: "Tee" });
+    const start = html.indexOf('data-t01-cover="true"');
+    const end = html.indexOf("</fieldset>", start);
+    const cover = html.slice(start, end);
+
+    expect(cover.match(/data-t01-cover-empty-note="true"/g)).toHaveLength(1);
+    expect(cover).toContain("No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.");
+    expect(cover.match(/data-t01-cover-value-status="not-set"/g)).toHaveLength(6);
+    expect(cover.match(/data-t01-unknown="true"/g)).toBeNull();
+    for (const field of Object.values(record.cover)) {
+      expect(cover).toContain(
+        "data-t01-field=\"" + field.fieldId + "\" data-t01-scope=\"cover\" data-t01-provenance=\"UNRESOLVED\" data-t01-evidence-status=\"UNCONFIRMED\" data-t01-validation-status=\"INVALID\"",
+      );
+    }
+  });
+
+  it("keeps empty and unique cover states distinct in a mixed record", () => {
+    const empty = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    const record: TechPackRecord = {
+      ...empty,
+      cover: {
+        ...empty.cover,
+        styleCode: textField("cover.styleCode", "STYLE_CONTROL", "ST-14"),
+        baseSizeId: textField("cover.baseSizeId", "STYLE_CONTROL", "Q", {
+          validationStatus: "INVALID",
+          unresolvedReason: "Choose a base size available for this style.",
+          nextAction: "Select a supported base size.",
+        }),
+        intendedUse: textField("cover.intendedUse", "STYLE_CONTROL", "Everyday layer", {
+          evidenceStatus: "CONFLICT",
+          unresolvedReason: "Two sources disagree on intended use.",
+          nextAction: "Reconcile the source records.",
+        }),
+      },
+    };
+    const html = renderTechPackEditor({ record, recipeLabel: "Tee" });
+    const start = html.indexOf('data-t01-cover="true"');
+    const end = html.indexOf("</fieldset>", start);
+    const cover = html.slice(start, end);
+
+    expect(cover).not.toContain('data-t01-cover-empty-note="true"');
+    expect(cover.match(/data-t01-cover-value-status="not-set"/g)).toHaveLength(3);
+    expect(cover).toContain("Choose a base size available for this style.");
+    expect(cover).toContain("Select a supported base size.");
+    expect(cover).toContain("Two sources disagree on intended use.");
+    expect(cover).toContain("Reconcile the source records.");
+    expect(cover).toContain('data-t01-field="cover.baseSizeId" data-t01-scope="cover" data-t01-provenance="USER_SELECTED" data-t01-evidence-status="UNCONFIRMED" data-t01-validation-status="INVALID"');
+    expect(cover).toContain('data-t01-field="cover.intendedUse" data-t01-scope="cover" data-t01-provenance="USER_SELECTED" data-t01-evidence-status="CONFLICT" data-t01-validation-status="VALID"');
+  });
+
   it("renders fabric and trim material rows with every material field group", () => {
     const html = renderTechPackEditor({ record: fullRecord(), recipeLabel: "Tee" });
     expect(html).toContain('data-t01-materials="true"');
@@ -390,7 +450,7 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain('<option value="trim" selected>Trim</option>');
     for (const label of ["Name", "Supplier", "Article ID", "Lot ID", "Composition", "Construction",
       "Weight", "Usable width", "Finish", "Color", "Directional behavior",
-      "Unit cost (entered exactly; never totaled here)", "Currency", "Cost basis"]) {
+      "Unit cost", "Currency", "Cost basis"]) {
       expect(html).toContain(label);
     }
     expect(html).toContain('value="Organic twill"');
@@ -541,7 +601,7 @@ describe("tech-pack editor renderer", () => {
     expect(unknowns.length).toBe(5);
     expect(html).toContain(
       `<input type="text" data-t01-input="true" data-t01-field-id="cover.styleCode" data-t01-field-property="value" maxlength="240" value="TS-001">` +
-      `</label><p class="t01-meta">`,
+      `</label><label class="t01-source-entry">`,
     );
   });
 
@@ -746,13 +806,13 @@ describe("tech-pack editor renderer", () => {
       "SUPPLIER", "SAMPLE_ACTUAL", "IMAGE_OBSERVED", "UNRESOLVED"]) {
       expect(html).toContain(`<option value="${option}"`);
     }
-    expect(html).toContain("<option value=\"INHERITED\" selected>INHERITED</option>");
-    expect(html).toContain("<option value=\"UNRESOLVED\" selected>UNRESOLVED</option>");
+    expect(html).toContain("<option value=\"INHERITED\" selected>Inherited from an earlier revision</option>");
+    expect(html).toContain("<option value=\"UNRESOLVED\" selected>Not yet sourced</option>");
     for (const option of ["UNCONFIRMED", "USER_CONFIRMED", "SOURCE_CONFIRMED", "SAMPLE_MEASURED", "CONFLICT"]) {
       expect(html).toContain(`<option value="${option}"`);
     }
-    expect(html).toContain("<option value=\"VALID\" selected>VALID</option>");
-    expect(html).toContain("<option value=\"INVALID\" selected>INVALID</option>");
+    expect(html).toContain("<option value=\"VALID\" selected>Valid</option>");
+    expect(html).toContain("<option value=\"INVALID\" selected>Needs correction</option>");
   });
 
   it("renders reference arrays as multiline text inputs with current entries", () => {
@@ -780,7 +840,7 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain(
       'data-t01-field-property="inheritedProvenance"><option value="" selected>Not inherited</option>',
     );
-    expect(html).toContain("<option value=\"USER_SELECTED\" selected>USER_SELECTED</option>");
+    expect(html).toContain("<option value=\"USER_SELECTED\" selected>Selected by you</option>");
   });
 
   it("renders disabled-aware nested-record action buttons with stable identities", () => {
@@ -805,5 +865,100 @@ describe("tech-pack editor renderer", () => {
     const areas = disabled.match(/<textarea[^>]*>/g) ?? [];
     expect(areas.length).toBeGreaterThan(0);
     expect(areas.every((tag) => tag.includes(" disabled"))).toBe(true);
+  });
+});
+
+describe("tech-pack editor value entry and source requirements", () => {
+  function withWeight(extra: Partial<TechPackField<number | null>>, value: number | null = 180): string {
+    const record = emptyRecord();
+    const material = { ...unresolvedMaterial(MATERIAL_ID, "fabric", "material"), weight: numberField("material.weight", value, extra) };
+    return renderTechPackEditor({ record: { ...record, materials: [material] }, recipeLabel: "Tee" });
+  }
+
+  it("places the editable unit and source choice beside a numeric value and keeps text-field units in details", () => {
+    const html = withWeight({ unit: "gsm" });
+    expect(html).toContain(
+      '<div class="t01-entry"><label><span class="t01-label">Weight</span><input type="number" step="any" data-t01-input="true" data-t01-field-id="material.weight" data-t01-field-property="value" value="180"></label>' +
+      '<label class="t01-unit-entry"><span class="t01-label">Unit</span><input type="text" data-t01-input="true" data-t01-field-id="material.weight" data-t01-field-property="unit" maxlength="240" value="gsm"></label>' +
+      '<label class="t01-source-entry"><span class="t01-label">Source</span><select data-t01-input="true" data-t01-field-id="material.weight" data-t01-field-property="provenance">',
+    );
+    expect(html.match(/data-t01-field-id="material.weight" data-t01-field-property="unit"/g)).toHaveLength(1);
+    expect(html.match(/data-t01-field-id="material.weight" data-t01-field-property="provenance"/g)).toHaveLength(1);
+    expect(html).toContain('<option value="USER_SELECTED" selected>Selected by you</option>');
+    expect(html).not.toContain('data-t01-needs="');
+    const styleCode = html.slice(html.indexOf('data-t01-controls="cover.styleCode"'));
+    expect(styleCode.slice(0, styleCode.indexOf("</details>"))).toContain('data-t01-field-id="cover.styleCode" data-t01-field-property="unit"');
+  });
+
+  it.each([
+    ["an unresolved value", { provenance: "UNRESOLVED", validationStatus: "INVALID", unresolvedReason: "r", nextAction: "n" }, 180, "source", "This value needs a source."],
+    ["a sourced field without a value", { provenance: "USER_SELECTED", validationStatus: "VALID", unresolvedReason: null, nextAction: null }, null, "value", "Enter a value, or set the source to Not yet sourced."],
+    ["a user entry without actor and time", { capturedBy: null, capturedAt: null }, 180, "capturedBy,capturedAt", "Missing for selected by you: captured by, captured at (UTC). Add them under"],
+    ["a user entry without method", { method: null }, 180, "method", "Missing for selected by you: method. Add it beside the value."],
+    ["a numeric entry without unit", { unit: null }, 180, "unit", "Missing for selected by you: unit."],
+    ["supplier facts without evidence", { provenance: "SUPPLIER", sourceRef: "mill", evidenceRefs: [] }, 180, "evidenceRefs", "Missing for supplier: evidence references."],
+    ["a calculated value without unit", { provenance: "CALCULATED", inputRefs: ["width"], ruleId: "r", ruleVersion: "1", unit: null }, 180, "unit", "Missing for calculated: unit."],
+  ] as const)("shows the specific blocking requirement for %s beside the value", (_name, extra, value, needs, message) => {
+    const html = withWeight(extra as Partial<TechPackField<number | null>>, value);
+    expect(html).toContain(`data-t01-needs="${needs}">${message}`);
+    if (needs !== "source" && needs !== "value") expect(html).toContain('data-t01-controls="material.weight" open>');
+  });
+
+  it("accepts complete supplier metadata and renders an unrecognised recorded value verbatim", () => {
+    const supplier = withWeight({ provenance: "SUPPLIER", sourceRef: "mill", evidenceRefs: ["sheet-1"] });
+    expect(supplier).not.toContain('data-t01-needs="');
+    expect(supplier).toContain('data-t01-controls="material.weight">');
+    const legacy = withWeight({ provenance: "LEGACY" as TechPackField<number | null>["provenance"] });
+    expect(legacy).toContain('data-t01-provenance-text="LEGACY">LEGACY</span>');
+    expect(legacy).toContain('<span data-t01-semantic-kind="MATERIAL_PROPERTY">Material property</span>');
+  });
+
+  it("states the draft boundary without renderer wording or repeated totals disclaimers", () => {
+    const html = renderTechPackEditor({ record: fullRecord(), recipeLabel: "Tee" });
+    expect(html).toContain('<p class="t01-boundary">Editable draft values only. Save the tech-pack revision to keep them.</p>');
+    expect(html).not.toMatch(/renderer|never totaled|nothing is summed/);
+  });
+});
+
+describe("tech-pack editor method entry for user origins", () => {
+  function material(extra: Partial<TechPackField<number | null>>): string {
+    const record = emptyRecord();
+    const base = unresolvedMaterial(MATERIAL_ID, "fabric", "material");
+    return renderTechPackEditor({ record: { ...record, materials: [{ ...base, weight: numberField("material.weight", 180, extra) }] }, recipeLabel: "Tee" });
+  }
+  const methodControls = (html: string) => html.match(/data-t01-field-id="material.weight" data-t01-field-property="method"/g);
+  const details = (html: string) => {
+    const from = html.slice(html.indexOf('data-t01-controls="material.weight"'));
+    return from.slice(0, from.indexOf("</details>"));
+  };
+
+  it.each(["USER_SELECTED", "USER_CAPTURED"] as const)("puts the one Method control beside the value for %s", (provenance) => {
+    const html = material({ provenance, method: 'Chosen from "swatch"' });
+    expect(methodControls(html)).toHaveLength(1);
+    expect(html).toContain('<label class="t01-method-entry"><span class="t01-label">Method</span>');
+    expect(html).toContain('value="Chosen from &quot;swatch&quot;"');
+    expect(details(html)).not.toContain('data-t01-field-property="method"');
+  });
+
+  it("keeps Method in the details for other origins and names that place in the note", () => {
+    const html = material({ provenance: "SAMPLE_ACTUAL", method: null, sourceRef: "sample", evidenceRefs: ["photo"] });
+    expect(html).not.toContain("t01-method-entry");
+    expect(methodControls(html)).toHaveLength(1);
+    expect(details(html)).toContain('data-t01-field-property="method"');
+    expect(html).toContain("Missing for measured on a sample: method. Add it under Source, evidence and validation details.");
+  });
+
+  it.each([
+    ["captured by and method", { method: null, capturedBy: null },
+      "captured by, method. Add method beside the value, and captured by under Source, evidence and validation details."],
+    ["actor, time and method", { method: null, capturedBy: null, capturedAt: null },
+      "captured by, captured at (UTC), method. Add method beside the value, and captured by, captured at (UTC) under Source, evidence and validation details."],
+    ["actor, method and unit", { method: null, capturedBy: null, unit: null },
+      "captured by, method, unit. Add method, unit beside the value, and captured by under Source, evidence and validation details."],
+    ["method and unit", { method: null, unit: null }, "method, unit. Add them beside the value."],
+    ["captured by only", { capturedBy: null }, "captured by. Add it under Source, evidence and validation details."],
+  ])("says where to add each missing item for %s", (_name, extra, message) => {
+    expect(material({ provenance: "USER_SELECTED", method: "Chosen", ...extra }))
+      .toContain(`Missing for selected by you: ${message}</p>`);
   });
 });

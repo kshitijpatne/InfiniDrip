@@ -195,7 +195,7 @@ describe("local project/style workflow", () => {
     expect(restored.activeStyle.revisionHeadId).toBe(restored.styleRevisions[2]?.revisionId);
   });
 
-  it("saves over a revision head written before Tee construction without a migration-only child", async () => {
+  it.each([false, true])("saves over a pre-construction head without a migration-only child; starter origin present %s", async (withOrigin) => {
     const options = repositoryOptions();
     const first = await openProjectWorkflow({
       ...options, storage: storage(), idFactory: ids(PROJECT_ID, STYLE_ID), now: () => TIME,
@@ -212,6 +212,7 @@ describe("local project/style workflow", () => {
     const storedHead = await rawStore(raw, PROJECT_STORES.styleRevisions, (store) => store.get(headId)) as StyleRevisionRecord;
     const historicalWorkspace = { ...storedStyle.design.workspace } as Record<string, unknown>;
     delete historicalWorkspace.teeConstruction;
+    if (!withOrigin) delete historicalWorkspace.starterOrigin;
     const historicalDesign = { ...storedStyle.design, workspace: historicalWorkspace };
     const historicalPayload = { ...storedHead.payload, design: historicalDesign };
     const historicalHead = { ...storedHead, payload: historicalPayload, revisionContentDigest: await jcsSha256Hex(historicalPayload, cryptoApi) };

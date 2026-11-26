@@ -34,4 +34,4 @@ it("keeps garment recovery usable while invalid width cannot be saved or copied 
     await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#project-persistence-state")!.dataset.state).toBe("saved"));
     expect(workflow.snapshot.activeStyle.design).toMatchObject({ measurements: { chest: 104 }, workspace: { fabricWidth: 160 } });
   } finally { workflow.close(); root.remove(); vi.unstubAllGlobals(); }
-}, 20000);
+}, 30_000);

@@ -57,9 +57,13 @@ import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
 import { appShellMarkup, controlsMarkup, fieldHistoryDialogContent, fieldObservationSummary, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
 import { mountPhoneWorkspace, type PhoneWorkspaceHandle } from "./phone-workspace";
+import { mountReviewNotesWorkspace, type ReviewNotesWorkspace } from "./review-notes-workspace";
+import { buildReviewNotesContext } from "./review-notes-context";
+import type { ReviewNotesStoreOptions } from "./review-notes-store";
 import { mountMeasurementRail, type MeasurementRail } from "./measurement-rail";
 import { mountNarrowWorkspace, type NarrowWorkspaceController } from "./narrow-workspace";
 import "./narrow-workspace.css";
+import "./tech-pack-reader.css";
 import { mountStudioNavigation } from "./studio-navigation";
 import { mountFlatReading } from "./flat-reading";
 import { mountViewMenu } from "./view-menu";
@@ -366,6 +370,31 @@ export interface MountAppOptions {
   readonly inspectArtworkFile?: (file: File) => Promise<InspectedArtworkFile>;
   /** The browser entry opens/migrates this local project before mount. */
   readonly projectWorkflow?: ProjectWorkflow;
+  /** Separate local review-note storage, independent of garment/history data. */
+  readonly reviewNotesStoreOptions?: ReviewNotesStoreOptions;
+}
+
+const captureFieldLabel = (recipeId: string, fieldId: string, starterEntryId?: string | null): string =>
+  measurementHelp.measurementHelpFor(recipeId, fieldId, starterEntryId)?.label ?? fieldId;
+
+/**
+ * Field IDs whose selected reading differs from what a design holds, compared
+ * exactly as applying would write it. `held` returns undefined for a value the
+ * design does not use.
+ */
+export function recordedValuesNotInDesign(
+  session: MeasurementCaptureSession,
+  recipeId: string,
+  held: (definition: FieldDefinition) => number | undefined,
+): string[] {
+  return session.fields.flatMap((field) => {
+    let differs = false;
+    applySelectedCaptureValue(session, recipeId, field.fieldId, (definition, canonicalValue) => {
+      const current = held(definition);
+      differs = current !== undefined && current !== canonicalValue;
+    });
+    return differs ? [field.fieldId] : [];
+  });
 }
 
 /** Fail closed when the guided route has no current session for its garment. */
@@ -379,9 +408,8 @@ export function guidedCaptureStageBlocker(
   }
   const firstUnresolved = measurementCaptureReadiness(session).unresolvedFieldIds[0];
   if (firstUnresolved) {
-    const help = measurementHelp.measurementHelpFor(recipeId, firstUnresolved, starterEntryId);
     return {
-      message: `${help?.label ?? firstUnresolved} needs an explicit value or a selected digital preset.`,
+      message: `${captureFieldLabel(recipeId, firstUnresolved, starterEntryId)} needs an explicit value or a selected digital preset.`,
       field: firstUnresolved,
       step: "measure",
     };
@@ -883,6 +911,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const isCurrentMount = (): boolean => activeMountRoot === root && activeMountGeneration === mountGeneration;
   const projectWorkflow = options.projectWorkflow;
   let phoneWorkspace: PhoneWorkspaceHandle | null = null;
+  let notesWorkspace: ReviewNotesWorkspace | null = null;
+  let notesSnapshot: LoadedProject | undefined;
+  const refreshNotesSnapshot = (): void => {
+    const next = projectWorkflow?.snapshot;
+    if (next !== notesSnapshot) { notesSnapshot = next; void notesWorkspace?.refresh(); }
+  };
   let measurementRail: MeasurementRail | null = null;
   let narrowWorkspace: NarrowWorkspaceController | null = null;
   const saved = projectWorkflow?.snapshot.activeStyle.design ?? loadFromStorage();
@@ -1033,9 +1067,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const initialPackContext = productionPackContext(projectWorkflow?.snapshot);
   let productionPackPreset: ProductionPackPreset = "complete-pack";
   let productionPackSections: ProductionPackSection[] = [...PRODUCTION_PACK_PRESETS[productionPackPreset]];
+  const productionPackNotGenerated = "No preview has been generated for this saved revision yet. Choose sections, then generate the preview.";
   let productionPackState: ProductionPackPanelState = initialPackContext.ok
-    ? { kind: "unavailable", message: "No preview has been generated for this saved revision yet. Choose sections, then generate the preview." }
+    ? { kind: "unavailable", message: productionPackNotGenerated }
     : { kind: "unavailable", message: initialPackContext.message };
+  // Set while the chosen guided route is incomplete; see syncProductionPackCapture.
+  let productionPackCaptureMessage: string | null = null;
   let productionPackRequest = 0;
   let productionPackBlockedByFreshness = false;
   let productionPackSnapshotKey = productionPackSnapshotStamp(projectWorkflow?.snapshot);
@@ -1046,7 +1083,51 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const renderProductionPackImport = (): void => {
     productionPackImportHost.innerHTML = renderTechPackImportReview(productionPackImportState);
   };
+  let disposeProductionPackReader: (() => void) | null = null;
+  let restoreProductionPackReader: (() => void) | null = null;
+  const closeProductionPackReader = (): boolean => {
+    const dispose = disposeProductionPackReader;
+    if (!dispose) return false;
+    disposeProductionPackReader = null;
+    const reader = root.querySelector<HTMLDialogElement>("#production-pack-reader")!;
+    // The native modal must close before its disposer can return focus to the
+    // opener; an open modal keeps everything outside it inert.
+    if (typeof reader.close === "function") reader.close();
+    else reader.removeAttribute("open");
+    if (window.innerWidth > 760 && window.innerWidth < 1200) narrowWorkspace?.showControls();
+    dispose();
+    restoreProductionPackReader!();
+    restoreProductionPackReader = null;
+    return true;
+  };
+  const openProductionPackReader = (opener: HTMLElement): void => {
+    const reader = productionPackHost.querySelector<HTMLDialogElement>("#production-pack-reader");
+    if (!reader || disposeProductionPackReader) return;
+    // The inspector can disappear at compact widths. Keep the modal outside
+    // that subtree while retaining the document's scoped presentation styles.
+    const parent = reader.parentNode!;
+    const following = reader.nextSibling;
+    const portal = document.createElement("div");
+    portal.className = "tech-pack-presentation";
+    portal.style.display = "contents";
+    portal.addEventListener("click", handleProductionPackClick);
+    root.append(portal);
+    portal.append(reader);
+    restoreProductionPackReader = () => { parent.insertBefore(reader, following); portal.remove(); };
+    if (typeof reader.showModal === "function") reader.showModal();
+    else reader.setAttribute("open", "");
+    disposeProductionPackReader = activateModalFocus({
+      panel: reader,
+      root,
+      initialFocus: reader.querySelector<HTMLElement>("#production-pack-reader-title")!,
+      returnFocus: opener,
+      onCancel: closeProductionPackReader,
+    });
+  };
   const renderProductionPack = (): void => {
+    // A rerender always replaces the reader with the panel's new state, so an
+    // open reader closes first and the new status message takes focus.
+    const readerWasOpen = closeProductionPackReader();
     const active = document.activeElement instanceof HTMLElement && productionPackHost.contains(document.activeElement)
       ? document.activeElement : null;
     const focusId = active?.id || null;
@@ -1058,8 +1139,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       selectedSections: productionPackSections,
       controlsDisabled: !projectWorkflow || !context.ok || productionPackBlockedByFreshness
         || productionPackState.kind === "generating",
-      canGenerate: Boolean(projectWorkflow && context.ok && !productionPackBlockedByFreshness),
-      state: productionPackState,
+      canGenerate: Boolean(projectWorkflow && context.ok && !productionPackBlockedByFreshness && !productionPackCaptureMessage),
+      state: productionPackCaptureMessage
+        ? { kind: "unavailable", message: productionPackCaptureMessage } : productionPackState,
     });
     const selector = focusId ? `#${focusId}`
       : focusSection ? `[data-pack-section-toggle="${focusSection}"]`
@@ -1070,6 +1152,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       productionPackFocusAfterGeneration = false;
       productionPackHost.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')?.focus({ preventScroll: true });
     }
+    if (readerWasOpen) productionPackHost.querySelector<HTMLElement>("[data-production-pack-status]")!.focus({ preventScroll: true });
   };
   const markProductionPackStale = (message: string): void => {
     productionPackRequest++;
@@ -1308,7 +1391,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
   };
   const generateProductionPack = async (): Promise<void> => {
-    if (!projectWorkflow || productionPackState.kind === "generating" || productionPackBlockedByFreshness) return;
+    if (!projectWorkflow || productionPackState.kind === "generating" || productionPackBlockedByFreshness
+      || syncProductionPackCapture()) return;
     const expected = productionPackContext(projectWorkflow.snapshot);
     if (!expected.ok) {
       productionPackState = { kind: "unavailable", message: expected.message };
@@ -1357,7 +1441,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     renderProductionPack();
   };
   const downloadProductionPack = async (kind: "pdf" | "archive"): Promise<void> => {
-    if (!projectWorkflow || productionPackState.kind !== "ready") return;
+    if (!projectWorkflow || productionPackState.kind !== "ready" || syncProductionPackCapture()) return;
     const outputs = productionPackState.outputs;
     const request = productionPackRequest;
     try {
@@ -1409,14 +1493,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : { kind: "unavailable", message: context.message };
     renderProductionPack();
   });
-  productionPackHost.addEventListener("click", (event) => {
+  const handleProductionPackClick = (event: Event): void => {
     const tableScroll = event.target instanceof Element
       ? event.target.closest<HTMLButtonElement>("[data-pack-table-scroll]") : null;
     if (tableScroll) {
-      const tableWrap = productionPackHost.querySelector<HTMLDivElement>(".tech-pack-open-table-wrap");
+      const scope = tableScroll.closest(".tech-pack-reader") ?? productionPackHost;
+      const tableWrap = scope.querySelector<HTMLDivElement>(".tech-pack-open-table-wrap");
       if (!tableWrap) return;
       tableWrap.scrollLeft = tableScroll.dataset.packTableScroll === "end"
         ? Math.max(0, tableWrap.scrollWidth - tableWrap.clientWidth) : 0;
+      return;
+    }
+    const readerControl = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-production-pack-reader], [data-pack-reader-jump]") : null;
+    if (readerControl) {
+      if (readerControl.dataset.productionPackReader === "close") closeProductionPackReader();
+      else {
+        const headingId = `production-pack-section-${readerControl.dataset.packReaderJump}`;
+        [...readerControl.closest<HTMLElement>(".tech-pack-reader")!.querySelectorAll<HTMLElement>(".tech-pack-pack-section > h3")]
+          .find((heading) => heading.id === headingId)?.focus();
+      }
       return;
     }
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-production-pack-action], [data-production-pack-download]") : null;
@@ -1424,10 +1520,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (target.dataset.productionPackAction === "generate") {
       productionPackFocusAfterGeneration = true;
       void generateProductionPack();
+    } else if (target.dataset.productionPackAction === "read") {
+      openProductionPackReader(target);
     } else if (target.dataset.productionPackDownload === "pdf" || target.dataset.productionPackDownload === "archive") {
       void downloadProductionPack(target.dataset.productionPackDownload);
     }
-  });
+  };
+  productionPackHost.addEventListener("click", handleProductionPackClick);
   productionPackImportHost.addEventListener("change", (event) => {
     const target = event.target;
     if (target instanceof HTMLInputElement && target.dataset.productionPackImportFile !== undefined) {
@@ -1472,7 +1571,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
     }
   };
-  const productionPackOnFocus = (): void => { void recheckReadyProductionPack(); };
+  const productionPackOnFocus = (): void => { void recheckReadyProductionPack(); void notesWorkspace?.refresh(); };
   const productionPackOnVisibility = (): void => {
     if (document.visibilityState === "visible") void recheckReadyProductionPack();
   };
@@ -1480,6 +1579,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     productionPackObserver = new MutationObserver(() => {
       syncProductionPackSnapshot();
       phoneWorkspace?.refresh();
+      refreshNotesSnapshot();
     });
     productionPackObserver.observe(projectManagerHost, { childList: true, subtree: true, attributes: true });
     productionPackObserver.observe(projectPersistenceState, { childList: true, characterData: true, attributes: true, subtree: true });
@@ -1487,6 +1587,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   addMountWindowListener("focus", productionPackOnFocus);
   document.addEventListener("visibilitychange", productionPackOnVisibility);
   activeProductionPackCleanup = () => {
+    closeProductionPackReader();
     productionPackObserver?.disconnect();
     window.removeEventListener("focus", productionPackOnFocus);
     document.removeEventListener("visibilitychange", productionPackOnVisibility);
@@ -1503,8 +1604,71 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let journey = journeyLoad.state;
   let measurementRoute: "guided" | "editor" = "editor";
   let measurementCapture: MeasurementCaptureSession | null = null;
-  let customStyleCreatePending = false;
+  // Shown after leaving guided capture, until the next stage or style change.
+  let editorReturnNotice = false;
   const captureDrafts = new Map<string, CaptureDraft>();
+  // Routes of styles and garments that are not open. Kept for this visit only, never stored.
+  const heldRoutes = new Map<string, {
+    readonly session: MeasurementCaptureSession;
+    readonly drafts: ReadonlyMap<string, CaptureDraft>;
+    readonly saveError: string | null;
+    readonly guided: boolean;
+  }>();
+  /** The garment whose route was open when each style was left. */
+  const openRouteGarments = new Map<string, string>();
+  const routeKey = (styleId: string | null | undefined, garment: string): string => `${styleId ?? ""}:${garment}`;
+  // Waits that a change of style, garment, route or reading must not cut into. While one is
+  // pending, actions are refused rather than queued; its operation releases it however it ends.
+  type ActionHold = { readonly activity: string; readonly values: ReadonlyMap<EventTarget, string> };
+  let actionHold: ActionHold | null = null;
+  const holdActions = (activity: string): (() => void) => {
+    const hold: ActionHold = {
+      activity,
+      values: new Map([...root.querySelectorAll<HTMLInputElement>("input, select, textarea")]
+        .map((control) => [control, control.value])),
+    };
+    actionHold = hold;
+    return () => { if (actionHold === hold) actionHold = null; };
+  };
+  const refuseWhileHeld = (): boolean => {
+    if (!actionHold) return false;
+    flash(`Please wait while ${actionHold.activity}. Nothing was changed.`, UI_INLINE.lineActive);
+    return true;
+  };
+  const guardHeldAction = (event: Event): void => {
+    if (!actionHold) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // A press is followed by its click, which carries the message. A cancelled beforeinput has no input after it.
+    if (event.type === "pointerdown" || event.type === "mousedown") return;
+    const before = actionHold.values.get(event.target!);
+    if (before !== undefined && (event.type === "input" || event.type === "change")) {
+      (event.target as HTMLInputElement).value = before;
+    }
+    refuseWhileHeld();
+  };
+  for (const type of ["click", "pointerdown", "mousedown", "beforeinput", "input", "change", "drop"]) {
+    root.addEventListener(type, guardHeldAction, true);
+    registerMountCleanup(() => root.removeEventListener(type, guardHeldAction, true));
+  }
+  /** False once this mount, or the style or garment a project wait began with, has gone. */
+  const unchangedSince = (): (() => boolean) => {
+    const current = (): string => routeKey(projectWorkflow!.snapshot.activeStyle.id, recipe.name);
+    const began = current();
+    return () => isCurrentMount() && current() === began;
+  };
+  /** Applies a change only after pending writes finish, holding other actions meanwhile. */
+  const afterPendingWrites = (
+    flush: () => Promise<void>, apply: () => void, fail: (error: unknown) => void,
+  ): void => {
+    const unchanged = unchangedSince();
+    // With nothing in flight the flush settles before another action can arrive.
+    const release = writesPending() ? holdActions("pending changes are saved") : null;
+    void flush().then(() => {
+      release?.();
+      if (unchanged()) apply();
+    }).catch(fail).finally(() => release?.());
+  };
   let captureAnnouncement: string | null = null;
   let captureIdSequence = 0;
   const captureUuid = (): string => {
@@ -1556,19 +1720,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const session = measurementCapture!;
     const drafts = serializeCaptureDrafts(session, captureDrafts);
     captureWritesPending++;
+    // The written route may have been set aside meanwhile: the result is its own, not the open route's.
+    const recordSaveResult = (saveError: string | null): void => {
+      if (measurementCapture?.id === session.id) {
+        captureSaveError = saveError;
+        return;
+      }
+      for (const [key, held] of heldRoutes) {
+        if (held.session.id === session.id) heldRoutes.set(key, { ...held, saveError });
+      }
+    };
     const write = captureWrite.then(async () => {
       projectPersistenceState.textContent = "Saving guided measurements…";
       projectPersistenceState.dataset.state = "saving";
       await workflow.saveMeasurementCapture(session, drafts);
-      captureSaveError = null;
+      recordSaveResult(null);
       if (measurementCapture?.id === session.id) {
         projectPersistenceState.textContent = "Guided measurements saved in this style";
         projectPersistenceState.dataset.state = "saved";
       }
     });
     captureWrite = write.catch((error: unknown) => {
-      captureSaveError = error instanceof Error ? error.message : "Guided measurements could not be saved.";
-      projectPersistenceState.textContent = captureSaveError;
+      const message = error instanceof Error ? error.message : "Guided measurements could not be saved.";
+      recordSaveResult(message);
+      projectPersistenceState.textContent = message;
       projectPersistenceState.dataset.state = "failed";
     }).finally(() => { captureWritesPending--; });
     await captureWrite;
@@ -1590,29 +1765,82 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     await captureWrite;
     if (captureSaveError) throw new Error(captureSaveError);
   };
+  /** Move the open route, whole, under its own style and garment. */
+  const setRouteAside = (): void => {
+    if (!measurementCapture) return;
+    // A debounced entry belongs to the route being set aside: write it first.
+    if (captureSaveTimer !== null) void saveCaptureNow().catch(() => undefined);
+    heldRoutes.set(routeKey(measurementCapture.styleId, measurementCapture.recipeId), {
+      session: measurementCapture, drafts: new Map(captureDrafts), saveError: captureSaveError,
+      guided: measurementRoute === "guided",
+    });
+    measurementCapture = null;
+    captureDrafts.clear();
+    captureAnnouncement = null;
+    captureSaveError = null;
+    measurementRoute = "editor";
+  };
+  const takeRoute = (styleId: string | undefined, garment: string): void => {
+    const key = routeKey(styleId, garment);
+    const held = heldRoutes.get(key);
+    if (!held) return;
+    heldRoutes.delete(key);
+    measurementCapture = held.session;
+    held.drafts.forEach((draft, fieldId) => captureDrafts.set(fieldId, draft));
+    captureSaveError = held.saveError;
+    measurementRoute = held.guided ? "guided" : "editor";
+    // Readings whose write failed exist only here, so try again.
+    if (captureSaveError !== null) scheduleCaptureSave();
+  };
+  /** Undo and Load can bring a garment back without a garment choice. */
+  const followGarment = (): void => {
+    const styleId = projectWorkflow?.snapshot.activeStyle.id;
+    if (!heldRoutes.has(routeKey(styleId, recipe.name))) return;
+    setRouteAside();
+    takeRoute(styleId, recipe.name);
+  };
   const openGuidedCapture = async (): Promise<void> => {
     try {
       if (projectWorkflow) {
-        const record = await projectWorkflow.loadMeasurementCapture(recipe.name);
-        captureDrafts.clear();
-        if (record) {
-          measurementCapture = record.session;
-          for (const draft of record.drafts) captureDrafts.set(draft.fieldId, {
-            rawValue: draft.rawValue, unit: draft.enteredUnit, error: null, sourceNote: draft.sourceNote,
-            method: draft.captureMethod, captureDate: draft.captureDate, measurer: draft.measurer,
-          });
-        } else {
-          measurementCapture = createMeasurementCaptureSession(
-            captureUuid(), recipe.name, captureNow(), projectWorkflow.snapshot.activeStyle.id,
-          );
+        const unchanged = unchangedSince();
+        const release = holdActions("guided measurements open");
+        try {
+          // Finish any pending write before reading it back.
+          await flushCaptureSave().catch(() => undefined);
+          // Readings still held here after a failed write are newer than storage.
+          const keepHeld = captureSaveError !== null && captureSessionMatchesRecipe(measurementCapture, recipe.name);
+          const record = keepHeld ? null : await projectWorkflow.loadMeasurementCapture(recipe.name);
+          if (!unchanged()) return;
+          if (keepHeld) {
+            scheduleCaptureSave();
+          } else {
+            // Another garment's route is set aside, not overwritten.
+            if (measurementCapture?.recipeId !== recipe.name) setRouteAside();
+            captureDrafts.clear();
+            if (record) {
+              measurementCapture = record.session;
+              for (const draft of record.drafts) captureDrafts.set(draft.fieldId, {
+                rawValue: draft.rawValue, unit: draft.enteredUnit, error: null, sourceNote: draft.sourceNote,
+                method: draft.captureMethod, captureDate: draft.captureDate, measurer: draft.measurer,
+              });
+            } else {
+              measurementCapture = createMeasurementCaptureSession(
+                captureUuid(), recipe.name, captureNow(), projectWorkflow.snapshot.activeStyle.id,
+              );
+            }
+          }
+        } finally {
+          release();
         }
       } else {
-        captureDrafts.clear();
-        measurementCapture = createMeasurementCaptureSession(captureUuid(), recipe.name, captureNow());
+        // Without project storage, readings kept from this visit are the only copy.
+        if (measurementCapture?.recipeId !== recipe.name) setRouteAside();
+        measurementCapture = captureSessionForRecipe(measurementCapture, recipe.name,
+          () => createMeasurementCaptureSession(captureUuid(), recipe.name, captureNow()));
       }
       captureSaveError = null;
       measurementRoute = "guided";
-      captureAnnouncement = measurementCapture.fields.some((field) => field.readings.length > 0)
+      captureAnnouncement = measurementCapture!.fields.some((field) => field.readings.length > 0)
         ? "Your saved guided measurements and unfinished entries are ready to review."
         : "Guided measurement capture opened. Each field explains its meaning and use.";
       setStep("measure");
@@ -1886,10 +2114,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   /** Design options live per recipe, never in body measurements. Existing saved
    * values stay verbatim so guidance can explain an invalid combination. */
-  const activeOptionDefinitions = (forRecipe: GarmentRecipe = recipe) =>
-    (forRecipe.options ?? []).filter((option) =>
-      (option.appliesToStyle === undefined || option.appliesToStyle === targetStyle)
-        && optionAppliesToStarterEntry(option, starterOrigin?.entryId));
+  const activeOptionDefinitions = (
+    forRecipe: GarmentRecipe = recipe, style = targetStyle, origin = starterOrigin,
+  ) => (forRecipe.options ?? []).filter((option) =>
+    (option.appliesToStyle === undefined || option.appliesToStyle === style)
+      && optionAppliesToStarterEntry(option, origin?.entryId));
   const recipeOptions = (forRecipe: GarmentRecipe = recipe): GarmentOptions => {
     const options = garmentOptionsForStyle(
       forRecipe.options ?? [], garmentOptions[forRecipe.name] ?? {}, targetStyle, true, starterOrigin?.entryId,
@@ -2534,7 +2763,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const panelModel: MeasurementCapturePanelModel = {
         panelId: "g03-measurement-capture",
         heading: `${recipeDisplayLabel()} guided measurements and targets`,
-        intro: "Add body values you know, or choose an explicitly labeled digital preset. Target values and design controls stay separate from body measurements. No measuring procedure is qualified here.",
+        intro: "Add your readings or choose a digital starting value. Body measurements, pattern targets and design controls are labeled separately.",
         emptyMessage: "No input fields are available for this garment.",
         announcement: captureAnnouncement,
         fields: session.fields.map((captureField) => {
@@ -2556,6 +2785,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
               ? `${help.qualificationNote} ${help.limits}`
               : definition.captureBoundary,
             guardrail: help?.guardrailNote ?? `Existing software guardrail ${definition.min}–${definition.max} ${definition.unit}; not an industry standard.`,
+            range: { min: definition.min, max: definition.max },
             draftRawValue: draft?.rawValue ?? "",
             draftUnit: draft?.unit ?? definition.unit,
             draftError: draft?.error ?? null,
@@ -2578,29 +2808,64 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     },
   );
 
+  const writeCaptureValue = (definition: FieldDefinition, canonicalValue: number): void => {
+    const rawValue = String(canonicalValue);
+    if (definition.inputKind === "measurement") {
+      // Field definitions are generated from the shared FIELDS catalog.
+      const field = FIELDS.find((candidate) => candidate.id === definition.inputKey)!;
+      measurements = applyChange(measurements, field, rawValue);
+      const input = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")]
+        .find((candidate) => candidate.dataset.field === definition.inputKey);
+      if (input) input.value = rawValue;
+    } else {
+      garmentOptions = {
+        ...garmentOptions,
+        [recipe.name]: { ...recipeOptions(), [definition.inputKey]: canonicalValue },
+      };
+      const input = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-option]")]
+        .find((candidate) => candidate.dataset.option === definition.inputKey);
+      if (input) input.value = rawValue;
+    }
+  };
+
   const captureValueForField = (fieldId: string): void => {
     // Every caller has just updated a field in this same session.
     const session = measurementCapture!;
     applySelectedCaptureValue(session, recipe.name, fieldId, (definition, canonicalValue) => {
-      const rawValue = String(canonicalValue);
-      if (definition.inputKind === "measurement") {
-        // Field definitions are generated from the shared FIELDS catalog.
-        const field = FIELDS.find((candidate) => candidate.id === definition.inputKey)!;
-        measurements = applyChange(measurements, field, rawValue);
-        const input = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")]
-          .find((candidate) => candidate.dataset.field === definition.inputKey);
-        if (input) input.value = rawValue;
-      } else {
-        garmentOptions = {
-          ...garmentOptions,
-          [recipe.name]: { ...recipeOptions(), [definition.inputKey]: canonicalValue },
-        };
-        const input = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-option]")]
-          .find((candidate) => candidate.dataset.option === definition.inputKey);
-        if (input) input.value = rawValue;
-      }
+      writeCaptureValue(definition, canonicalValue);
       markOutputDirty();
     });
+  };
+
+  /** The live draft's value for a captured field; undefined when it does not use the field. */
+  const designHolds = (definition: FieldDefinition): number | undefined =>
+    definition.inputKind === "measurement"
+      ? measurements[definition.inputKey as keyof Measurements]
+      : activeOptionDefinitions().some((option) => option.id === definition.inputKey)
+        ? recipeOptions()[definition.inputKey] : undefined;
+
+  /** One explicit action, recorded as a single history step. */
+  const useRecordedValues = (): void => {
+    // Offered only beside the mismatch blocker, which requires a matching session.
+    const session = measurementCapture!;
+    for (const fieldId of recordedValuesNotInDesign(session, recipe.name, designHolds)) {
+      applySelectedCaptureValue(session, recipe.name, fieldId, writeCaptureValue);
+    }
+    captureAnnouncement = "Recorded values applied to the design.";
+    markOutputDirty();
+    draw();
+    root.querySelector<HTMLElement>('#journey-host [aria-current="step"]')!.focus();
+  };
+
+  const leaveGuidedCapture = (): void => {
+    // Write a debounced entry now; a failure is reported by the saver and retried on return.
+    void flushCaptureSave().catch(() => undefined);
+    measurementRoute = "editor";
+    captureAnnouncement = null;
+    editorReturnNotice = true;
+    draw();
+    (root.querySelector<HTMLElement>("#journey-guided")
+      ?? root.querySelector<HTMLElement>('#journey-host [aria-current="step"]')!).focus();
   };
 
   const readiness = (): StageReadiness => ({
@@ -2608,6 +2873,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && (measurementRoute !== "guided" || (measurementCapture !== null
         && measurementCapture.recipeId === recipe.name
         && measurementCaptureReadiness(measurementCapture).ready))
+      && unappliedRecordedValues() === null
       && inputErrors().size === 0
       && implausibleFields(measurements, recipe.fields).length === 0,
     styleReviewed,
@@ -2903,7 +3169,113 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       gradeMeasurements(measurements, recipe.grade, size.step),
     ).map((note) => ({ ...note, text: `${size.label}: ${note.text}` })));
   const fittedRunClearanceValid = (): boolean => fittedRunClearanceNotes().length === 0;
-  const canExport = (): boolean => styleReviewed && checkReviewed && baseDesignValid()
+  const guidanceReviewLabel = (note: Note, field: string): string => {
+    if (note.level === "warn") return "Review correction";
+    const fieldLabel = recipe.options?.find((option) => option.id === field)?.label
+      ?? FIELDS.find((candidate) => candidate.id === field)?.label;
+    return fieldLabel ? `Review ${fieldLabel}` : "Review guidance";
+  };
+  // A deliberately chosen guided route exports only from recorded readings or
+  // explicitly accepted presets; direct stage navigation must not bypass it.
+  const recordedValuePhrase = (fieldIds: readonly string[]): string =>
+    `recorded value${fieldIds.length > 1 ? "s" : ""} for ${fieldIds
+      .map((fieldId) => captureFieldLabel(recipe.name, fieldId, starterOrigin?.entryId)).join(", ")}`;
+  const routeBlocker = (): StageBlocker | null =>
+    guidedCaptureStageBlocker(measurementCapture, recipe.name, starterOrigin?.entryId);
+  /** A complete guided route whose draft no longer holds a selected reading. */
+  const unappliedRecordedValues = (): StageBlocker | null => {
+    if (measurementRoute !== "guided" || routeBlocker() !== null) return null;
+    const fieldIds = recordedValuesNotInDesign(measurementCapture!, recipe.name, designHolds);
+    return fieldIds.length === 0 ? null : {
+      message: `Your design does not use the ${recordedValuePhrase(fieldIds)}. Choose “Use recorded values” before exporting.`,
+      field: fieldIds[0],
+      step: "measure",
+    };
+  };
+  const guidedCaptureBlocker = (): StageBlocker | null => measurementRoute === "guided"
+    ? routeBlocker() ?? unappliedRecordedValues()
+    : null;
+  /** Selected readings the saved design, which revision files and reviews use, does not hold. */
+  const recordedValuesNotSaved = (): string[] => {
+    const saved = projectWorkflow!.snapshot.activeStyle.design;
+    return recordedValuesNotInDesign(measurementCapture!, recipe.name, (definition) => {
+      if (designHolds(definition) === undefined) return undefined;
+      if (saved.workspace.garment !== recipe.name) return Number.NaN;
+      return definition.inputKind === "measurement"
+        ? saved.measurements[definition.inputKey as keyof Measurements]
+        : saved.garmentOptions[recipe.name]?.[definition.inputKey] ?? definition.defaultValue;
+    });
+  };
+  /**
+   * Choosing another garment sets a route aside but does not resolve it: while
+   * the saved design is still that garment, its revision stays held.
+   */
+  const heldSavedBlocker = (stage: "review" | "files"): string | null => {
+    if (!projectWorkflow) return null;
+    const { id, design } = projectWorkflow.snapshot.activeStyle;
+    const garment = design.workspace.garment;
+    const held = heldRoutes.get(routeKey(id, garment));
+    if (!held?.guided) return null;
+    // A null origin is passed on, so the live draft starting design is never borrowed.
+    const options = activeOptionDefinitions(garmentForConstruction(garment, design.workspace.teeConstruction!),
+      design.workspace.targetStyle, design.workspace.starterOrigin ?? null);
+    const differs = recordedValuesNotInDesign(held.session, garment, (definition) => {
+      if (definition.inputKind === "measurement") {
+        return design.measurements[definition.inputKey as keyof Measurements];
+      }
+      const used = options.some((option) => option.id === definition.inputKey);
+      return used ? design.garmentOptions[garment]?.[definition.inputKey] ?? definition.defaultValue : undefined;
+    }).length > 0;
+    // As for an open route, files also need it complete; review needs matching values.
+    if (!differs && (stage === "review" || guidedCaptureStageBlocker(held.session, garment) === null)) return null;
+    const label = GARMENTS.find((candidate) => candidate.name === garment)!.label;
+    // The held garment's actions are not on the open garment's page, so say where they are.
+    const open = GARMENTS.find((candidate) => candidate.name === recipe.name)!.label;
+    return `The saved style is still ${label}, whose guided readings are unresolved. ` +
+      `Select ${label} again, then complete or use its recorded values and save, ` +
+      `or choose “Back to standard editor” there. Saving ${open} now replaces the saved ${label} revision.`;
+  };
+  /** Production-pack files come from the saved revision, so it must hold the recorded values too. */
+  const productionPackCaptureBlocker = (): string | null => {
+    const live = guidedCaptureBlocker();
+    if (live) return live.message;
+    if (measurementRoute === "guided" && projectWorkflow) {
+      const fieldIds = recordedValuesNotSaved();
+      if (fieldIds.length > 0) {
+        return `The saved style does not hold the ${recordedValuePhrase(fieldIds)}. Save the style, then generate its files.`;
+      }
+    }
+    return heldSavedBlocker("files");
+  };
+  /** Start review and Approve are refused while a selected reading differs from the live or saved design. */
+  const guidedReviewBlocker = (): string | null => {
+    if (measurementRoute !== "guided") return heldSavedBlocker("review");
+    // Readings for another garment cannot be compared field by field.
+    if (!captureSessionMatchesRecipe(measurementCapture, recipe.name)) return routeBlocker()!.message;
+    const fieldIds = [...new Set([
+      ...recordedValuesNotInDesign(measurementCapture!, recipe.name, designHolds),
+      ...recordedValuesNotSaved(),
+    ])];
+    return fieldIds.length === 0 ? heldSavedBlocker("review")
+      : `Review needs the design and saved style to hold the ${recordedValuePhrase(fieldIds)}. ` +
+        "Use the recorded values and save the style, or choose “Back to standard editor”.";
+  };
+  /** Holds production-pack files under the same blocker as every other export; true while held. */
+  const syncProductionPackCapture = (): boolean => {
+    const message = productionPackCaptureBlocker();
+    if (message !== productionPackCaptureMessage) {
+      productionPackCaptureMessage = message;
+      // A preview prepared or still running before the hold is discarded, not merely hidden.
+      if (message && (productionPackState.kind === "ready" || productionPackState.kind === "generating")) {
+        productionPackRequest++;
+        productionPackState = { kind: "unavailable", message: productionPackNotGenerated };
+      }
+      renderProductionPack();
+    }
+    return message !== null;
+  };
+  const canExport =(): boolean => styleReviewed && checkReviewed && baseDesignValid()
+    && guidedCaptureBlocker() === null
     && fittedSelectedSizeClearanceValid()
     && (customOneSizeStyle()
       ? gradePlanSelectedLabel === null ? semanticSizeReady(0) : gradePlanOutputBaseIsSaved() && gradePlanApproved()
@@ -2911,6 +3283,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         && selectedGradePlanSize()?.poms.every((pom) => pom.exceptionReason === null) === true
       : semanticSizeReady(selectedOutputStep()));
   const canExportRun = (): boolean => styleReviewed && checkReviewed && baseDesignValid()
+    && guidedCaptureBlocker() === null
     && fittedRunClearanceValid()
     && (customOneSizeStyle()
       ? gradePlanOutputBaseIsSaved() && gradePlanApproved() && currentGradePlanRun().wholeRunReady
@@ -2931,8 +3304,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : gradedMarkerAvailabilityTitle(true, false);
   const stageBlocker = (): StageBlocker | undefined => {
     if (journey.step === "start") return undefined;
-    if (journey.step === "measure" && measurementRoute === "guided") {
-      const captureBlocker = guidedCaptureStageBlocker(measurementCapture, recipe.name, starterOrigin?.entryId);
+    if (journey.step === "measure" || journey.step === "refine" || journey.step === "output") {
+      const captureBlocker = guidedCaptureBlocker();
       if (captureBlocker) return captureBlocker;
     }
     const error = inputErrors().entries().next().value;
@@ -2949,6 +3322,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     return undefined;
   };
+  const tutorialMaySkipStageBlocker = (): boolean => journey.tutorial.status === "in_progress"
+    && (journey.step === "fit" || (journey.step === "measure" && measurementRoute !== "guided"));
 
   let guidancePanelControls: GuidancePanelControls | null = null;
   let materialPanelControls: ReturnType<typeof mountMaterialPanel> | null = null;
@@ -2974,27 +3349,33 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       // The journey bar already surfaces the active blocker with its own
       // correction action. Keep the panel's blocker card as its local action,
       // but do not repeat the identical note again in the notes list.
-      notes: currentNotes.filter((note) => note.text !== blocker?.message).map((note, index) => ({
-        id: `note-${index}-${note.field ?? "general"}`,
-        note,
-        ...(note.field ? {
-          action: {
-            label: "Review correction",
-            step: correctionStepForField(note.field),
-            field: note.field,
-          },
-        } : {}),
-      })),
+      notes: currentNotes.filter((note) => note.text !== blocker?.message).map((note, index) => {
+        const field = note.field;
+        return {
+          id: `note-${index}-${field ?? "general"}`,
+          note,
+          ...(field ? {
+            action: {
+              label: guidanceReviewLabel(note, field),
+              step: correctionStepForField(field),
+              field,
+            },
+          } : {}),
+        };
+      }),
       fitIntent: styleReviewed ? targetStyle : null,
       validity: { state: validityState, detail: validityDetail },
     };
   };
+  const focusGuidedCaptureField = (field: string): void => {
+    const captureFieldId = guidedCaptureFieldId(recipe.name, field);
+    [...root.querySelectorAll<HTMLInputElement>('input[data-action="capture-edit-raw"]')]
+      .find((candidate) => candidate.dataset.fieldId === captureFieldId)?.focus();
+  };
   const reviewGuidanceAction = (action: GuidanceAction): void => {
     if (action.field && action.step === "measure" && measurementRoute === "guided") {
       setStep("measure");
-      const captureFieldId = guidedCaptureFieldId(recipe.name, action.field);
-      [...root.querySelectorAll<HTMLInputElement>('input[data-action="capture-edit-raw"]')]
-        .find((candidate) => candidate.dataset.fieldId === captureFieldId)?.focus();
+      focusGuidedCaptureField(action.field);
     } else if (action.field) {
       focusGuidanceField(action.field);
     } else {
@@ -3073,8 +3454,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const status = readiness();
     const parts: string[] = [];
     const tutorialActive = journey.tutorial.status === "in_progress";
-    const mayReviewLaterStages = tutorialActive && ["start", "measure", "fit"].includes(journey.step);
-    const blocker = mayReviewLaterStages ? undefined : stageBlocker();
+    const blocker = tutorialMaySkipStageBlocker() ? undefined : stageBlocker();
     const previousFocusId = journeyHost.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).id
       : "";
@@ -3089,11 +3469,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       nextLabel: journey.step === "start" && !tutorialActive
         ? `Use ${recipeDisplayLabel()} in the full editor →`
         : tutorialActive ? nextLabel[journey.step] : undefined,
-      correctionLabel: tutorialActive && journey.step === "refine" && blocker
-        ? "Review the first flagged item"
-        : undefined,
+      correctionLabel: tutorialActive && journey.step === "measure" && measurementRoute === "guided" && blocker?.field
+        ? "Review first incomplete field"
+        : tutorialActive && journey.step === "refine" && blocker
+          ? "Review the first flagged item"
+          : undefined,
       hideNextWhenBlocked: tutorialActive && journey.step === "refine",
+      blockerAction: blocker && blocker.message === unappliedRecordedValues()?.message
+        ? { id: "journey-use-recorded", label: "Use recorded values" } : undefined,
     }));
+    if (measurementRoute === "guided") {
+      parts.push(`<div class="g03-route-return">` +
+        `<button class="journey-secondary-action" id="journey-editor" type="button">Back to standard editor</button></div>`);
+    } else if (editorReturnNotice) {
+      parts.push(`<div class="g03-route-return">` +
+        `<p role="status">The standard editor values are now the ones used; your guided readings are kept.</p></div>`);
+    }
     if (journey.step === "start" || (journey.step === "measure" && measurementRoute === "editor")) {
       parts.push(
         `<section class="g03-route-choice" aria-labelledby="g03-route-title">` +
@@ -3582,6 +3973,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const draw = (): void => {
     closeGradeRefresh();
+    syncProductionPackCapture();
     const flatAvailable = G04_TECHNICAL_FLAT_MAPPINGS[recipe.name] !== undefined;
     const flatButton = root.querySelector<HTMLButtonElement>("#view-flat")!;
     const flatAvailability = root.querySelector<HTMLElement>("#flat-view-availability")!;
@@ -3719,7 +4111,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const allowed = !packageSizeUnsupported && (button.id === "export-techpack" || button.id === "export-projector"
         ? canExportRun()
         : button.id === "export-surface-sheet"
-          ? styleReviewed && checkReviewed && baseDesignValid()
+          ? styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null
           : canExport());
       const fittedScoopActive = hasActiveFittedScoopNeckband(recipe, recipeOptions());
       const necklineOutputActive = hasActiveVBand() || fittedScoopActive;
@@ -4267,6 +4659,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     };
     persistJourney();
     celebrating = false;
+    editorReturnNotice = false;
     applyDisclosure();
     root.querySelector<HTMLElement>("#studio-inspector")!.scrollTop = 0;
     if (s === "measure" || s === "fit") narrowWorkspace?.showControls();
@@ -4371,6 +4764,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const idx = COACHED_STEPS.findIndex((st) => st.id === journey.step);
     if (id === "journey-guided") {
       void openGuidedCapture();
+    } else if (id === "journey-use-recorded") {
+      useRecordedValues();
+    } else if (id === "journey-editor") {
+      leaveGuidedCapture();
     } else if (id === "welcome-start") {
       setStep("start", "in_progress");
     } else if (id === "welcome-skip" || id === "tutorial-skip") {
@@ -4389,18 +4786,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       persistJourney();
       renderJourney();
       tutorialHost.querySelector<HTMLButtonElement>("#tutorial-replay")?.focus();
-    } else if (id === "journey-next" &&
-      (!stageBlocker() || (journey.tutorial.status === "in_progress" && ["start", "measure", "fit"].includes(journey.step)))) {
-      if (journey.step === "start") {
+    } else if (id === "journey-next" && (!stageBlocker() || tutorialMaySkipStageBlocker())) {
+      if (journey.step === "start" && journey.tutorial.status !== "in_progress") {
+        // Only the "… in the full editor" label chooses the editor; the guided readings stay.
+        // Write a debounced entry now.
+        void flushCaptureSave().catch(() => undefined);
         measurementRoute = "editor";
-        measurementCapture = null;
-        captureDrafts.clear();
       }
       if (journey.step === "fit") styleReviewed = true;
       const advance = (): void => setStep(COACHED_STEPS[Math.min(idx + 1, COACHED_STEPS.length - 1)].id);
       if (journey.step === "measure" && measurementRoute === "guided" && projectWorkflow) {
-        if (customStyleCreatePending) return;
-        customStyleCreatePending = true;
+        const unchanged = unchangedSince();
+        const release = holdActions("the custom style is created");
         const nextButton = root.querySelector<HTMLButtonElement>("#journey-next");
         if (nextButton) {
           nextButton.disabled = true;
@@ -4408,6 +4805,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         }
         void (async () => {
           await flushCaptureSave();
+          if (!unchanged()) return;
           measurementCapture = requireMatchingCaptureSession(measurementCapture, recipe.name);
           const seed = blankSavedDesignForGarment(recipe);
           const design = materializeCustomSizeDesign(seed, measurementCapture);
@@ -4417,14 +4815,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           for (let suffix = 2; existingNames.has(name.toLocaleLowerCase()); suffix++) name = `Custom ${label} ${suffix}`;
           const loaded = await projectWorkflow.createCustomSizeStyle(name, design);
           const savedCapture = requireSavedCaptureCopy(await projectWorkflow.loadMeasurementCapture(recipe.name));
+          // The new style is now active, so only a replaced mount can make this result stale.
+          if (!isCurrentMount()) return;
+          release();
+          // The new style starts resolved; the original keeps its own route and guard.
+          openRouteGarments.set(measurementCapture.styleId!, measurementCapture.recipeId);
+          setRouteAside();
           measurementCapture = savedCapture.session;
-          captureDrafts.clear();
           for (const draft of savedCapture.drafts) captureDrafts.set(draft.fieldId, {
             rawValue: draft.rawValue, unit: draft.enteredUnit, error: null, sourceNote: draft.sourceNote,
             method: draft.captureMethod, captureDate: draft.captureDate, measurer: draft.measurer,
           });
-          measurementRoute = "editor";
-          captureSaveError = null;
           applyLoaded(loaded.activeStyle.design, null, false);
           projectManager?.refresh("Custom one-size style created and saved.");
           projectPersistenceState.textContent = "Custom one-size style saved · selected-size pattern outputs are available";
@@ -4436,7 +4837,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           projectPersistenceState.dataset.state = "failed";
           flash(message, UI_INLINE.lineActive);
         }).finally(() => {
-          customStyleCreatePending = false;
+          release();
           const currentNext = root.querySelector<HTMLButtonElement>("#journey-next");
           if (currentNext) {
             currentNext.disabled = false;
@@ -4450,9 +4851,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       setStep(COACHED_STEPS[Math.max(idx - 1, 0)].id);
     } else if (id === "journey-correction") {
       const field = target.dataset.correctionField;
-      if (field && journey.step === "measure" && measurementRoute === "guided") {
-        [...root.querySelectorAll<HTMLInputElement>('input[data-action="capture-edit-raw"]')]
-          .find((candidate) => candidate.dataset.fieldId === field)?.focus();
+      if (field && target.dataset.correctionStep === "measure" && measurementRoute === "guided") {
+        // Check can carry the guided blocker; return to Measure before focusing.
+        if (journey.step !== "measure") setStep("measure");
+        focusGuidedCaptureField(field);
       } else if (field) focusGuidanceField(field);
       else setStep(target.dataset.correctionStep as JourneyStep);
     } else if (id === "celebrate-dismiss") {
@@ -4702,6 +5104,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!target || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
     event.stopPropagation();
+    if (refuseWhileHeld()) return;
     activatePatternPiece(Number(target.dataset.patternPieceIndex));
   });
   root.addEventListener("change", (event) => {
@@ -4723,6 +5126,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     activeFieldObservationWrites.clear();
   });
   let flushPendingFieldObservations: (() => Promise<void>) | undefined;
+  const writesPending = (): boolean => pendingFieldObservationTimers.size > 0 || activeFieldObservationWrites.size > 0
+    || captureSaveTimer !== null || captureWritesPending > 0;
   const fieldHistoryDialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
   const closeFieldHistory = (): void => {
     if (typeof fieldHistoryDialog.close === "function") fieldHistoryDialog.close();
@@ -5091,36 +5496,31 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (constructionSelect) constructionSelect.value = teeConstruction;
       return;
     }
-    if (projectWorkflow && (captureSaveError !== null
-      || captureSaveTimer !== null || captureWritesPending > 0)) {
-      void flushCaptureSave().then(() => setGarment(name, afterSelection, starterOptionKeys, nextTeeConstruction)).catch((error: Error) => {
-        const message = error.message;
-        projectPersistenceState.textContent = message;
-        projectPersistenceState.dataset.state = "failed";
-        flash(message, UI_INLINE.lineActive);
-      });
-      return;
-    }
-    if (projectWorkflow && (pendingFieldObservationTimers.size > 0 || activeFieldObservationWrites.size > 0)) {
-      void flushPendingFieldObservations!().then(() => setGarment(name, afterSelection, starterOptionKeys, nextTeeConstruction)).catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
-        projectPersistenceState.textContent = message;
-        projectPersistenceState.dataset.state = "failed";
-        flash(message, UI_INLINE.lineActive);
-      });
+    const captureUnwritten = captureSaveError !== null || captureSaveTimer !== null || captureWritesPending > 0;
+    if (projectWorkflow && (captureUnwritten || writesPending())) {
+      afterPendingWrites(captureUnwritten ? flushCaptureSave : flushPendingFieldObservations!,
+        () => setGarment(name, afterSelection, starterOptionKeys, nextTeeConstruction),
+        (error) => {
+          const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
+          projectPersistenceState.textContent = message;
+          projectPersistenceState.dataset.state = "failed";
+          flash(message, UI_INLINE.lineActive);
+        });
       return;
     }
     patternMeasurementNavigation = null;
     patternMeasurementFeedback = "";
-    measurementCapture = null;
-    captureDrafts.clear();
-    captureAnnouncement = null;
-    measurementRoute = "editor";
     const previousRecipe = recipe.name;
     const previousConstruction = teeConstruction;
     teeConstruction = nextTeeConstruction;
     recipe = garmentForConstruction(name, teeConstruction);
     if (previousRecipe !== recipe.name || previousConstruction !== teeConstruction) starterOrigin = null;
+    // Choosing the current garment again leaves its guided state alone.
+    if (previousRecipe !== recipe.name) {
+      setRouteAside();
+      takeRoute(projectWorkflow?.snapshot.activeStyle.id, recipe.name);
+      editorReturnNotice = false;
+    }
     if (!materialSelectionExplicit) {
       const defaultMaterial = defaultStretchFabricForGarment(recipe.name);
       stretchFabric = STRETCH_FABRICS.find((f) => f.name === defaultMaterial)!;
@@ -5192,7 +5592,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           [entry.recipeId]: { ...(garmentOptions[entry.recipeId] ?? {}), ...entry.configuration.options },
         };
         starterOrigin = starterOriginForEntry(entry);
-        measurementRoute = "editor";
       }, Object.keys(entry.configuration.options), entry.teeConstruction ?? "set-in");
     });
   });
@@ -5650,6 +6049,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if ((e.target as HTMLElement).closest("#appearance-wheel")) chooseWheelColor(e.clientX, e.clientY);
   });
   swatchHost.addEventListener("pointermove", (e) => {
+    if (actionHold) return;
     if (e.buttons > 0 && (e.target as HTMLElement).closest("#appearance-wheel")) chooseWheelColor(e.clientX, e.clientY);
   });
   swatchHost.addEventListener("keydown", (e) => {
@@ -5662,6 +6062,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") saturation += e.key === "ArrowUp" ? 0.05 : -0.05;
     else return;
     e.preventDefault();
+    if (refuseWhileHeld()) return;
     commitColor(hslToHex(hue, Math.min(1, Math.max(0, saturation)), hsl.l));
   });
   syncAppearanceControls();
@@ -6296,6 +6697,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     semanticEvaluationCache = null;
     teeConstruction = loaded.workspace.teeConstruction!;
     recipe = garmentForConstruction(loaded.workspace.garment, teeConstruction);
+    followGarment();
     starterOrigin = loaded.workspace.starterOrigin ?? null;
     targetStyle = loaded.workspace.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((f) => f.name === loaded.workspace.stretchFabric)!;
@@ -6634,7 +7036,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // tech pack and projector it is a whole-style file and ignores the picker.
   onExport("#export-surface-sheet", () => {
     download(`${exportRecipeName()}-surface-sheet.svg`, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
-  }, () => styleReviewed && checkReviewed && baseDesignValid());
+  }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null);
   onExport("#export-a0", () => {
     download(`${exportRecipeName()}-${exportSizeLabel()}-A0.pdf`, exportA0Pdf(
       exportPieces(), exportAllowances(), notchesForRecipeOptions(recipe, recipeOptions()), undefined, recipe.a0Overflow === true
@@ -6651,7 +7053,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       techpack: "export-techpack", projector: "export-projector", a0: "export-a0",
     };
     const id = buttonId[kind];
-    if (!id) return;
+    if (!id || refuseWhileHeld()) return;
     const wholeRun = kind === "techpack" || kind === "projector" || kind === "marker";
     if (wholeRun ? !canExportRun() : !canExport()) {
       setStep("refine");
@@ -6761,7 +7163,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       loadCurrentDesign();
       return;
     }
-    void flushPendingFieldObservations!().then(loadCurrentDesign).catch(reportFlushFailure);
+    afterPendingWrites(flushPendingFieldObservations!, loadCurrentDesign, reportFlushFailure);
   });
 
   const syncWorkspace = (restoring: boolean): void => {
@@ -6842,6 +7244,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     semanticEvaluationCache = null;
     teeConstruction = file.workspace.teeConstruction!;
     recipe = garmentForConstruction(file.workspace.garment, teeConstruction);
+    followGarment();
     starterOrigin = file.workspace.starterOrigin ?? null;
     targetStyle = file.workspace.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === file.workspace.stretchFabric)!;
@@ -6877,6 +7280,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     appearance = { ...snapshot.appearance };
     teeConstruction = snapshot.teeConstruction;
     recipe = garmentForConstruction(snapshot.garment, teeConstruction);
+    followGarment();
     starterOrigin = snapshot.starterOrigin;
     targetStyle = snapshot.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === snapshot.stretchFabric)!;
@@ -6926,6 +7330,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (activeMountRoot !== root) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || nativeEditingTarget(event.target)) return;
     const key = event.key.toLowerCase();
+    if ((key === "z" || key === "y") && refuseWhileHeld()) {
+      event.preventDefault();
+      return;
+    }
     const handled = key === "z" ? (event.shiftKey ? performRedo() : performUndo())
       : key === "y" ? performRedo() : false;
     if (handled) event.preventDefault();
@@ -6957,20 +7365,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       getBlankDesign: blankSavedDesign,
       hasUnsavedChanges: () => persistentOutputRevision !== savedPersistentOutputRevision,
       onStyleLoaded: (loaded: LoadedProject, recovery: RecoveryPayload | null) => {
-        measurementCapture = null;
-        captureDrafts.clear();
-        measurementRoute = "editor";
-        captureSaveError = null;
+        // A guided route, and its export guard, belongs to its style until the editor is chosen:
+        // leaving the style sets it aside, and loading that style again brings it back.
+        if (measurementCapture) openRouteGarments.set(measurementCapture.styleId!, measurementCapture.recipeId);
+        setRouteAside();
+        const { id, design } = loaded.activeStyle;
+        const garment = design.workspace.garment;
+        // Prefer the loaded garment's route; otherwise the one left open, which still holds.
+        takeRoute(id, heldRoutes.has(routeKey(id, garment)) ? garment : openRouteGarments.get(id) ?? garment);
+        openRouteGarments.delete(id);
+        editorReturnNotice = false;
         applyLoaded(loaded.activeStyle.design, recovery, false);
         projectPersistenceState.textContent = recovery
           ? "Style loaded · unfinished recovery is available below"
           : "Saved in this style";
         projectPersistenceState.dataset.state = recovery ? "unsaved" : "saved";
       },
+      getGuidedBlocker: (stage) => stage === "review" ? guidedReviewBlocker() : productionPackCaptureBlocker(),
       setBusy: (busy) => { root.inert = busy; phoneWorkspace?.refresh(); },
-      flushPendingFieldObservations,
-      hasPendingFieldObservations: () => pendingFieldObservationTimers.size > 0 || activeFieldObservationWrites.size > 0
-        || captureSaveTimer !== null || captureWritesPending > 0,
+      // The manager flushes before it changes style, so that wait holds other actions too.
+      flushPendingFieldObservations: async () => {
+        const release = holdActions("pending changes are saved");
+        try {
+          await flushPendingFieldObservations!();
+        } finally {
+          release();
+        }
+      },
+      holdEditor: () => holdActions("the style loads"),
+      hasPendingFieldObservations: writesPending,
       artworkStore: artworkAssetStore,
       inspectAsset: artworkInspector,
       canFreezeOutputs: () => customOneSizeStyle()
@@ -6986,6 +7409,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : "Whole-run output capture is unavailable until you review and approve a grade plan."
         : null,
       getTechPackShareOutput: async (expectedRevisionId: string): Promise<TechPackShareFreezeInput | null> => {
+        const captureMessage = productionPackCaptureBlocker();
+        if (captureMessage) throw new Error(captureMessage);
         const expected = productionPackContext(projectWorkflow.snapshot);
         if (!expected.ok || expected.value.revision.revisionId !== expectedRevisionId
           || expected.value.record.approval.state !== "APPROVED"
@@ -7019,6 +7444,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           || outputs.manifest.selectedSections.some((section, index) => section !== sections[index])) {
           throw new Error("The saved revision or scoped approval changed while the frozen Tech Pack files were generating. Reload and retry.");
         }
+        // The design can still change while files generate (keyboard Undo), so check the readings again.
+        const lateCaptureMessage = productionPackCaptureBlocker();
+        if (lateCaptureMessage) throw new Error(`Nothing was frozen. ${lateCaptureMessage}`);
         return {
           revisionId: outputs.manifest.revisionId,
           revisionContentDigest: outputs.manifest.revisionContentDigest,
@@ -7155,7 +7583,25 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   applyInspectionPresentation();
   renderSpatialGuidance();
   if (projectWorkflow) {
+    notesWorkspace = mountReviewNotesWorkspace({
+      desktopParent: root.querySelector<HTMLElement>("#studio-route-projects")!,
+      getContext: () => buildReviewNotesContext(projectWorkflow.snapshot),
+      storeOptions: options.reviewNotesStoreOptions,
+      download: async (blob, filename) => {
+        if (window.electronAPI?.saveFile) {
+          const result = await window.electronAPI.saveFile(filename, await blob.text());
+          return result.saved;
+        }
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url; anchor.download = filename;
+        try { anchor.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+        return true;
+      },
+      copyText: text => navigator.clipboard.writeText(text),
+    });
     phoneWorkspace = mountPhoneWorkspace(root, {
+      notesHost: notesWorkspace.host,
       getSnapshot: () => projectWorkflow.snapshot,
       readArtifact: (manifestId, artifactId) => projectWorkflow.readFrozenArtifact(manifestId, artifactId),
       getBusy: () => root.inert,
@@ -7167,12 +7613,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         button?.click();
       },
     });
-    registerMountCleanup(() => phoneWorkspace!.dispose());
+    notesWorkspace.attachPhonePanel(phoneWorkspace.notesPanel!);
+    refreshNotesSnapshot();
+    registerMountCleanup(() => { notesWorkspace!.attachPhonePanel(null); phoneWorkspace!.dispose(); notesWorkspace!.dispose(); });
     const closeDesktopOverlaysOnPhone = (): void => {
       if (window.innerWidth > 760) return;
       closeLoadConfirmation();
       closeGradeRefresh();
       if (fieldHistoryDialog.open) closeFieldHistory();
+      if (closeProductionPackReader()) {
+        root.querySelector<HTMLElement>(".phone-workspace [role='tab'][aria-selected='true']")!.focus();
+      }
     };
     addMountWindowListener("resize", closeDesktopOverlaysOnPhone);
     closeDesktopOverlaysOnPhone();

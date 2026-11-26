@@ -681,6 +681,7 @@ export class ProjectWorkflow {
     actorLabel: string,
     scopeFieldIds: readonly string[],
     expectedRevisionId: string,
+    assertWritable?: () => void,
   ): Promise<LoadedProject> {
     return this.enqueue(async () => {
       const current = this.loaded;
@@ -690,11 +691,15 @@ export class ProjectWorkflow {
       }
       const time = monotonicTimestamp(this.now(), current.project.updatedAt, active.updatedAt, active.techPack.updatedAt);
       const reviewed = startScopedTechPackReview(active.techPack, actorLabel, scopeFieldIds, time);
-      return this.saveTechPackApprovalOverlay(reviewed, time, expectedRevisionId);
+      return this.saveTechPackApprovalOverlay(reviewed, time, expectedRevisionId, assertWritable);
     });
   }
 
-  async approveActiveTechPackReview(actorLabel: string, expectedRevisionId: string): Promise<LoadedProject> {
+  async approveActiveTechPackReview(
+    actorLabel: string,
+    expectedRevisionId: string,
+    assertWritable?: () => void,
+  ): Promise<LoadedProject> {
     return this.enqueue(async () => {
       const current = this.loaded;
       const active = current.activeStyle;
@@ -703,11 +708,15 @@ export class ProjectWorkflow {
       }
       const time = monotonicTimestamp(this.now(), current.project.updatedAt, active.updatedAt, active.techPack.updatedAt);
       const approved = approveScopedTechPackReview(active.techPack, actorLabel, time);
-      return this.saveTechPackApprovalOverlay(approved, time, expectedRevisionId);
+      return this.saveTechPackApprovalOverlay(approved, time, expectedRevisionId, assertWritable);
     });
   }
 
-  async freezeTechPackShare(actorLabel: string, output: TechPackShareFreezeInput): Promise<FrozenOutputManifestRecord> {
+  async freezeTechPackShare(
+    actorLabel: string,
+    output: TechPackShareFreezeInput,
+    assertWritable?: () => void,
+  ): Promise<FrozenOutputManifestRecord> {
     return this.enqueue(async () => {
       const current = this.loaded;
       const active = current.activeStyle;
@@ -757,6 +766,7 @@ export class ProjectWorkflow {
         updatedAt: capturedAt,
       };
       const project = { ...current.project, revision: current.project.revision + 1, updatedAt: capturedAt };
+      assertWritable?.();
       await this.repository.saveProjectBundle({
         project,
         styles: current.styles.map((style) => style.id === active.id ? nextStyle : style),
@@ -778,6 +788,7 @@ export class ProjectWorkflow {
     candidate: TechPackRecord,
     time: string,
     expectedRevisionId: string,
+    assertWritable?: () => void,
   ): Promise<LoadedProject> {
     const current = this.loaded;
     const active = current.activeStyle;
@@ -803,6 +814,7 @@ export class ProjectWorkflow {
       updatedAt: time,
     };
     const project = { ...current.project, revision: current.project.revision + 1, updatedAt: time };
+    assertWritable?.();
     await this.repository.saveProjectBundle({
       project,
       styles: current.styles.map((style) => style.id === active.id ? nextStyle : style),

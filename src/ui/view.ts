@@ -36,6 +36,7 @@ import {
   currentFieldObservation,
   getFieldDefinition,
   type FieldDefinition,
+  type FieldEvidenceStatus,
   type FieldInputKind,
   type FieldObservationRecord,
 } from "./field-provenance";
@@ -150,6 +151,24 @@ function fieldSourceMarkup(
     `</div>`;
 }
 
+// The inline line names the source and anything that needs action. Stored source
+// detail, raw status codes and the confidence note stay in the history dialog.
+const summaryProvenanceNames = Object.freeze({
+  ...provenanceNames,
+  PRESET: "Starting value (not user measured)",
+  // Covers both a copied style and an unset optional control; history says which.
+  INHERITED: "Inherited",
+  UNRESOLVED: "Source unknown",
+});
+
+// UNCONFIRMED adds nothing: the source name alone makes no confirmation claim.
+const evidenceSummaries: Readonly<Partial<Record<FieldEvidenceStatus, string>>> = Object.freeze({
+  USER_CONFIRMED: "Confirmed",
+  SOURCE_CONFIRMED: "Source confirmed",
+  SAMPLE_MEASURED: "Sample measured",
+  CONFLICT: "Conflicting evidence",
+});
+
 export function fieldObservationSummary(
   recipeId: string,
   inputKind: FieldInputKind,
@@ -157,11 +176,14 @@ export function fieldObservationSummary(
   record: FieldObservationRecord | undefined,
 ): string {
   const definition = getFieldDefinition(recipeId, inputKey, inputKind);
-  if (!definition) return "No source-aware definition is available.";
+  if (!definition) return "Source not tracked for this field.";
   const current = currentFieldObservation(record, definition);
-  return current
-    ? `${provenanceNames[current.provenance]} · ${current.evidenceStatus} · ${current.validationStatus} · ${current.sourceLabel} · confidence not assessed`
-    : "No value history recorded for this recipe field yet.";
+  if (!current) return "No value history recorded for this recipe field yet.";
+  return [
+    summaryProvenanceNames[current.provenance],
+    evidenceSummaries[current.evidenceStatus],
+    current.validationStatus === "INVALID" ? "Needs correction" : undefined,
+  ].filter(Boolean).join(" · ");
 }
 
 function measurementRoleTag(recipeId: string, inputKey: string): string | null {
@@ -361,7 +383,8 @@ export function guidanceMarkup(notes: readonly Note[], ignored: ReadonlySet<stri
     const fieldLabel = fieldName?.startsWith("option-")
       ? fieldName.slice("option-".length).replace(/([A-Z])/g, " $1").toLowerCase()
       : fieldName ? FIELDS.find((f) => f.id === fieldName)?.label ?? fieldName : "";
-    const controlId = fieldName === "stretchFabric" ? "stretch-select" : `input-${fieldName}`;
+    const actionLabel = fieldName === "stretchFabric" ? "fabric" : fieldLabel;
+    const controlId = fieldName === "stretchFabric" ? "material-choices" : `input-${fieldName}`;
     const action = fieldName
       ? isIgnored
         ? `<button type="button" data-restore-guidance="${fieldName}" ` +
@@ -369,16 +392,17 @@ export function guidanceMarkup(notes: readonly Note[], ignored: ReadonlySet<stri
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Show again</button>`
         : `<button type="button" data-guidance-focus="${fieldName}" aria-controls="${controlId}" ` +
           `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
-          `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Review ${fieldLabel}</button>` +
-          `<button type="button" data-ignore-guidance="${fieldName}" aria-label="Set aside ${fieldLabel} guidance" ` +
+          `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Review ${actionLabel}</button>` +
+          `<button type="button" data-ignore-guidance="${fieldName}" aria-label="Set aside ${actionLabel} guidance" ` +
           `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.label};border:1px solid ${BORDER};border-radius:4px">Set aside</button>`
       : "";
     const ignoredState = isIgnored ? `<span class="guidance-ignored-state">Set aside for this draft</span>` : "";
     return `<div data-guidance-row="${index}"${fieldName ? ` data-guidance-field="${fieldName}"` : ""}${isIgnored ? " data-guidance-ignored" : ""} ` +
-      `style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px;font-size:14px;line-height:1.4">` +
-      `<span style="flex:0 0 14px;color:${DOT[n.level]};font-weight:700" aria-hidden="true">` +
-      `${SEVERITY_ICON[n.level]}</span><span style="flex:1;color:${T.line}">${n.text}${ignoredState}</span>${action}</div>`;
+      `style="display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start;margin-bottom:10px;font-size:14px;line-height:1.4">` +
+      `<span style="color:${DOT[n.level]};font-weight:700" aria-hidden="true">${SEVERITY_ICON[n.level]}</span>` +
+      `<span data-guidance-copy style="min-width:0;color:${T.line};overflow-wrap:anywhere">${n.text}${ignoredState}</span>` +
+      `<div data-guidance-actions style="grid-column:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${action}</div></div>`;
   }).join("");
   return panel("Guidance", verdict + rows);
 }
@@ -427,10 +451,10 @@ export function fabricSwatchesMarkup(current: string, appearance: Appearance = D
     `</div></section>`;
 }
 
-// "Length +8 cm" — a single change, using the measurement's friendly label.
+// "Increase length by 8 cm" — worded as a change so it is not read as the value to type.
 function deltaText(d: Delta): string {
-  const label = FIELDS.find((f) => f.id === d.id)!.label;
-  return `${label} ${d.change > 0 ? "+" : ""}${d.change} cm`;
+  const label = FIELDS.find((f) => f.id === d.id)!.label.toLowerCase();
+  return `${d.change > 0 ? "Increase" : "Reduce"} ${label} by ${Math.abs(d.change)} cm`;
 }
 
 const GARMENT_UI: Readonly<Record<string, { region: string; summary: string; detail: string }>> = {
@@ -926,8 +950,8 @@ export function fabricStretchMarkup(current: string): string {
     `<span class="material-card-detail">${f.family === "knit" ? `${f.stretchPercent}% stretch` : "Stable woven"}</span></button>`).join("");
   return `<div id="stretch-host" role="group" aria-label="Material and stretch" style="display:flex;flex-direction:column;gap:7px;margin:4px 0">` +
     `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Material / stretch</span>` +
-    `<select id="stretch-select" class="studio-visually-hidden" data-guidance-control="stretchFabric" aria-label="Material and stretch">${options}</select>` +
-    `<div class="material-cards" role="group" aria-label="Material choices">${cards}</div>` +
+    `<select id="stretch-select" class="studio-visually-hidden" aria-label="Material and stretch">${options}</select>` +
+    `<div id="material-choices" class="material-cards" role="group" aria-label="Material choices" tabindex="-1" data-guidance-control="stretchFabric">${cards}</div>` +
     `<span style="font-size:14px;color:${T.label};line-height:1.35">Sets ease advice and tech-pack material; garment color is separate.</span></div>`;
 }
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { GARMENTS, STANDARD_M } from "../drafting";
 import { createEmptyTechPackRecord, type TechPackRecord } from "./tech-pack-records";
@@ -43,13 +44,14 @@ function emptyRound(id: string): TechPackPomSampleQaRound {
 describe("T02 sample and QA editor renderer", () => {
   it("reports unsupported recipes without inventing a record contract", () => {
     const record = createEmptyTechPackRecord("00000000-0000-4000-8000-000000000001", "unsupported", TIME, TIME);
-    expect(renderTechPackT02Editor({ record, revisions: [] })).toContain("This recipe has no T02 record contract.");
+    expect(renderTechPackT02Editor({ record, revisions: [] })).toContain("Measurements are unavailable for this recipe.");
   });
 
   it("renders an empty supported recipe as explicitly unrecorded and waits for immutable history", () => {
     const record = createEmptyTechPackRecord("00000000-0000-4000-8000-000000000001", "tee", TIME, TIME);
     const html = renderTechPackT02Editor({ record, revisions: [] });
-    expect(html).toContain("No POM definitions are recorded");
+    expect(html).toContain("No measurement definitions are recorded");
+    expect(html).toContain("Add measurement definition</button>");
     expect(html).toContain("No sample/QA rounds recorded");
     expect(html).toContain("No immutable style revision is available");
     expect(html).toContain("data-t02-action=\"add-round\" disabled");
@@ -156,8 +158,8 @@ describe("T02 sample and QA editor renderer", () => {
         ready: true,
       },
     });
-    expect(html).toContain("T02 record checks pass. Physical fit and production acceptance are not established.");
-    expect(html).toContain("Definition chest-width");
+    expect(html).toContain("Measurement record checks pass. Physical fit and production acceptance are not established.");
+    expect(html).toContain("Measurement ID chest-width");
     expect(html).toContain("48.2 cm");
   });
 
@@ -186,10 +188,13 @@ describe("T02 sample and QA editor renderer", () => {
     });
     expect(html).toContain("0/0 callouts have complete sources; size run needs action.");
     expect(html).toContain("No sizes declared");
-    expect(html).toContain("Base size: unresolved");
-    expect(html).toContain("No recipe POM callouts are declared.");
+    expect(html).toContain("Base size: not provided");
+    expect(html).toContain("No recipe measurement callouts are declared.");
     expect(html).toContain("Uncalculated POM");
     expect(html).toContain("Unavailable");
+    expect(html).toContain('data-t02-finding-status="INVALID"');
+    expect(html).toContain("Needs correction");
+    expect(html).not.toContain("field — INVALID");
   });
 
   it("renders an empty prediction state and the incomplete digital consistency phrase", () => {
@@ -210,7 +215,7 @@ describe("T02 sample and QA editor renderer", () => {
       },
     });
     expect(html).toContain("size run consistent");
-    expect(html).toContain("No predicted POM values are available.");
+    expect(html).toContain("No predicted measurement values are available.");
   });
 
   it("pauses checks when the edited definition JSON is invalid and escapes the error", () => {
@@ -218,5 +223,119 @@ describe("T02 sample and QA editor renderer", () => {
     const html = renderTechPackT02Editor({ record, revisions: [], validation: null, validationError: "bad <source>" });
     expect(html).toContain("Checks are paused because the edited POM definitions are invalid: bad &lt;source&gt;");
     expect(html).not.toContain("data-t02-validation=\"READY\"");
+  });
+});
+
+function renderedHost(html: string): HTMLElement {
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  return host;
+}
+
+describe("T02 on-demand check detail", () => {
+  it("keeps status visible and every callout, finding and prediction inside a closed disclosure", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
+    const data = emptyTechPackPomRecordSet("tee");
+    const record = withPomData(data);
+    const validation = evaluateTechPackT02({ record, data, recipe, measurements: STANDARD_M, options: {}, sizeSteps: recipe.sizes });
+    expect(validation.findings.length).toBeGreaterThan(0);
+    const section = renderedHost(renderTechPackT02Editor({ record, revisions: [], validation })).querySelector<HTMLElement>(".t02-validation")!;
+    const status = section.querySelector("[data-t02-validation-summary]")!;
+    expect(status.textContent).toBe(`0/${validation.callouts.length} callouts have complete sources; size run ${validation.sizeRunReady ? "consistent" : "needs action"}.`);
+    expect(status.closest("details")).toBeNull();
+    expect(section.querySelector("h4")!.closest("details")).toBeNull();
+    expect(section.textContent).toContain("Callout labels must match exactly");
+    expect(section.querySelector("[data-t02-findings-clean]")).toBeNull();
+
+    const details = section.querySelector<HTMLDetailsElement>("details[data-t02-check-details]")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")!.textContent)
+      .toBe(`Review callout checks and predictions (${validation.callouts.length} callouts, ${validation.findings.length} findings)`);
+    expect(details.querySelectorAll("[data-t02-callout-ready]")).toHaveLength(validation.callouts.length);
+    const findings = [...details.querySelectorAll(".t02-findings > li")];
+    expect(findings).toHaveLength(validation.findings.length);
+    validation.findings.forEach((finding, index) => {
+      expect(findings[index]!.getAttribute("data-t02-finding-status")).toBe(finding.status);
+      expect(findings[index]!.textContent).toContain(finding.message);
+      expect(findings[index]!.textContent).toContain(`Next action: ${finding.nextAction}`);
+    });
+    expect(details.querySelectorAll(".t02-predictions tbody tr")).toHaveLength(validation.predictions.length);
+    expect(section.querySelectorAll("[data-t02-finding-status], .t02-predictions").length)
+      .toBe(details.querySelectorAll("[data-t02-finding-status], .t02-predictions").length);
+  });
+
+  it("labels a conflicting measurement source with its resolution action", () => {
+    const record = withPomData(emptyTechPackPomRecordSet("tee"));
+    const host = renderedHost(renderTechPackT02Editor({
+      record,
+      revisions: [],
+      validation: {
+        recipeId: "tee", sizeIds: ["M"], baseSizeId: "M", callouts: [], predictions: [],
+        findings: [{
+          calloutLabel: "Chest width", field: "Tolerance", status: "CONFLICT",
+          message: "Two reviewed sources disagree.", nextAction: "Ask the owner to resolve the source conflict.",
+        }],
+        completeCalloutCount: 0, sizeRunReady: false, ready: false,
+      },
+    }));
+    const conflict = host.querySelector<HTMLLIElement>('[data-t02-finding-status="CONFLICT"]')!;
+    expect(conflict.textContent).toContain("Chest width · Tolerance — Sources disagree");
+    expect(conflict.textContent).toContain("Two reviewed sources disagree.");
+    expect(conflict.textContent).toContain("Next action: Ask the owner to resolve the source conflict.");
+  });
+
+  it("keeps the parse error alert outside any disclosure and the clean state visible", () => {
+    const record = withPomData(emptyTechPackPomRecordSet("tee"));
+    const paused = renderedHost(renderTechPackT02Editor({ record, revisions: [], validation: null, validationError: "bad <source>" }));
+    const alert = paused.querySelector(".t02-validation [role=alert]")!;
+    expect(alert.textContent).toBe("Checks are paused because the edited POM definitions are invalid: bad <source>");
+    expect(alert.closest("details")).toBeNull();
+    expect(paused.querySelector("[data-t02-check-details]")).toBeNull();
+
+    const clean = renderedHost(renderTechPackT02Editor({
+      record,
+      revisions: [],
+      validation: {
+        recipeId: "tee", sizeIds: ["M"], baseSizeId: "M",
+        callouts: [{ label: "Chest width", definitionId: "chest-width", ready: true }],
+        predictions: [{ label: "Chest width", values: [{ sizeId: "M", value: 48.2 }] }],
+        findings: [], completeCalloutCount: 1, sizeRunReady: true, ready: true,
+      },
+    }));
+    const cleanText = clean.querySelector("[data-t02-findings-clean]")!;
+    expect(cleanText.textContent).toBe("All represented measurement sources and size-run checks pass. This is digital record consistency only.");
+    expect(cleanText.closest("details")).toBeNull();
+    expect(clean.querySelector(".t02-findings")).toBeNull();
+    const details = clean.querySelector<HTMLDetailsElement>("[data-t02-check-details]")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")!.textContent).toBe("Review callout checks and predictions (1 callout, no findings)");
+    expect(details.textContent).toContain("48.2 cm");
+  });
+});
+
+describe("T02 structured POM definition fields", () => {
+  it("renders definition fields from the draft text and keeps advanced JSON closed with the exact draft", () => {
+    const record = withPomData({ schemaVersion: 1, definitions: { schemaVersion: 1, recipeId: "tee", definitions: [definition("saved-pom", "Saved")] }, sampleQaRounds: [] });
+    const draft = JSON.stringify({ schemaVersion: 1, recipeId: "tee", definitions: [definition("draft-pom", "Draft <chest>")] }, null, 2);
+    const html = renderTechPackT02Editor({ record, revisions: [], definitionsJsonDraft: draft });
+    expect(html).toContain('data-professional-kind="pom" data-professional-record="draft-pom" data-professional-path="label" value="Draft &lt;chest&gt;"');
+    expect(html).toContain('data-t02-action="remove-definition" data-t02-pom-id="draft-pom"');
+    expect(html).not.toContain("saved-pom");
+    expect(html).toContain('<details class="pf-advanced" data-t02-advanced><summary>Advanced: edit definitions as JSON</summary>');
+    expect(html).toContain(`spellcheck="false">${draft.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</textarea>`);
+    expect(html).not.toContain("Source-aware POM definitions");
+  });
+
+  it("opens the repair route for an unreadable draft and disables every field when busy", () => {
+    const record = withPomData(emptyTechPackPomRecordSet("tee"));
+    const broken = renderTechPackT02Editor({ record, revisions: [], definitionsJsonDraft: "{ \"definitions\": [" });
+    expect(broken).toContain("data-t02-advanced open>");
+    expect(broken).toContain('data-professional-repair="json"');
+    expect(broken).not.toContain("No POM definitions are recorded");
+    const draft = JSON.stringify({ schemaVersion: 1, recipeId: "tee", definitions: [definition("chest-width", "Chest")] });
+    const busy = renderTechPackT02Editor({ record, revisions: [], definitionsJsonDraft: draft, disabled: true });
+    const controls = busy.match(/<(input|select|textarea|button)[^>]*data-professional-[^>]*>/g) ?? [];
+    expect(controls.length).toBeGreaterThan(5);
+    expect(controls.every((tag) => tag.includes(" disabled"))).toBe(true);
   });
 });

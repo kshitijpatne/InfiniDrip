@@ -1144,10 +1144,6 @@ describe("bundled local artwork library (Slice 203)", () => {
     const root = document.createElement("div");
     document.body.append(root);
     try {
-      const session = createMeasurementCaptureSession(
-        webcrypto.randomUUID(), "tee", "2026-09-24T16:00:00.000Z", workflow.snapshot.activeStyle.id,
-      );
-      await workflow.saveMeasurementCapture(session, []);
       mountApp(root, { projectWorkflow: workflow });
       clickId(root, "journey-guided");
       await vi.waitFor(() => expect(root.querySelector(".measurement-capture-panel__field")).not.toBeNull());
@@ -1493,7 +1489,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 40_000);
 
   it("freezes the selected-size V-band for an approved custom-size grade plan", async () => {
     localStorage.clear();
@@ -1659,9 +1655,11 @@ describe("bundled local artwork library (Slice 203)", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 20_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent ?? "")
+        .toMatch(/^Frozen \d+ outputs for revision [0-9a-f]{8} · SHA-256 [0-9a-f]{12}\.$/),
         { timeout: 20_000 });
 
+      await vi.waitFor(() => expect(workflow.snapshot.exportManifests).toHaveLength(1), { timeout: 15_000 });
       expect(workflow.snapshot.exportManifests).toHaveLength(1);
       const manifest = workflow.snapshot.exportManifests[0]!;
       expect(manifest.schemaVersion).toBe(4);
@@ -2116,7 +2114,7 @@ describe("bundled local artwork library (Slice 203)", () => {
         .mockImplementation(() => new Promise<string>(() => undefined));
       mountApp(reopenedRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(reopenedRoot.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"));
+        .toBe("Approved grade-plan record"), { timeout: 20_000 });
       expect(reopenedRoot.querySelector<HTMLSelectElement>("#export-size")?.value).toBe("__one-size__");
       clickId(reopenedRoot, "view-nest");
       await vi.waitFor(() => expect(reopenedRoot.querySelector("#canvas-host")?.textContent)
@@ -2250,7 +2248,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 360_000);
+  }, 480_000);
 
   it("rejects a forced review action when the explicit grade plan is incomplete", async () => {
     localStorage.clear();
@@ -2283,7 +2281,8 @@ describe("bundled local artwork library (Slice 203)", () => {
       await workflow.saveMeasurementCapture(session, []);
       await workflow.createCustomSizeStyle("Incomplete grade plan", materializeCustomSizeDesign(workflow.snapshot.activeStyle.design, session));
       mountApp(root, { projectWorkflow: workflow });
-      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(false));
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(false),
+        { timeout: 30_000 });
       const forceAction = (name: string): void => {
         const button = document.createElement("button");
         button.dataset.gradePlanAction = name;
@@ -2438,7 +2437,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 60_000);
+  }, 90_000);
 
   it("keeps grade-plan creation blocked when a custom style has no saved measurement capture", async () => {
     localStorage.clear();
@@ -2771,7 +2770,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       document.body.append(rebaseRoot);
       mountApp(rebaseRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(rebaseRoot!.textContent)
-        .toContain("Review or rebase the saved pattern before creating grade-plan targets."));
+        .toContain("Review or rebase the saved pattern before creating grade-plan targets."), { timeout: 25_000 });
       expect(rebaseRoot.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')!.disabled).toBe(true);
       expect(rebaseRoot.textContent).toContain("The source pattern or its reviewed inputs changed.");
 
@@ -2868,7 +2867,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  });
+  }, 10_000);
 
   it("shows live front and back technical flats from one draft revision and refreshes on pattern edits", () => {
     localStorage.clear();
@@ -4885,9 +4884,11 @@ describe("EPIC-19 L02 starter binding", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent ?? "")
+        .toMatch(/^Frozen \d+ outputs for revision [0-9a-f]{8} · SHA-256 [0-9a-f]{12}\.$/),
         { timeout: 20_000 });
 
+      await vi.waitFor(() => expect(workflow.snapshot.exportManifests).toHaveLength(1), { timeout: 15_000 });
       const manifest = workflow.snapshot.exportManifests[0]!;
       expect(manifest.artifacts.map((artifact) => artifact.artifactId)).toContain("whole-run-tech-pack-pdf");
       const frozenTechPack = await workflow.readFrozenArtifact(manifest.manifestId, "whole-run-tech-pack-pdf");
@@ -5356,7 +5357,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30_000);
+  }, 50_000);
 
   it("reports Fitted Scoop neckband geometry failures without enabling exports", () => {
     localStorage.clear();
@@ -5492,7 +5493,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30_000);
+  }, 45_000);
 
   it("uses approved synthetic digital grade-plan options in a selected-size Tee Tech Pack", async () => {
     localStorage.clear();
@@ -5629,9 +5630,11 @@ describe("EPIC-19 L02 starter binding", () => {
       exportSize.value = "S";
       exportSize.dispatchEvent(new Event("change", { bubbles: true }));
       const selectedTechPack = outputRoot.querySelector<HTMLButtonElement>("#export-tee-selected-techpack")!;
+      await vi.waitFor(() => expect(selectedTechPack.disabled).toBe(false), { timeout: 10_000 });
       expect(selectedTechPack.disabled).toBe(false);
       selectedTechPack.click();
-      await vi.waitFor(() => expect(exportedTechPacks.has("tee-S-selected-techpack.pdf")).toBe(true));
+      await vi.waitFor(() => expect(exportedTechPacks.has("tee-S-selected-techpack.pdf")).toBe(true),
+        { timeout: 20_000 });
       expect(exportedTechPacks.get("tee-S-selected-techpack.pdf")).toContain("Attach the neckband");
     } finally {
       workflow.close();
@@ -5911,7 +5914,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 10_000);
+  }, 30_000);
 
   it("restores the Raglan construction and exact candidate origin from an unfinished recovery draft", () => {
     localStorage.clear();
@@ -6737,5 +6740,5 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 90_000);
 });

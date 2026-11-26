@@ -358,6 +358,73 @@ describe("renderProductionPackPanel", () => {
     expect(noPdfIdentity).toContain("PDF SHA-256: <code>Unavailable</code>");
   });
 
+  it("puts the ready document in one closed reader dialog with a named opener and section jumps", () => {
+    const named = record();
+    const outputs = outputsFor({
+      ...named,
+      cover: { ...named.cover, styleName: { ...named.cover.styleName, value: "Tee <study> & co" } },
+    }, ["identity", "construction", "sources-open-items", "approval-disclaimer"]);
+    const markup = renderProductionPackPanel(panel({ state: { kind: "ready", outputs } }));
+
+    expect(markup.match(/<dialog\b/g)).toHaveLength(1);
+    expect(markup).toContain('<dialog id="production-pack-reader" class="tech-pack-reader" aria-modal="true" aria-labelledby="production-pack-reader-title">');
+    expect(markup).not.toMatch(/<dialog[^>]*\sopen/);
+    expect(markup).toContain('data-production-pack-action="read" aria-haspopup="dialog" aria-controls="production-pack-reader">Read production pack</button>');
+    expect(markup).toContain("Tee &lt;study&gt; &amp; co · saved revision r4 · generated snapshot");
+    expect(markup).not.toContain("Tee <study>");
+
+    // The launcher, downloads and file identities stay outside the dialog; the
+    // document body, section jumps and disclaimer are only inside it.
+    const [rail, reader] = markup.split("<dialog");
+    expect(rail).toContain('data-production-pack-download="pdf"');
+    expect(rail).toContain("PDF SHA-256:");
+    expect(rail).toContain("data-production-pack-status");
+    expect(rail).not.toContain("data-pack-section=");
+    expect(reader).not.toContain("data-production-pack-download");
+    expect(reader).toContain("Local digital review only");
+
+    const jumps = [...reader!.matchAll(/data-pack-reader-jump="([^"]+)"/g)].map((match) => match[1]);
+    const sections = [...reader!.matchAll(/data-pack-section="([^"]+)"/g)].map((match) => match[1]);
+    expect(jumps).toEqual(["identity", "construction", "sources-open-items", "approval-disclaimer"]);
+    expect(sections).toEqual(jumps);
+    for (const section of jumps) {
+      expect(reader).toContain(`aria-controls="production-pack-section-${section}"`);
+      expect(reader).toContain(`<h3 id="production-pack-section-${section}" tabindex="-1">`);
+    }
+
+    const ids = [...markup.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    expect(renderProductionPackPanel(panel({ state: { kind: "ready", outputs: outputsFor() } })))
+      .toContain("Unnamed style · saved revision r4");
+  });
+
+  it("offers no reader control without a ready snapshot and marks every state message as the focus target", () => {
+    const states: ProductionPackPanelInput["state"][] = [
+      { kind: "unavailable", message: "The production-pack preview could not be generated." },
+      { kind: "stale", message: "Generate a new preview." },
+      { kind: "generating" },
+    ];
+    for (const state of states) {
+      const markup = renderProductionPackPanel(panel({ state }));
+      expect(markup).not.toContain('data-production-pack-action="read"');
+      expect(markup).not.toContain("<dialog");
+      expect(markup.match(/data-production-pack-status/g)).toHaveLength(1);
+      expect(markup).toContain('tabindex="-1" data-production-pack-status');
+    }
+  });
+
+  it("keeps the artwork table a labelled, keyboard-scrollable region", () => {
+    const outputs = outputsFor();
+    const markup = renderProductionPackPanel(panel({ state: { kind: "ready", outputs: {
+      ...outputs,
+      manifest: { ...outputs.manifest, artifacts: [...outputs.manifest.artifacts, {
+        ...outputs.manifest.artifacts[0]!, role: "artwork" as const, path: "attachments/a.png", displayName: "a.png",
+      }] },
+    } } }));
+    expect(markup).toContain('<div class="tech-pack-table-wrap" role="region" tabindex="0" aria-label="Artwork attachments table">');
+  });
+
   it("keeps the unresolved items table readable in narrow panels and keyboard-scrollable", () => {
     const markup = renderProductionPackPanel(panel({
       state: { kind: "ready", outputs: outputsFor(record(), ["identity", "sources-open-items", "approval-disclaimer"]) },

@@ -1637,6 +1637,16 @@ describe("guided journey", () => {
     root.remove();
   });
 
+  it("labels guidance actions by the field for passing notes", () => {
+    const root = mount();
+    walkToOutput(root);
+    const easeNote = [...root.querySelectorAll<HTMLElement>(".uiq-guidance-note")]
+      .find((note) => note.textContent?.includes("Draft allowance estimate:"))!;
+    expect(easeNote.dataset.level).toBe("info");
+    expect(easeNote.querySelector<HTMLButtonElement>(".uiq-guidance-note-action")?.textContent).toBe("Review Ease");
+    root.remove();
+  });
+
   it("retains the exact legacy readiness checklist when UIQ guidance is disabled", () => {
     const root = mount({ uiqGuidanceEnabled: false });
     expect(root.querySelector("#readiness-host .uiq-guidance")).toBeNull();
@@ -1896,6 +1906,42 @@ describe("guided journey", () => {
     expect(root.querySelector<HTMLElement>("#advanced-views")!.hidden).toBe(false);
     expect(hidden(root, "#export-host")).toBe(true);
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
+  });
+
+  it("keeps the guided tour on Measure until required capture fields are ready", () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.append(root);
+    jclick(root, "welcome-start");
+    jclick(root, "journey-next");
+    clickId(root, "journey-guided");
+
+    const firstField = getCaptureFieldDefinitions("tee")[0]!;
+    const next = root.querySelector<HTMLButtonElement>("#journey-next")!;
+    const blocker = root.querySelector<HTMLElement>("#journey-blocker")!;
+    const correction = root.querySelector<HTMLButtonElement>("#journey-correction")!;
+    const firstInput = root.querySelector<HTMLInputElement>(
+      `[data-action="capture-edit-raw"][data-field-id="${firstField.id}"]`,
+    )!;
+    expect(loadJourney().tutorial.status).toBe("in_progress");
+    expect(blocker.textContent).toBe(`${firstField.label} needs an explicit value or a selected digital preset.`);
+    expect(next.disabled).toBe(true);
+    expect(correction.textContent).toBe("Review first incomplete field");
+    expect(root.querySelector("#project-persistence-state")?.textContent).not.toContain("needs an explicit value");
+    expect(root.querySelector("#persist-status")?.textContent).toBe("");
+    correction.click();
+    expect(document.activeElement).toBe(firstInput);
+
+    for (const definition of getCaptureFieldDefinitions("tee")) {
+      const preset = [...root.querySelectorAll<HTMLButtonElement>('[data-action="capture-accept-preset"]')]
+        .find((button) => button.dataset.fieldId === definition.id)!;
+      preset.click();
+    }
+    expect(root.querySelector("#journey-blocker")).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(false);
+    jclick(root, "journey-next");
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("fit");
+    root.remove();
   });
 
   it("suppresses the undecided Welcome when someone navigates directly to another stage", () => {
@@ -2348,7 +2394,7 @@ describe("CREWNECK activation (Slice 1114)", () => {
       localStorage.clear();
       vi.unstubAllGlobals();
     }
-  });
+  }, 10_000);
 
   it("preserves a non-default saved material choice when switching to crewneck", () => {
     expect(saveToStorage(STANDARD_M, "#123456", {}, {

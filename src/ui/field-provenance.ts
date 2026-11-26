@@ -322,7 +322,7 @@ function currentValue(design: SavedDesign, definition: FieldDefinition): number 
 }
 
 function validationStatus(
-  definition: FieldDefinition,
+  definition: Pick<FieldDefinition, "min" | "max" | "optional" | "fallbackMeasurement">,
   rawValue: string,
   value: number | null,
   provenance?: FieldProvenance,
@@ -581,6 +581,16 @@ export function createFieldObservationRecordFromCapture(
   };
 }
 
+// Slice 895 (f2e0fe6d) removed these controls from Tee recipe inputs. These
+// definitions are only used when reading history; current controls stay unchanged.
+const RETIRED_V1_OBSERVATION_DEFINITIONS: readonly Pick<FieldDefinition,
+  "id" | "semanticId" | "recipeId" | "inputKey" | "unit" | "semanticKind" | "min" | "max">[] = [
+  { id: "style.tee.tee-neckband-length-percent", semanticId: "style.tee.tee-neckband-length-percent",
+    recipeId: "tee", inputKey: "teeNeckbandLengthPercent", unit: "%", semanticKind: "STYLE_CONTROL", min: 75, max: 90 },
+  { id: "style.tee.tee-neckband-finished-width-cm", semanticId: "style.tee.tee-neckband-finished-width-cm",
+    recipeId: "tee", inputKey: "teeNeckbandFinishedWidthCm", unit: "cm", semanticKind: "STYLE_CONTROL", min: 1.5, max: 3 },
+];
+
 export function parseFieldObservationRecord(value: unknown): { readonly ok: true; readonly value: FieldObservationRecord } | { readonly ok: false; readonly error: string } {
   const fail = (error: string) => ({ ok: false as const, error });
   if (!isRecord(value)) return fail("Field observation record must be an object.");
@@ -604,8 +614,11 @@ export function parseFieldObservationRecord(value: unknown): { readonly ok: true
       return fail("Field observation revisions must be strictly increasing within the record.");
     }
     priorRevision = revision as number;
-    const definition = getFieldDefinitions(String(entry.recipeId)).find((candidate) => candidate.id === entry.fieldId
-      && candidate.semanticId === entry.semanticId && candidate.inputKey === entry.inputKey);
+    const matchesIdentity = (candidate: Pick<FieldDefinition, "id" | "semanticId" | "recipeId" | "inputKey">) =>
+      candidate.recipeId === entry.recipeId && candidate.id === entry.fieldId
+      && candidate.semanticId === entry.semanticId && candidate.inputKey === entry.inputKey;
+    const definition = getFieldDefinitions(String(entry.recipeId)).find(matchesIdentity)
+      ?? (entry.definitionVersion === 1 ? RETIRED_V1_OBSERVATION_DEFINITIONS.find(matchesIdentity) : undefined);
     const rawNumber = typeof entry.rawValue === "string" && entry.rawValue.trim() !== ""
       ? Number(entry.rawValue)
       : null;

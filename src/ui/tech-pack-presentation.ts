@@ -239,7 +239,8 @@ function renderArtwork(outputs: ProductionPackOutputs): string {
     `<td>${escapeHtml(artifact.sourceLabel ?? "Source label not recorded")}</td>` +
     `<td>${escapeHtml(artifact.attribution ?? "Attribution not recorded")}</td></tr>`,
   ).join("");
-  return `<div class="tech-pack-table-wrap"><table class="tech-pack-table">` +
+  return `<div class="tech-pack-table-wrap" role="region" tabindex="0" aria-label="Artwork attachments table">` +
+    `<table class="tech-pack-table">` +
     `<caption>Revision-bound local artwork attachments</caption><thead><tr>` +
     `<th scope="col">File</th><th scope="col">Package path</th><th scope="col">Type</th>` +
     `<th scope="col">Size</th><th scope="col">SHA-256</th><th scope="col">Source</th>` +
@@ -268,8 +269,9 @@ function sectionMarkup(section: ProductionPackSection, outputs: ProductionPackOu
   } else if (section === "artwork") content = renderArtwork(outputs);
   else if (section === "sources-open-items") content = renderOpenItems(model);
   else content = renderApproval(model);
-  return `<section class="tech-pack-pack-section" data-pack-section="${section}">` +
-    `<h3>${escapeHtml(SECTION_LABELS[section])}</h3>${content}</section>`;
+  return `<section class="tech-pack-pack-section" data-pack-section="${section}" ` +
+    `aria-labelledby="production-pack-section-${section}">` +
+    `<h3 id="production-pack-section-${section}" tabindex="-1">${escapeHtml(SECTION_LABELS[section])}</h3>${content}</section>`;
 }
 
 export function productionPackOutputMatchesCurrentRevision(
@@ -329,29 +331,46 @@ function renderReady(outputs: ProductionPackOutputs): string {
   const model = outputs.presentation;
   const selected = new Set<ProductionPackSection>(model.selectedSections);
   for (const section of REQUIRED_SECTIONS) selected.add(section);
-  const sections = PRODUCTION_PACK_SECTIONS
-    .filter((section) => selected.has(section))
-    .map((section) => sectionMarkup(section, outputs)).join("");
+  const included = PRODUCTION_PACK_SECTIONS.filter((section) => selected.has(section));
+  const sections = included.map((section) => sectionMarkup(section, outputs)).join("");
+  const jumps = included.map((section) =>
+    `<li><button type="button" data-pack-reader-jump="${section}" aria-controls="production-pack-section-${section}">` +
+    `${escapeHtml(SECTION_LABELS[section])}</button></li>`,
+  ).join("");
+  const styleName = model.record.cover.styleName.value;
+  const styleLabel = typeof styleName === "string" && styleName.trim() ? styleName : "Unnamed style";
   return `<div class="tech-pack-ready" data-revision-id="${escapeHtml(model.revisionId)}">` +
-    `<p class="tech-pack-snapshot-note" role="status">Generated snapshot for saved revision r${model.revisionNumber}. ` +
+    `<p class="tech-pack-snapshot-note" role="status" tabindex="-1" data-production-pack-status>` +
+    `Generated snapshot for saved revision r${model.revisionNumber}. ` +
     `Save a new revision and regenerate the preview to show later changes.</p>` +
+    `<button type="button" class="tech-pack-reader-open" data-production-pack-action="read" ` +
+    `aria-haspopup="dialog" aria-controls="production-pack-reader">Read production pack</button>` +
     `<div class="tech-pack-download-actions" role="group" aria-label="Production pack files">` +
     `<button type="button" data-production-pack-download="pdf">Download PDF</button>` +
     `<button type="button" data-production-pack-download="archive">Download editable ZIP</button></div>` +
     `<ul class="tech-pack-output-identities">` +
     `<li>PDF SHA-256: <code>${escapeHtml(outputs.manifest.artifacts.find((item) => item.role === "production-pdf")?.sha256 ?? "Unavailable")}</code></li>` +
-    `<li>Editable ZIP size: ${outputs.archiveBytes.byteLength.toLocaleString()} bytes</li>` +
-    `</ul>${sections}<p class="tech-pack-disclaimer">${escapeHtml(model.disclaimer)}</p></div>`;
+    `<li>Editable ZIP size: ${outputs.archiveBytes.byteLength.toLocaleString()} bytes</li></ul>` +
+    `<dialog id="production-pack-reader" class="tech-pack-reader" aria-modal="true" aria-labelledby="production-pack-reader-title">` +
+    `<header class="tech-pack-reader__header"><div class="tech-pack-reader__heading">` +
+    `<h2 id="production-pack-reader-title" tabindex="-1">Production pack</h2>` +
+    `<p>${escapeHtml(styleLabel)} · saved revision r${model.revisionNumber} · generated snapshot</p></div>` +
+    `<button type="button" data-production-pack-reader="close">Close</button></header>` +
+    `<div class="tech-pack-reader__body"><nav class="tech-pack-reader__nav" aria-label="Production pack sections">` +
+    `<ol>${jumps}</ol></nav><div class="tech-pack-reader__document">` +
+    `${sections}<p class="tech-pack-disclaimer">${escapeHtml(model.disclaimer)}</p></div></div></dialog></div>`;
 }
 
 export function renderProductionPackPanel(input: ProductionPackPanelInput): string {
   let stateMarkup: string;
   if (input.state.kind === "ready") stateMarkup = renderReady(input.state.outputs);
   else if (input.state.kind === "generating") {
-    stateMarkup = `<p role="status" aria-live="polite">Generating the revision-bound PDF and editable ZIP preview…</p>`;
+    stateMarkup = `<p role="status" aria-live="polite" tabindex="-1" data-production-pack-status>` +
+      `Generating the revision-bound PDF and editable ZIP preview…</p>`;
   } else {
     const role = input.state.kind === "stale" ? "alert" : "status";
-    stateMarkup = `<p role="${role}" aria-live="polite">${escapeHtml(input.state.message)}</p>`;
+    stateMarkup = `<p role="${role}" aria-live="polite" tabindex="-1" data-production-pack-status>` +
+      `${escapeHtml(input.state.message)}</p>`;
   }
   return `<section class="tech-pack-presentation__panel" aria-label="Revision-bound production pack" ` +
     `aria-busy="${input.state.kind === "generating"}">${renderControls(input)}${stateMarkup}</section>`;

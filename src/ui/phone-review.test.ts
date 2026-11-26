@@ -214,7 +214,7 @@ describe("phone review sections", () => {
 
     handle.update({ ...baseModel, files: [] });
     expect(tab("files").getAttribute("aria-selected")).toBe("true");
-    expect(summary.textContent).toBe("This backup lists no saved files. Export files on desktop, then move a new backup to this phone.");
+    expect(summary.textContent).toBe("This backup lists no saved files. In Projects on desktop, freeze this design's digital outputs, export a new backup, then open it here.");
     expect(root.querySelectorAll(".phone-review__file").length).toBe(0);
 
     handle.update({ ...baseModel, files: [patternFile] });
@@ -378,4 +378,29 @@ describe("phone review disposal", () => {
     const ids = [first.root, second.root].flatMap((root) => Array.from(root.querySelectorAll("[id]")).map((node) => node.id));
     expect(new Set(ids).size).toBe(ids.length);
   });
+});
+
+it("adds Notes between Review and Files only when a notes host is provided", () => {
+  const host = document.createElement("div"), notes = document.createElement("div");
+  document.body.append(host); notes.textContent = "Draft note";
+  const handle = mountPhoneReview(host, baseModel, { onImport: vi.fn(), onDownload: vi.fn(), notesHost: notes });
+  disposers.push(() => handle.dispose());
+  const tabs = [...handle.root.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+  expect(tabs.map(tab => tab.textContent)).toEqual(["Review", "Notes", "Files"]);
+  expect(handle.notesPanel?.contains(notes)).toBe(true);
+  tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  expect(handle.notesPanel?.hidden).toBe(false);
+  tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+  expect(handle.notesPanel?.hidden).toBe(true);
+});
+
+it("preserves an active note when the phone shell mounts", () => {
+  const host = document.createElement("div"), notes = document.createElement("div"), textarea = document.createElement("textarea");
+  document.body.append(notes, host); notes.append(textarea); textarea.value = "draft"; textarea.focus(); textarea.setSelectionRange(1, 3);
+  const handle = mountPhoneReview(host, baseModel, { onImport: vi.fn(), onDownload: vi.fn(), notesHost: notes });
+  disposers.push(() => handle.dispose());
+  expect(handle.notesPanel?.hidden).toBe(false);
+  expect(document.activeElement).toBe(textarea); expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([1, 3]);
 });

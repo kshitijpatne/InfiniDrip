@@ -736,3 +736,65 @@ describe("C03 field definitions and append-only observations", () => {
     });
   });
 });
+
+// Sanitized version 1 history for the Tee controls retired in Slice 895.
+const historicalV1Fixture = {
+  schemaVersion: 1, definitionVersion: 1, styleId: STYLE_ID, revision: 2, updatedAt: TIME,
+  observations: [
+    { revision: 1, definitionVersion: 1, fieldId: "style.tee.tee-neckband-length-percent",
+      semanticId: "style.tee.tee-neckband-length-percent", recipeId: "tee", inputKey: "teeNeckbandLengthPercent",
+      rawValue: "75", canonicalValue: 75, unit: "%", semanticKind: "STYLE_CONTROL", provenance: "UNRESOLVED",
+      evidenceStatus: "UNCONFIRMED", validationStatus: "VALID",
+      sourceLabel: "Imported legacy SaveFile; the original value source and capture method were not recorded.",
+      recordedAt: null, styleRevision: 1, confidence: "NOT_ASSESSED" },
+    { revision: 2, definitionVersion: 1, fieldId: "style.tee.tee-neckband-finished-width-cm",
+      semanticId: "style.tee.tee-neckband-finished-width-cm", recipeId: "tee", inputKey: "teeNeckbandFinishedWidthCm",
+      rawValue: "2", canonicalValue: 2, unit: "cm", semanticKind: "STYLE_CONTROL", provenance: "UNRESOLVED",
+      evidenceStatus: "UNCONFIRMED", validationStatus: "VALID",
+      sourceLabel: "Imported legacy SaveFile; the original value source and capture method were not recorded.",
+      recordedAt: null, styleRevision: 1, confidence: "NOT_ASSESSED" },
+  ],
+};
+
+describe("retired Tee field observation history", () => {
+  it("reads the complete historical record unchanged while current fields and appended history remain current", () => {
+    const original = structuredClone(historicalV1Fixture);
+    const parsed = parseFieldObservationRecord(original);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.value).toEqual(historicalV1Fixture);
+    expect(original).toEqual(historicalV1Fixture);
+    for (const definitions of [getFieldDefinitions("tee"), getAllFieldDefinitions(), getCaptureFieldDefinitions("tee")]) {
+      expect(definitions.some(({ inputKey }) => inputKey === "teeNeckbandLengthPercent"
+        || inputKey === "teeNeckbandFinishedWidthCm")).toBe(false);
+    }
+    const style = styleFor();
+    const appended = appendRecoveryFieldObservations(parsed.value, style, recoveryFor(style, {
+      rawMeasurements: { chest: "101" }, measurements: { chest: 101 },
+    }), TIME, { recipeId: "tee", inputKind: "measurement", inputKey: "chest" });
+    expect(appended.observations.slice(0, 2)).toEqual(historicalV1Fixture.observations);
+    expect(appended.observations.slice(2).find(({ inputKey }) => inputKey === "chest")).toMatchObject({ inputKey: "chest", rawValue: "101", canonicalValue: 101 });
+    expect(parseFieldObservationRecord(appended).ok).toBe(true);
+  });
+
+  it.each([
+    [0, 75, "VALID"], [0, 90, "VALID"], [0, 74.9, "INVALID"], [0, 90.1, "INVALID"],
+    [1, 1.5, "VALID"], [1, 3, "VALID"], [1, 1.4, "INVALID"], [1, 3.1, "INVALID"],
+  ] as const)("validates historical field %i value %s as %s", (index, number, status) => {
+    const candidate = structuredClone(historicalV1Fixture);
+    Object.assign(candidate.observations[index]!, { rawValue: String(number), canonicalValue: number, validationStatus: status });
+    expect(parseFieldObservationRecord(candidate).ok).toBe(true);
+    candidate.observations[index]!.validationStatus = status === "VALID" ? "INVALID" : "VALID";
+    expect(parseFieldObservationRecord(candidate).ok).toBe(false);
+  });
+
+  it.each([
+    ["fieldId", "style.tee.unknown"], ["semanticId", "style.tee.unknown"], ["recipeId", "tank"],
+    ["inputKey", "unknownOption"], ["unit", "cm"], ["semanticKind", "BODY_MEASURE"],
+    ["canonicalValue", 76], ["validationStatus", "INVALID"], ["definitionVersion", 2],
+  ])("rejects a historical observation with tampered %s", (key, value) => {
+    const candidate = structuredClone(historicalV1Fixture);
+    Object.assign(candidate.observations[0]!, { [key]: value });
+    expect(parseFieldObservationRecord(candidate).ok).toBe(false);
+  });
+});

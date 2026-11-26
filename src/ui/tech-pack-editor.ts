@@ -61,6 +61,56 @@ const TECH_PACK_EVIDENCE_OPTIONS: readonly string[] = [
 
 const TECH_PACK_VALIDATION_OPTIONS: readonly string[] = ["VALID", "INVALID"];
 
+const OPTION_LABELS: Readonly<Record<string, string>> = {
+  USER_CAPTURED: "Captured by you",
+  USER_SELECTED: "Selected by you",
+  PRESET: "Preset block or library",
+  INHERITED: "Inherited from an earlier revision",
+  CALCULATED: "Calculated",
+  SUPPLIER: "Supplier",
+  SAMPLE_ACTUAL: "Measured on a sample",
+  IMAGE_OBSERVED: "Observed in an image",
+  UNRESOLVED: "Not yet sourced",
+  UNCONFIRMED: "Unconfirmed",
+  USER_CONFIRMED: "Confirmed by you",
+  SOURCE_CONFIRMED: "Confirmed by a source",
+  SAMPLE_MEASURED: "Measured on a sample",
+  CONFLICT: "Sources disagree",
+  VALID: "Valid",
+  INVALID: "Needs correction",
+};
+
+function optionLabel(value: string): string {
+  return OPTION_LABELS[value] ?? value;
+}
+
+type MetadataKey = "capturedBy" | "capturedAt" | "method" | "sourceRef" | "ruleId" | "ruleVersion" | "inputRefs" | "evidenceRefs" | "unit" | "inheritedFrom";
+
+const METADATA_LABELS: Readonly<Record<MetadataKey, string>> = {
+  capturedBy: "captured by",
+  capturedAt: "captured at (UTC)",
+  method: "method",
+  sourceRef: "source reference",
+  ruleId: "rule ID",
+  ruleVersion: "rule version",
+  inputRefs: "input references",
+  evidenceRefs: "evidence references",
+  unit: "unit",
+  inheritedFrom: "inherited revision",
+};
+
+/** Metadata each provenance needs before the strict record parser accepts a value. */
+const REQUIRED_METADATA: Readonly<Record<string, readonly MetadataKey[]>> = {
+  USER_CAPTURED: ["capturedBy", "capturedAt", "method"],
+  USER_SELECTED: ["capturedBy", "capturedAt", "method"],
+  PRESET: ["sourceRef", "ruleId", "ruleVersion"],
+  CALCULATED: ["inputRefs", "ruleId", "ruleVersion", "unit"],
+  INHERITED: ["inheritedFrom"],
+  SUPPLIER: ["sourceRef", "evidenceRefs", "capturedBy", "capturedAt"],
+  SAMPLE_ACTUAL: ["sourceRef", "method", "evidenceRefs", "capturedBy", "capturedAt"],
+  IMAGE_OBSERVED: ["sourceRef", "method", "evidenceRefs", "capturedBy", "capturedAt"],
+};
+
 const TECH_PACK_INHERITED_PROVENANCE_OPTIONS: readonly string[] = [
   "USER_CAPTURED",
   "USER_SELECTED",
@@ -70,6 +120,10 @@ const TECH_PACK_INHERITED_PROVENANCE_OPTIONS: readonly string[] = [
   "SAMPLE_ACTUAL",
   "IMAGE_OBSERVED",
 ];
+
+export function isUserOrigin(provenance: string): boolean {
+  return provenance === "USER_CAPTURED" || provenance === "USER_SELECTED";
+}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
@@ -147,30 +201,54 @@ function fieldMeta(field: TechPackField<TechPackFieldValue>): string {
     ? ""
     : ` <span data-t01-evidence-refs="${escapeHtml(field.evidenceRefs.join(","))}">Evidence ${escapeHtml(field.evidenceRefs.join(", "))}</span>`;
   const inherited = field.inheritedFrom === null ? "" : ` ${inheritedMeta(field.inheritedFrom)}`;
-  return `<p class="t01-meta"><span>Source and evidence:</span>` +
-    ` <span data-t01-semantic-kind="${escapeHtml(field.semanticKind)}">${escapeHtml(field.semanticKind)}</span>` +
-    ` <span data-t01-provenance-text="${escapeHtml(field.provenance)}">${escapeHtml(field.provenance)}</span>` +
-    ` <span data-t01-evidence-text="${escapeHtml(field.evidenceStatus)}">${escapeHtml(field.evidenceStatus)}</span>` +
-    ` <span data-t01-validation-text="${escapeHtml(field.validationStatus)}">${escapeHtml(field.validationStatus)}</span>` +
+  const kind = field.semanticKind.charAt(0) + field.semanticKind.slice(1).toLowerCase().replace(/_/g, " ");
+  return `<p class="t01-meta"><span>Recorded:</span>` +
+    ` <span data-t01-semantic-kind="${escapeHtml(field.semanticKind)}">${escapeHtml(kind)}</span>` +
+    ` <span data-t01-provenance-text="${escapeHtml(field.provenance)}">${escapeHtml(optionLabel(field.provenance))}</span>` +
+    ` <span data-t01-evidence-text="${escapeHtml(field.evidenceStatus)}">${escapeHtml(optionLabel(field.evidenceStatus))}</span>` +
+    ` <span data-t01-validation-text="${escapeHtml(field.validationStatus)}">${escapeHtml(optionLabel(field.validationStatus))}</span>` +
     ` <span data-t01-confidence="NOT_ASSESSED">Confidence not assessed</span>` +
     `${unit}${source}${method}${capturedBy}${capturedAt}${inputs}${rule}${evidence}${inherited}</p>`;
 }
 
+const EMPTY_COVER_REASON = "No sourced T01 cover value exists in the source style record.";
+const EMPTY_COVER_ACTION = "Review and enter this cover value in the tech-pack editor.";
+const EMPTY_COVER_NOTE = "No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.";
+
+function emptyCoverValue(value: unknown): boolean {
+  return value === null || (typeof value === "string" && value.trim().length === 0);
+}
+
+function isDefaultEmptyCoverField(field: TechPackField<TechPackFieldValue>): boolean {
+  return field.value === null &&
+    field.provenance === "UNRESOLVED" &&
+    field.validationStatus === "INVALID" &&
+    field.evidenceStatus === "UNCONFIRMED" &&
+    field.unresolvedReason === EMPTY_COVER_REASON &&
+    field.nextAction === EMPTY_COVER_ACTION;
+}
+
 function unknownBlock(field: TechPackField<TechPackFieldValue>): string {
+  const emptyStatus = field.fieldId.startsWith("cover.") && emptyCoverValue(field.value)
+    ? '<p class="t01-meta" data-t01-cover-value-status="not-set">Not set</p>'
+    : "";
+  if (isDefaultEmptyCoverField(field)) return emptyStatus;
   if (
     field.value !== null &&
     field.validationStatus !== "INVALID" &&
     field.provenance !== "UNRESOLVED" &&
     field.evidenceStatus !== "CONFLICT"
   ) {
-    return "";
+    return emptyStatus;
   }
   const reason = field.unresolvedReason ?? "No reason recorded.";
   const action = field.nextAction ?? "No next action recorded.";
   const reasonAttr = field.unresolvedReason ?? "";
   const actionAttr = field.nextAction ?? "";
-  return `<p class="t01-unknown" role="note" data-t01-unknown="true" data-t01-unresolved-reason="${escapeHtml(reasonAttr)}" data-t01-next-action="${escapeHtml(actionAttr)}">` +
-    `Unknown value. Reason: ${escapeHtml(reason)} Next action: ${escapeHtml(action)}</p>`;
+  return emptyStatus +
+    '<p class="t01-unknown" role="note" data-t01-unknown="true" data-t01-unresolved-reason="' +
+    escapeHtml(reasonAttr) + '" data-t01-next-action="' + escapeHtml(actionAttr) + '">' +
+    "Unknown value. Reason: " + escapeHtml(reason) + " Next action: " + escapeHtml(action) + "</p>";
 }
 
 function textPropertyRow(
@@ -207,7 +285,7 @@ function enumPropertyRow(
   disabledSuffix: string,
 ): string {
   const items = options
-    .map((option) => `<option value="${option}"${option === current ? " selected" : ""}>${option}</option>`)
+    .map((option) => `<option value="${option}"${option === current ? " selected" : ""}>${escapeHtml(optionLabel(option))}</option>`)
     .join("");
   return `<div class="t01-field-meta-row">` +
     `<label><span class="t01-label">${escapeHtml(label)}</span>` +
@@ -222,10 +300,10 @@ function inheritedProvenanceRow(
 ): string {
   const empty = `<option value=""${current === "" ? " selected" : ""}>Not inherited</option>`;
   const items = TECH_PACK_INHERITED_PROVENANCE_OPTIONS
-    .map((option) => `<option value="${option}"${option === current ? " selected" : ""}>${option}</option>`)
+    .map((option) => `<option value="${option}"${option === current ? " selected" : ""}>${escapeHtml(optionLabel(option))}</option>`)
     .join("");
   return `<div class="t01-field-meta-row">` +
-    `<label><span class="t01-label">Inherited provenance</span>` +
+    `<label><span class="t01-label">Original source type</span>` +
     `<select data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="inheritedProvenance"${disabledSuffix}>` +
     `${empty}${items}</select></label></div>`;
 }
@@ -240,15 +318,76 @@ function inheritedControls(field: TechPackField<TechPackFieldValue>, disabledSuf
     textPropertyRow("Inherited source reference", field, "inheritedSourceRef", source, disabledSuffix);
 }
 
-function fieldControls(field: TechPackField<TechPackFieldValue>, disabledSuffix: string): string {
-  return `<details class="t01-controls" data-t01-controls="${escapeHtml(field.fieldId)}">` +
-    `<summary>Source, evidence and validation details</summary><div class="t01-controls-fields">` +
-    textPropertyRow("Unit", field, "unit", field.unit, disabledSuffix) +
-    enumPropertyRow("Provenance", field, "provenance", field.provenance, TECH_PACK_PROVENANCE_OPTIONS, disabledSuffix) +
+function missingMetadata(field: TechPackField<TechPackFieldValue>, numeric: boolean): MetadataKey[] {
+  const required = [...(REQUIRED_METADATA[field.provenance] ?? [])];
+  if (numeric && field.value !== null && !required.includes("unit")) required.push("unit");
+  return required.filter((key) => {
+    const value = field[key];
+    return value === null || (Array.isArray(value) && value.length === 0);
+  });
+}
+
+/** Names of the source details a field's origin still needs, as the editor labels them. */
+export function missingSourceDetails(field: TechPackField<TechPackFieldValue>): string {
+  return missingMetadata(field, false).map((key) => METADATA_LABELS[key]).join(", ");
+}
+
+/** Blocking source requirements stay beside the value so they are visible before Save. */
+function requirementNote(field: TechPackField<TechPackFieldValue>, missing: readonly MetadataKey[], numeric: boolean): string {
+  if (field.provenance === "UNRESOLVED" && field.value !== null) {
+    return `<p class="t01-needs" role="note" data-t01-needs="source">This value needs a source. Choose how it was obtained, or clear the value.</p>`;
+  }
+  if (field.provenance !== "UNRESOLVED" && field.value === null) {
+    return `<p class="t01-needs" role="note" data-t01-needs="value">Enter a value, or set the source to Not yet sourced.</p>`;
+  }
+  if (missing.length === 0) return "";
+  const beside = missing.filter((key) => (key === "unit" && numeric) || (key === "method" && isUserOrigin(field.provenance)));
+  const inDetails = missing.filter((key) => !beside.includes(key));
+  const names = (keys: readonly MetadataKey[]): string => keys.map((key) => METADATA_LABELS[key]).join(", ");
+  const pronoun = missing.length === 1 ? "it" : "them";
+  const details = "under Source, evidence and validation details";
+  // Items in two places are named per place; one pronoun would send some to the wrong one.
+  const where = inDetails.length === 0 ? `${pronoun} beside the value`
+    : beside.length === 0 ? `${pronoun} ${details}`
+      : `${names(beside)} beside the value, and ${names(inDetails)} ${details}`;
+  return `<p class="t01-needs" role="note" data-t01-needs="${missing.join(",")}">Missing for ${escapeHtml(optionLabel(field.provenance).toLowerCase())}: ` +
+    `${names(missing)}. Add ${where}.</p>`;
+}
+
+function valueEntry(
+  label: string,
+  field: TechPackField<TechPackFieldValue>,
+  control: string,
+  numeric: boolean,
+  disabledSuffix: string,
+): string {
+  const unit = numeric
+    ? `<label class="t01-unit-entry"><span class="t01-label">Unit</span>` +
+      `<input type="text" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="unit" maxlength="240" value="${escapeHtml(field.unit ?? "")}"${disabledSuffix}></label>`
+    : "";
+  const source = `<label class="t01-source-entry"><span class="t01-label">Source</span>` +
+    `<select data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="provenance"${disabledSuffix}>` +
+    TECH_PACK_PROVENANCE_OPTIONS.map((option) => `<option value="${option}"${option === field.provenance ? " selected" : ""}>${escapeHtml(optionLabel(option))}</option>`).join("") +
+    `</select></label>`;
+  // A user origin has no automatic method, so its entry sits beside the value instead of in the details.
+  const userOrigin = isUserOrigin(field.provenance);
+  const method = userOrigin
+    ? `<label class="t01-method-entry"><span class="t01-label">Method</span>` +
+      `<input type="text" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="method" maxlength="240" value="${escapeHtml(field.method ?? "")}"${disabledSuffix}></label>`
+    : "";
+  const missing = missingMetadata(field, numeric);
+  return `<div class="t01-entry"><label><span class="t01-label">${escapeHtml(label)}</span>${control}</label>${unit}${source}${method}</div>` +
+    `${requirementNote(field, missing, numeric)}${fieldControls(field, disabledSuffix, numeric, userOrigin, missing.length > 0)}`;
+}
+
+function fieldControls(field: TechPackField<TechPackFieldValue>, disabledSuffix: string, inlineUnit: boolean, inlineMethod: boolean, open: boolean): string {
+  return `<details class="t01-controls" data-t01-controls="${escapeHtml(field.fieldId)}"${open ? " open" : ""}>` +
+    `<summary>Source, evidence and validation details</summary><div class="t01-controls-fields">${fieldMeta(field)}` +
+    (inlineUnit ? "" : textPropertyRow("Unit", field, "unit", field.unit, disabledSuffix)) +
     enumPropertyRow("Evidence status", field, "evidenceStatus", field.evidenceStatus, TECH_PACK_EVIDENCE_OPTIONS, disabledSuffix) +
     enumPropertyRow("Validation status", field, "validationStatus", field.validationStatus, TECH_PACK_VALIDATION_OPTIONS, disabledSuffix) +
     textPropertyRow("Source reference", field, "sourceRef", field.sourceRef, disabledSuffix) +
-    textPropertyRow("Method", field, "method", field.method, disabledSuffix) +
+    (inlineMethod ? "" : textPropertyRow("Method", field, "method", field.method, disabledSuffix)) +
     textPropertyRow("Captured by", field, "capturedBy", field.capturedBy, disabledSuffix) +
     textPropertyRow("Captured at", field, "capturedAt", field.capturedAt, disabledSuffix) +
     refsPropertyRow("Input references (one per line)", field, "inputRefs", field.inputRefs, disabledSuffix) +
@@ -272,9 +411,10 @@ function textFieldRow(
   disabledSuffix: string,
 ): string {
   return `<div class="t01-field" data-t01-field="${escapeHtml(field.fieldId)}" data-t01-scope="${escapeHtml(scope)}" data-t01-provenance="${escapeHtml(field.provenance)}" data-t01-evidence-status="${escapeHtml(field.evidenceStatus)}" data-t01-validation-status="${escapeHtml(field.validationStatus)}">` +
-    `<label><span class="t01-label">${escapeHtml(label)}</span>` +
-    `<input type="text" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="value" maxlength="240" value="${escapeHtml(textInputValue(field.value))}"${disabledSuffix}></label>` +
-    `${fieldMeta(field)}${fieldControls(field, disabledSuffix)}${unknownBlock(field)}</div>`;
+    valueEntry(label, field,
+      `<input type="text" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="value" maxlength="240" value="${escapeHtml(textInputValue(field.value))}"${disabledSuffix}>`,
+      false, disabledSuffix) +
+    `${unknownBlock(field)}</div>`;
 }
 
 function numberFieldRow(
@@ -284,9 +424,10 @@ function numberFieldRow(
   disabledSuffix: string,
 ): string {
   return `<div class="t01-field" data-t01-field="${escapeHtml(field.fieldId)}" data-t01-scope="${escapeHtml(scope)}" data-t01-provenance="${escapeHtml(field.provenance)}" data-t01-evidence-status="${escapeHtml(field.evidenceStatus)}" data-t01-validation-status="${escapeHtml(field.validationStatus)}">` +
-    `<label><span class="t01-label">${escapeHtml(label)}</span>` +
-    `<input type="number" step="any" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="value" value="${escapeHtml(numberInputValue(field.value))}"${disabledSuffix}></label>` +
-    `${fieldMeta(field)}${fieldControls(field, disabledSuffix)}${unknownBlock(field)}</div>`;
+    valueEntry(label, field,
+      `<input type="number" step="any" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="value" value="${escapeHtml(numberInputValue(field.value))}"${disabledSuffix}>`,
+      true, disabledSuffix) +
+    `${unknownBlock(field)}</div>`;
 }
 
 function requirednessRow(
@@ -297,10 +438,11 @@ function requirednessRow(
   disabledSuffix: string,
 ): string {
   return `<div class="t01-field" data-t01-field="${escapeHtml(field.fieldId)}" data-t01-scope="${escapeHtml(scope)}" data-t01-provenance="${escapeHtml(field.provenance)}" data-t01-evidence-status="${escapeHtml(field.evidenceStatus)}" data-t01-validation-status="${escapeHtml(field.validationStatus)}">` +
-    `<label><span class="t01-label">${escapeHtml(label)}</span>` +
-    `<select data-t01-input="true" data-t01-bom-field="requiredness" data-t01-bom-row-id="${escapeHtml(rowId)}" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="value"${disabledSuffix}>` +
-    `${requirednessOptions(field.value)}</select></label>` +
-    `${fieldMeta(field)}${fieldControls(field, disabledSuffix)}${unknownBlock(field)}</div>`;
+    valueEntry(label, field,
+      `<select data-t01-input="true" data-t01-bom-field="requiredness" data-t01-bom-row-id="${escapeHtml(rowId)}" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="value"${disabledSuffix}>` +
+      `${requirednessOptions(field.value)}</select>`,
+      false, disabledSuffix) +
+    `${unknownBlock(field)}</div>`;
 }
 
 function coverSection(record: TechPackRecord, disabledSuffix: string): string {
@@ -312,8 +454,13 @@ function coverSection(record: TechPackRecord, disabledSuffix: string): string {
     ["Base size", record.cover.baseSizeId],
     ["Measurement unit", record.cover.measurementUnit],
   ];
-  return `<fieldset class="t01-cover" data-t01-cover="true"><legend>Cover — six style fields</legend>` +
-    `${rows.map(([label, field]) => textFieldRow(label, field, "cover", disabledSuffix)).join("")}</fieldset>`;
+  const emptyNote = rows.every(([, field]) => emptyCoverValue(field.value))
+    ? '<p class="t01-meta" data-t01-cover-empty-note="true">' + EMPTY_COVER_NOTE + "</p>"
+    : "";
+  return '<fieldset class="t01-cover" data-t01-cover="true"><legend>Cover — six style fields</legend>' +
+    emptyNote +
+    rows.map(([label, field]) => textFieldRow(label, field, "cover", disabledSuffix)).join("") +
+    "</fieldset>";
 }
 
 function materialBlock(material: TechPackMaterial, index: number, disabledSuffix: string): string {
@@ -337,7 +484,7 @@ function materialBlock(material: TechPackMaterial, index: number, disabledSuffix
     `${textFieldRow("Finish", material.finish, scope, disabledSuffix)}` +
     `${textFieldRow("Color", material.color, scope, disabledSuffix)}` +
     `${textFieldRow("Directional behavior", material.directionalBehavior, scope, disabledSuffix)}` +
-    `${numberFieldRow("Unit cost (entered exactly; never totaled here)", material.unitCost, scope, disabledSuffix)}` +
+    `${numberFieldRow("Unit cost", material.unitCost, scope, disabledSuffix)}` +
     `${textFieldRow("Currency", material.currency, scope, disabledSuffix)}` +
     `${textFieldRow("Cost basis", material.costBasis, scope, disabledSuffix)}</article>`;
 }
@@ -368,7 +515,7 @@ function bomRowBlock(
     `<label><span class="t01-label">Material</span>` +
     `<select data-t01-input="true" data-t01-bom-field="materialId" data-t01-bom-row-id="${escapeHtml(row.id)}"${disabledSuffix}>` +
     `${linkOptions(materialIds, row.materialId, "Missing material: ")}</select></label></div>` +
-    `${numberFieldRow("Quantity (entered exactly; never totaled here)", row.quantity, scope, disabledSuffix)}` +
+    `${numberFieldRow("Quantity", row.quantity, scope, disabledSuffix)}` +
     `${textFieldRow("Quantity basis", row.quantityBasis, scope, disabledSuffix)}` +
     `${requirednessRow("Requiredness", row.requiredness, scope, row.id, disabledSuffix)}</article>`;
 }
@@ -466,7 +613,8 @@ function metadataSection(record: TechPackRecord): string {
   const manifest = record.approval.manifestId === null
     ? ""
     : ` <span data-t01-approval-manifest="${escapeHtml(record.approval.manifestId)}">Manifest ${escapeHtml(record.approval.manifestId)}</span>`;
-  return `<section class="t01-metadata" data-t01-metadata="true" aria-label="Style and revision metadata">` +
+  return `<details class="t01-record-details" data-t01-metadata="true"><summary>Record details</summary>` +
+    `<section class="t01-metadata" aria-label="Style and revision metadata">` +
     `<h3>Style and revision</h3>` +
     `<p><span data-t01-style-id="${escapeHtml(record.styleId)}">Style ${escapeHtml(record.styleId)}</span>` +
     ` <span data-t01-recipe="${escapeHtml(record.recipeId)}">Recipe ${escapeHtml(record.recipeId)} version ${escapeHtml(record.recipeVersion)}</span></p>` +
@@ -474,7 +622,7 @@ function metadataSection(record: TechPackRecord): string {
     `<p>Created ${escapeHtml(record.createdAt)}; updated ${escapeHtml(record.updatedAt)}.</p>` +
     `<div data-t01-approval="true" data-t01-approval-state="${escapeHtml(record.approval.state)}"><h4>Scoped approval</h4>` +
     `<p>State ${escapeHtml(record.approval.state)}.${changedBy}${changedAt}${manifest}</p>` +
-    `${approvalScopeList(record.approval.scopeFieldIds)}</div></section>`;
+    `${approvalScopeList(record.approval.scopeFieldIds)}</div></section></details>`;
 }
 
 export function renderTechPackEditor(model: TechPackEditorModel): string {
@@ -484,8 +632,7 @@ export function renderTechPackEditor(model: TechPackEditorModel): string {
   const rowIds = record.bomRows.map((row) => row.id);
   return `<section class="t01-editor" data-t01-editor="true" data-t01-style-id="${escapeHtml(record.styleId)}" data-t01-recipe-id="${escapeHtml(record.recipeId)}" data-t01-recipe-version="${escapeHtml(record.recipeVersion)}" data-t01-revision-number="${record.revisionNumber}" data-t01-approval-state="${escapeHtml(record.approval.state)}" aria-labelledby="t01-editor-title">` +
     `<h2 id="t01-editor-title">Tech pack editor — ${escapeHtml(model.recipeLabel)}</h2>` +
-    `<p class="t01-boundary">Editable draft values only. Saving, revisions, approvals, and reviews stay outside this renderer. ` +
-    `Entered costs and quantities are recorded exactly as entered; nothing is summed or derived here.</p>` +
+    `<p class="t01-boundary">Editable draft values only. Save the tech-pack revision to keep them.</p>` +
     `${metadataSection(record)}${coverSection(record, disabledSuffix)}` +
     `${materialsSection(record, disabledSuffix)}${bomSection(record, materialIds, disabledSuffix)}` +
     `${colorwaysSection(record, rowIds, materialIds, disabledSuffix)}</section>`;

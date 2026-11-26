@@ -22,6 +22,7 @@ export interface PhoneReviewModel {
 }
 
 export interface PhoneReviewOptions {
+  readonly notesHost?: HTMLElement;
   readonly onImport: () => void;
   readonly onDownload: (id: string) => void;
 }
@@ -29,13 +30,13 @@ export interface PhoneReviewOptions {
 export interface PhoneReviewHandle {
   readonly root: HTMLElement;
   readonly previewHost: HTMLElement;
+  readonly notesPanel?: HTMLElement;
   update(model: PhoneReviewModel): void;
   dispose(): void;
 }
 
-type PhoneReviewSection = "review" | "files";
+type PhoneReviewSection = "review" | "notes" | "files";
 
-const SECTIONS: readonly PhoneReviewSection[] = ["review", "files"];
 const MISSING_FILE_TEXT = "Not included in this backup";
 
 let mountCount = 0;
@@ -48,7 +49,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 }
 
 function filesSummary(files: readonly PhoneReviewFile[]): string {
-  if (files.length === 0) return "This backup lists no saved files. Export files on desktop, then move a new backup to this phone.";
+  if (files.length === 0) return "This backup lists no saved files. In Projects on desktop, freeze this design's digital outputs, export a new backup, then open it here.";
   const included = files.filter((file) => file.available).length;
   const missing = files.length - included;
   const includedText = `${included} ${included === 1 ? "file" : "files"} included`;
@@ -61,6 +62,7 @@ function filesSummary(files: readonly PhoneReviewFile[]): string {
  * preview rendering inside `previewHost`, import and download operations.
  */
 export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, options: PhoneReviewOptions): PhoneReviewHandle {
+  const sections: readonly PhoneReviewSection[] = options.notesHost ? ["review", "notes", "files"] : ["review", "files"];
   const prefix = `phone-review-${++mountCount}`;
   let current = model;
   let selected: PhoneReviewSection = "review";
@@ -94,8 +96,8 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
 
   const tabs = new Map<PhoneReviewSection, HTMLButtonElement>();
   const panels = new Map<PhoneReviewSection, HTMLElement>();
-  for (const section of SECTIONS) {
-    const tab = element("button", "phone-review__tab", section === "review" ? "Review" : "Files");
+  for (const section of sections) {
+    const tab = element("button", "phone-review__tab", section === "review" ? "Review" : section === "notes" ? "Notes" : "Files");
     tab.type = "button";
     tab.id = `${prefix}-tab-${section}`;
     tab.setAttribute("role", "tab");
@@ -112,6 +114,11 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
   }
   const reviewPanel = panels.get("review")!;
   const filesPanel = panels.get("files")!;
+  const notesPanel = panels.get("notes");
+  const noteFocus = options.notesHost?.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+  const selection = noteFocus instanceof HTMLInputElement || noteFocus instanceof HTMLTextAreaElement
+    ? { element: noteFocus, start: noteFocus.selectionStart, end: noteFocus.selectionEnd } : null;
+  if (notesPanel && options.notesHost) notesPanel.append(options.notesHost);
 
   const previewHeading = element("h3", "phone-review__section-title", "Saved design");
   previewHeading.id = `${prefix}-preview-title`;
@@ -145,11 +152,13 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
   const fileList = element("ul", "phone-review__files");
   filesPanel.append(filesHeading, filesSummaryText, fileList);
 
-  root.append(header, status, error, tabList, reviewPanel, filesPanel);
+  root.append(header, status, error, tabList, reviewPanel);
+  if (notesPanel) root.append(notesPanel);
+  root.append(filesPanel);
 
   function select(section: PhoneReviewSection, focus: boolean): void {
     selected = section;
-    for (const candidate of SECTIONS) {
+    for (const candidate of sections) {
       const isSelected = candidate === section;
       const tab = tabs.get(candidate)!;
       tab.setAttribute("aria-selected", String(isSelected));
@@ -238,8 +247,8 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
     if (tab) select(tab.dataset.section as PhoneReviewSection, false);
   };
   const onTabKey = (event: KeyboardEvent): void => {
-    const index = SECTIONS.indexOf(selected);
-    const last = SECTIONS.length - 1;
+    const index = sections.indexOf(selected);
+    const last = sections.length - 1;
     const next = event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
       : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
         : event.key === "Home" ? 0
@@ -247,7 +256,7 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
             : -1;
     if (next < 0) return;
     event.preventDefault();
-    select(SECTIONS[next], true);
+    select(sections[next], true);
   };
   const onFileClick = (event: MouseEvent): void => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button[data-file-id]");
@@ -268,13 +277,16 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
   tabList.addEventListener("keydown", onTabKey);
   fileList.addEventListener("click", onFileClick);
 
-  select("review", false);
+  select(noteFocus ? "notes" : "review", false);
   render();
   host.append(root);
+  noteFocus?.focus({ preventScroll: true });
+  if (selection && selection.start !== null && selection.end !== null) selection.element.setSelectionRange(selection.start, selection.end);
 
   return {
     root,
     previewHost,
+    ...(notesPanel ? { notesPanel } : {}),
     update(next: PhoneReviewModel): void {
       if (disposed) return;
       current = next;

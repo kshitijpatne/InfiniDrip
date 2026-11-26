@@ -4,6 +4,7 @@ import type { LoadedProject } from "./project-repository";
 import type { FrozenOutputManifestRecord, RevisionManifestArtifact } from "./style-revisions";
 
 export interface PhoneWorkspaceDependencies {
+  readonly notesHost?: HTMLElement;
   readonly getSnapshot: () => LoadedProject;
   readonly readArtifact: (manifestId: string, artifactId: string) => Promise<{ manifest: FrozenOutputManifestRecord; artifact: RevisionManifestArtifact }>;
   readonly onImport: () => void;
@@ -13,6 +14,7 @@ export interface PhoneWorkspaceDependencies {
 }
 
 export interface PhoneWorkspaceHandle {
+  readonly notesPanel?: HTMLElement;
   refresh(): void;
   dispose(): void;
 }
@@ -33,6 +35,19 @@ const MISSING_BYTES_REASON = "The saved file is listed, but its bytes are not in
 const NO_PREVIEW_TEXT = "A preview image was not included with this saved design. Saved files are listed under Files.";
 const PREVIEW_FAILED_TEXT = "The saved preview image could not be verified, so it is not shown.";
 const PREVIEW_FAILED_ERROR = "The saved preview image failed its check. Your saved project is unchanged and Files remain available.";
+
+function phoneStatus(projectStatus: string): string {
+  if (projectStatus.startsWith("Construction details need attention:")
+    || projectStatus.startsWith("Measurement definition needs attention:")
+    || projectStatus.startsWith("Cover and materials needs attention:")
+    || projectStatus.startsWith("User-entered values require actor, time and capture/selection method")) {
+    return "Technical edits need attention on desktop.";
+  }
+  if (/^Unsaved (?:tech-pack|measurement|construction) edits\./.test(projectStatus)) {
+    return "Unsaved edits on desktop. Save the tech pack there to keep them.";
+  }
+  return projectStatus;
+}
 
 interface FileTarget {
   readonly manifestId: string;
@@ -163,6 +178,7 @@ export function mountPhoneWorkspace(appRoot: HTMLElement, dependencies: PhoneWor
   // available files in the current model, which is built with `view.targets`.
   // Live busy state is rechecked because the parent may start work between refreshes.
   const review = mountPhoneReview(host, modelFor(), {
+    ...(dependencies.notesHost ? { notesHost: dependencies.notesHost } : {}),
     onImport: () => {
       if (!dependencies.getBusy()) dependencies.onImport();
     },
@@ -184,13 +200,14 @@ export function mountPhoneWorkspace(appRoot: HTMLElement, dependencies: PhoneWor
       : previewState.kind === "checking" ? "Checking the saved preview image…"
         : previewState.kind === "shown" ? `Showing saved ${previewState.candidate.filename} (${previewState.candidate.revisionLabel}).`
           : PREVIEW_FAILED_TEXT;
+    const projectStatus = dependencies.getStatus();
     return {
       projectName: view.projectName,
       styleName: view.styleName,
       revisionLabel: view.revisionLabel,
       previewStatus: status,
       files: view.files,
-      status: dependencies.getStatus(),
+      status: phoneStatus(projectStatus),
       busy: dependencies.getBusy(),
       ...(previewState.kind === "failed" ? { error: PREVIEW_FAILED_ERROR } : {}),
     };
@@ -275,6 +292,7 @@ export function mountPhoneWorkspace(appRoot: HTMLElement, dependencies: PhoneWor
   refresh();
 
   return {
+    ...(review.notesPanel ? { notesPanel: review.notesPanel } : {}),
     refresh,
     dispose(): void {
       if (disposed) return;

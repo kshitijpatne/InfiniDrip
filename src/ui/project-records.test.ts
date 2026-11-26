@@ -407,7 +407,7 @@ describe("strict project and style records", () => {
     const legacySavedDesign = parseSavedDesignRecord({ ...style.design, workspace: legacyWorkspace });
     expect(legacySavedDesign.ok).toBe(true);
     if (legacySavedDesign.ok) {
-      expect(legacySavedDesign.value.workspace).not.toHaveProperty("starterOrigin");
+      expect(legacySavedDesign.value.workspace).toHaveProperty("starterOrigin", null);
       expect(legacySavedDesign.value.workspace.teeConstruction).toBe("set-in");
     }
     const v7Workspace = { ...style.design.workspace } as Record<string, unknown>;

@@ -1,5 +1,19 @@
 # InfiniDrip architecture guide
 
+## Local redesign and C4-P boundaries (2026-11-25)
+
+C4-P is implemented in the working tree but not committed or closed; `PROJECT-STATE.md` holds its status and known limits.
+
+**Earlier redesign boundaries.** `ui/modal-focus.ts` owns only dialog focus, inertness and cleanup; app controllers own dialog and data decisions. Interface colours (`UI_THEME`, `UI_INLINE`) are separate from the renderer's `BLUEPRINT` palette, so on-screen theming leaves default render and export bytes alone. Phone review reads saved revisions and verified stored artifact bytes, never a recovery draft presented as saved.
+
+**Startup.** `src/main.ts` opens and mounts through `ui/startup-recovery.ts`. A failure shows a retry screen with text-only technical details, and a mount failure closes the opened workflow first. The screen offers no temporary editing mode and does not clear stored data.
+
+**Review notes.** `ui/review-notes*.ts` keep notes in their own version-1 IndexedDB database, `infinidrip-review-notes`, apart from project storage. A note names a project, style and saved-revision content digest and carries its own content hash. The exchange file (`infinidrip-review-notes`, schema version 1) is canonical JSON with a digest, at most 500 notes and 1 MiB; larger collections export in parts. Import is previewed, conflicts need an explicit choice, and a note missing from a file is never deleted. Writes are refused if the stored notes changed since they were verified. The last 20 change receipts per project are kept for undo. Desktop and phone share one controller. Garment-part targets are not yet offered (`ui/review-notes-context.ts`).
+
+**Professional fields.** `ui/professional-fields.ts` renders and edits the existing POM and construction-operation JSON drafts; the strict record parsers remain the only validation authority. Text remembered per origin is held beside one unsaved draft, never stored in it.
+
+**Guided readings.** On an open guided route, exports are held while the route is incomplete or the design does not use its selected readings. Production-pack files and share freeze also require the saved design to hold them. Start review and Approve are refused while a selected reading differs from the live or saved design. Routes for other styles and garments are kept in memory for the visit only, and choosing another garment does not lift the review and file holds on a saved style whose guided readings are unresolved. During certain asynchronous operations an action hold refuses changes instead of queueing them.
+
 ## Current capability boundary — EPIC-18/G05 closed at Slice 784; evidence reconciled at Slice 785
 
 The local Tech Pack share path supports scoped review, approval and freezing for one exact saved revision. Its schema-v3 manifest binds the approval, selected sections, revision ID/content digest, and original ZIP/PDF bytes; reads verify bytes before local download. Revision-head or content changes during preparation fail closed. Local actor labels and timestamps are self-attested only. After a later saved edit, the manager identifies old captures as historical/stale, retains their downloads, and describes how to review and freeze the new revision. Saved design changes reset Tech Pack approval to DRAFT while append-only manifests preserve the previous bytes. Schema-v1/v2 imports and the eight protected legacy exports retain their existing contracts. S778/S779 implementation and browser evidence are in docs/research/epic18/S778-T05-freeze/ and docs/research/epic18/S779-T05-change-control/.

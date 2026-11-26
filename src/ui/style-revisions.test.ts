@@ -96,7 +96,7 @@ describe("historical workspace comparison without rewriting immutable history", 
     const payload = { ...original.payload, design: { ...original.payload.design, workspace } };
     const historical = { ...original, payload, revisionContentDigest: await jcsSha256Hex(payload, crypto) };
     const bytes = JSON.stringify(historical);
-    const current = { ...payload.design, workspace: { ...workspace, teeConstruction: "set-in" as const } };
+    const current = { ...payload.design, workspace: { ...workspace, starterOrigin: workspace.starterOrigin ?? null, teeConstruction: "set-in" as const } };
     expect(await verifyStyleRevision(historical, crypto)).toBe(true);
     expect(canonicalizeJcs(payload.design)).not.toBe(canonicalizeJcs(current));
     expect(styleRevisionDesignMatches(historical, current)).toBe(true);

@@ -580,6 +580,34 @@ afterEach(() => {
 });
 
 describe("portable local project package", () => {
+  it("exports migrated designs with original verified historical revision payloads", async () => {
+    const source = await createFrozenSourcePackage();
+    const workspace = { ...source.revision.payload.design.workspace };
+    delete workspace.teeConstruction;
+    delete workspace.starterOrigin;
+    const payload = { ...source.revision.payload, design: { ...source.revision.payload.design, workspace } };
+    const historical = { ...source.revision, payload, revisionContentDigest: await jcsSha256Hex(payload, crypto) };
+    const original = JSON.stringify(historical);
+    const snapshot = { project: source.project, styles: [source.style], recoveries: [], fieldObservations: [source.observations], styleRevisions: [historical], exportManifests: [] };
+    const blob = await createProjectPackage(snapshot, memoryAssets(), { crypto });
+    const archive = await readProjectPackage(blob, { crypto });
+    expect(archive.manifest.styleRevisions).toEqual([historical]);
+    expect(archive.manifest.styles).toEqual([source.style]);
+    expect(JSON.stringify(historical)).toBe(original);
+    const changedDesign = await replacePackageManifest(blob, (manifest) => {
+      manifest.styles = (manifest.styles as StyleRecord[]).map(style => ({
+        ...style, design: { ...style.design, measurements: { ...style.design.measurements, chest: 101 } },
+      }));
+    });
+    await expect(readProjectPackage(changedDesign, { crypto })).rejects.toMatchObject({
+      code: "invalid-package", message: expect.stringContaining("does not match its payload-v2 revision head"),
+    });
+    const wrongPayload = { ...payload, design: { ...payload.design, measurements: { ...payload.design.measurements, chest: 101 } } };
+    const wrong = { ...historical, payload: wrongPayload, revisionContentDigest: await jcsSha256Hex(wrongPayload, crypto) };
+    await expect(createProjectPackage({ ...snapshot, styleRevisions: [wrong] }, memoryAssets(), { crypto }))
+      .rejects.toThrow("does not point to the latest immutable revision");
+  });
+
   it("rejects inconsistent immutable history and resolves only proven artwork references", async () => {
     const source = await createFrozenSourcePackage();
     const base: ProjectBundleSnapshot = {

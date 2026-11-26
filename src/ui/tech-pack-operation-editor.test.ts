@@ -1,10 +1,11 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { GARMENTS, STANDARD_M } from "../drafting";
 import { createEmptyTechPackRecord } from "./tech-pack-records";
 import { parseTechPackOperationRecordSet, unresolvedTechPackOperation } from "./tech-pack-operation-records";
 import { evaluateTechPackOperationRecordSet } from "./tech-pack-operation-validation";
 import { buildTechPackReferenceReconciliation } from "./tech-pack-operation-reconciliation";
-import { renderTechPackOperationEditor } from "./tech-pack-operation-editor";
+import { renderTechPackOperationEditor, renderTechPackOperationRows, renderTechPackOperationValidation } from "./tech-pack-operation-editor";
 
 const NOW = "2026-10-13T03:10:01.000Z";
 const STYLE_ID = "10000000-0000-4000-8000-000000000001";
@@ -14,14 +15,19 @@ describe("T03 operation editor renderer", () => {
     const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
     const data = { schemaVersion: 2 as const, recipeId: "tee" as const, operations: [] };
     const html = renderTechPackOperationEditor({ record, disabled: true, validation: evaluateTechPackOperationRecordSet(data) });
-    expect(html).toContain("T03 · Construction operations");
+    expect(html).toContain("<h4>Construction</h4>");
     expect(html).toContain("Source-confirmed facts require a source reference");
-    expect(html).toContain("RECIPE_DEFAULT");
-    expect(html).toContain("USER_DECISION");
+    expect(html).toContain("Recipe default 0");
+    expect(html).toContain("Your decision 0");
+    const optionsHtml = renderTechPackOperationEditor({
+      record: { ...record, operationData: { schemaVersion: 2, recipeId: "tee", operations: [unresolvedTechPackOperation("shell")] } },
+    });
+    expect(optionsHtml).toContain('value="RECIPE_DEFAULT">Recipe default</option>');
+    expect(optionsHtml).toContain('value="USER_DECISION">Your decision</option>');
     expect(html).toContain("data-t03-empty");
-    expect(html).toContain("Add unresolved operation</button>");
+    expect(html).toContain("Add construction detail</button>");
     expect(html).toContain('data-t03-action="add-unresolved-operation" disabled');
-    expect(html).toContain("ABSENT 1");
+    expect(html).toContain("Not provided 1");
   });
 
   it("escapes operation content and lists each validation origin with actionable guidance", () => {
@@ -62,10 +68,11 @@ describe("T03 operation editor renderer", () => {
       record,
       validation: { findings: [], counts: { ABSENT: 0, UNRESOLVED: 0, CONFLICT: 0, RECIPE_DEFAULT: 0, ESTIMATE: 0, USER_DECISION: 0, SOURCE_CONFIRMED: 0 } },
     });
-    expect(noFindings).toContain("ABSENT 0");
+    expect(noFindings).toContain("Not provided 0");
+    expect(noFindings).not.toContain(">ABSENT<");
     expect(renderTechPackOperationEditor({ record, validation: null })).toContain("Enter a valid operation record");
     const unsupported = renderTechPackOperationEditor({ record: createEmptyTechPackRecord(STYLE_ID, "unknown", NOW, NOW) });
-    expect(unsupported).toContain("This recipe is not supported");
+    expect(unsupported).toContain("Construction details are unavailable for this recipe.");
   });
 
   it("renders the read-only pattern inventory, escaped reconciliation findings, and unavailable guidance", () => {
@@ -98,7 +105,7 @@ describe("T03 operation editor renderer", () => {
     expect(html).toContain("&lt;Front&gt;");
     expect(html).toContain("&lt;stale component&gt;");
     expect(html).not.toContain("<stale component>");
-    expect(html).toContain("T03 component and seam references use the lowercase IDs shown here");
+    expect(html).toContain("Construction component and seam references use the lowercase IDs shown here");
     expect(html).toContain("not source or manufacturing data");
 
     const cleanHtml = renderTechPackOperationEditor({ record, referenceReconciliation: reconciliation });
@@ -114,6 +121,101 @@ describe("T03 operation editor renderer", () => {
       ...record,
       operationData: { schemaVersion: 2 as const, recipeId: "tee" as const, operations: [unresolvedTechPackOperation("operation-shell")] },
     };
-    expect(renderTechPackOperationEditor({ record: unresolvedRecord })).toContain("Operation name unresolved");
+    expect(renderTechPackOperationEditor({ record: unresolvedRecord })).toContain("Choose an origin to name this construction detail");
+  });
+});
+
+function renderedHost(html: string): HTMLElement {
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  return host;
+}
+
+describe("T03 on-demand finding detail", () => {
+  it("keeps counts and parse errors visible while per-item findings wait in a closed disclosure", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const data = { schemaVersion: 2 as const, recipeId: "tee" as const, operations: [unresolvedTechPackOperation("hem-body")] };
+    const validation = evaluateTechPackOperationRecordSet(data);
+    expect(validation.findings.length).toBeGreaterThan(1);
+    const section = renderedHost(renderTechPackOperationEditor({ record: { ...record, operationData: data }, validation }))
+      .querySelector<HTMLElement>(".t03-validation")!;
+    const counts = section.querySelector("[data-t03-validation-counts]")!;
+    expect(counts.textContent).toContain(`Source unknown ${validation.counts.UNRESOLVED}`);
+    expect(counts.closest("details")).toBeNull();
+    const details = section.querySelector<HTMLDetailsElement>("details[data-t03-finding-details]")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")!.textContent).toBe(`Review operation findings (${validation.findings.length})`);
+    const items = [...details.querySelectorAll(".t03-validation-findings > li")];
+    expect(items).toHaveLength(validation.findings.length);
+    validation.findings.forEach((finding, index) => {
+      expect(items[index]!.getAttribute("data-t03-finding")).toBe(finding.status);
+      expect(items[index]!.textContent).toContain(`${finding.path}: ${finding.message}`);
+      expect(items[index]!.textContent).toContain(`Next: ${finding.nextAction}`);
+    });
+    expect(section.querySelectorAll("[data-t03-finding]")).toHaveLength(items.length);
+
+    const live = document.createElement("section");
+    live.className = "t03-validation";
+    live.innerHTML = renderTechPackOperationValidation(null, "Invalid <JSON>");
+    const alert = live.querySelector(".t03-validation-error[role=alert]")!;
+    expect(alert.textContent).toBe("Invalid <JSON>");
+    expect(alert.closest("details")).toBeNull();
+    expect(live.querySelector("details")).toBeNull();
+    live.innerHTML = renderTechPackOperationValidation({ findings: [], counts: { ...validation.counts, UNRESOLVED: 0, ABSENT: 0 } }, null);
+    expect(live.querySelector("[data-t03-validation-counts]")!.textContent).toContain("Not provided 0");
+    expect(live.querySelector("details")).toBeNull();
+  });
+
+  it("keeps reference corrections visible and moves the ID inventory and qualification behind 'Pattern reference details'", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const recipe = GARMENTS.find((item) => item.name === "tee")!;
+    const reconciliation = buildTechPackReferenceReconciliation(record, recipe, STANDARD_M, {}, null);
+    const finding = { code: "SYNTHETIC_UNKNOWN", status: "UNKNOWN" as const, path: "operations.hem.componentRefs", message: "Unknown component front-x.", nextAction: "Use a listed component ID." };
+    const section = renderedHost(renderTechPackOperationEditor({ record, referenceReconciliation: { ...reconciliation, findings: [finding] } }))
+      .querySelector<HTMLElement>(".t03-reference-reconciliation")!;
+    const correction = section.querySelector("[data-t03-reference-code=SYNTHETIC_UNKNOWN]")!;
+    expect(correction.textContent).toContain("operations.hem.componentRefs: Unknown component front-x. Next: Use a listed component ID.");
+    expect(correction.closest("details")).toBeNull();
+    const details = section.querySelector<HTMLDetailsElement>("details[data-t03-reference-details]")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")!.textContent).toBe("Pattern reference details");
+    expect(details.querySelectorAll("[data-t03-component-id]")).toHaveLength(reconciliation.inventory.components.length);
+    expect(details.querySelectorAll("[data-t03-seam-id]")).toHaveLength(reconciliation.inventory.seams.length);
+    expect(details.textContent).toContain("do not establish sewability, physical fit, or production validity");
+    expect(details.textContent).toContain("Material-list component references match the pattern role key beside each component");
+
+    const clean = renderedHost(renderTechPackOperationEditor({ record, referenceReconciliation: reconciliation }))
+      .querySelector("[data-t03-reference-clean]")!;
+    expect(clean.textContent).toBe("All recorded component and seam references match the current in-app pattern inventory.");
+    expect(clean.closest("details")).toBeNull();
+  });
+});
+
+describe("T03 structured operation fields", () => {
+  it("renders operation fields from the draft text with the JSON route behind a closed disclosure", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const draft = JSON.stringify({ schemaVersion: 2, recipeId: "tee", operations: [unresolvedTechPackOperation("hem-body")] }, null, 2);
+    const saved = { schemaVersion: 2 as const, recipeId: "tee" as const, operations: [unresolvedTechPackOperation("saved-op")] };
+    const html = renderTechPackOperationEditor({ record: { ...record, operationData: saved }, operationsJsonDraft: draft });
+    expect(html).toContain('data-professional-kind="operations" data-professional-record="hem-body" data-professional-path="name.status"');
+    expect(html).toContain('data-t03-action="remove-operation" data-t03-operation-id="hem-body"');
+    expect(html).not.toContain("saved-op");
+    expect(html).toContain('<details class="pf-advanced" data-t03-advanced><summary>Advanced: edit construction details as JSON</summary>');
+    expect(html).toContain(`aria-describedby="project-t03-schema">${draft.replace(/"/g, "&quot;")}</textarea>`);
+  });
+
+  it("opens the repair route for an unreadable draft and disables the JSON route when busy", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const html = renderTechPackOperationEditor({ record, operationsJsonDraft: "{ not json", disabled: true });
+    expect(html).toContain("data-t03-advanced open>");
+    expect(html).toContain('data-professional-repair="json"');
+    expect(html).toContain('aria-describedby="project-t03-schema" disabled>{ not json</textarea>');
+  });
+
+  it("re-renders parsed operation rows for live validation updates", () => {
+    expect(renderTechPackOperationRows({ schemaVersion: 2, recipeId: "tee", operations: [] })).toContain("data-t03-empty");
+    const rows = renderTechPackOperationRows({ schemaVersion: 1, recipeId: "tee", operations: [unresolvedTechPackOperation("hem-body")] }, true);
+    expect(rows).toContain('data-professional-record="hem-body" data-professional-path="name.status" disabled');
+    expect(rows).not.toContain('value="RECIPE_DEFAULT"');
   });
 });

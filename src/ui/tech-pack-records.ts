@@ -649,3 +649,57 @@ export function parseTechPackRecord(value: unknown): RecordResult<TechPackRecord
     operationData: operationData.value,
   } };
 }
+
+export interface TechPackRecordProblem {
+  /** The record as the Cover and materials editor names it, for example "Material 2". */
+  readonly where: string;
+  /** Null when the record as a whole breaks a rule rather than one of its fields. */
+  readonly field: TechPackField<TechPackFieldValue> | null;
+  readonly error: string;
+}
+
+const NUMBER_FIELD_KEYS = new Set(["weight", "usableWidth", "unitCost", "quantity"]);
+
+/**
+ * Locates the first cover, material, BOM or colorway problem with the same
+ * parsers that reject a record. Diagnosis only: it accepts and changes nothing.
+ */
+export function locateTechPackRecordProblem(record: TechPackRecord): TechPackRecordProblem | null {
+  const sampleAllowed = record.revisionId !== null;
+  const fieldProblem = (where: string, source: object): TechPackRecordProblem | null => {
+    for (const [key, member] of Object.entries(source)) {
+      if (!object(member) || !("fieldId" in member)) continue;
+      const field = member as unknown as TechPackField<TechPackFieldValue>;
+      const kind: FieldKind = NUMBER_FIELD_KEYS.has(key) ? "number" : key === "requiredness" ? "boolean" : "text";
+      const parsed = parseField(field, field.semanticKind, kind, new Set(), sampleAllowed);
+      if (!parsed.ok) return { where, field, error: parsed.error };
+    }
+    return null;
+  };
+  const cover = fieldProblem("Cover", record.cover);
+  if (cover) return cover;
+  for (const [index, material] of record.materials.entries()) {
+    const where = `Material ${index + 1}`;
+    const problem = fieldProblem(where, material);
+    if (problem) return problem;
+    const parsed = parseMaterial(material, new Set(), new Set(), sampleAllowed);
+    if (!parsed.ok) return { where, field: null, error: parsed.error };
+  }
+  for (const [index, row] of record.bomRows.entries()) {
+    const where = `BOM row ${index + 1}`;
+    const problem = fieldProblem(where, row);
+    if (problem) return problem;
+    const parsed = parseBomRow(row, new Set(), new Set(), new Set([row.materialId]), sampleAllowed);
+    if (!parsed.ok) return { where, field: null, error: parsed.error };
+  }
+  for (const [index, colorway] of record.colorways.entries()) {
+    const where = `Colorway ${index + 1}`;
+    const own = fieldProblem(where, colorway);
+    if (own) return own;
+    for (const [at, assignment] of colorway.assignments.entries()) {
+      const problem = fieldProblem(`${where}, assignment ${at + 1}`, assignment);
+      if (problem) return problem;
+    }
+  }
+  return null;
+}

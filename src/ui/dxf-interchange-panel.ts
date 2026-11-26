@@ -1,5 +1,6 @@
 import type { DxfInterchangeRoundTripReport } from "../export/dxf-interchange-roundtrip";
 import type { Block } from "../drafting/block";
+import { UI_INLINE } from "./ui-theme";
 
 export interface DxfInterchangePanelOptions {
   readonly audit: (sourcePackage: unknown, returnedDxf: string) => Promise<DxfInterchangeRoundTripReport>;
@@ -13,20 +14,20 @@ export function requireDxfInterchangeSourceBlock(sourceBlock: Block | null): Blo
 
 const panelMarkup = (): string =>
   `<section id="dxf-interchange-panel" aria-labelledby="dxf-interchange-title" ` +
-  `style="display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px;border:1px solid #1E3450;border-radius:8px">` +
-  `<h3 id="dxf-interchange-title" style="margin:0;color:#d9e6ef;font-size:13px">CAD exchange</h3>` +
-  `<p style="margin:0;color:#9bb8cc;font-size:11px;line-height:1.4">` +
+  `style="display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px;border:1px solid ${UI_INLINE.border};border-radius:8px">` +
+  `<h3 id="dxf-interchange-title" style="margin:0;color:${UI_INLINE.line};font-size:13px">CAD exchange</h3>` +
+  `<p style="margin:0;color:${UI_INLINE.label};font-size:11px;line-height:1.4">` +
   `Export the DXF with its source package JSON. Use the JSON and a returned DXF for a local check. ` +
   `This output has no receiver-compatibility claim; files are checked in this app and are not uploaded.</p>` +
   `<div style="display:flex;gap:6px;flex-wrap:wrap">` +
   `<button id="export-cad-dxf" type="button" class="export-format-button">CAD exchange DXF</button>` +
   `<button id="export-dxf-source-package" type="button" class="export-format-button">Source package JSON</button></div>` +
-  `<label style="display:flex;flex-direction:column;gap:4px;color:#d9e6ef;font-size:11px">` +
+  `<label style="display:flex;flex-direction:column;gap:4px;color:${UI_INLINE.line};font-size:11px">` +
   `Original source package JSON <input id="dxf-source-package-file" type="file" accept=".json,application/json" /></label>` +
-  `<label style="display:flex;flex-direction:column;gap:4px;color:#d9e6ef;font-size:11px">` +
+  `<label style="display:flex;flex-direction:column;gap:4px;color:${UI_INLINE.line};font-size:11px">` +
   `Returned DXF <input id="dxf-returned-file" type="file" accept=".dxf,application/dxf,text/plain" /></label>` +
   `<button id="audit-dxf-return" type="button" disabled class="export-format-button">Check returned DXF</button>` +
-  `<p id="dxf-audit-status" role="status" aria-live="polite" style="margin:0;min-height:16px;color:#9bb8cc;font-size:11px"></p>` +
+  `<p id="dxf-audit-status" role="status" aria-live="polite" style="margin:0;min-height:16px;color:${UI_INLINE.label};font-size:11px"></p>` +
   `</section>`;
 
 function fileFrom(input: HTMLInputElement): File | undefined {

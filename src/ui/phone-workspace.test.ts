@@ -120,6 +120,32 @@ function setup(readArtifact: PhoneWorkspaceDependencies["readArtifact"] = vi.fn(
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("phone workspace saved model", () => {
+  it.each([
+    "Unsaved tech-pack edits. Save the tech pack to keep them.",
+    "Unsaved measurement edits. Save the tech pack to create one immutable revision.",
+    "Unsaved construction edits. Save the tech pack to create one immutable revision.",
+  ])("keeps unsaved technical edits actionable on the read-only phone: %s", (desktopStatus) => {
+    status = desktopStatus;
+    const { q } = setup();
+
+    expect(q(".phone-review__status").textContent)
+      .toBe("Unsaved edits on desktop. Save the tech pack there to keep them.");
+    expect(q(".phone-review__status").textContent).not.toMatch(/T01|revision|immutable/i);
+  });
+
+  it.each([
+    "Construction details need attention: Enter an operation name (up to 512 characters).",
+    "Measurement definition needs attention: Enter a measurement name.",
+    "User-entered values require actor, time and capture/selection method.",
+    "Cover and materials needs attention: Material 1, Composition. Field capture time must be a canonical UTC timestamp.",
+  ])("keeps desktop authoring corrections out of the read-only phone header: %s", (desktopStatus) => {
+    status = desktopStatus;
+    const { q } = setup();
+
+    expect(q(".phone-review__status").textContent).toBe("Technical edits need attention on desktop.");
+    expect(q(".phone-review__status").textContent).not.toContain("need attention:");
+  });
+
   it("shows only the saved head of the active style with its own files, older captures and missing bytes", async () => {
     const { q, all, appRoot, shell, host } = setup();
     expect(appRoot.classList.contains(PHONE_WORKSPACE_ROOT_CLASS)).toBe(true);
@@ -344,4 +370,15 @@ describe("phone workspace preview lifecycle", () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(q("[role=alert]").textContent).toContain("failed its check");
   });
+});
+
+it("exposes the optional notes panel without changing file controls", () => {
+  const root = document.createElement("div"), notes = document.createElement("div");
+  document.body.append(root);
+  const handle = mountPhoneWorkspace(root, { getSnapshot: () => current, readArtifact: realRead,
+    onImport: vi.fn(), onDownload: vi.fn(), getBusy: () => false, getStatus: () => "", notesHost: notes });
+  handles.push(handle);
+  expect(handle.notesPanel?.contains(notes)).toBe(true);
+  expect([...root.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(["Review", "Notes", "Files"]);
+  expect(root.querySelectorAll(".phone-review__download").length).toBeGreaterThan(0);
 });

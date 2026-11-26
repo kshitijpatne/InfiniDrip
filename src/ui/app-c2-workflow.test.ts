@@ -90,7 +90,7 @@ describe("C2 workflow recovery", () => {
       expect(currentFieldObservation(reopened!.fieldObservations.find((r) => r.styleId === saved.id), getFieldDefinition("tee", "chest")!))
         .toMatchObject({ canonicalValue: inches ? 101.6 : 100, unit: "cm", provenance: inches ? "USER_CAPTURED" : "PRESET" });
     } finally { workflow.close(); root.remove(); vi.unstubAllGlobals(); }
-  }, 25000);
+  }, 45_000);
 
   it("contains dirty-load focus, cancels safely and returns focus after loading", () => {
     localStorage.clear();

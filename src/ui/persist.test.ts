@@ -23,8 +23,26 @@ import { FIELDS } from "./controls";
 import { POLO } from "../drafting/recipe";
 import { defaultGarmentOptions } from "../drafting/options";
 import { STARTER_REGISTRY, starterOriginForEntry } from "./starter-registry";
+import { parseSavedDesignRecord } from "./project-records";
 
 const FABRIC = "#3A4150";
+
+describe("historical workspace normalization", () => {
+  it.each([6, 7])("returns a complete re-parseable current design from SaveFile v%s", (version) => {
+    const input = JSON.parse(serialize(STANDARD_M, FABRIC));
+    input.v = version;
+    delete input.workspace.teeConstruction;
+    if (version === 6) delete input.workspace.starterOrigin;
+    const bytes = JSON.stringify(input);
+    const result = deserialize(bytes);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.workspace).toEqual({ ...DEFAULT_WORKSPACE, starterOrigin: null, teeConstruction: "set-in" });
+    const { ok: _ok, ...design } = result;
+    expect(parseSavedDesignRecord(design)).toEqual({ ok: true, value: design });
+    expect(JSON.stringify(input)).toBe(bytes);
+  });
+});
 
 describe("v4 workspace validation", () => {
   const valid = () => JSON.parse(serialize(STANDARD_M, FABRIC));
@@ -180,12 +198,18 @@ describe("v4 workspace validation", () => {
     const previous = { ...current, v: 7, workspace: { ...workspace } };
     delete previous.workspace.starterOrigin;
     delete previous.workspace.teeConstruction;
-    const migrated = deserialize(JSON.stringify(previous));
+    const previousBytes = JSON.stringify(previous);
+    const migrated = deserialize(previousBytes);
     expect(migrated.ok).toBe(true);
-    if (migrated.ok) {
-      expect(migrated.workspace).not.toHaveProperty("starterOrigin");
-      expect(migrated.workspace.teeConstruction).toBe("set-in");
-    }
+    if (!migrated.ok) throw new Error(migrated.error);
+    expect(migrated.workspace).toEqual({ ...DEFAULT_WORKSPACE, starterOrigin: null, teeConstruction: "set-in" });
+    const { ok: _ok, ...migratedDesign } = migrated;
+    const resaved = JSON.parse(serialize(migrated.measurements, migrated.fabric, migrated.garmentOptions, migrated.workspace,
+      migrated.appearance, migrated.surface, migrated.nestingIntelligence, migrated.semanticEdits));
+    expect(resaved.v).toBe(SAVE_VERSION);
+    expect(resaved.workspace).toEqual(migrated.workspace);
+    expect(deserialize(JSON.stringify(resaved))).toEqual({ ok: true, ...migratedDesign });
+    expect(JSON.stringify(previous)).toBe(previousBytes);
     expect(deserialize(JSON.stringify({ ...previous, workspace: null })).ok).toBe(false);
 
     const missingCurrentOrigin = { ...current, workspace: { ...current.workspace } };

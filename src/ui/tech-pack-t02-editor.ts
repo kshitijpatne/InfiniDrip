@@ -1,7 +1,6 @@
 /** Local editable T02 POM definition and sample/QA flow; rendering only. */
 import {
   TECH_PACK_POM_RECIPE_IDS,
-  type TechPackPomDefinition,
   type TechPackPomRecipeId,
   type TechPackPomUnit,
 } from "./tech-pack-pom-records";
@@ -12,6 +11,7 @@ import {
 } from "./tech-pack-sample-qa-records";
 import type { TechPackRecord } from "./tech-pack-records";
 import type { TechPackT02Finding, TechPackT02Validation } from "./tech-pack-t02-validation";
+import { professionalRecordCount, renderProfessionalDraft, type ProfessionalRender } from "./professional-fields";
 
 export interface TechPackT02RevisionOption {
   readonly revisionId: string;
@@ -49,30 +49,12 @@ function unavailableData(recipeId: string): TechPackPomRecordSet | null {
   return emptyTechPackPomRecordSet(recipeId as TechPackPomRecipeId);
 }
 
-function sourceState(definition: TechPackPomDefinition, fact: "method" | "landmarks" | "tolerance" | "sizeRangeSource" | "gradeRuleSource"): string {
-  return definition[fact].status;
-}
-
-function sourceSummary(definition: TechPackPomDefinition): string {
-  return [
-    `Method ${sourceState(definition, "method")}`,
-    `Landmarks ${sourceState(definition, "landmarks")}`,
-    `Tolerance ${sourceState(definition, "tolerance")}`,
-    `Size range ${sourceState(definition, "sizeRangeSource")}`,
-    `Grade rule ${sourceState(definition, "gradeRuleSource")}`,
-  ].map(escapeHtml).join(" · ");
-}
-
-function definitionRows(records: TechPackPomRecordSet, disabled: string): string {
-  if (records.definitions.definitions.length === 0) {
-    return `<p data-t02-empty="definitions">No POM definitions are recorded. Add one with an explicit unit; each source fact starts unresolved.</p>`;
+/** Structured rows render the current draft text, not a parallel saved record. */
+function definitionRows(definitionJson: string, disabled: boolean): ProfessionalRender {
+  if (professionalRecordCount("pom", definitionJson) === 0) {
+    return { html: `<p data-t02-empty="definitions">No measurement definitions are recorded. Add one with a unit. Source details are unverified until recorded.</p>`, repair: false };
   }
-  return records.definitions.definitions.map((definition) =>
-    `<article class="t02-definition" data-t02-definition-id="${escapeHtml(definition.id)}">` +
-    `<h5>${escapeHtml(definition.label)} <code>${escapeHtml(definition.id)}</code></h5>` +
-    `<p>Unit ${escapeHtml(definition.unit)}. ${sourceSummary(definition)}</p>` +
-    `<button type="button" data-t02-action="remove-definition" data-t02-pom-id="${escapeHtml(definition.id)}"${disabled}>Remove definition</button>` +
-    `</article>`).join("");
+  return renderProfessionalDraft("pom", definitionJson, disabled);
 }
 
 function readingMarkup(round: TechPackPomSampleQaRound, data: TechPackPomRecordSet, disabled: string): string {
@@ -145,9 +127,15 @@ function roundMarkup(round: TechPackPomSampleQaRound, data: TechPackPomRecordSet
     `<button type="button" data-t02-action="remove-round" data-t02-round-id="${escapeHtml(round.id)}"${disabled}>Remove sample/QA round</button></article>`;
 }
 
+function countText(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function findingMarkup(finding: TechPackT02Finding): string {
+  const status = finding.status === "UNRESOLVED" ? "Source not recorded"
+    : finding.status === "CONFLICT" ? "Sources disagree" : "Needs correction";
   const callout = finding.calloutLabel === null ? "" : `${escapeHtml(finding.calloutLabel)} · `;
-  return `<li data-t02-finding-status="${finding.status}"><strong>${callout}${escapeHtml(finding.field)} — ${finding.status}</strong>` +
+  return `<li data-t02-finding-status="${finding.status}"><strong>${callout}${escapeHtml(finding.field)} — ${status}</strong>` +
     `<p>${escapeHtml(finding.message)}</p><p><strong>Next action:</strong> ${escapeHtml(finding.nextAction)}</p></li>`;
 }
 
@@ -163,55 +151,68 @@ function validationMarkup(validation: TechPackT02Validation | null | undefined, 
   }
   const callouts = validation.callouts.map((callout) =>
     `<li data-t02-callout-ready="${callout.ready}"><strong>${escapeHtml(callout.label)}</strong> — ` +
-    `${callout.ready ? "Source-complete" : "Needs source or size-run action"}` +
-    `${callout.definitionId === null ? "" : ` · Definition ${escapeHtml(callout.definitionId)}`}</li>`).join("");
+    `${callout.ready ? "Source recorded" : "Needs source or size-run action"}` +
+    `${callout.definitionId === null ? "" : ` · Measurement ID ${escapeHtml(callout.definitionId)}`}</li>`).join("");
   const findings = validation.findings.length === 0
-    ? `<li>All represented T02 source and run checks pass. This is digital record consistency only.</li>`
-    : validation.findings.map(findingMarkup).join("");
+    ? ""
+    : `<ul class="t02-findings">${validation.findings.map(findingMarkup).join("")}</ul>`;
+  const clean = validation.findings.length === 0
+    ? `<p data-t02-findings-clean>All represented measurement sources and size-run checks pass. This is digital record consistency only.</p>`
+    : "";
+  const detailCounts = `${countText(validation.callouts.length, "callout")}, ` +
+    `${validation.findings.length === 0 ? "no findings" : countText(validation.findings.length, "finding")}`;
   const predictionHeaders = validation.sizeIds.map((sizeId) => `<th scope="col">${escapeHtml(sizeId)}</th>`).join("");
   const predictions = validation.predictions.map((prediction) =>
     `<tr><th scope="row">${escapeHtml(prediction.label)}</th>${prediction.values.map(({ value }) =>
       `<td>${value === null ? "Unavailable" : `${value.toFixed(1)} cm`}</td>`).join("")}</tr>`).join("");
   const status = validation.ready
-    ? "T02 record checks pass. Physical fit and production acceptance are not established."
+    ? "Measurement record checks pass. Physical fit and production acceptance are not established."
     : `${validation.completeCalloutCount}/${validation.callouts.length} callouts have complete sources; size run ${validation.sizeRunReady ? "consistent" : "needs action"}.`;
   return `<section class="t02-validation" aria-label="Callout and size-run checks" data-t02-validation="${validation.ready ? "READY" : "NEEDS_ACTION"}">` +
     `<h4>Callout and size-run checks</h4>` +
     `<p data-t02-validation-summary>${escapeHtml(status)}</p>` +
     `<p>Recipe size run: ${escapeHtml(validation.sizeIds.join(", ")) || "No sizes declared"}. ` +
-    `Base size: ${escapeHtml(validation.baseSizeId ?? "unresolved")}. Callout labels must match exactly; size IDs are never adjusted automatically.</p>` +
-    `<ul class="t02-callout-list">${callouts || `<li>No recipe POM callouts are declared.</li>`}</ul>` +
-    `<ul class="t02-findings">${findings}</ul>` +
+    `Base size: ${escapeHtml(validation.baseSizeId ?? "not provided")}. Callout labels must match exactly; size IDs are never adjusted automatically.</p>` +
+    clean +
+    `<details class="t02-check-details" data-t02-check-details><summary>Review callout checks and predictions (${detailCounts})</summary>` +
+    `<ul class="t02-callout-list">${callouts || `<li>No recipe measurement callouts are declared.</li>`}</ul>` +
+    findings +
     `<section class="t02-predictions" aria-label="Pattern predictions by size">` +
     `<h5>Pattern predictions by size</h5>` +
     `<p>Calculated from the current saved design and recipe grade steps, in cm. These predictions are separate from sample actuals and are not source-confirmed production measurements.</p>` +
-    `${predictions.length === 0 ? `<p>No predicted POM values are available.</p>` :
-      `<div class="t02-prediction-table"><table><thead><tr><th scope="col">POM</th>${predictionHeaders}</tr></thead>` +
+    `${predictions.length === 0 ? `<p>No predicted measurement values are available.</p>` :
+      `<div class="t02-prediction-table"><table><thead><tr><th scope="col">Measurement</th>${predictionHeaders}</tr></thead>` +
       `<tbody>${predictions}</tbody></table></div>`}` +
-    `</section></section>`;
+    `</section></details></section>`;
 }
 
 export function renderTechPackT02Editor(model: TechPackT02EditorModel): string {
   const { record } = model;
   const data = record.pomData ?? unavailableData(record.recipeId);
-  if (!data) return `<section class="t02-editor" data-t02-editor="true"><h3>T02 POM and sample/QA</h3><p>This recipe has no T02 record contract.</p></section>`;
+  if (!data) return `<section class="t02-editor" data-t02-editor="true"><h3>Measurements (POM)</h3><p>Measurements are unavailable for this recipe.</p></section>`;
   const disabled = model.disabled === true ? " disabled" : "";
   const revisions = [...model.revisions].sort((left, right) => left.revisionNumber - right.revisionNumber);
   const definitionJson = model.definitionsJsonDraft ?? JSON.stringify(data.definitions, null, 2);
   const revisionOptions = revisions.map((revision) =>
     `<option value="${escapeHtml(revision.revisionId)}" data-t02-revision-number="${revision.revisionNumber}">Revision r${revision.revisionNumber} — ${escapeHtml(revision.revisionId)}</option>`).join("");
   const newRoundDisabled = disabled || revisions.length === 0 ? " disabled" : "";
+  const rows = definitionRows(definitionJson, model.disabled === true);
   return `<section class="t02-editor" data-t02-editor="true" aria-labelledby="t02-editor-title">` +
-    `<h3 id="t02-editor-title">T02 POM definitions and sample/QA</h3>` +
-    `<p>Source facts stay sourced, unresolved, or conflicting. Sample actuals and QA notes are editable local records tied to the selected immutable style revision; predicted pattern values stay separate. These records do not establish physical fit or acceptance.</p>` +
-    `<section class="t02-definitions" aria-label="POM definitions">` +
-    `<h4>Source-aware POM definitions</h4>${definitionRows(data, disabled)}` +
-    `<div class="t02-add-definition"><label>POM ID<input type="text" data-t02-new-pom-id maxlength="120"${disabled}></label>` +
-    `<label>Label<input type="text" data-t02-new-pom-label maxlength="160"${disabled}></label>` +
-    `<label>Unit<select data-t02-new-pom-unit${disabled}><option value="">Choose a unit</option>${UNITS.map((unit) => `<option value="${unit}">${unit}</option>`).join("")}</select></label>` +
-    `<button type="button" data-t02-action="add-definition"${disabled}>Add unresolved POM definition</button></div>` +
+    `<h3 id="t02-editor-title">Measurements (POM)</h3>` +
+    `<p>Sample actuals and QA notes are tied to the selected immutable style revision; predicted pattern values stay separate.</p>` +
+    `<section class="t02-definitions" aria-label="Measurement definitions">` +
+    `<h4>Measurement definitions</h4>${rows.html}` +
+    `<div class="t02-add-definition"><label>Measurement ID<input type="text" data-t02-new-pom-id maxlength="120" aria-describedby="project-t02-pom-id-help"${disabled}></label>` +
+    `<p class="t02-field-help" id="project-t02-pom-id-help">Use a unique lowercase ID starting with a letter; use letters, numbers, periods, or hyphens.</p>` +
+    `<p class="t02-add-error" id="project-t02-pom-id-error" role="alert" hidden></p>` +
+    `<label>Measurement name<input type="text" data-t02-new-pom-label maxlength="160" aria-describedby="project-t02-pom-label-error"${disabled}></label>` +
+    `<p class="t02-add-error" id="project-t02-pom-label-error" role="alert" hidden></p>` +
+    `<label>Unit<select data-t02-new-pom-unit aria-describedby="project-t02-pom-unit-error"${disabled}><option value="">Choose a unit</option>${UNITS.map((unit) => `<option value="${unit}">${unit}</option>`).join("")}</select></label>` +
+    `<p class="t02-add-error" id="project-t02-pom-unit-error" role="alert" hidden></p>` +
+    `<button type="button" data-t02-action="add-definition"${disabled}>Add measurement definition</button></div>` +
+    `<details class="pf-advanced" data-t02-advanced${rows.repair ? " open" : ""}><summary>Advanced: edit definitions as JSON</summary>` +
     `<label>Definition source records (JSON)<textarea data-t02-input="definitions" rows="14" spellcheck="false"${disabled}>${escapeHtml(definitionJson)}</textarea></label>` +
-    `<p>Use the strict schema shown here to edit method, landmarks, tolerance, size-range and grade-rule evidence. No measurements or sources are inferred.</p>` +
+    `<p>For import or bulk edits. The same strict checks apply; nothing is inferred.</p></details>` +
     `</section>` +
     `${validationMarkup(model.validation, model.validationError)}` +
     `<section class="t02-sample-rounds" aria-label="Sample and QA rounds">` +

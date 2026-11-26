@@ -397,14 +397,15 @@ label.pattern-measurement-match {
 }
 .pattern-piece-key-annotations { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .pattern-annotation-row {
-  display: grid; grid-template-columns: minmax(78px, .95fr) minmax(62px, .9fr) minmax(0, 2.4fr);
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr);
   align-items: start; gap: 5px; min-width: 0; padding: 4px 0 4px 7px;
   border-left: 3px solid var(--pattern-label-color); overflow-wrap: anywhere;
 }
 .pattern-annotation-row--instruction { border-left-style: dashed; border-left-color: var(--pattern-instruction-color); }
 .pattern-annotation-role {
-  color: var(--pattern-label-color); font-size: 14px; font-weight: 800; letter-spacing: .035em;
-  text-transform: uppercase; white-space: nowrap;
+  grid-column: 1 / -1; min-width: 0;
+  color: var(--pattern-label-color); font-size: 12px; font-weight: 650;
+  white-space: normal;
 }
 .pattern-annotation-row--instruction .pattern-annotation-role,
 .pattern-annotation-row--instruction .pattern-annotation-text { color: var(--pattern-instruction-color); }
@@ -671,6 +672,7 @@ label.pattern-measurement-match {
 }
 .journey-nav-button,
 .journey-correction,
+.journey-blocker-action,
 .journey-primary-action,
 .journey-secondary-action {
   min-height: 34px; padding: 6px 11px; border-radius: 6px; font-size: 14px;
@@ -698,6 +700,14 @@ label.pattern-measurement-match {
 .journey-correction.tutorial-primary-action {
   border: 1px solid var(--ui-wine); background: var(--ui-wine); color: var(--ui-paper); font-weight: 700;
 }
+.journey-blocker-action {
+  margin: 6px 6px 0 0; border: 1px solid var(--ui-wine); background: var(--ui-wine); color: var(--ui-paper); font-weight: 700;
+}
+/* Full width in the compact journey grid (narrow-workspace.css), so the panel after it keeps its column. */
+.g03-route-return {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0;
+}
+.g03-route-return p { margin: 0; color: var(--ui-ink-2); font-size: 14px; line-height: 1.4; }
 .tutorial-panel,
 .journey-checklist,
 .journey-celebration {
@@ -751,6 +761,7 @@ label.pattern-measurement-match {
 .measurement-capture-panel__use,
 .measurement-capture-panel__caveat,
 .measurement-capture-panel__guardrail,
+.measurement-capture-panel__range,
 .measurement-capture-panel__correction,
 .measurement-capture-panel__draft-error,
 .measurement-capture-panel__reading-details,
@@ -772,6 +783,7 @@ label.pattern-measurement-match {
 .measurement-capture-panel__input:focus-visible,
 .measurement-capture-panel__unit-select:focus-visible,
 .measurement-capture-panel__optional-details > summary:focus-visible,
+.measurement-capture-panel__about > summary:focus-visible,
 .measurement-capture-panel button:focus-visible { outline: 2px solid var(--ui-wine); outline-offset: 2px; }
 .measurement-capture-panel__unit { align-self: center; min-width: 0; color: var(--ui-ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .measurement-capture-panel button { min-width: 0; max-width: 100%; min-height: 34px; padding: 6px 9px; border: 1px solid var(--ui-rule-strong); border-radius: 5px; background: var(--ui-sunk); color: var(--ui-ink); font: inherit; font-size: 14px; cursor: pointer; }
@@ -785,8 +797,10 @@ label.pattern-measurement-match {
 .measurement-capture-panel__preset { margin-top: 7px; padding: 6px 8px; border: 1px solid var(--ui-rule-strong); border-radius: 5px; }
 .measurement-capture-panel__draft-error,
 .measurement-capture-panel__correction { color: var(--ui-warn); }
-.measurement-capture-panel__optional-details { margin-top: 7px; border-top: 1px solid var(--ui-rule-strong); padding-top: 5px; }
-.measurement-capture-panel__optional-details > summary { min-height: 28px; color: var(--ui-ink); font-size: 14px; font-weight: 700; cursor: pointer; }
+.measurement-capture-panel__optional-details,
+.measurement-capture-panel__about { margin-top: 7px; border-top: 1px solid var(--ui-rule-strong); padding-top: 5px; }
+.measurement-capture-panel__optional-details > summary,
+.measurement-capture-panel__about > summary { min-height: 28px; color: var(--ui-ink); font-size: 14px; font-weight: 700; cursor: pointer; }
 .measurement-capture-panel__optional-grid { display: grid; grid-template-columns: minmax(105px, .7fr) minmax(0, 1.3fr); gap: 5px 8px; align-items: center; min-width: 0; }
 .measurement-capture-panel__optional-grid > label { min-width: 0; color: var(--ui-ink); font-size: 14px; overflow-wrap: anywhere; }
 .measurement-capture-panel__optional-grid > input,
@@ -1177,6 +1191,7 @@ label.pattern-measurement-match {
   .journey-bar:has(.journey-blocker) .journey-current { display: none; }
   .journey-bar:has(.journey-blocker) .journey-blocker { grid-column: 1; margin: 0; }
   .journey-bar:has(.journey-blocker) .journey-correction { grid-column: 2; align-self: center; margin: 0; min-height: 44px; }
+  .journey-bar:has(.journey-blocker) .journey-blocker-action { grid-column: 1; justify-self: start; margin: 0; min-height: 44px; }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay):has(.journey-blocker) .journey-bar { grid-column: 1; }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay):has(.journey-blocker) #tutorial-host { grid-row: 1; align-self: start; }
 }

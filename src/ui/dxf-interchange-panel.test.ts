@@ -7,6 +7,7 @@ import { auditDxfInterchangeRoundTrip } from "../export/dxf-interchange-roundtri
 import { dxfEntityTypeAndLayer, readNamedDxfDrawing } from "../export/named-dxf-blocks";
 import type { DxfInterchangeRoundTripReport } from "../export/dxf-interchange-roundtrip";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
+import { UI_THEME } from "./ui-theme";
 
 const passed: DxfInterchangeRoundTripReport = {
   passed: true, pieceCount: 3, outlineCount: 6, markEntityCount: 4, maxGeometryDeltaCm: 0.0002,
@@ -273,5 +274,31 @@ describe("local DXF return audit panel", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(status.textContent).toBe("");
     expect(check.disabled).toBe(false);
+  });
+});
+
+describe("CAD exchange panel legibility", () => {
+  /** WCAG 2.x relative luminance of an `rgb(r, g, b)` or `#rrggbb` colour. */
+  const luminance = (colour: string): number => {
+    const channels = colour.startsWith("#")
+      ? [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16))
+      : colour.match(/[0-9]+/g)!.map(Number);
+    const [r, g, b] = channels.map((value) => value / 255)
+      .map((unit) => unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+
+  it("keeps every line of panel text at 4.5:1 or better on the light surfaces it can sit on", () => {
+    const { panel } = setup();
+    const texts = [...panel.querySelectorAll<HTMLElement>("h3, p, label")];
+    expect(texts).toHaveLength(5);
+    for (const element of texts) {
+      const colour = element.style.color;
+      expect(colour, element.textContent ?? "").not.toBe("");
+      for (const surface of [UI_THEME.paper, UI_THEME.raised, UI_THEME.sunk]) {
+        const [light, dark] = [luminance(colour), luminance(surface)].sort((a, b) => b - a);
+        expect((light! + 0.05) / (dark! + 0.05), `${element.textContent} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });

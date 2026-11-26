@@ -506,7 +506,7 @@ function renderCollection(input: CollectionEditorInput, collection: CollectionRe
   return `<article class="project-collection-editor-card" aria-label="Edit collection ${escapeHtml(collection.name || collection.id.slice(0, 8))}">` +
     `<div class="project-collection-editor-heading"><h4>Collection · ${escapeHtml(collection.name || "Unnamed")}</h4>` +
     `${actionButton("delete-collection", "Delete collection", `data-ce-collection-id="${escapeHtml(collection.id)}"`, disabled)}</div>` +
-    `<p>Saved revision ${collection.revision} · created ${escapeHtml(collection.createdAt)} · updated ${escapeHtml(collection.updatedAt)}</p>` +
+    `<p>Revision ${collection.revision} · created ${escapeHtml(collection.createdAt)} · updated ${escapeHtml(collection.updatedAt)}</p>` +
     `${field("Collection name", collection.name, attrs, disabled)}` +
     `<p class="project-collection-editor-error" data-ce-validation-for="${escapeHtml(collection.id)}" role="alert">${escapeHtml(validation)}</p>` +
     `${sourceError}` +

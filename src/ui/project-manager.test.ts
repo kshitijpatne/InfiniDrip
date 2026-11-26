@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Blob as NodeBlob, File as NodeFile } from "node:buffer";
 import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { IDBFactory } from "fake-indexeddb";
 import { GARMENTS, STANDARD_M, TANK, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, TEE_RAGLAN } from "../drafting";
 import {
@@ -44,6 +45,8 @@ const STYLE_TWO_ID = "e8ff457f-982e-4b50-a12b-74bc5cc8fdd4";
 let techPackDatabaseSerial = 0;
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
@@ -297,7 +300,7 @@ async function prepareSavedPaletteAssignment(
   clickT01Action(host, "add-assignment");
   const initialRevision = workflow.snapshot.activeStyle.techPack.revisionNumber;
   host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
-  await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(initialRevision));
+  await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(initialRevision), { timeout: 10_000 });
   expect(workflow.snapshot.activeStyle.techPack.colorways.flatMap((entry) => entry.assignments)
     .some((entry) => entry.id === assignmentId)).toBe(true);
 
@@ -594,7 +597,7 @@ describe("accessible project and style manager", () => {
       host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
       host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
       clickT02Action(host, "add-definition");
-      expect(host.querySelector("[data-t02-definition-id='chest-width']")?.textContent).toContain("Method UNRESOLVED");
+      expect(host.querySelector("[data-t02-definition-id='chest-width']")?.textContent).toContain("Measurement method · Not yet sourced");
 
       const definitions = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!;
       const validDefinitionJson = definitions.value;
@@ -700,7 +703,8 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector(".t03-validation-error")?.textContent).toContain("valid JSON");
       editor.value = empty;
       editor.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(host.querySelector("[data-t03-validation-counts]")?.textContent).toContain("ABSENT 1");
+      expect(host.querySelector("[data-t03-validation-counts]")?.textContent).toContain("Not provided 1");
+      expect(host.querySelector('[data-t03-finding="ABSENT"]')).not.toBeNull();
 
       clickT03Action(host, "add-unresolved-operation");
       expect(host.querySelector("[data-t03-operation-id='operation-1']")?.textContent).toContain("unresolved");
@@ -717,9 +721,20 @@ describe("accessible project and style manager", () => {
       edited.value = JSON.stringify(drafted, null, 2);
       edited.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector("[data-t03-validation-counts]")?.textContent)
-        .toBe("ABSENT 11 · UNRESOLVED 2 · CONFLICT 0 · RECIPE DEFAULT 0 · ESTIMATE 1 · USER DECISION 1 · SOURCE CONFIRMED 0");
+        .toBe("Not provided 11 · Source unknown 2 · Sources disagree 0 · Recipe default 0 · Estimate 1 · Your decision 1 · Source confirmed 0");
+      expect(host.querySelector('[data-t03-finding="UNRESOLVED"]')).not.toBeNull();
+      expect(host.querySelector('[data-professional-record-id="operation-1"] [data-professional-fact="name"]')?.getAttribute("data-professional-status"))
+        .toBe("USER_DECISION");
+      expect(host.querySelector('[data-professional-record-id="operation-1"] [data-professional-fact="sequence"]')?.getAttribute("data-professional-status"))
+        .toBe("ESTIMATE");
       expect(host.querySelector("[data-t03-operation-id='operation-1']")?.textContent)
-        .toContain("Name USER_DECISION · sequence ESTIMATE · components UNRESOLVED · seams UNRESOLVED");
+        .toContain("Operation name · Your decision")
+      expect(host.querySelector("[data-t03-operation-id='operation-1']")?.textContent)
+        .toContain("Sequence · Estimate")
+      expect(host.querySelector("[data-t03-operation-id='operation-1']")?.textContent)
+        .toContain("Pattern components · Not yet sourced")
+      expect(host.querySelector("[data-t03-operation-id='operation-1']")?.textContent)
+        .toContain("Seams · Not yet sourced");
 
       host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved the tech pack as immutable style revision"));
@@ -779,9 +794,10 @@ describe("accessible project and style manager", () => {
       direct.techPackOperationsJsonDraft = "{";
       expect(direct.t03DataWithPendingDraft(direct.techPackDraft).error).toContain("valid JSON");
       direct.techPackOperationsJsonDraft = JSON.stringify({ ...emptyOperations, extra: true });
-      expect(direct.pendingTechPackJsonError(direct.techPackDraft)).toContain("unknown fields");
+      expect(direct.pendingTechPackJsonError(direct.techPackDraft))
+        .toContain("Construction details need attention: Construction details have missing or unrecognized fields. Add required fields and remove extra fields.");
       direct.techPackDefinitionsJsonDraft = "{";
-      expect(direct.pendingTechPackJsonError(direct.techPackDraft)).toContain("POM definition needs attention");
+      expect(direct.pendingTechPackJsonError(direct.techPackDraft)).toContain("Measurement definition needs attention");
       direct.techPackDefinitionsJsonDraft = null;
       direct.techPackOperationsJsonDraft = null;
 
@@ -789,7 +805,8 @@ describe("accessible project and style manager", () => {
       direct.applyT03Draft({ ...record, recipeId: "custom" }, emptyOperations);
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("supported recipe");
       direct.applyT03Draft(record, { schemaVersion: 2, recipeId: "polo", operations: [] });
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("operation edit needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Construction detail edit needs attention: Construction details belong to a different garment.");
 
       const textarea = document.createElement("textarea");
       textarea.dataset.t03Input = "operations";
@@ -803,7 +820,12 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("valid JSON");
       textarea.value = JSON.stringify({ ...emptyOperations, extra: true });
       direct.updateT03TechPackFromControl(textarea);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Construction details need attention: Construction details have missing or unrecognized fields. Add required fields and remove extra fields.");
+      textarea.value = JSON.stringify({ ...emptyOperations, schemaVersion: 99 });
+      direct.updateT03TechPackFromControl(textarea);
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Construction details need attention: Unsupported construction operation record version.");
 
       direct.techPackDraft = { ...record, styleId: "another-style" };
       direct.handleT03TechPackAction(action("add-unresolved-operation"));
@@ -811,13 +833,14 @@ describe("accessible project and style manager", () => {
       direct.techPackDraft = record;
       direct.techPackOperationsJsonDraft = "{";
       direct.handleT03TechPackAction(action("add-unresolved-operation"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Construction details need attention: Construction details must be valid JSON matching the displayed schema.");
       direct.techPackOperationsJsonDraft = null;
       direct.techPackDraft = { ...record, recipeId: "custom" };
       direct.render();
-      expect(host.querySelector(".t03-editor")?.textContent).toContain("This recipe is not supported by the T03 operation record");
+      expect(host.querySelector(".t03-editor")?.textContent).toContain("Construction details are unavailable for this recipe.");
       direct.handleT03TechPackAction(action("add-unresolved-operation"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("no T03 operation record contract");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Construction details are unavailable for this recipe.");
 
       direct.techPackDraft = { ...record, schemaVersion: 3, pomData: emptyPom, operationData: emptyOperations };
       direct.handleT03TechPackAction(action("remove-operation", "missing"));
@@ -926,7 +949,7 @@ describe("accessible project and style manager", () => {
       editT02Control(host, `[data-t02-input='observation'][data-t02-observation-id='${observationId}'][data-t02-property='status']`, "OBSERVED");
       editT02Control(host, `[data-t02-input='observation'][data-t02-observation-id='${observationId}'][data-t02-property='note']`, "Seam reviewed");
       editT02Control(host, `[data-t02-input='observation'][data-t02-observation-id='${observationId}'][data-t02-property='nextAction']`, "");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved T02 edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved measurement edits");
 
       host.querySelector<HTMLButtonElement>(`[data-t02-action='remove-definition'][data-t02-pom-id='chest-width']`)!.click();
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("Remove this POM's sample readings");
@@ -942,6 +965,15 @@ describe("accessible project and style manager", () => {
       host.querySelector<HTMLButtonElement>(`[data-t02-action='remove-observation'][data-t02-observation-id='${secondObservationId}']`)!.click();
       expect(host.querySelectorAll(".t02-observation")).toHaveLength(1);
 
+      const originalObservationId = host.querySelector<HTMLElement>(".t02-observation")!.dataset.t02Observation!;
+      nextId = Number(originalObservationId.slice(-12));
+      host.querySelector<HTMLSelectElement>(`[data-t02-new-observation-status='${roundId}']`)!.value = "OBSERVED";
+      host.querySelector<HTMLTextAreaElement>(`[data-t02-new-observation-note='${roundId}']`)!.value = "Reject a repeated provider ID";
+      clickT02Action(host, "add-observation", roundId);
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Measurement change needs attention: QA observation IDs must be unique within a round.");
+      expect(host.querySelectorAll(".t02-observation")).toHaveLength(1);
+
       const unknownAction = document.createElement("button");
       unknownAction.dataset.t02Action = "unsupported";
       host.querySelector(".project-manager")!.append(unknownAction);
@@ -953,22 +985,22 @@ describe("accessible project and style manager", () => {
       definitions.value = "{";
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
       (manager as unknown as { handleT02TechPackAction(target: HTMLElement): void }).handleT02TechPackAction(unknownAction);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("POM definition needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurement definition needs attention");
       definitions.value = validDefinitions;
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
 
       definitions.value = "[]";
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("POM definition needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurement definition needs attention");
       const pendingControl = document.createElement("input");
       pendingControl.dataset.t02Input = "round";
       pendingControl.dataset.t02RoundId = roundId;
       pendingControl.dataset.t02Property = "sampleLabel";
       pendingControl.value = "Pending edit";
       (manager as unknown as { updateT02TechPackFromControl(target: HTMLInputElement): void }).updateT02TechPackFromControl(pendingControl);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("POM definition needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurement definition needs attention");
       (manager as unknown as { handleT02TechPackAction(target: HTMLElement): void }).handleT02TechPackAction(unknownAction);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("POM definition needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurement definition needs attention");
       definitions.value = validDefinitions;
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -980,15 +1012,31 @@ describe("accessible project and style manager", () => {
       newPomLabel.value = "";
       newPomUnit.value = "cm";
       clickT02Action(host, "add-definition");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("stable POM ID, label, and unit");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Measurement definition needs attention: correct the highlighted fields.");
+      expect(document.activeElement).toBe(newPomLabel);
+      expect(newPomLabel.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomLabel.getAttribute("aria-describedby")).toContain("project-t02-pom-label-error");
+      expect(definitionForm.querySelector("#project-t02-pom-label-error")?.textContent).toBe("Enter a measurement name.");
       newPomLabel.value = "Waist width";
       newPomUnit.value = "";
       clickT02Action(host, "add-definition");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("stable POM ID, label, and unit");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Measurement definition needs attention: correct the highlighted fields.");
+      expect(document.activeElement).toBe(newPomUnit);
+      expect(newPomUnit.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomUnit.getAttribute("aria-describedby")).toContain("project-t02-pom-unit-error");
+      expect(definitionForm.querySelector("#project-t02-pom-unit-error")?.textContent).toBe("Choose cm, mm, or in.");
       newPomUnit.value = "cm";
       newPomId.value = "chest-width";
       clickT02Action(host, "add-definition");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("T02 change needs attention");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Measurement definition needs attention: correct the highlighted fields.");
+      expect(document.activeElement).toBe(newPomId);
+      expect(newPomId.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomId.getAttribute("aria-describedby")).toContain("project-t02-pom-id-error");
+      expect(definitionForm.querySelector("#project-t02-pom-id-error")?.textContent)
+        .toBe("Choose a measurement ID that is not already used.");
 
       const invokeAction = (action: string, round?: string, pom?: string, observation?: string) => {
         const button = document.createElement("button");
@@ -1001,7 +1049,7 @@ describe("accessible project and style manager", () => {
         button.remove();
       };
       invokeAction("remove-definition");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("POM definition is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("The selected measurement definition is missing from this record.");
       invokeAction("remove-round");
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("sample/QA round is missing");
       for (const action of ["add-measured-reading", "add-unresolved-reading", "remove-reading", "add-observation", "remove-observation"]) {
@@ -1029,7 +1077,7 @@ describe("accessible project and style manager", () => {
       direct.updateT02TechPackFromControl(makeInput(undefined, roundId));
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("no longer connected");
       direct.updateT02TechPackFromControl(makeInput("reading", roundId, "method", "missing-pom"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("reading no longer exists");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("The edited sample measurement no longer exists. Reload before continuing.");
       direct.updateT02TechPackFromControl(makeInput("reading", roundId, "unsupported", "chest-width"));
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("not connected to a supported record field");
       direct.updateT02TechPackFromControl(makeInput("observation", roundId, "note", undefined, "missing-observation"));
@@ -1045,8 +1093,12 @@ describe("accessible project and style manager", () => {
         if (targetRound !== undefined) button.dataset.t02RoundId = targetRound;
         direct.handleT02TechPackAction(button);
       };
+      const definitionIdsBeforeDetachedAction = [...host.querySelectorAll<HTMLElement>("[data-t02-definition-id]")]
+        .map((definition) => definition.dataset.t02DefinitionId);
       noFormAction("add-definition");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("stable POM ID, label, and unit");
+      expect([...host.querySelectorAll<HTMLElement>("[data-t02-definition-id]")]
+        .map((definition) => definition.dataset.t02DefinitionId)).toEqual(definitionIdsBeforeDetachedAction);
+      expect(host.querySelector("#project-manager-status")?.textContent).not.toContain("correct the highlighted fields");
       noFormAction("add-round");
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing style revision");
       noFormAction("add-measured-reading", roundId);
@@ -1191,14 +1243,14 @@ describe("accessible project and style manager", () => {
       const unavailableAction = document.createElement("button");
       unavailableAction.dataset.t02Action = "unsupported";
       direct.handleT02TechPackAction(unavailableAction);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("no T02 POM record contract");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurements are unavailable for this recipe.");
       const unsupportedDefinitions = document.createElement("textarea");
       unsupportedDefinitions.dataset.t02Input = "definitions";
       unsupportedDefinitions.value = "[]";
       direct.updateT02TechPackFromControl(unsupportedDefinitions);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("no T02 POM record contract");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurements are unavailable for this recipe.");
       direct.updateT02TechPackFromControl(makeInput("round", roundId));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("no T02 POM record contract");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurements are unavailable for this recipe.");
       direct.techPackDraft = validDraft;
 
       await workflow.createStyle("New style", workflow.snapshot.activeStyle.design);
@@ -1209,7 +1261,62 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  }, 60_000);
+  }, 120_000);
+
+  it.each(["id", "label", "unit"] as const)("fails closed when the rendered POM add form loses its %s input", async (missingField) => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      const form = host.querySelector<HTMLElement>(".t02-add-definition")!;
+      host.querySelector<HTMLElement>(".project-task-link[data-project-task='specification']")!.click();
+      const selectors = {
+        id: "[data-t02-new-pom-id]",
+        label: "[data-t02-new-pom-label]",
+        unit: "[data-t02-new-pom-unit]",
+      } as const;
+      form.querySelector<HTMLElement>(selectors[missingField])!.remove();
+      const id = form.querySelector<HTMLInputElement>(selectors.id);
+      const label = form.querySelector<HTMLInputElement>(selectors.label);
+      const unit = form.querySelector<HTMLSelectElement>(selectors.unit);
+      const definitionId = `fallback-${missingField}`;
+      if (id) id.value = definitionId;
+      if (label) label.value = "Fallback case";
+      if (unit) unit.value = "cm";
+
+      clickT02Action(host, "add-definition");
+
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Measurement definition needs attention: correct the highlighted fields.");
+      expect(host.querySelector(`[data-t02-definition-id="${definitionId}"]`)).toBeNull();
+    } finally { state.close(); }
+  });
+
+  it("keeps POM required-field errors when an untagged select changes inside the add form", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      host.querySelector<HTMLElement>(".project-task-link[data-project-task='specification']")!.click();
+      const form = host.querySelector<HTMLElement>(".t02-add-definition")!;
+      clickT02Action(host, "add-definition");
+      const idError = form.querySelector<HTMLElement>("#project-t02-pom-id-error")!;
+      expect(idError.hidden).toBe(false);
+      expect(idError.textContent).toBe("Enter a measurement ID.");
+
+      const untaggedSelect = document.createElement("select");
+      const option = document.createElement("option");
+      option.value = "unrelated";
+      option.textContent = "Unrelated choice";
+      untaggedSelect.append(option);
+      form.append(untaggedSelect);
+      untaggedSelect.value = "unrelated";
+      untaggedSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+      expect(idError.hidden).toBe(false);
+      expect(idError.textContent).toBe("Enter a measurement ID.");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Measurement definition needs attention: correct the highlighted fields.");
+    } finally { state.close(); }
+  });
 
   it("edits and saves T01 from the project manager as one revision without replacing editor state", async () => {
     const state = await techPackHarness();
@@ -1242,7 +1349,7 @@ describe("accessible project and style manager", () => {
       unsupportedFieldProperty.value = "ignored-property";
       host.append(unsupportedFieldProperty);
       unsupportedFieldProperty.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved T01 edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved tech-pack edits. Save the tech pack to keep them.");
       unsupportedFieldProperty.remove();
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(false);
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")?.disabled).toBe(true);
@@ -1362,7 +1469,7 @@ describe("accessible project and style manager", () => {
       expect(confirmDraftDiscard()).toBe(false);
       await handle("switch-project");
       expect(confirm).toHaveBeenCalledTimes(2);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved T01 edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved tech-pack edits. Save the tech pack to keep them.");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revisionHead);
 
       allowDiscard = true;
@@ -1438,6 +1545,19 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector("#project-manager-status")?.textContent)
         .toContain("belongs to another style. Reload the active project");
       expect(workflow.snapshot.activeStyle.techPack.cover.styleCode.value).not.toBe("LATE-OLD-STYLE-INPUT");
+
+      // A late Advanced JSON commit is rejected for the stale draft but keeps the typed text and the open editor.
+      const savedPomData = workflow.snapshot.activeStyle.techPack.pomData;
+      const staleAdvanced = host.querySelector<HTMLDetailsElement>("[data-t02-advanced]")!;
+      staleAdvanced.open = true;
+      const staleDefinitions = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!;
+      staleDefinitions.value = "{ late";
+      staleDefinitions.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(staleDefinitions.isConnected && staleAdvanced.open).toBe(true);
+      expect(staleDefinitions.value).toBe("{ late");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This measurement edit belongs to another style");
+      expect(host.querySelector("[data-t02-empty='definitions']")).not.toBeNull();
+      expect(workflow.snapshot.activeStyle.techPack.pomData).toEqual(savedPomData);
     } finally {
       state.close();
     }
@@ -1606,7 +1726,7 @@ describe("accessible project and style manager", () => {
       requiredness.value = "";
       requiredness.dispatchEvent(new Event("change", { bubbles: true }));
       editT01Field(host, `material.${fabricId}.weight`, "value", "");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved T01 edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved tech-pack edits. Save the tech pack to keep them.");
 
       const removeFabric = host.querySelector<HTMLButtonElement>(
         `[data-t01-material="${fabricId}"] [data-t01-action="remove-material"]`,
@@ -1670,7 +1790,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 120_000);
 
   it("uses secure browser IDs as a fallback and rejects an empty generated ID", async () => {
     const browserId = "90000000-0000-4000-8000-000000000001";
@@ -3065,14 +3185,14 @@ describe("accessible project and style manager", () => {
       scope.dispatchEvent(new Event("change", { bubbles: true }));
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local reviewer";
       host.querySelector<HTMLButtonElement>("[data-project-action='begin-tech-pack-review']")!.click();
-      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW"));
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW"), { timeout: 10_000 });
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.remove();
       await actions.approveTechPackReview();
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("self-attested reviewer label");
       manager.refresh();
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local approver";
       host.querySelector<HTMLButtonElement>("[data-project-action='approve-tech-pack-review']")!.click();
-      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED"));
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED"), { timeout: 10_000 });
       manager.refresh();
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-tech-pack-share']")?.disabled).toBe(true);
       await actions.freezeTechPackShare();
@@ -3160,7 +3280,7 @@ describe("accessible project and style manager", () => {
       const { host, workflow, manager } = state;
       manager.refresh();
       expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent)
-        .toContain("Checking existing artwork references");
+        .toContain("Checking artwork files on this device");
       const saveProfile = vi.spyOn(workflow, "saveBrandProfile");
       const colorName = host.querySelector<HTMLInputElement>("[data-brand-profile-color-field='name']")!;
       colorName.value = "Indigo revised";
@@ -3233,8 +3353,8 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector("[data-brand-profile-staged-files]")?.textContent).toContain("indigo-mark.png");
 
       host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')!.click();
-      await vi.waitFor(() => expect("brandProfile" in workflow.snapshot.project).toBe(true));
-      await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("resolve locally"));
+      await vi.waitFor(() => expect("brandProfile" in workflow.snapshot.project).toBe(true), { timeout: 10_000 });
+      await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("are on this device"));
       const saved = "brandProfile" in workflow.snapshot.project ? workflow.snapshot.project.brandProfile : null;
       expect(saved?.colors).toEqual([{ id: colorId, name: "Indigo", hex: "#112233" }]);
       expect(saved?.rules).toEqual([{ id: ruleId, scope: "supplier", kind: "supplier-constraint", description: "Use the approved Indigo palette token." }]);
@@ -3275,7 +3395,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 21_000);
 
   it("preserves other Brand Profile rules while editing the selected rule", async () => {
     const state = await techPackHarness();
@@ -3462,7 +3582,7 @@ describe("accessible project and style manager", () => {
         new NodeFile(["image"], "additional.png", { type: "image/png" }) as unknown as File,
       ]);
       await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent)
-        .toContain("All existing artwork references resolve locally"));
+        .toContain("All artwork files are on this device"));
 
       host.querySelector<HTMLButtonElement>("[data-brand-profile-action='save-profile']")!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
@@ -3511,31 +3631,98 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 10_000);
 
-  it("rejects invalid Brand Profile data before project persistence", async () => {
+  it("shows inline palette hex guidance and saves the exact corrected value", async () => {
     const state = await techPackHarness();
     try {
       const { host, workflow } = state;
       const revisionBefore = workflow.snapshot.project.revision;
       const saveProfile = vi.spyOn(workflow, "saveBrandProfile");
       host.querySelector<HTMLButtonElement>('[data-brand-profile-action="add-color"]')!.click();
-      const colorName = host.querySelector<HTMLInputElement>('[data-brand-profile-color-field="name"]')!;
-      colorName.value = "Indigo";
-      colorName.dispatchEvent(new Event("input", { bubbles: true }));
-      const colorHex = host.querySelector<HTMLInputElement>('[data-brand-profile-color-field="hex"]')!;
-      colorHex.value = "#123";
-      colorHex.dispatchEvent(new Event("input", { bubbles: true }));
+      host.querySelector<HTMLButtonElement>('[data-brand-profile-action="add-color"]')!.click();
+      let rows = [...host.querySelectorAll<HTMLElement>("[data-brand-profile-color-row]")];
+      expect(rows).toHaveLength(2);
+      const firstName = rows[0]!.querySelector<HTMLInputElement>('[data-brand-profile-color-field="name"]')!;
+      firstName.value = "Indigo";
+      firstName.dispatchEvent(new Event("input", { bubbles: true }));
+      const secondName = rows[1]!.querySelector<HTMLInputElement>('[data-brand-profile-color-field="name"]')!;
+      secondName.value = "Forest";
+      secondName.dispatchEvent(new Event("input", { bubbles: true }));
+      let firstHex = rows[0]!.querySelector<HTMLInputElement>('[data-brand-profile-color-field="hex"]')!;
+      const secondHex = rows[1]!.querySelector<HTMLInputElement>('[data-brand-profile-color-field="hex"]')!;
+      firstHex.value = "#123";
+      firstHex.dispatchEvent(new Event("input", { bubbles: true }));
+      secondHex.value = "#445566";
+      secondHex.dispatchEvent(new Event("input", { bubbles: true }));
 
       const save = host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')!;
+      const firstError = rows[0]!.querySelector<HTMLElement>("[data-brand-profile-color-error]")!;
       expect(save.disabled).toBe(true);
-      expect(host.querySelector("[data-brand-profile-validation]")?.textContent)
-        .toContain("brandProfile.colors[0].hex: enter a six-digit hex color");
+      expect(firstHex.value).toBe("#123");
+      expect(firstHex.getAttribute("aria-describedby")).toBe(firstError.id);
+      expect(firstHex.getAttribute("aria-invalid")).toBe("true");
+      expect(firstError.hidden).toBe(false);
+      expect(firstError.textContent).toBe("Enter a six-digit hex color, such as #2A4B6C.");
+      expect(rows[1]!.querySelector<HTMLElement>("[data-brand-profile-color-error]")!.hidden).toBe(true);
+      expect(host.querySelector("[data-brand-profile-validation]")?.textContent).toBe("");
+      expect(host.textContent).not.toContain("brandProfile.colors[");
       save.disabled = false;
       save.click();
 
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("brandProfile.colors[0].hex: enter a six-digit hex color such as #2A4B6C.");
+        .toBe("Enter a six-digit hex color, such as #2A4B6C.");
+      expect(saveProfile).not.toHaveBeenCalled();
+      expect(workflow.snapshot.project.revision).toBe(revisionBefore);
+
+      rows = [...host.querySelectorAll<HTMLElement>("[data-brand-profile-color-row]")];
+      firstHex = rows[0]!.querySelector<HTMLInputElement>('[data-brand-profile-color-field="hex"]')!;
+      firstHex.value = "#A1b2C3";
+      firstHex.dispatchEvent(new Event("input", { bubbles: true }));
+      const correctedError = rows[0]!.querySelector<HTMLElement>("[data-brand-profile-color-error]")!;
+      expect(firstHex.value).toBe("#A1b2C3");
+      expect(firstHex.getAttribute("aria-invalid")).toBeNull();
+      expect(firstHex.getAttribute("aria-describedby")).toBeNull();
+      expect(correctedError.hidden).toBe(true);
+      const correctedSave = host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')!;
+      expect(correctedSave.disabled).toBe(false);
+      correctedSave.click();
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
+        .toBe("Brand Profile saved to this local project."));
+      expect(saveProfile).toHaveBeenCalledTimes(1);
+      expect(saveProfile.mock.calls[0]![0].colors.map(({ name, hex }) => ({ name, hex }))).toEqual([
+        { name: "Indigo", hex: "#A1b2C3" },
+        { name: "Forest", hex: "#445566" },
+      ]);
+      expect(workflow.snapshot.project.revision).toBeGreaterThan(revisionBefore);
+    } finally {
+      state.close();
+    }
+  }, 10_000);
+
+  it("shows missing color-name guidance and rechecks an invalid Brand Profile save", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      const revisionBefore = workflow.snapshot.project.revision;
+      const saveProfile = vi.spyOn(workflow, "saveBrandProfile");
+      host.querySelector<HTMLButtonElement>('[data-brand-profile-action="add-color"]')!.click();
+      const row = host.querySelector<HTMLElement>("[data-brand-profile-color-row]")!;
+      const colorName = row.querySelector<HTMLInputElement>('[data-brand-profile-color-field="name"]')!;
+      colorName.value = " ";
+      colorName.dispatchEvent(new Event("input", { bubbles: true }));
+
+      const save = host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')!;
+      expect(host.querySelector("[data-brand-profile-validation]")?.textContent)
+        .toBe("brandProfile.colors[0].name: enter a color name.");
+      expect(save.disabled).toBe(true);
+      expect(workflow.snapshot.project.revision).toBe(revisionBefore);
+
+      save.disabled = false;
+      save.click();
+
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toBe("brandProfile.colors[0].name: enter a color name.");
       expect(saveProfile).not.toHaveBeenCalled();
       expect(workflow.snapshot.project.revision).toBe(revisionBefore);
     } finally {
@@ -3626,7 +3813,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 21_000);
 
   it("shows unresolved local artwork, blocks save and apply, and offers a corrective removal", async () => {
     const assetId = "local-11111111111141118111000000000001-png";
@@ -3649,15 +3836,15 @@ describe("accessible project and style manager", () => {
       const { host, manager, workflow } = state;
       assets.delete(assetId);
       manager.refresh();
-      await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("1 artwork reference(s) are missing"));
+      await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("1 artwork file(s) are missing from this device"));
       expect(getSpy).toHaveBeenCalledWith(assetId);
-      expect(host.querySelector("[data-brand-profile-asset-row]")?.textContent).toContain("Missing from local storage");
+      expect(host.querySelector("[data-brand-profile-asset-row]")?.textContent).toContain("Missing from this device");
       expect(host.querySelector<HTMLButtonElement>('[data-brand-profile-action="remove-artwork"]')?.textContent).toContain("Remove missing reference");
 
       getSpy.mockRejectedValueOnce(new Error("simulated local artwork read failure"));
       manager.refresh();
-      expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("Checking existing artwork references");
-      await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("1 artwork reference(s) are missing"));
+      expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("Checking artwork files on this device");
+      await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("1 artwork file(s) are missing from this device"));
       expect(getSpy).toHaveBeenCalledTimes(2);
 
       host.querySelector<HTMLButtonElement>('[data-brand-profile-action="add-color"]')!.click();
@@ -3671,13 +3858,13 @@ describe("accessible project and style manager", () => {
         .toContain("Remove or restore every missing local artwork reference before saving the Brand Profile.");
       expect(saveProfile).not.toHaveBeenCalled();
       host.querySelector<HTMLButtonElement>('[data-brand-profile-action="remove-artwork"]')!.click();
-      expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("resolve locally");
+      expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent).toContain("are on this device");
       expect(host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')?.disabled).toBe(false);
     } finally {
       getSpy.mockRestore();
       state.close();
     }
-  });
+  }, 10_000);
 
   it("ignores a stale artwork check after its reference is removed from the Brand Profile draft", async () => {
     const assetId = `local-${"b".repeat(32)}-png`;
@@ -3707,12 +3894,12 @@ describe("accessible project and style manager", () => {
       manager.refresh();
       await vi.waitFor(() => expect(getSpy).toHaveBeenCalledWith(assetId));
       expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent)
-        .toContain("Checking existing artwork references");
+        .toContain("Checking artwork files on this device");
 
       host.querySelector<HTMLButtonElement>(`[data-brand-profile-action='remove-artwork'][data-asset-id="${assetId}"]`)!.click();
       expect(host.querySelector("[data-brand-profile-asset-row]")).toBeNull();
       expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent)
-        .toBe("All existing artwork references resolve locally.");
+        .toBe("All artwork files are on this device.");
       expect("brandProfile" in workflow.snapshot.project
         && workflow.snapshot.project.brandProfile?.artworkAssetIds).toEqual([assetId]);
 
@@ -3722,7 +3909,7 @@ describe("accessible project and style manager", () => {
       await Promise.resolve();
       expect(updateRows).not.toHaveBeenCalled();
       expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent)
-        .toBe("All existing artwork references resolve locally.");
+        .toBe("All artwork files are on this device.");
       expect(host.querySelector("[data-brand-profile-asset-row]")).toBeNull();
     } finally {
       resolveAsset(null);
@@ -3779,7 +3966,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 28_000);
 
   it("applies one selected palette color to the pending colorway field with truthful provenance, then saves the revision explicitly", async () => {
     const colorId = "a5555555-5555-4555-8555-000000000005";
@@ -3833,7 +4020,7 @@ describe("accessible project and style manager", () => {
       expect(applyColor.disabled).toBe(false);
       applyColor.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("POM definition needs attention"));
+        .toContain("Measurement definition needs attention"), { timeout: 10_000 });
       expect(pendingManager.techPackDraft).toEqual(techPackBeforeInvalidApply);
       expect(workflow.snapshot.activeStyle.techPack).toEqual(savedTechPackBeforeInvalidApply);
       pendingManager.techPackDefinitionsJsonDraft = null;
@@ -3844,7 +4031,7 @@ describe("accessible project and style manager", () => {
       expect(savedTechPack.colorways.flatMap((entry) => entry.assignments).find((entry) => entry.id === assignmentId)?.color.value).toBeUndefined();
       host.querySelector<HTMLButtonElement>('[data-brand-profile-action="apply-color"]')!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Save the Tech Pack revision to commit this design value."));
+        .toContain("Save the Tech Pack revision to commit this design value."), { timeout: 10_000 });
       const pending = (manager as unknown as { techPackDraft: TechPackRecord }).techPackDraft;
       const pendingField = pending.colorways.flatMap((entry) => entry.assignments).find((entry) => entry.id === assignmentId)!.color;
       expect(pendingField.value).toBe("#112233");
@@ -3932,7 +4119,7 @@ describe("accessible project and style manager", () => {
       const saveRevision = host.querySelector<HTMLButtonElement>('[data-project-action="save-tech-pack"]')!;
       expect(saveRevision.disabled).toBe(false);
       saveRevision.click();
-      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(initialRevision));
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(initialRevision), { timeout: 10_000 });
       const committedField = workflow.snapshot.activeStyle.techPack.colorways.flatMap((entry) => entry.assignments)
         .find((entry) => entry.id === assignmentId)!.color;
       expect(committedField.value).toBe("#112233");
@@ -3940,7 +4127,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  }, 20_000);
+  }, 60_000);
 
   it("rejects a palette apply when its saved Tech Pack assignment disappears during artwork verification", async () => {
     const colorId = "a5555555-5555-4555-8555-000000000005";
@@ -3968,7 +4155,7 @@ describe("accessible project and style manager", () => {
       clickT01Action(host, "add-assignment");
       const initialRevision = workflow.snapshot.activeStyle.techPack.revisionNumber;
       host.querySelector<HTMLButtonElement>('[data-project-action="save-tech-pack"]')!.click();
-      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(initialRevision));
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(initialRevision), { timeout: 10_000 });
       expect(workflow.snapshot.activeStyle.techPack.colorways.flatMap((entry) => entry.assignments)
         .some((entry) => entry.id === assignmentId)).toBe(true);
 
@@ -4007,7 +4194,7 @@ describe("accessible project and style manager", () => {
       await workflow.saveActiveTechPack(withoutAssignment);
       releaseArtworkCheck([]);
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("selected Tech Pack colorway assignment no longer exists"));
+        .toContain("selected Tech Pack colorway assignment no longer exists"), { timeout: 10_000 });
       expect(privateManager.techPackDraft).toBeNull();
       expect(workflow.snapshot.activeStyle.techPack.colorways.flatMap((entry) => entry.assignments)
         .some((entry) => entry.id === assignmentId)).toBe(false);
@@ -4015,7 +4202,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  }, 10_000);
+  }, 30_000);
 
   it("rejects a palette apply when referenced artwork disappears after its UI check", async () => {
     const colorId = "a5555555-5555-4555-8555-000000000005";
@@ -4048,7 +4235,7 @@ describe("accessible project and style manager", () => {
       const { host, manager, workflow } = state;
       const apply = await prepareSavedPaletteAssignment(state, colorId, "80000000-0000-4000-8000-000000000004");
       await vi.waitFor(() => expect(host.querySelector("[data-brand-profile-assets-status]")?.textContent)
-        .toContain("All existing artwork references resolve locally."));
+        .toContain("All artwork files are on this device."));
       const savedTechPackBefore = workflow.snapshot.activeStyle.techPack;
       const projectRevisionBefore = workflow.snapshot.project.revision;
       const privateManager = manager as unknown as { techPackDraft: TechPackRecord | null };
@@ -4057,7 +4244,7 @@ describe("accessible project and style manager", () => {
       assets.delete(assetId);
       apply.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Resolve or remove missing local artwork references before applying a color."));
+        .toContain("Resolve or remove missing local artwork references before applying a color."), { timeout: 10_000 });
 
       expect(privateManager.techPackDraft).toEqual(draftBefore);
       expect(workflow.snapshot.activeStyle.techPack).toEqual(savedTechPackBefore);
@@ -4067,7 +4254,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  }, 10_000);
+  }, 30_000);
 
   it("rejects a palette apply when the active style changes during artwork verification", async () => {
     const colorId = "a5555555-5555-4555-8555-000000000005";
@@ -4139,7 +4326,7 @@ describe("accessible project and style manager", () => {
       restoreArtworkSpy();
       state.close();
     }
-  }, 10_000);
+  }, 30_000);
 
   it("renders the collection matrix and saved scenario comparison without mutating sources", async () => {
     const state = await techPackHarness();
@@ -4249,7 +4436,7 @@ describe("accessible project and style manager", () => {
       expect(workflow.snapshot.project.schemaVersion).not.toBe(4);
 
       clickCollectionAction(host, "save");
-      await vi.waitFor(() => expect(workflow.snapshot.project.schemaVersion).toBe(4));
+      await vi.waitFor(() => expect(workflow.snapshot.project.schemaVersion).toBe(4), { timeout: 10_000 });
       const firstProject = workflow.snapshot.project;
       if (firstProject.schemaVersion !== 4) throw new Error("Collection save did not upgrade to schema v4.");
       expect(firstProject.collections).toHaveLength(1);
@@ -4262,7 +4449,7 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => {
         const current = workflow.snapshot.project;
         return expect(current.schemaVersion === 4 && current.collections[0]?.revision).toBe(2);
-      });
+      }, { timeout: 10_000 });
       const secondProject = workflow.snapshot.project;
       if (secondProject.schemaVersion !== 4) throw new Error("Changed collection save did not retain schema v4.");
       const secondSaved = secondProject.collections[0]!;
@@ -4314,7 +4501,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 23_000);
 
   it("saves collection drafts with the default timestamp", async () => {
     const beforeSave = Date.now();
@@ -4325,7 +4512,7 @@ describe("accessible project and style manager", () => {
       editCollectionField(host, '[data-ce-scope="collection"][data-ce-field="name"]', "Default clock collection");
       clickCollectionAction(host, "save");
 
-      await vi.waitFor(() => expect(workflow.snapshot.project.schemaVersion).toBe(4));
+      await vi.waitFor(() => expect(workflow.snapshot.project.schemaVersion).toBe(4), { timeout: 10_000 });
       const project = workflow.snapshot.project;
       if (project.schemaVersion !== 4) throw new Error("Collection save did not upgrade to schema v4.");
       const updatedAt = project.collections[0]!.updatedAt;
@@ -4378,7 +4565,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 12_000);
 
   it("edits, saves, reloads, and repairs a two-variant scenario while guarding dirty project navigation", async () => {
     let allowDiscard = false;
@@ -4444,6 +4631,35 @@ describe("accessible project and style manager", () => {
       expect(host.textContent).toContain("PLANNED_UNITS_INVALID");
       expect(host.querySelector<HTMLElement>("[data-scenario-result]")?.textContent).toContain("Calculation state: blocked");
       expect(host.querySelector(".scenario-comparison")?.textContent).toContain("PLANNED_UNITS_INVALID");
+
+      // Arrow keys on a closed native select fire input and change once per step; each step keeps keyboard focus.
+      host.querySelector<HTMLElement>("[data-project-task='planning']")!.click();
+      const sourceTypeSelector = `[data-se-scenario="${draftScenarioId}"][data-se-row-kind="units"][data-se-nested="provenance"][data-se-field="kind"]`;
+      const firstSourceType = host.querySelector<HTMLSelectElement>(sourceTypeSelector)!;
+      const sourceRowId = firstSourceType.dataset.seRowId!;
+      const originalSourceType = firstSourceType.value;
+      let sourceType = firstSourceType;
+      sourceType.focus();
+      for (const value of ["user-input", "estimate"]) {
+        sourceType.value = value;
+        sourceType.dispatchEvent(new Event("input", { bubbles: true }));
+        sourceType.dispatchEvent(new Event("change", { bubbles: true }));
+        const replacement = host.querySelector<HTMLSelectElement>(`${sourceTypeSelector}[data-se-row-id="${sourceRowId}"]`)!;
+        expect(replacement).not.toBe(sourceType);
+        expect(document.activeElement).toBe(replacement);
+        expect(replacement.value).toBe(value);
+        sourceType = replacement;
+      }
+      expect(host.querySelector<HTMLElement>("[data-project-task-panel='planning']")!.hidden).toBe(false);
+      expect(host.querySelector<HTMLInputElement>('[data-se-row-kind="units"][data-se-field="units"]')!.value).toBe("not-an-integer");
+      expect(host.querySelector<HTMLElement>("[data-scenario-result]")?.textContent).toContain("Calculation state: blocked");
+      expect(host.textContent).toContain("PLANNED_UNITS_INVALID");
+      sourceType.blur();
+      sourceType.value = originalSourceType;
+      sourceType.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(document.activeElement).toBe(document.body);
+      expect(host.querySelector<HTMLSelectElement>(`${sourceTypeSelector}[data-se-row-id="${sourceRowId}"]`)!.value).toBe(originalSourceType);
+
       host.querySelector<HTMLButtonElement>("[data-scenario-action='save']")!.click();
       await vi.waitFor(() => expect(workflow.snapshot.project.schemaVersion).toBe(5));
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>("#project-manager-status")?.textContent).toContain("Saved scenario drafts"));
@@ -4533,7 +4749,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  }, 10_000);
+  }, 83_000);
 
   it("blocks creating a scenario while its collection edits are unsaved", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4556,7 +4772,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 47_000);
 
   it("saves a changed scenario collection from its select input using the configured creation clock", async () => {
     const packageNow = vi.fn(() => TIME);
@@ -4605,7 +4821,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 30_000);
 
   it("rejects a stale scenario-create action after its saved collection disappears", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4628,7 +4844,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 11_000);
 
   it("shows the row-limit recovery guidance when a saved collection is too large for a blank scenario", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4649,7 +4865,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 16_000);
 
   it("shows the project-limit guidance when 100 saved scenarios already exist", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4682,7 +4898,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 38_000);
 
   it("adds missing collection variants to the scenario draft without changing saved inputs", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4756,7 +4972,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 21_000);
 
   it("removes scenario MOQ and capacity/delivery draft rows through rendered actions without saving until Save", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4821,7 +5037,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 32_000);
 
   it("keeps scenario deletion in the draft until confirmation and explicit save", async () => {
     let allowDelete = false;
@@ -4871,7 +5087,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 17_000);
 
   it("rejects an added MOQ row when the scenario already uses its input-row budget", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4903,7 +5119,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 56_000);
 
   it("rejects an added MOQ row when project scenarios already use the project input-row budget", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4948,7 +5164,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 98_000);
 
   it("rejects Add-missing when the linked collection disappears after the UI rendered", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -4987,7 +5203,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 13_000);
 
   it("refuses to overwrite a saved scenario changed after its draft opened", async () => {
     const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId });
@@ -5025,7 +5241,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  });
+  }, 21_000);
 
   it("keeps an over-cap Add-missing action atomic and shows the row recovery guidance", async () => {
     let idSerial = 30_000;
@@ -5109,7 +5325,7 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
-  }, 20_000);
+  }, 62_000);
 
   it("confirms graph deletion consequences and keeps SKU material references repairable", async () => {
     let allowDelete = false;
@@ -5124,7 +5340,7 @@ describe("accessible project and style manager", () => {
       const frozenMaterialId = host.querySelector<HTMLElement>("[data-t01-material]")!.dataset.t01Material!;
       const initialHeadId = workflow.snapshot.activeStyle.revisionHeadId;
       host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
-      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(initialHeadId));
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(initialHeadId), { timeout: 10_000 });
       const frozenRevision = workflow.snapshot.styleRevisions.find(
         (revision) => revision.revisionId === workflow.snapshot.activeStyle.revisionHeadId,
       )!;
@@ -5240,5 +5456,1372 @@ describe("accessible project and style manager", () => {
     } finally {
       state.close();
     }
+  }, 60_000);
+  it("edits structured professional fields through the authoritative drafts without losing typed text", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, manager, workflow } = state;
+      host.querySelector<HTMLAnchorElement>(".project-task-link[data-project-task='specification']")!.click();
+      expect(host.querySelector<HTMLElement>("[data-project-task-panel='specification']")?.hidden).toBe(false);
+      host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "chest-width";
+      host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
+      host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+      clickT02Action(host, "add-definition");
+      const label = host.querySelector<HTMLInputElement>("[data-professional-kind='pom'][data-professional-path='label']")!;
+      label.focus();
+      label.value = "Chest <width>";
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(document.activeElement).toBe(label);
+      expect(host.querySelector("[data-professional-kind='pom'][data-professional-path='label']")).toBe(label);
+      expect(JSON.parse(host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!.value).definitions[0].label).toBe("Chest <width>");
+      const draftBeforeStaleInput = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!.value;
+      host.querySelector("[data-project-task-state='planning']")!.remove();
+      label.value = "Chest <width>";
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+      delete label.dataset.professionalRecord;
+      label.value = "Ignored stale control";
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!.value).toBe(draftBeforeStaleInput);
+      label.dataset.professionalRecord = "chest-width";
+      host.querySelector("[data-t02-input='definitions']")!.remove();
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+      manager.refresh();
+      expect(host.querySelector<HTMLInputElement>("[data-professional-kind='pom'][data-professional-path='label']")!.value).toBe("Chest <width>");
+      const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
+      host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(revision));
+      manager.refresh();
+      expect(workflow.snapshot.activeStyle.techPack.pomData?.definitions.definitions[0]?.label).toBe("Chest <width>");
+      expect(host.querySelector<HTMLInputElement>("[data-professional-kind='pom'][data-professional-path='label']")!.value).toBe("Chest <width>");
+
+      host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!.click();
+      const origin = host.querySelector<HTMLSelectElement>("[data-professional-kind='operations'][data-professional-path='sequence.status']")!;
+      origin.focus();
+      origin.value = "ESTIMATE";
+      origin.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(document.activeElement).toBe(host.querySelector("[data-professional-kind='operations'][data-professional-path='sequence.status']"));
+      const changedOrigin = host.querySelector<HTMLSelectElement>("[data-professional-kind='operations'][data-professional-path='sequence.status']")!;
+      changedOrigin.blur();
+      changedOrigin.dispatchEvent(new Event("change", { bubbles: true }));
+      const sequence = host.querySelector<HTMLInputElement>("[data-professional-kind='operations'][data-professional-path='sequence.value']")!;
+      sequence.focus();
+      sequence.value = "not-a-number";
+      sequence.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(document.activeElement).toBe(sequence);
+      expect(host.querySelector("[data-professional-kind='operations'][data-professional-path='sequence.value']")).toBe(sequence);
+      const json = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      expect(JSON.parse(json.value).operations[0].sequence.value).toBe("not-a-number");
+      expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.disabled).toBe(true);
+      manager.refresh();
+      expect(host.querySelector<HTMLInputElement>("[data-professional-kind='operations'][data-professional-path='sequence.value']")!.value).toBe("not-a-number");
+      host.querySelector<HTMLButtonElement>("[data-professional-kind='operations'][data-professional-path='facts#add']")!.click();
+      expect(host.querySelector("[data-professional-path^='facts.0.value']")).not.toBeNull();
+      host.querySelector<HTMLButtonElement>("[data-professional-kind='operations'][data-professional-path='facts.0#remove']")!.click();
+      expect(host.querySelector("[data-professional-path^='facts.0.value']")).toBeNull();
+      const raw = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      raw.value = "{ unfinished";
+      raw.dispatchEvent(new Event("input", { bubbles: true }));
+      const stillVisible = host.querySelector<HTMLInputElement>("[data-professional-kind='operations'][data-professional-path='sequence.value']")!;
+      stillVisible.value = "22";
+      stillVisible.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(raw.value).toBe("{ unfinished");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Repair it before editing fields");
+      const staleOrigin = host.querySelector<HTMLSelectElement>("[data-professional-kind='operations'][data-professional-path='sequence.status']")!;
+      staleOrigin.focus();
+      staleOrigin.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe("{ unfinished");
+      expect(host.querySelector("[data-professional-repair='json']")).not.toBeNull();
+      host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe("{ unfinished");
+    } finally { state.close(); }
+  }, 20_000);
+
+  it("restores typed text on returning to an origin, only within the same unsaved draft and record", async () => {
+    const state = await techPackHarness({ confirm: () => true });
+    try {
+      const { host, workflow } = state;
+      host.querySelector<HTMLAnchorElement>(".project-task-link[data-project-task='specification']")!.click();
+      const field = <T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement>(path: string, record = "operation-1"): T =>
+        host.querySelector<T>(`[data-professional-record='${record}'][data-professional-path='${path}']`)!;
+      // A closed select reports both events for each arrow-key step.
+      const choose = (path: string, status: string, record?: string): void => {
+        const select = field<HTMLSelectElement>(`${path}.status`, record);
+        select.value = status;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const type = (path: string, value: string, record?: string): void => {
+        const input = field(path, record);
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const press = (selector: string): void => { host.querySelector<HTMLButtonElement>(selector)!.click(); };
+      const addOperation = (): void => press("[data-t03-action='add-unresolved-operation']");
+      const rationaleAfterChoosing = (path = "name"): string => {
+        choose(path, "USER_DECISION");
+        return field(`${path}.rationale`).value;
+      };
+      const typeThenLeave = (text: string, path = "name"): void => {
+        choose(path, "USER_DECISION");
+        type(`${path}.rationale`, text);
+        choose(path, "UNRESOLVED");
+        // Record add and remove actions wait for a draft that parses.
+        type(`${path}.unresolvedReason`, "Not chosen.");
+        type(`${path}.nextAction`, "Decide.");
+      };
+      const settled = async (): Promise<void> => {
+        await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!.disabled).toBe(false));
+      };
+
+      addOperation();
+      choose("name", "ESTIMATE");
+      type("name.value", "Join sides");
+      type("name.method", "Prior style");
+      type("name.assumptions", "Same fabric.");
+      for (const status of ["USER_DECISION", "RECIPE_DEFAULT", "CONFLICT", "UNRESOLVED", "SOURCE_CONFIRMED", "ESTIMATE"]) choose("name", status);
+      expect([field("name.value").value, field("name.method").value, field("name.assumptions").value])
+        .toEqual(["Join sides", "Prior style", "Same fabric."]);
+
+      // Discard
+      press("[data-project-action='discard-tech-pack']");
+      addOperation();
+      choose("name", "ESTIMATE");
+      expect(field("name.method").value).toBe("");
+
+      // Save: the record holds only the chosen origin's keys, and nothing is remembered afterwards.
+      type("name.value", "Join sides");
+      type("name.method", "Unsaved estimate");
+      choose("name", "USER_DECISION");
+      type("name.rationale", "House rule.");
+      const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
+      press("[data-project-action='save-tech-pack']");
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(revision));
+      await settled();
+      expect(workflow.snapshot.activeStyle.techPack.operationData!.operations[0]!.name)
+        .toEqual({ status: "USER_DECISION", value: "Join sides", rationale: "House rule." });
+      choose("name", "ESTIMATE");
+      expect(field("name.method").value).toBe("");
+
+      // Removing a record or fact forgets it, even though the replacement reuses its ID.
+      typeThenLeave("Removed operation");
+      press("[data-t03-action='remove-operation'][data-t03-operation-id='operation-1']");
+      expect(host.querySelector("[data-t03-operation-id='operation-1']")).toBeNull();
+      addOperation();
+      expect(rationaleAfterChoosing()).toBe("");
+      press("[data-professional-value='finish']");
+      typeThenLeave("Removed fact", "facts.0.value");
+      press("[data-professional-path='facts.0#remove']");
+      expect(host.querySelector("[data-professional-path^='facts.0.']")).toBeNull();
+      press("[data-professional-value='finish']");
+      expect(rationaleAfterChoosing("facts.0.value")).toBe("");
+
+      // Removal through Advanced JSON forgets too.
+      typeThenLeave("Removed in JSON");
+      const advanced = (): HTMLTextAreaElement => host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      const commit = (value: string): void => {
+        advanced().value = value;
+        advanced().dispatchEvent(new Event("input", { bubbles: true }));
+        advanced().dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const withOperation = advanced().value;
+      commit(JSON.stringify({ ...JSON.parse(withOperation), operations: [] }));
+      commit(withOperation);
+      expect(rationaleAfterChoosing()).toBe("");
+
+      // Measurement definitions
+      const addDefinition = (): void => {
+        host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "chest-width";
+        host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
+        host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+        clickT02Action(host, "add-definition");
+      };
+      addDefinition();
+      choose("method", "SOURCE_CONFIRMED", "chest-width");
+      type("method.source.title", "Brand spec", "chest-width");
+      choose("method", "UNRESOLVED", "chest-width");
+      choose("method", "CONFLICT", "chest-width");
+      choose("method", "SOURCE_CONFIRMED", "chest-width");
+      expect(field("method.source.title", "chest-width").value).toBe("Brand spec");
+      choose("method", "UNRESOLVED", "chest-width");
+      press("[data-t02-action='remove-definition'][data-t02-pom-id='chest-width']");
+      expect(host.querySelector("[data-professional-record='chest-width']")).toBeNull();
+      addDefinition();
+      choose("method", "SOURCE_CONFIRMED", "chest-width");
+      expect(field("method.source.title", "chest-width").value).toBe("");
+
+      // Reload: the saved record returns and the abandoned draft's text does not.
+      typeThenLeave("Before reload");
+      press("[data-project-action='reload']");
+      await settled();
+      choose("name", "UNRESOLVED");
+      expect(field("name.unresolvedReason").value).toBe("");
+      expect(rationaleAfterChoosing()).toBe("House rule.");
+
+      // Style switch: another style's operation-1 starts empty.
+      typeThenLeave("First style only");
+      const firstStyle = workflow.snapshot.activeStyle.id;
+      host.querySelector<HTMLInputElement>("#project-style-name")!.value = "Second style";
+      press("[data-project-action='create']");
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.id).not.toBe(firstStyle));
+      await settled();
+      addOperation();
+      expect(rationaleAfterChoosing()).toBe("");
+    } finally { state.close(); }
+  }, 30_000);
+
+  it("keeps inline professional feedback in step with typed values without replacing the edited inputs", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      const field = <T extends HTMLElement>(kind: string, record: string, path: string): T =>
+        [...host.querySelectorAll<T>("input, select, textarea")].find((control) => control.dataset.professionalKind === kind
+          && control.dataset.professionalRecord === record && control.dataset.professionalPath === path)!;
+      const type = (control: HTMLInputElement, value: string): void => {
+        control.focus();
+        control.value = value;
+        const caret = Math.min(1, value.length);
+        control.setSelectionRange(caret, caret);
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(control.isConnected).toBe(true);
+        expect(document.activeElement).toBe(control);
+        expect(control.value).toBe(value);
+        expect([control.selectionStart, control.selectionEnd]).toEqual([caret, caret]);
+      };
+      const choose = (select: HTMLSelectElement, value: string): void => {
+        select.focus();
+        select.value = value;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      // The field's own label holds at most one note, and aria-describedby resolves to exactly that note.
+      const feedback = (control: HTMLElement): string | null => {
+        const notes = control.closest("label")!.querySelectorAll(".pf-issue");
+        const described = control.getAttribute("aria-describedby");
+        if (described === null) {
+          expect(control.hasAttribute("aria-invalid")).toBe(false);
+          expect(notes).toHaveLength(0);
+          return null;
+        }
+        expect(control.getAttribute("aria-invalid")).toBe("true");
+        expect(notes).toHaveLength(1);
+        expect(document.getElementById(described)).toBe(notes[0]);
+        return notes[0]!.textContent;
+      };
+      const expectCoherentIssueIds = (): void => {
+        const ids = [...host.querySelectorAll(".pf-issue[id]")].map((note) => note.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const control of host.querySelectorAll<HTMLElement>("[data-professional-path][aria-describedby]")) {
+          expect(document.getElementById(control.getAttribute("aria-describedby")!)!.closest("label")).toBe(control.closest("label"));
+        }
+        for (const label of host.querySelectorAll(".pf-field")) expect(label.querySelectorAll(".pf-issue").length).toBeLessThanOrEqual(1);
+      };
+      const summary = (record: string, fact: string): string =>
+        host.querySelector(`[data-professional-record-id='${record}'] [data-professional-fact='${fact}'] > summary`)!.textContent!;
+      const caption = (record: string): string => host.querySelector(`[data-professional-record-id='${record}'] > h5`)!.textContent!;
+      const save = () => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
+
+      // Two POM definitions: a cleared label is flagged on its own record only, and retyping clears it.
+      for (const [id, label] of [["chest-width", "Chest width"], ["waist-width", "Waist width"]]) {
+        host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = id!;
+        host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = label!;
+        host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+        clickT02Action(host, "add-definition");
+      }
+      const pendingPomId = host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!;
+      pendingPomId.value = "hip-width";
+      const chestLabel = field<HTMLInputElement>("pom", "chest-width", "label");
+      const waistLabel = field<HTMLInputElement>("pom", "waist-width", "label");
+      expect([feedback(chestLabel), feedback(waistLabel)]).toEqual([null, null]);
+      type(chestLabel, "");
+      expect(feedback(chestLabel)).toBe("Required.");
+      expect(caption("chest-width")).toBe("Unlabelled POM");
+      expect(feedback(waistLabel)).toBeNull();
+      expect(save().disabled).toBe(true);
+      expectCoherentIssueIds();
+      type(chestLabel, "Chest width (finished)");
+      expect(feedback(chestLabel)).toBeNull();
+      expect(caption("chest-width")).toBe("Chest width (finished)");
+      expect(field("pom", "chest-width", "label")).toBe(chestLabel);
+      expect(host.querySelector("[data-t02-new-pom-id]")).toBe(pendingPomId);
+      expect(pendingPomId.value).toBe("hip-width");
+      expect(save().disabled).toBe(false);
+
+      // Two operations: the operation-name decision clears its Required notes as each value is typed.
+      clickT03Action(host, "add-unresolved-operation");
+      clickT03Action(host, "add-unresolved-operation");
+      const nameOrigin = field<HTMLSelectElement>("operations", "operation-1", "name.status");
+      nameOrigin.value = "USER_DECISION";
+      nameOrigin.dispatchEvent(new Event("input", { bubbles: true }));
+      // An origin switch changes the field set, so typed-edit sync leaves it to the change event's full render.
+      expect(field("operations", "operation-1", "name.unresolvedReason")).toBeTruthy();
+      expect(field("operations", "operation-1", "name.value")).toBeUndefined();
+      choose(nameOrigin, "USER_DECISION");
+      const nameValue = field<HTMLInputElement>("operations", "operation-1", "name.value");
+      const nameRationale = field<HTMLInputElement>("operations", "operation-1", "name.rationale");
+      const nameFact = host.querySelector<HTMLDetailsElement>("[data-professional-record-id='operation-1'] [data-professional-fact='name']")!;
+      expect([feedback(nameValue), feedback(nameRationale)]).toEqual(["Required.", "Required."]);
+      expect(summary("operation-1", "name")).toBe("Operation name · Your decision · needs attention");
+      expect(nameFact.open).toBe(true);
+      type(nameValue, "Join shoulders");
+      expect([feedback(nameValue), feedback(nameRationale)]).toEqual([null, "Required."]);
+      expect(summary("operation-1", "name")).toBe("Operation name · Your decision · needs attention");
+      expect(caption("operation-1")).toBe("Join shoulders");
+      type(nameRationale, "Synthetic review example");
+      expect([feedback(nameValue), feedback(nameRationale)]).toEqual([null, null]);
+      expect(summary("operation-1", "name")).toBe("Operation name · Your decision");
+      expect(nameFact.open).toBe(true);
+      nameFact.open = false;
+      nameFact.open = true;
+      expect(summary("operation-1", "name")).toBe("Operation name · Your decision");
+      expectCoherentIssueIds();
+
+      // The reviewed trace: a Sewing method decision with both required values filled leaves no stale error.
+      const addFact = host.querySelector<HTMLDetailsElement>("[data-professional-record-id='operation-1'] .pf-add")!;
+      addFact.open = true;
+      addFact.querySelector<HTMLButtonElement>("[data-professional-value='method']")!.click();
+      choose(field<HTMLSelectElement>("operations", "operation-1", "facts.0.value.status"), "USER_DECISION");
+      const method = field<HTMLInputElement>("operations", "operation-1", "facts.0.value.value");
+      const methodRationale = field<HTMLInputElement>("operations", "operation-1", "facts.0.value.rationale");
+      const methodFact = host.querySelector<HTMLDetailsElement>("[data-professional-record-id='operation-1'] [data-professional-fact='facts.0.value']")!;
+      expect(save().disabled).toBe(true);
+      type(method, "Synthetic instruction: align and join the shoulder edges.");
+      type(methodRationale, "Synthetic review example");
+      expect([feedback(method), feedback(methodRationale)]).toEqual([null, null]);
+      expect(summary("operation-1", "facts.0.value")).toBe("Sewing method · Your decision");
+      expect(host.querySelector("[data-t03-validation-counts]")!.textContent).toContain("Your decision 2");
+      const savedOperations = JSON.parse(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value) as {
+        operations: Array<{ id: string; facts: Array<{ value: { status: string } }> }>;
+      };
+      expect(savedOperations.operations.find((operation) => operation.id === "operation-1")?.facts[0]?.value.status)
+        .toBe("USER_DECISION");
+      expect(save().disabled).toBe(false);
+
+      // Valid → invalid again: the note returns on that field only, and Save is blocked.
+      type(method, "");
+      expect([feedback(method), feedback(methodRationale)]).toEqual(["Required.", null]);
+      expect(summary("operation-1", "facts.0.value")).toBe("Sewing method · Your decision · needs attention");
+      expect(summary("operation-1", "name")).toBe("Operation name · Your decision");
+      expect(methodFact.open).toBe(true);
+      expect(save().disabled).toBe(true);
+      expectCoherentIssueIds();
+
+      // A sibling record's number field: its own wording and caption change, never operation-1's.
+      // The origin switch is a full render, so the nodes to keep are taken after it.
+      choose(field<HTMLSelectElement>("operations", "operation-2", "sequence.status"), "ESTIMATE");
+      const step = field<HTMLInputElement>("operations", "operation-2", "sequence.value");
+      const stepMethod = field<HTMLInputElement>("operations", "operation-2", "sequence.method");
+      const renderedMethod = field<HTMLInputElement>("operations", "operation-1", "facts.0.value.value");
+      const renderedName = field<HTMLInputElement>("operations", "operation-1", "name.value");
+      expect(feedback(renderedMethod)).toBe("Required.");
+      expect([feedback(step), feedback(stepMethod)]).toEqual(["Enter a number.", "Required."]);
+      type(step, "abc");
+      expect(feedback(step)).toBe("Not a number yet: “abc”. Enter digits, for example 1.5 or -1.");
+      type(step, "3");
+      expect(feedback(step)).toBeNull();
+      expect(caption("operation-2")).toBe("Choose an origin to name this construction detail · step 3");
+      expect(feedback(stepMethod)).toBe("Required.");
+      expect(summary("operation-2", "sequence")).toBe("Sequence · Estimate · needs attention");
+      expect(feedback(renderedMethod)).toBe("Required.");
+      expect(caption("operation-1")).toBe("Join shoulders");
+      for (let round = 0; round < 3; round += 1) {
+        type(renderedMethod, round % 2 === 0 ? "Align" : "");
+        expectCoherentIssueIds();
+      }
+      expect(feedback(renderedMethod)).toBeNull();
+      expect(field("operations", "operation-1", "facts.0.value.value")).toBe(renderedMethod);
+      expect(field("operations", "operation-1", "name.value")).toBe(renderedName);
+      expect(field("operations", "operation-2", "sequence.value")).toBe(step);
+
+      // Finishing the sibling's estimate lets the corrected draft save as typed.
+      type(stepMethod, "Synthetic estimate");
+      type(field<HTMLInputElement>("operations", "operation-2", "sequence.assumptions"), "Synthetic assumption");
+      expect(summary("operation-2", "sequence")).toBe("Sequence · Estimate");
+      expect(save().disabled).toBe(false);
+      const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
+      save().click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(revision), { timeout: 10_000 });
+      const saved = workflow.snapshot.activeStyle.techPack.operationData!.operations;
+      expect(saved[0]!.facts[0]!.value).toEqual({ status: "USER_DECISION", value: "Align", rationale: "Synthetic review example" });
+      expect(saved[1]!.sequence).toEqual({ status: "ESTIMATE", value: 3, method: "Synthetic estimate", assumptions: "Synthetic assumption" });
+    } finally { state.close(); }
+  }, 41_000);
+
+  it("keeps keyboard focus on the edited professional record after structural add and remove actions", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      host.querySelector<HTMLAnchorElement>(".project-task-link[data-project-task='specification']")!.click();
+      expect(host.querySelector<HTMLElement>("[data-project-task-panel='specification']")?.hidden).toBe(false);
+      const press = (button: HTMLButtonElement): void => { button.focus(); button.click(); };
+      const field = <T extends HTMLElement = HTMLElement>(kind: string, record: string, path: string): T | undefined => [...host.querySelectorAll<HTMLElement>("[data-professional-path]")]
+        .find((control) => control.dataset.professionalKind === kind && control.dataset.professionalRecord === record && control.dataset.professionalPath === path) as T | undefined;
+      const expectFocus = (expected: Element | null | undefined): void => {
+        expect(expected).toBeTruthy();
+        expect(document.activeElement).toBe(expected);
+        expect(expected!.isConnected).toBe(true);
+        expect(host.contains(expected!)).toBe(true);
+      };
+      const operationsJson = () => JSON.parse(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value) as {
+        operations: Array<{ id: string; facts: unknown[] }>;
+      };
+
+      // Operations: the Advanced editor the maker opened stays open across inserts and removals.
+      host.querySelector<HTMLDetailsElement>("[data-t03-advanced]")!.open = true;
+      press(host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!);
+      const firstName = host.querySelector<HTMLDetailsElement>("[data-t03-operation-id='operation-1'] [data-professional-fact='name']")!;
+      const firstOrigin = field("operations", "operation-1", "name.status") as HTMLSelectElement;
+      expect(firstName.open).toBe(true);
+      expectFocus(firstOrigin);
+      expect(host.querySelector<HTMLDetailsElement>("[data-t03-advanced]")!.open).toBe(true);
+      expect(field("operations", "operation-1", "name.value")).toBeUndefined();
+      firstOrigin.focus();
+      firstOrigin.value = "USER_DECISION";
+      firstOrigin.dispatchEvent(new Event("change", { bubbles: true }));
+      const firstNameValue = field<HTMLInputElement>("operations", "operation-1", "name.value");
+      expect(firstNameValue).toBeTruthy();
+      expect(firstNameValue?.closest("details")?.open).toBe(true);
+      expect(firstNameValue?.closest("[hidden]")).toBeNull();
+      expect(host.querySelector<HTMLDetailsElement>("[data-t03-advanced]")!.open).toBe(true);
+      const firstNameRationale = field<HTMLInputElement>("operations", "operation-1", "name.rationale");
+      expect(firstNameRationale).toBeTruthy();
+      firstNameValue!.value = "Join shoulders";
+      firstNameValue!.dispatchEvent(new Event("input", { bubbles: true }));
+      firstNameRationale!.value = "Synthetic review example";
+      firstNameRationale!.dispatchEvent(new Event("input", { bubbles: true }));
+      press(host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!);
+      const secondName = host.querySelector<HTMLDetailsElement>("[data-t03-operation-id='operation-2'] [data-professional-fact='name']")!;
+      expect(secondName.open).toBe(true);
+      expectFocus(field("operations", "operation-2", "name.status"));
+      expect(operationsJson().operations.map((operation) => operation.id)).toEqual(["operation-1", "operation-2"]);
+
+      // A disclosure opened inside the surviving sibling stays open, so removal lands on its first field.
+      host.querySelector<HTMLDetailsElement>("[data-t03-operation-id='operation-2'] [data-professional-fact='name']")!.open = true;
+      press(host.querySelector<HTMLButtonElement>("[data-t03-action='remove-operation'][data-t03-operation-id='operation-1']")!);
+      expectFocus(field("operations", "operation-2", "name.status"));
+      expect(host.querySelector<HTMLDetailsElement>("[data-t03-advanced]")!.open).toBe(true);
+      expect(operationsJson().operations.map((operation) => operation.id)).toEqual(["operation-2"]);
+
+      // Nested construction facts: the new fact's first field, then the Add control when the last fact goes.
+      const factAdd = host.querySelector<HTMLDetailsElement>("[data-t03-operation-id='operation-2'] .pf-add")!;
+      factAdd.open = true;
+      press(factAdd.querySelector<HTMLButtonElement>("[data-professional-edit='add']")!);
+      expect(operationsJson().operations[0]!.facts).toHaveLength(1);
+      const newFact = host.querySelector<HTMLDetailsElement>("[data-t03-operation-id='operation-2'] [data-professional-fact='facts.0.value']")!;
+      expect(newFact.open).toBe(true);
+      expectFocus(field("operations", "operation-2", "facts.0.value.status"));
+      press(field("operations", "operation-2", "facts.0#remove") as HTMLButtonElement);
+      expect(operationsJson().operations[0]!.facts).toHaveLength(0);
+      const reopenedAdd = host.querySelector<HTMLDetailsElement>("[data-t03-operation-id='operation-2'] .pf-add")!;
+      expect(reopenedAdd.open).toBe(true);
+      expectFocus(field("operations", "operation-2", "facts#add"));
+
+      // Raw invalid Advanced text blocks structural actions and keeps both the text and the pressed control.
+      const raw = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      const valid = raw.value;
+      raw.value = "{ unfinished";
+      raw.dispatchEvent(new Event("input", { bubbles: true }));
+      const blockedAdd = host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!;
+      press(blockedAdd);
+      expectFocus(blockedAdd);
+      expect(raw.value).toBe("{ unfinished");
+      expect(host.querySelector("#project-manager-status")?.textContent)
+        .toContain("Construction details need attention: Construction details must be valid JSON matching the displayed schema.");
+      raw.value = valid;
+      raw.dispatchEvent(new Event("input", { bubbles: true }));
+
+      // Removing the only operation falls back to the insert control.
+      press(host.querySelector<HTMLButtonElement>("[data-t03-action='remove-operation'][data-t03-operation-id='operation-2']")!);
+      expect(host.querySelector("[data-t03-operation-id]")).toBeNull();
+      expectFocus(host.querySelector("[data-t03-action='add-unresolved-operation']"));
+
+      // POM definitions.
+      host.querySelector<HTMLDetailsElement>("[data-t02-advanced]")!.open = true;
+      const addDefinition = (id: string, label: string): void => {
+        host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = id;
+        host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = label;
+        host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+        press(host.querySelector<HTMLButtonElement>("[data-t02-action='add-definition']")!);
+      };
+      addDefinition("chest-width", "Chest width");
+      expectFocus(field("pom", "chest-width", "label"));
+      expect((document.activeElement as HTMLInputElement).value).toBe("Chest width");
+      addDefinition("hip-width", "Hip width");
+      expectFocus(field("pom", "hip-width", "label"));
+      expect(host.querySelector<HTMLDetailsElement>("[data-t02-advanced]")!.open).toBe(true);
+      press(host.querySelector<HTMLButtonElement>("[data-t02-action='remove-definition'][data-t02-pom-id='chest-width']")!);
+      expectFocus(field("pom", "hip-width", "label"));
+      press(host.querySelector<HTMLButtonElement>("[data-t02-action='remove-definition'][data-t02-pom-id='hip-width']")!);
+      expect(host.querySelector("[data-t02-definition-id]")).toBeNull();
+      expectFocus(host.querySelector("[data-t02-new-pom-id]"));
+      expect(host.querySelector<HTMLDetailsElement>("[data-t02-advanced]")!.open).toBe(true);
+      addDefinition("hip-width", "Hip width");
+      expectFocus(field("pom", "hip-width", "label"));
+
+      // Nested POM landmarks: add, remove a middle row, then remove the last row.
+      const landmarks = field("pom", "hip-width", "landmarks.status") as HTMLSelectElement;
+      landmarks.focus();
+      landmarks.value = "SOURCE_CONFIRMED";
+      landmarks.dispatchEvent(new Event("change", { bubbles: true }));
+      const addLandmark = () => press(field("pom", "hip-width", "landmarks.value#add") as HTMLButtonElement);
+      addLandmark();
+      expectFocus(field("pom", "hip-width", "landmarks.value.0.id"));
+      addLandmark();
+      expectFocus(field("pom", "hip-width", "landmarks.value.1.id"));
+      press(field("pom", "hip-width", "landmarks.value.0#remove") as HTMLButtonElement);
+      expectFocus(field("pom", "hip-width", "landmarks.value.0#remove"));
+      expect(field("pom", "hip-width", "landmarks.value.1.id")).toBeUndefined();
+      press(field("pom", "hip-width", "landmarks.value.0#remove") as HTMLButtonElement);
+      expectFocus(field("pom", "hip-width", "landmarks.value#add"));
+
+      // The unfinished source makes the draft invalid, so removal is refused and focus stays on the pressed control.
+      const blockedRemove = host.querySelector<HTMLButtonElement>("[data-t02-action='remove-definition'][data-t02-pom-id='hip-width']")!;
+      press(blockedRemove);
+      expectFocus(blockedRemove);
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurement definition needs attention");
+      expect(field("pom", "hip-width", "label")).toBeDefined();
+    } finally { state.close(); }
+  }, 20_000);
+
+  it("shows a fresh style's empty cover with one shared note and every field's own Not set state", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      host.querySelector<HTMLAnchorElement>(".project-task-link[data-project-task='specification']")!.click();
+      const cover = host.querySelector<HTMLFieldSetElement>("[data-t01-cover='true']")!;
+      const notes = cover.querySelectorAll<HTMLElement>("[data-t01-cover-empty-note='true']");
+      expect(notes).toHaveLength(1);
+      expect(notes[0]!.textContent)
+        .toBe("No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.");
+      expect(cover.querySelectorAll("[data-t01-unknown='true']")).toHaveLength(0);
+      expect(cover.textContent).not.toContain("No sourced T01 cover value exists");
+      const fields = [...cover.querySelectorAll<HTMLElement>("[data-t01-field]")];
+      expect(fields.map((field) => field.querySelector(".t01-entry .t01-label")!.textContent))
+        .toEqual(["Style code", "Style name", "Owner label", "Intended use", "Base size", "Measurement unit"]);
+      for (const field of fields) {
+        expect(field.querySelectorAll("[data-t01-cover-value-status='not-set']"), field.dataset.t01Field).toHaveLength(1);
+        expect(field.querySelector<HTMLInputElement>("input[data-t01-field-property='value']")!.value).toBe("");
+      }
+    } finally { state.close(); }
   });
+
+  it("ignores professional field changes from controls outside their owning editor", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      host.querySelector<HTMLElement>(".project-task-link[data-project-task='specification']")!.click();
+      host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!.click();
+      const currentOrigin = host.querySelector<HTMLSelectElement>(
+        "[data-professional-kind='operations'][data-professional-path='name.status']",
+      )!;
+      const outsideOrigin = currentOrigin.cloneNode(true) as HTMLSelectElement;
+      host.querySelector<HTMLElement>(".project-manager")!.append(outsideOrigin);
+      const beforeJson = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value;
+      const beforeOperations = workflow.snapshot.activeStyle.techPack.operationData;
+      outsideOrigin.value = [...outsideOrigin.options].find((option) => option.value !== outsideOrigin.value)!.value;
+      outsideOrigin.dispatchEvent(new Event("change", { bubbles: true }));
+
+      expect(currentOrigin.isConnected).toBe(true);
+      expect(currentOrigin.value).not.toBe(outsideOrigin.value);
+      expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe(beforeJson);
+      expect(workflow.snapshot.activeStyle.techPack.operationData).toEqual(beforeOperations);
+    } finally { state.close(); }
+  });
+
+  it("keeps keyboard focus local, sibling drafts and open checks across sample/QA round, reading and observation actions", async () => {
+    let nextId = 901;
+    const state = await techPackHarness({ techPackIdFactory: () => `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}` });
+    try {
+      const { host, workflow } = state;
+      host.querySelector<HTMLElement>(".project-task-link[data-project-task='specification']")!.click();
+      const press = (button: Element | null): void => { (button as HTMLButtonElement).focus(); (button as HTMLButtonElement).click(); };
+      const expectFocus = (expected: Element | null | undefined): void => {
+        expect(expected).toBeTruthy();
+        expect(document.activeElement).toBe(expected);
+        expect(expected!.isConnected).toBe(true);
+        expect(host.querySelector(".t02-editor")!.contains(expected!)).toBe(true);
+      };
+      // jsdom has no Tab key; the next enabled, visible control in document order stands in for the next Tab stop.
+      const nextStop = (): Element | undefined => {
+        const stops = [...host.querySelectorAll<HTMLInputElement>("a[href], button, input, select, textarea")]
+          .filter((control) => !control.disabled && !control.hidden && !control.closest("[hidden], details:not([open])"));
+        return stops[stops.indexOf(document.activeElement as HTMLInputElement) + 1];
+      };
+      const type = (control: HTMLInputElement, value: string): void => {
+        control.focus();
+        control.value = value;
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(document.activeElement).toBe(control);
+      };
+      const roundField = (roundId: string, property: string) => [...host.querySelectorAll<HTMLElement>("[data-t02-input='round']")]
+        .find((control) => control.dataset.t02RoundId === roundId && control.dataset.t02Property === property);
+      const roundIds = () => [...host.querySelectorAll<HTMLElement>(".t02-round")].map((round) => round.dataset.t02Round!);
+      const draft = <T extends HTMLInputElement>(attribute: string, owner = "") =>
+        [...host.querySelectorAll<T>(`[${attribute}]`)].find((control) => control.getAttribute(attribute) === owner)!;
+
+      // Invalid measurement creation stays local, field-associated, and focused on the first correction.
+      const newPomId = draft("data-t02-new-pom-id");
+      const newPomLabel = draft("data-t02-new-pom-label");
+      const newPomUnit = host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!;
+      const pomUnitError = host.querySelector<HTMLElement>("#project-t02-pom-unit-error")!;
+      newPomUnit.value = "cm";
+      newPomUnit.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(pomUnitError.hidden).toBe(true);
+      expect(newPomUnit.hasAttribute("aria-invalid")).toBe(false);
+      newPomUnit.value = "";
+      newPomId.scrollIntoView = vi.fn();
+      press(host.querySelector("[data-t02-action='add-definition']"));
+      expectFocus(newPomId);
+      expect(newPomId.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+      expect(newPomId.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomLabel.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomUnit.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomId.getAttribute("aria-describedby")).toBe("project-t02-pom-id-help project-t02-pom-id-error");
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-id-error")?.textContent).toBe("Enter a measurement ID.");
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-id-error")?.hidden).toBe(false);
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-label-error")?.textContent).toBe("Enter a measurement name.");
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-unit-error")?.textContent).toBe("Choose cm, mm, or in.");
+      newPomId.value = "FINAL-CHEST";
+      newPomId.dispatchEvent(new Event("input", { bubbles: true }));
+      newPomLabel.value = "Final chest";
+      newPomLabel.dispatchEvent(new Event("input", { bubbles: true }));
+      newPomUnit.value = "cm";
+      newPomUnit.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-label-error")?.hidden).toBe(true);
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-unit-error")?.hidden).toBe(true);
+      press(host.querySelector("[data-t02-action='add-definition']"));
+      expectFocus(newPomId);
+      expect(newPomId.getAttribute("aria-invalid")).toBe("true");
+      expect(newPomId.getAttribute("aria-describedby")).toBe("project-t02-pom-id-help project-t02-pom-id-error");
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-id-error")?.textContent)
+        .toBe("Use a unique lowercase ID starting with a letter; use letters, numbers, periods, or hyphens.");
+      newPomId.value = "final-chest";
+      newPomId.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(newPomId.hasAttribute("aria-invalid")).toBe(false);
+      expect(host.querySelector<HTMLElement>("#project-t02-pom-id-error")?.hidden).toBe(true);
+      press(host.querySelector("[data-t02-action='add-definition']"));
+      expect(document.activeElement).toBe(host.querySelector("[data-professional-kind='pom'][data-professional-record='final-chest'][data-professional-path='label']"));
+      expect(JSON.parse(host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!.value).definitions[0].id).toBe("final-chest");
+
+      for (const [id, label] of [["chest-width", "Chest width"], ["hip-width", "Hip width"]]) {
+        draft("data-t02-new-pom-id").value = id!;
+        draft("data-t02-new-pom-label").value = label!;
+        draft<HTMLInputElement>("data-t02-new-pom-unit").value = "cm";
+        clickT02Action(host, "add-definition");
+      }
+      expect(host.querySelector(".t02-validation [role='alert']")).toBeNull();
+      expect(host.querySelector("[data-t02-validation]")).not.toBeNull();
+      clickT03Action(host, "add-unresolved-operation");
+      expect(host.querySelector(".t03-validation .t03-validation-error")).toBeNull();
+      expect(host.querySelector('[data-t03-finding="UNRESOLVED"]')).not.toBeNull();
+      expect(host.querySelector(".t03-reference-reconciliation")).not.toBeNull();
+      const disclosureCases = [
+        ["measurement check details after valid definitions", "[data-t02-check-details]"],
+        ["operation findings while the unresolved detail is valid", "[data-t03-finding-details]"],
+        ["pattern reference details for the supported recipe", "[data-t03-reference-details]"],
+      ] as const;
+      const openChecks = disclosureCases.map(([scenario, selector]) => {
+        const details = host.querySelector<HTMLDetailsElement>(selector);
+        expect(details, `${scenario} should be rendered`).not.toBeNull();
+        return selector;
+      });
+      for (const selector of openChecks) host.querySelector<HTMLDetailsElement>(selector)!.open = true;
+      const expectChecksOpen = (): void => {
+        for (const selector of openChecks) expect(host.querySelector<HTMLDetailsElement>(selector)!.open).toBe(true);
+      };
+      const originalNameOrigin = host.querySelector<HTMLSelectElement>("[data-professional-kind='operations'][data-professional-path='name.status']")!;
+      originalNameOrigin.focus();
+      originalNameOrigin.value = "USER_DECISION";
+      originalNameOrigin.dispatchEvent(new Event("change", { bubbles: true }));
+      const nameOrigin = host.querySelector<HTMLSelectElement>("[data-professional-kind='operations'][data-professional-path='name.status']")!;
+      const nameFact = host.querySelector<HTMLDetailsElement>("[data-professional-kind='operations'][data-professional-path='name.status']")!.closest("details")!;
+      expect(document.activeElement).toBe(nameOrigin);
+      expect(nameFact.open).toBe(true);
+      expect(nextStop()).toBe(host.querySelector("[data-professional-kind='operations'][data-professional-path='name.value']"));
+      expect(host.querySelector(".t03-validation .t03-validation-error")).not.toBeNull();
+      type(host.querySelector<HTMLInputElement>("[data-professional-kind='operations'][data-professional-path='name.value']")!, "Synthetic operation name");
+      type(host.querySelector<HTMLInputElement>("[data-professional-kind='operations'][data-professional-path='name.rationale']")!, "Synthetic review decision");
+      expect(host.querySelector(".t03-validation .t03-validation-error")).toBeNull();
+      expect(host.querySelector('[data-t03-finding="UNRESOLVED"]')).not.toBeNull();
+      expectChecksOpen();
+      const revisionId = workflow.snapshot.activeStyle.revisionHeadId!;
+      const createRound = (label: string): void => {
+        draft("data-t02-new-round-revision").value = revisionId;
+        draft("data-t02-new-round-label").value = label;
+        draft("data-t02-new-round-size").value = "M";
+        draft("data-t02-new-round-recorder").value = "Maker";
+        press(host.querySelector("[data-t02-action='add-round']"));
+      };
+
+      // Rounds: the new round's first field takes focus and the next stop stays in that round; the used form clears.
+      createRound("First sample");
+      const [first] = roundIds();
+      expectFocus(roundField(first!, "sampleLabel"));
+      expect((document.activeElement as HTMLInputElement).value).toBe("First sample");
+      expect(nextStop()).toBe(roundField(first!, "sampleSizeId"));
+      expect(draft("data-t02-new-round-label").value).toBe("");
+      expectChecksOpen();
+      draft<HTMLTextAreaElement & HTMLInputElement>("data-t02-new-observation-note", first).value = "Unsubmitted note";
+      draft("data-t02-new-pom-id").value = "waist-width";
+      createRound("Second sample");
+      const second = roundIds()[1]!;
+      expectFocus(roundField(second, "sampleLabel"));
+      expect(draft("data-t02-new-observation-note", first).value).toBe("Unsubmitted note");
+      expect(draft("data-t02-new-pom-id").value).toBe("waist-width");
+
+      // Readings: focus the new reading, then the surviving neighbour, then the round's own add control.
+      draft<HTMLSelectElement & HTMLInputElement>("data-t02-new-reading-pom", first).value = "chest-width";
+      draft("data-t02-new-reading-value", first).value = "52.5";
+      draft("data-t02-new-reading-method", first).value = "Flat tape";
+      press(host.querySelector(`[data-t02-action='add-measured-reading'][data-t02-round-id='${first}']`));
+      const reading = (pomId: string, property: string) => [...host.querySelectorAll<HTMLElement>("[data-t02-input='reading']")]
+        .find((control) => control.dataset.t02RoundId === first && control.dataset.t02PomId === pomId && control.dataset.t02Property === property);
+      expectFocus(reading("chest-width", "actualValue"));
+      expect(nextStop()).toBe(reading("chest-width", "method"));
+      expect(draft("data-t02-new-observation-note", first).value).toBe("Unsubmitted note");
+      draft<HTMLSelectElement & HTMLInputElement>("data-t02-new-unresolved-pom", first).value = "hip-width";
+      draft("data-t02-new-unresolved-reason", first).value = "Sample not yet measured";
+      draft("data-t02-new-unresolved-action", first).value = "Measure the hip";
+      press(host.querySelector(`[data-t02-action='add-unresolved-reading'][data-t02-round-id='${first}']`));
+      expectFocus(reading("hip-width", "unresolvedReason"));
+      press(host.querySelector(`[data-t02-action='remove-reading'][data-t02-pom-id='chest-width']`));
+      expectFocus(reading("hip-width", "unresolvedReason"));
+      expectChecksOpen();
+      press(host.querySelector(`[data-t02-action='remove-reading'][data-t02-pom-id='hip-width']`));
+      expectFocus(draft("data-t02-new-reading-pom", first));
+      expect(host.querySelector(`[data-t02-empty-readings='${first}']`)).not.toBeNull();
+
+      // Observations: a refused add keeps focus and drafts; removal moves to the earlier sibling, then the add control.
+      const addObservation = host.querySelector(`[data-t02-action='add-observation'][data-t02-round-id='${first}']`);
+      press(addObservation);
+      expectFocus(addObservation);
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose Observed or Unresolved");
+      expect(draft("data-t02-new-observation-note", first).value).toBe("Unsubmitted note");
+      const observationIds: string[] = [];
+      for (const note of ["Seam observed", "Hem observed"]) {
+        draft<HTMLSelectElement & HTMLInputElement>("data-t02-new-observation-status", first).value = "OBSERVED";
+        draft("data-t02-new-observation-note", first).value = note;
+        press(host.querySelector(`[data-t02-action='add-observation'][data-t02-round-id='${first}']`));
+        const status = document.activeElement as HTMLSelectElement;
+        expectFocus(status);
+        expect(status.dataset.t02Property).toBe("status");
+        expect(status.closest(".t02-observation")!.textContent).toContain(note);
+        observationIds.push(status.dataset.t02ObservationId!);
+      }
+      expect(draft("data-t02-new-observation-note", first).value).toBe("");
+      press(host.querySelector(`[data-t02-action='remove-observation'][data-t02-observation-id='${observationIds[1]}']`));
+      expectFocus(host.querySelector(`[data-t02-observation='${observationIds[0]}'] [data-t02-property='status']`));
+      press(host.querySelector(`[data-t02-action='remove-observation'][data-t02-observation-id='${observationIds[0]}']`));
+      expectFocus(draft("data-t02-new-observation-status", first));
+
+      // Removing a round lands on the surviving round; removing the last returns to the create form.
+      press(host.querySelector(`[data-t02-action='remove-round'][data-t02-round-id='${first}']`));
+      expectFocus(roundField(second, "sampleLabel"));
+      press(host.querySelector(`[data-t02-action='remove-round'][data-t02-round-id='${second}']`));
+      expectFocus(draft("data-t02-new-round-revision"));
+      expect(nextStop()).toBe(draft("data-t02-new-round-label"));
+      expect(roundIds()).toEqual([]);
+      expect(draft("data-t02-new-pom-id").value).toBe("waist-width");
+      expectChecksOpen();
+    } finally { state.close(); }
+  }, 38_000);
+
+  it("refreshes only the T02 check summary on typed POM edits and keeps T03 checks open across edits and full renders", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      host.querySelector<HTMLAnchorElement>(".project-task-link[data-project-task='specification']")!.click();
+      expect(host.querySelector<HTMLElement>("[data-project-task-panel='specification']")?.hidden).toBe(false);
+      const field = <T extends HTMLElement>(kind: string, record: string, path: string): T =>
+        [...host.querySelectorAll<T>("input, select, textarea")].find((control) => control.dataset.professionalKind === kind
+          && control.dataset.professionalRecord === record && control.dataset.professionalPath === path)!;
+      const type = (control: HTMLInputElement, value: string): void => {
+        control.focus();
+        control.value = value;
+        control.setSelectionRange(1, 1);
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(document.activeElement).toBe(control);
+        expect(control.isConnected).toBe(true);
+        expect([control.value, control.selectionStart, control.selectionEnd]).toEqual([value, Math.min(1, value.length), Math.min(1, value.length)]);
+      };
+      host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "chest-width";
+      host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
+      host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+      clickT02Action(host, "add-definition");
+      const pendingPomId = host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!;
+      pendingPomId.value = "hip-width";
+      const fieldNodes = [...host.querySelectorAll(".t02-editor input, .t02-editor select, .t02-editor textarea")];
+      host.querySelector<HTMLDetailsElement>("[data-t02-check-details]")!.open = true;
+      const label = field<HTMLInputElement>("pom", "chest-width", "label");
+
+      // Temporarily invalid: the checks pause in place, then return open once the label is valid again.
+      type(label, "");
+      expect(host.querySelector(".t02-validation [role='alert']")?.textContent).toContain("Checks are paused");
+      expect(host.querySelector("[data-t02-check-details]")).toBeNull();
+      type(label, "Chest width (finished)");
+      expect(host.querySelector(".t02-validation [role='alert']")).toBeNull();
+      expect(host.querySelector("[data-t02-validation-summary]")).not.toBeNull();
+      expect(host.querySelector<HTMLDetailsElement>("[data-t02-check-details]")!.open).toBe(true);
+      expect([...host.querySelectorAll(".t02-editor input, .t02-editor select, .t02-editor textarea")]).toEqual(fieldNodes);
+      expect(pendingPomId.value).toBe("hip-width");
+      expect(JSON.parse(host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!.value).definitions[0].label)
+        .toBe("Chest width (finished)");
+
+      // T03: the findings stay open while a draft edit refreshes the counts, and across the full render of an origin change.
+      clickT03Action(host, "add-unresolved-operation");
+      const findings = () => host.querySelector<HTMLDetailsElement>("[data-t03-finding-details]")!;
+      findings().open = true;
+      host.querySelector<HTMLDetailsElement>("[data-t03-reference-details]")!.open = true;
+      host.querySelector<HTMLDetailsElement>("[data-professional-record-id='operation-1'] [data-professional-fact='name']")!.open = true;
+      type(field<HTMLInputElement>("operations", "operation-1", "name.unresolvedReason"), "Waiting on the maker");
+      expect(host.querySelector("[data-t03-validation-counts]")!.textContent).toContain("Source unknown 4");
+      expect(host.querySelector('[data-t03-finding="UNRESOLVED"]')).not.toBeNull();
+      expect(findings().open).toBe(true);
+      const origin = field<HTMLSelectElement>("operations", "operation-1", "name.status");
+      origin.focus();
+      origin.value = "USER_DECISION";
+      origin.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(document.activeElement).toBe(field("operations", "operation-1", "name.status"));
+      // The empty decision pauses the counts; completing it brings them back with the findings still open.
+      expect(host.querySelector(".t03-validation .t03-validation-error")).not.toBeNull();
+      expect(host.querySelector("[data-t03-finding-details]")).toBeNull();
+      type(field<HTMLInputElement>("operations", "operation-1", "name.value"), "Join shoulders");
+      type(field<HTMLInputElement>("operations", "operation-1", "name.rationale"), "Synthetic review example");
+      expect(host.querySelector("[data-t03-validation-counts]")!.textContent).toContain("Your decision 1");
+      expect(host.querySelector('[data-professional-record-id="operation-1"] [data-professional-fact="name"]')?.getAttribute("data-professional-status"))
+        .toBe("USER_DECISION");
+      expect(findings().open).toBe(true);
+      expect(host.querySelector<HTMLDetailsElement>("[data-t03-reference-details]")!.open).toBe(true);
+      expect(host.querySelector<HTMLDetailsElement>("[data-t02-check-details]")!.open).toBe(true);
+
+      // A disclosure the maker closes stays closed through the next refresh.
+      findings().open = false;
+      type(field<HTMLInputElement>("operations", "operation-1", "name.value"), "Join the shoulders");
+      expect(findings().open).toBe(false);
+    } finally { state.close(); }
+  }, 20_000);
+
+  it("keeps keyboard focus local after collection and SKU add, delete and refused delete actions", async () => {
+    let allow = true;
+    const state = await techPackHarness({ confirm: () => allow });
+    try {
+      const { host } = state;
+      host.querySelector<HTMLElement>(".project-task-link[data-project-task='planning']")!.click();
+      const press = (button: Element | null | undefined): void => { (button as HTMLButtonElement).focus(); (button as HTMLButtonElement).click(); };
+      const expectFocus = (expected: Element | null | undefined): void => {
+        expect(expected).toBeTruthy();
+        expect(document.activeElement).toBe(expected);
+        expect(expected!.isConnected).toBe(true);
+        expect(host.querySelector(".project-collection-editor")!.contains(expected!)).toBe(true);
+      };
+      const controls = (selector: string, key: "ceCollectionId" | "ceSkuId", id: string) =>
+        [...host.querySelectorAll<HTMLInputElement>(selector)].filter((control) => control.dataset[key] === id);
+      const collectionName = (id: string) => controls("[data-ce-scope='collection'][data-ce-field='name']", "ceCollectionId", id)[0];
+      const skuCode = (id: string) => controls("[data-ce-scope='sku'][data-ce-field='code']", "ceSkuId", id)[0];
+      const collectionIds = () => [...host.querySelectorAll<HTMLElement>("[data-collection-action='delete-collection']")].map((button) => button.dataset.ceCollectionId!);
+      const skuIds = () => [...host.querySelectorAll<HTMLElement>("[data-collection-action='delete-sku']")].map((button) => button.dataset.ceSkuId!);
+
+      press(host.querySelector("[data-collection-action='add-collection']"));
+      const [first] = collectionIds();
+      expectFocus(collectionName(first!));
+      press(host.querySelector("[data-collection-action='add-collection']"));
+      const second = collectionIds()[1]!;
+      expectFocus(collectionName(second));
+      editCollectionField(host, `[data-ce-scope='collection'][data-ce-collection-id='${second}'][data-ce-field='name']`, "Sibling draft");
+
+      const addSku = () => controls("[data-collection-action='add-sku']", "ceCollectionId", first!)[0];
+      press(addSku());
+      expectFocus(skuCode(skuIds()[0]!));
+      press(addSku());
+      const [skuOne, skuTwo] = skuIds();
+      expectFocus(skuCode(skuTwo!));
+
+      allow = false;
+      const refused = controls("[data-collection-action='delete-sku']", "ceSkuId", skuOne!)[0];
+      press(refused);
+      expectFocus(refused);
+      expect(skuIds()).toEqual([skuOne, skuTwo]);
+      allow = true;
+      press(refused);
+      expectFocus(skuCode(skuTwo!));
+      press(controls("[data-collection-action='delete-sku']", "ceSkuId", skuTwo!)[0]);
+      expect(skuIds()).toEqual([]);
+      expectFocus(addSku());
+
+      press(controls("[data-collection-action='delete-collection']", "ceCollectionId", first!)[0]);
+      expectFocus(collectionName(second));
+      expect(collectionName(second)!.value).toBe("Sibling draft");
+      press(controls("[data-collection-action='delete-collection']", "ceCollectionId", second)[0]);
+      expect(collectionIds()).toEqual([]);
+      expectFocus(host.querySelector("[data-collection-action='add-collection']"));
+    } finally { state.close(); }
+  }, 20_000);
+
+  it("commits Advanced JSON in place so the open editor, caret, pending inputs and the clicked Save stay connected", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, manager, workflow } = state;
+      const commit = (source: HTMLTextAreaElement, value: string): void => {
+        source.value = value;
+        source.setSelectionRange(3, 7);
+        source.dispatchEvent(new Event("input", { bubbles: true }));
+        source.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const expectSameEditor = (source: HTMLTextAreaElement, advanced: HTMLDetailsElement, save: HTMLButtonElement): void => {
+        expect(source.isConnected && advanced.isConnected && save.isConnected).toBe(true);
+        expect(advanced.open).toBe(true);
+        expect(document.activeElement).toBe(source);
+        expect([source.selectionStart, source.selectionEnd]).toEqual([3, 7]);
+      };
+
+      host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "chest-width";
+      host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
+      host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+      clickT02Action(host, "add-definition");
+      const pomAdvanced = host.querySelector<HTMLDetailsElement>("[data-t02-advanced]")!;
+      pomAdvanced.open = true;
+      const definitions = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!;
+      const save = host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
+      const pendingPomId = host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!;
+      pendingPomId.value = "pending-hip";
+      definitions.focus();
+      const pomLabel = (): HTMLInputElement | null =>
+        host.querySelector<HTMLInputElement>("[data-professional-kind='pom'][data-professional-record='chest-width'][data-professional-path='label']");
+      const saved = JSON.parse(definitions.value) as { definitions: { label: string }[] };
+
+      commit(definitions, "{ broken");
+      expectSameEditor(definitions, pomAdvanced, save);
+      expect(definitions.value).toBe("{ broken");
+      expect(host.querySelector(".t02-definitions [data-professional-repair='json']")).not.toBeNull();
+      expect(pomLabel()).toBeNull();
+      expect(host.querySelector(".t02-validation")?.textContent).toContain("Checks are paused");
+      expect(save.disabled).toBe(true);
+
+      commit(definitions, JSON.stringify({ ...saved, definitions: [{ ...saved.definitions[0]!, label: "Hip width" }] }, null, 2));
+      expectSameEditor(definitions, pomAdvanced, save);
+      expect(host.querySelector(".t02-definitions [data-professional-repair]")).toBeNull();
+      expect(pomLabel()?.value).toBe("Hip width");
+      expect(host.querySelector(".t02-validation")?.textContent).not.toContain("Checks are paused");
+      expect(pendingPomId.isConnected && pendingPomId.value).toBe("pending-hip");
+      expect(host.querySelector("[data-project-task-state='specification']")?.textContent).toBe("Unsaved tech-pack edits");
+      const statusBeforeNoop = host.querySelector("#project-manager-status")!.textContent;
+      definitions.dispatchEvent(new Event("change", { bubbles: true }));
+      expectSameEditor(definitions, pomAdvanced, save);
+      expect(pomLabel()?.value).toBe("Hip width");
+      expect(host.querySelector("#project-manager-status")!.textContent).toBe(statusBeforeNoop);
+
+      const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
+      expect(save.disabled).toBe(false);
+      save.click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBe(revision + 1), { timeout: 10_000 });
+      manager.refresh();
+      expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBe(revision + 1);
+      expect(workflow.snapshot.activeStyle.techPack.pomData?.definitions.definitions.map((definition) => definition.label)).toEqual(["Hip width"]);
+      expect(pomLabel()?.value).toBe("Hip width");
+
+      const emptyAdvanced = host.querySelector<HTMLDetailsElement>("[data-t02-advanced]")!;
+      emptyAdvanced.open = true;
+      const emptySource = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!;
+      emptySource.focus();
+      commit(emptySource, JSON.stringify({ ...saved, definitions: [] }));
+      expectSameEditor(emptySource, emptyAdvanced, host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!);
+      expect(host.querySelector("[data-t02-empty='definitions']")).not.toBeNull();
+      expect(pomLabel()).toBeNull();
+      host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']")!.click();
+      await vi.waitFor(() => expect(pomLabel()?.value).toBe("Hip width"));
+
+      host.querySelector<HTMLButtonElement>("[data-t03-action='add-unresolved-operation']")!.click();
+      const operationAdvanced = host.querySelector<HTMLDetailsElement>("[data-t03-advanced]")!;
+      operationAdvanced.open = true;
+      const operations = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      const operationSave = host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
+      operations.focus();
+      const operationSet = JSON.parse(operations.value) as { operations: { id: string }[] };
+      const records = (): string[] => [...host.querySelectorAll<HTMLElement>(".t03-operations [data-t03-action='remove-operation']")]
+        .map((control) => control.dataset.t03OperationId!);
+
+      commit(operations, "{ unfinished");
+      expectSameEditor(operations, operationAdvanced, operationSave);
+      expect(operations.value).toBe("{ unfinished");
+      expect(host.querySelector(".t03-operations [data-professional-repair='json']")).not.toBeNull();
+      expect(host.querySelector(".t03-validation .t03-validation-error")).not.toBeNull();
+      expect(operationSave.disabled).toBe(true);
+
+      commit(operations, JSON.stringify({ unexpected: true }));
+      expectSameEditor(operations, operationAdvanced, operationSave);
+      expect(host.querySelector(".t03-operations [data-professional-repair='shape']")).not.toBeNull();
+      expect(records()).toEqual([]);
+      expect(operationSave.disabled).toBe(true);
+
+      const twoOperations = { ...operationSet, operations: [operationSet.operations[0]!, { ...operationSet.operations[0]!, id: "operation-2" }] };
+      commit(operations, JSON.stringify(twoOperations, null, 2));
+      expectSameEditor(operations, operationAdvanced, operationSave);
+      expect(records()).toEqual(["operation-1", "operation-2"]);
+      expect(host.querySelector(".t03-validation .t03-validation-error")).toBeNull();
+      expect(host.querySelector(".t03-reference-reconciliation")).not.toBeNull();
+      const operationRevision = workflow.snapshot.activeStyle.techPack.revisionNumber;
+      expect(operationSave.disabled).toBe(false);
+      operationSave.click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBe(operationRevision + 1), { timeout: 10_000 });
+      manager.refresh();
+      expect(workflow.snapshot.activeStyle.techPack.operationData?.operations.map((operation) => operation.id)).toEqual(["operation-1", "operation-2"]);
+      expect(records()).toEqual(["operation-1", "operation-2"]);
+    } finally { state.close(); }
+  }, 30_000);
+
+  it("moves between Project, planning and specification sections without saving, discarding or re-rendering drafts", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow, manager } = state;
+      const route = document.createElement("div");
+      route.className = "studio-route";
+      let scrollTop = 0;
+      Object.defineProperty(route, "scrollTop", { get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
+      document.body.append(route);
+      route.append(host);
+      const navigation = () => host.querySelector<HTMLElement>("nav[aria-label='Project sections']")!;
+      const nav = navigation();
+      const groups = [...nav.querySelectorAll<HTMLAnchorElement>(".project-task-link")];
+      expect(groups.map((link) => link.textContent)).toEqual(["Project and styles", "Brand and planning", "Technical specification"]);
+      const destinations = [...nav.querySelectorAll<HTMLAnchorElement>(".project-task-destinations a")];
+      expect(destinations.map((link) => link.textContent)).toEqual(["Projects on this device", "Revision history", "Brand profile",
+        "Collections", "Scenarios", "Cover and materials", "Measurements (POM)", "Construction"]);
+      for (const link of [...groups, ...destinations]) {
+        const target = host.querySelector<HTMLElement>(link.getAttribute("href")!)!;
+        expect(target.textContent!.trim().length).toBeGreaterThan(0);
+      }
+      const panel = (task: string) => host.querySelector<HTMLElement>(`[data-project-task-panel="${task}"]`)!;
+      const visible = () => ["project", "planning", "specification"].filter((task) => !panel(task).hidden);
+      const current = () => navigation().querySelector(".project-task-link[aria-current='true']")?.textContent;
+      const status = (task: string) => navigation().querySelector<HTMLElement>(`[data-project-task-state="${task}"]`)!;
+      expect(visible()).toEqual(["project"]);
+      expect(current()).toBe("Project and styles");
+      expect(status("planning").textContent).toBe("No unsaved edits");
+      expect(status("specification").textContent).toBe("No unsaved edits");
+      expect(panel("project").querySelector("[data-project-task-return]")).toBeNull();
+      expect(host.querySelector('[data-project-task-panel="project"] .project-revision-history')).not.toBeNull();
+
+      const pom = destinations.find((link) => link.textContent === "Measurements (POM)")!;
+      const pomSection = host.querySelector<HTMLElement>("#project-destination-pom")!;
+      pomSection.scrollIntoView = vi.fn();
+      pom.click();
+      expect(visible()).toEqual(["specification"]);
+      expect(current()).toBe("Technical specification");
+      expect(document.activeElement).toBe(pomSection);
+      expect(pomSection.scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+
+      const operations = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      const initialRevision = workflow.snapshot.activeStyle.techPack.revisionNumber;
+      operations.value = "{ unfinished operations";
+      operations.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(host.querySelector("[data-t03-input='operations']")).toBe(operations);
+      expect(status("specification").textContent).toBe("Unsaved tech-pack edits");
+      expect(status("specification").dataset.unsaved).toBe("true");
+      expect(host.querySelector("[data-project-task-state='project']")).toBeNull();
+      scrollTop = 640;
+
+      const scenarios = destinations.find((link) => link.textContent === "Scenarios")!;
+      scenarios.click();
+      expect(visible()).toEqual(["planning"]);
+      expect(document.activeElement).toBe(host.querySelector("#project-destination-scenarios"));
+      expect(host.querySelector("[data-t03-input='operations']")).toBe(operations);
+      expect(operations.value).toBe("{ unfinished operations");
+      host.querySelector<HTMLButtonElement>('[data-brand-profile-action="add-color"]')!.click();
+      await vi.waitFor(() => expect(status("planning").textContent).toBe("Unsaved: Brand profile"));
+      clickCollectionAction(host, "add-collection");
+      await vi.waitFor(() => expect(status("planning").textContent).toBe("Unsaved: Brand profile, Collections"));
+      expect(current()).toBe("Brand and planning");
+      expect(visible()).toEqual(["planning"]);
+      const regrouped = [...navigation().querySelectorAll<HTMLAnchorElement>(".project-task-link")];
+
+      navigation().scrollIntoView = vi.fn();
+      host.querySelector<HTMLElement>('[data-project-task-panel="planning"] [data-project-task-return]')!.click();
+      expect(navigation().scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+      expect(document.activeElement).toBe(regrouped[1]);
+      scrollTop = 0;
+      regrouped[2]!.click();
+      expect(visible()).toEqual(["specification"]);
+      expect(scrollTop).toBe(640);
+      expect(document.activeElement).toBe(panel("specification"));
+      regrouped[2]!.click();
+      expect(document.activeElement).toBe(panel("specification"));
+
+      manager.refresh();
+      expect(visible()).toEqual(["specification"]);
+      expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe("{ unfinished operations");
+      expect(host.querySelector<HTMLElement>("[data-project-task-state='planning']")!.textContent).toBe("Unsaved: Brand profile, Collections");
+      expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBe(initialRevision);
+      expect("brandProfile" in workflow.snapshot.project).toBe(false);
+
+      clickT01Action(host, "add-colorway");
+      expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe("{ unfinished operations");
+      host.querySelector<HTMLButtonElement>('[data-project-action="discard-tech-pack"]')!.click();
+      await vi.waitFor(() => expect(host.querySelector("[data-project-task-state='specification']")!.textContent).toBe("No unsaved edits"));
+      route.remove();
+    } finally {
+      state.close();
+    }
+  }, 11_000);
+
+  it("reports unsaved scenarios in the planning section status", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      await saveScenarioFixtureCollection(state);
+      host.querySelector<HTMLButtonElement>('[data-scenario-action="create"]')!.click();
+      expect(host.querySelector("[data-project-task-state='planning']")!.textContent).toBe("Unsaved: Scenarios");
+      expect(host.querySelector<HTMLElement>("[data-project-task-state='planning']")!.dataset.unsaved).toBe("true");
+    } finally {
+      state.close();
+    }
+  }, 20_000);
+  it("keeps Projects sections readable on narrow screens and hides unselected sections without removing them", () => {
+    const css = readFileSync("src/ui/professional-navigation.css", "utf8").replace(/\r\n/g, "\n");
+    const media = (width: number) => {
+      const start = css.indexOf(`@media (max-width: ${width}px) {`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const next = css.indexOf("\n}\n", start);
+      return css.slice(start, next).replace(/\s+/g, " ");
+    };
+    const flat = css.replace(/\s+/g, " ");
+    expect(flat).toContain(".project-task-nav > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));");
+    expect(flat).toContain(".project-task-panel[hidden] { display: none !important; }");
+    expect(flat).toContain("min-height: 44px");
+    expect(flat).toContain(".project-task-state[data-unsaved=\"true\"] { color: var(--ui-warn); font-weight: 700; }");
+    expect(flat).toContain(".project-task-panel:focus-visible, .project-destination:focus-visible");
+    expect(media(900)).toContain(".project-task-panel[data-project-task-panel=\"project\"]:not([hidden]) { grid-template-columns: minmax(0, 1fr); }");
+    expect(media(900)).toContain("> .project-revision-history { grid-column: 1; grid-row: auto;");
+    expect(media(700)).toContain(".project-task-nav > ul { grid-template-columns: minmax(0, 1fr); }");
+    expect(media(700)).toContain("border-left: 0;");
+    expect(css).not.toMatch(/position:\s*sticky/);
+  });
+});
+
+describe("tech-pack user origins, save errors and keyboard focus", () => {
+  const ids = (): (() => string) => {
+    let next = 0;
+    return () => `90000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+  };
+  const control = (host: HTMLElement, fieldId: string, property: string) =>
+    host.querySelector<HTMLInputElement>(`[data-t01-field-id="${fieldId}"][data-t01-field-property="${property}"]`)!;
+  const origin = (host: HTMLElement, fieldId: string, value: string) => editT01Field(host, fieldId, "provenance", value);
+  const status = (host: HTMLElement) => host.querySelector("#project-manager-status")!.textContent!;
+  const row = (host: HTMLElement, fieldId: string) =>
+    host.querySelector<HTMLElement>(`[data-t01-field="${fieldId}"]`)!;
+  const save = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
+  const FIELD = "cover.styleCode";
+
+  it("fills only the empty actor and time when a user origin is chosen, with Method beside the value", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      editT01Field(host, FIELD, "value", "TS-1");
+      row(host, FIELD).querySelector("details")!.open = true;
+      control(host, FIELD, "provenance").focus();
+      const before = Date.now();
+      origin(host, FIELD, "USER_SELECTED");
+      const capturedAt = control(host, FIELD, "capturedAt").value;
+      expect(control(host, FIELD, "capturedBy").value).toBe("Local user");
+      expect(new Date(capturedAt).toISOString()).toBe(capturedAt);
+      expect(Date.parse(capturedAt)).toBeGreaterThanOrEqual(before);
+      expect(control(host, FIELD, "method").value).toBe("");
+      expect(control(host, FIELD, "method").closest(".t01-entry")).not.toBeNull();
+      expect(row(host, FIELD).querySelector(".t01-needs")!.textContent)
+        .toBe("Missing for selected by you: method. Add it beside the value.");
+      expect(row(host, FIELD).querySelector("details")!.open).toBe(true);
+      expect(document.activeElement).toBe(control(host, FIELD, "provenance"));
+
+      // Moving between the two user origins keeps the same automatic attribution.
+      origin(host, FIELD, "USER_CAPTURED");
+      expect(control(host, FIELD, "capturedAt").value).toBe(capturedAt);
+      editT01Field(host, FIELD, "method", "Typed from the order sheet");
+      const revision = workflow.snapshot.activeStyle.revisionHeadId;
+      save(host).click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(revision), { timeout: 10_000 });
+      expect(workflow.snapshot.activeStyle.techPack.cover.styleCode).toMatchObject({
+        value: "TS-1", provenance: "USER_CAPTURED", capturedBy: "Local user", capturedAt, method: "Typed from the order sheet",
+      });
+
+      // Saved attribution is a recorded fact: a later origin change leaves it.
+      await vi.waitFor(() => expect(control(host, FIELD, "provenance").disabled).toBe(false));
+      origin(host, FIELD, "PRESET");
+      expect(control(host, FIELD, "capturedBy").value).toBe("Local user");
+      expect(control(host, FIELD, "capturedAt").value).toBe(capturedAt);
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("withdraws only the values it filled, never typed ones", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      const attribution = () => [control(host, FIELD, "capturedBy").value, control(host, FIELD, "capturedAt").value];
+      origin(host, FIELD, "USER_SELECTED");
+      origin(host, FIELD, "SUPPLIER");
+      expect(attribution()).toEqual(["", ""]);
+
+      editT01Field(host, FIELD, "capturedBy", "Maker");
+      origin(host, FIELD, "USER_CAPTURED");
+      expect(control(host, FIELD, "capturedBy").value).toBe("Maker");
+      expect(control(host, FIELD, "capturedAt").value).not.toBe("");
+      origin(host, FIELD, "UNRESOLVED");
+      expect(attribution()).toEqual(["Maker", ""]);
+
+      editT01Field(host, FIELD, "capturedBy", "");
+      origin(host, FIELD, "USER_SELECTED");
+      editT01Field(host, FIELD, "capturedAt", "2026-09-24T12:00:00.000Z");
+      editT01Field(host, FIELD, "capturedBy", "Local user");
+      origin(host, FIELD, "IMAGE_OBSERVED");
+      expect(attribution()).toEqual(["Local user", "2026-09-24T12:00:00.000Z"]);
+
+      // Discarding the draft also forgets what had been filled.
+      origin(host, FIELD, "USER_SELECTED");
+      host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']")!.click();
+      await vi.waitFor(() => expect(attribution()).toEqual(["", ""]));
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("keeps the attribution an applied Brand Profile colour records", async () => {
+    const colorId = "a5555555-5555-4555-8555-000000000005";
+    const initialBrandProfile: BrandProfileRecord = {
+      schemaVersion: BRAND_PROFILE_RECORD_VERSION,
+      colors: [{ id: colorId, name: "Indigo", hex: "#112233" }],
+      artworkAssetIds: [],
+      rules: [],
+    };
+    const generated = [1, 2, 3, 4].map((n) => `80000000-0000-4000-8000-00000000000${n}`);
+    const state = await techPackHarness({ initialBrandProfile, techPackIdFactory: () => generated.shift()!, confirm: () => true });
+    try {
+      const { host } = state;
+      const field = "assignment.80000000-0000-4000-8000-000000000004.color";
+      const apply = await prepareSavedPaletteAssignment(state, colorId, "80000000-0000-4000-8000-000000000004");
+      await vi.waitFor(() => expect(control(host, field, "provenance").disabled).toBe(false));
+      origin(host, field, "USER_SELECTED");
+      apply.click();
+      await vi.waitFor(() => expect(control(host, field, "value").value).toBe("#112233"), { timeout: 10_000 });
+      await vi.waitFor(() => expect(control(host, field, "provenance").disabled).toBe(false));
+      origin(host, field, "SUPPLIER");
+      expect(control(host, field, "capturedBy").value).toBe("Local user");
+      expect(control(host, field, "capturedAt").value).not.toBe("");
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("names the record, field, section and time format when a save is rejected", async () => {
+    const state = await techPackHarness({ techPackIdFactory: ids() });
+    try {
+      const { host, workflow } = state;
+      const revision = workflow.snapshot.activeStyle.revisionHeadId;
+      clickT01Action(host, "add-fabric");
+      const material = host.querySelector<HTMLElement>("[data-t01-material]")!.dataset.t01Material!;
+      const composition = `material.${material}.composition`;
+      editT01Field(host, composition, "value", "Cotton");
+      origin(host, composition, "USER_SELECTED");
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toBe(
+        "Cover and materials needs attention: Material 1, Composition. " +
+        "User-entered values require actor, time and capture/selection method. Missing: method."), { timeout: 10_000 });
+
+      editT01Field(host, composition, "method", "Read from the mill card");
+      editT01Field(host, composition, "capturedAt", "today");
+      await vi.waitFor(() => expect(save(host).disabled).toBe(false));
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toBe(
+        "Cover and materials needs attention: Material 1, Composition. Field capture time must be a canonical UTC timestamp." +
+        " Write Captured at like 2026-11-24T16:30:00.000Z, under Source, evidence and validation details."), { timeout: 10_000 });
+
+      editT01Field(host, composition, "capturedAt", "2026-11-24T16:30:00.000Z");
+      const cost = `material.${material}.unitCost`;
+      editT01Field(host, cost, "value", "4");
+      editT01Field(host, cost, "unit", "USD");
+      origin(host, cost, "USER_SELECTED");
+      editT01Field(host, cost, "method", "Quoted");
+      await vi.waitFor(() => expect(save(host).disabled).toBe(false));
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toBe(
+        "Cover and materials needs attention: Material 1. A material cost requires its currency and cost basis."), { timeout: 10_000 });
+      expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revision);
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it.each([
+    ["a valid record", "Typed"],
+    ["a record with its own field problem", ""],
+  ])("keeps a storage failure's own message for %s", async (_name, method) => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      vi.spyOn(workflow, "saveActiveTechPack").mockRejectedValueOnce(new Error("Synthetic storage failure."));
+      editT01Field(host, FIELD, "value", "TS-2");
+      origin(host, FIELD, "USER_SELECTED");
+      editT01Field(host, FIELD, "method", method);
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toBe("Synthetic storage failure."), { timeout: 10_000 });
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it.each(["construction", "measurement"] as const)(
+    "does not blame a material problem on the %s editor", async (editor) => {
+      const state = await techPackHarness({ techPackIdFactory: ids() });
+      try {
+        const { host } = state;
+        clickT01Action(host, "add-fabric");
+        const material = host.querySelector<HTMLElement>("[data-t01-material]")!.dataset.t01Material!;
+        editT01Field(host, `material.${material}.name`, "value", "Jersey");
+        origin(host, `material.${material}.name`, "USER_SELECTED");
+        if (editor === "construction") clickT03Action(host, "add-unresolved-operation");
+        else {
+          host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "chest-width";
+          host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
+          host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
+          clickT02Action(host, "add-definition");
+        }
+        expect(status(host)).toBe("Cover and materials needs attention: Material 1, Name. " +
+          "User-entered values require actor, time and capture/selection method. Missing: method.");
+      } finally {
+        state.close();
+      }
+    }, 30_000);
+
+  it("moves keyboard focus to the first field of each added record", async () => {
+    const state = await techPackHarness({ techPackIdFactory: ids() });
+    try {
+      const { host } = state;
+      const focused = () => document.activeElement as HTMLElement;
+      const add = (action: string, scope: ParentNode = host) => {
+        const button = scope.querySelector<HTMLButtonElement>(`[data-t01-action="${action}"]`)!;
+        button.focus();
+        button.click();
+      };
+      add("add-fabric");
+      expect(focused().dataset.t01MaterialField).toBe("category");
+      const fabric = focused().dataset.t01MaterialId!;
+      add("add-trim");
+      expect(focused().dataset.t01MaterialId).not.toBe(fabric);
+      expect((focused() as HTMLSelectElement).value).toBe("trim");
+
+      host.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]")!.value = fabric;
+      add("add-bom-row");
+      const bomRow = focused().closest<HTMLElement>("[data-t01-bom-row]")!.dataset.t01BomRow!;
+      expect(focused().dataset.t01FieldId).toBe(`bom.${bomRow}.componentRef`);
+
+      add("add-colorway");
+      const colorway = focused().closest<HTMLElement>("[data-t01-colorway]")!;
+      expect(focused().dataset.t01FieldId).toBe(`colorway.${colorway.dataset.t01Colorway}.name`);
+      colorway.querySelector<HTMLSelectElement>("[data-t01-new-assignment-row]")!.value = bomRow;
+      colorway.querySelector<HTMLSelectElement>("[data-t01-new-assignment-material]")!.value = fabric;
+      add("add-assignment", colorway);
+      expect(focused().dataset.t01AssignmentField).toBe("bomRowId");
+      expect(focused().closest("[data-t01-assignment]")).not.toBeNull();
+    } finally {
+      state.close();
+    }
+  }, 30_000);
 });

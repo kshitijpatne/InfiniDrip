@@ -118,6 +118,116 @@ describe("scenario editor and calculation adapter", () => {
     })).toContain('class="scenario-validation"');
   });
 
+  it("offers every supported choice in plain words and keeps unsupported saved values and impossible dates exactly as stored", () => {
+    const base = scenario();
+    const value = scenario({
+      name: "<b>Plan</b>",
+      evaluationDate: "2026-02-30",
+      units: [{ ...base.units[0]!, units: "10", provenance: { ...provenance, kind: "supplier-email", sourceLabel: "<img src=x>", asOf: "2026-02-30" } }],
+      moqs: [{ ...base.moqs[0]!, unit: "carton" }],
+      capacityDelivery: [{ ...base.capacityDelivery[0]!, periodUnit: "fortnight" }],
+    });
+    const root = document.createElement("div");
+    root.innerHTML = renderScenarioEditor({ scenarios: [value], savedScenarios: [value], collections: [collection()] });
+    const control = <T extends Element>(kind: string, field: string, nested = "") =>
+      root.querySelector<T>(`[data-se-row-kind="${kind}"][data-se-field="${field}"]${nested ? `[data-se-nested="${nested}"]` : ":not([data-se-nested])"}`)!;
+    const options = (select: HTMLSelectElement) => [...select.options].map((option) => [option.value, option.textContent]);
+
+    const period = control<HTMLSelectElement>("capacityDelivery", "periodUnit");
+    expect(options(period)).toEqual([["", "Choose…"], ["fortnight", "Unsupported saved value · fortnight"],
+      ["calendar-day", "Calendar day"], ["calendar-week", "Calendar week"]]);
+    expect(period.value).toBe("fortnight");
+    expect(period.getAttribute("aria-invalid")).toBe("true");
+    const sourceType = control<HTMLSelectElement>("units", "kind", "provenance");
+    expect(options(sourceType)).toEqual([["", "Choose…"], ["supplier-email", "Unsupported saved value · supplier-email"],
+      ["user-input", "Your input"], ["estimate", "Estimate"], ["transcribed-source", "Copied from a source document"]]);
+    expect(sourceType.value).toBe("supplier-email");
+    expect(options(control<HTMLSelectElement>("moqs", "unit"))).toEqual([["", "Choose…"],
+      ["carton", "Unsupported saved value · carton"], ["garment", "Garments"]]);
+    const level = control<HTMLSelectElement>("moqs", "kind", "scope");
+    expect(options(level)).toEqual([["", "Choose…"], ["order", "Whole order"], ["styleId", "Style"], ["sku", "SKU"],
+      ["colorway", "Colorway"], ["variant", "Variant"]]);
+    expect(level.value).toBe("order");
+    expect(level.hasAttribute("aria-invalid")).toBe(false);
+    expect(control<HTMLSelectElement>("prices", "kind", "provenance").value).toBe("user-input");
+
+    const asOf = control<HTMLInputElement>("units", "asOf", "provenance");
+    expect(asOf.type).toBe("text");
+    expect(asOf.value).toBe("2026-02-30");
+    expect(root.querySelector<HTMLInputElement>('[data-se-field="evaluationDate"]')!.value).toBe("2026-02-30");
+    expect(control<HTMLInputElement>("units", "sourceLabel", "provenance").value).toBe("<img src=x>");
+    expect(root.querySelector("img, b")).toBeNull();
+    expect(root.querySelector("h4")!.textContent).toBe("<b>Plan</b>");
+
+    const labels = [...root.querySelectorAll("label")].map((label) => label.firstChild!.textContent!.trim());
+    for (const internal of ["unit", "units", "minimumUnits", "kind", "sourceLabel", "asOf", "validThrough", "unitsPerPeriod",
+      "periodUnit", "minimumPeriods", "maximumPeriods", "amount", "currencyCode", "Scope kind", "Variant reference"]) {
+      expect(labels).not.toContain(internal);
+    }
+    expect(labels).toEqual(expect.arrayContaining(["Planned units", "Unit price", "Unit cost", "Currency code", "Minimum counted in",
+      "Minimum units", "Units per period", "Period", "Shortest delivery (periods)", "Longest delivery (periods)", "Source type",
+      "Source name", "As of (YYYY-MM-DD)", "Valid through (YYYY-MM-DD, optional)", "Level", "Variant", "Evaluation date (YYYY-MM-DD)"]));
+
+    const correction = (ownerId: string) => root.querySelector<HTMLElement>(`[data-scenario-correction="${ownerId}"]`)!;
+    expect(correction(value.id).hidden).toBe(false);
+    expect(correction(value.id).textContent).toContain("Enter an exact Gregorian date in YYYY-MM-DD form.");
+    expect(correction(value.units[0]!.id).textContent).toContain("Needs correction:");
+    expect(correction(value.moqs[0]!.id).textContent).toContain("Only a garment-unit minimum can be compared");
+    expect(correction(value.capacityDelivery[0]!.id).textContent).toContain("Choose calendar-day or calendar-week.");
+    expect(correction(value.prices[0]!.id).textContent).toContain("valid Gregorian dates");
+    expect(root.querySelector(`#scenario-correction-${value.units[0]!.id}`)?.closest("fieldset")
+      ?.getAttribute("aria-describedby")).toBe(`scenario-correction-${value.units[0]!.id}`);
+    const result = root.querySelector<HTMLElement>("[data-scenario-result]")!;
+    expect(result.textContent).toContain("Evaluation date: Enter an exact Gregorian date");
+    expect(result.querySelector(".scenario-technical code")?.textContent).toBe("evaluationDate");
+    expect(root.querySelector(".scenario-source-help summary")?.textContent).toBe("About sources and dates");
+
+    const repaired = { ...value, evaluationDate: "2026-09-24", capacityDelivery: [{ ...value.capacityDelivery[0]!, periodUnit: "calendar-week" }] };
+    updateScenarioEditorControls(root, [repaired], [collection()], [value], false);
+    expect(correction(value.id).hidden).toBe(true);
+    expect(correction(value.capacityDelivery[0]!.id).textContent).not.toContain("Choose calendar-day or calendar-week.");
+    expect(correction(value.prices[0]!.id).hidden).toBe(true);
+    expect(correction(value.units[0]!.id).hidden).toBe(false);
+    expect(period.value).toBe("fortnight");
+    updateScenarioEditorControls(document.createElement("div"), [repaired], [collection()], [value], false);
+  });
+
+  it("names calculator locations, outcomes and source states in plain words", () => {
+    const base = scenario();
+    const source = (kind: string, asOf: string, validThrough: string) => ({ ...provenance, kind, asOf, validThrough });
+    const plan = scenario({
+      units: [{ ...base.units[0]!, units: "10", provenance: source("estimate", "2026-09-01", "") }],
+      prices: [{ ...base.prices[0]!, provenance: source("transcribed-source", "2026-01-01", "2026-02-01") }],
+      moqs: [{ ...base.moqs[0]!, minimumUnits: "50" }],
+      capacityDelivery: [{ ...base.capacityDelivery[0]!, unitsPerPeriod: "4", minimumPeriods: "1", maximumPeriods: "3" }],
+    });
+    const html = renderScenarioEditor({ scenarios: [plan], savedScenarios: [], collections: [collection()] });
+    expect(html).toContain("Below minimum · 10 planned / 50 minimum");
+    expect(html).toContain("Fits only the longest delivery window · 10 planned · Calendar week rate");
+    expect(html).toContain("Quantity row 1 · no valid-through date");
+    expect(html).toContain("Price row 1 · stale");
+    expect(html).toContain("Cost row 1 · current");
+    const tooSlow = renderScenarioEditor({ scenarios: [{ ...plan, capacityDelivery: [{ ...plan.capacityDelivery[0]!, unitsPerPeriod: "1", periodUnit: "calendar-day" }] }],
+      savedScenarios: [], collections: [collection()] });
+    expect(tooSlow).toContain("Exceeds the longest delivery window · 10 planned · Calendar day rate");
+    const fits = renderScenarioEditor({ scenarios: [{ ...plan, moqs: [{ ...plan.moqs[0]!, minimumUnits: "5" }],
+      capacityDelivery: [{ ...plan.capacityDelivery[0]!, unitsPerPeriod: "100" }] }], savedScenarios: [], collections: [collection()] });
+    expect(fits).toContain("Meets minimum · 10 planned / 5 minimum");
+    expect(fits).toContain("Fits the shortest delivery window");
+
+    const missing = renderScenarioEditor({ scenarios: [{ ...plan, moqs: [], capacityDelivery: [],
+      units: [{ ...plan.units[0]!, provenance: source("", "", "") }] }], savedScenarios: [], collections: [collection()] });
+    expect(missing).toContain("Minimum orders: ");
+    expect(missing).toContain("Capacity and delivery: ");
+    expect(missing).toContain("Quantity row 1 · needs correction");
+    const noVariants = renderScenarioEditor({ scenarios: [plan], savedScenarios: [], collections: [{ ...collection(), skus: [] }] });
+    expect(noVariants).toContain("Collection: Add at least one collection variant");
+    expect(noVariants).toContain("Minimum order row 1 · needs correction");
+    expect(noVariants).toContain("Capacity and delivery row 1 · needs correction");
+    const badCurrency = renderScenarioEditor({ scenarios: [{ ...plan, currencyCode: "usd" }], savedScenarios: [], collections: [collection()] });
+    expect(badCurrency).toContain("Scenario currency: ");
+  });
+
   it("omits the source-status section when the calculation has no source-backed rows", () => {
     const empty = scenario({ units: [], prices: [], costs: [], moqs: [], capacityDelivery: [] });
     const html = renderScenarioEditor({ scenarios: [empty], savedScenarios: [], collections: [collection()] });

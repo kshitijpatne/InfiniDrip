@@ -22,7 +22,7 @@ import {
 } from "./style-revisions";
 import type { GradePlanRecord } from "./grade-plan";
 import type { FieldEvidenceStatus, FieldProvenance, FieldValidationStatus } from "./field-provenance";
-import { TECH_PACK_T02_RECORD_VERSION, TECH_PACK_T03_RECORD_VERSION, parseTechPackRecord } from "./tech-pack-records";
+import { TECH_PACK_T02_RECORD_VERSION, TECH_PACK_T03_RECORD_VERSION, locateTechPackRecordProblem, parseTechPackRecord } from "./tech-pack-records";
 import type {
   TechPackBomRow,
   TechPackColorway,
@@ -33,13 +33,14 @@ import type {
   TechPackRecord,
   TechPackSemanticKind,
 } from "./tech-pack-records";
-import { renderTechPackEditor } from "./tech-pack-editor";
-import { renderTechPackT02Editor } from "./tech-pack-t02-editor";
+import { isUserOrigin, missingSourceDetails, renderTechPackEditor } from "./tech-pack-editor";
+import { renderTechPackT02Editor, type TechPackT02EditorModel } from "./tech-pack-t02-editor";
 import { evaluateTechPackT02 } from "./tech-pack-t02-validation";
 import {
   renderTechPackOperationEditor,
   renderTechPackOperationRows,
   renderTechPackOperationValidation,
+  type TechPackOperationEditorModel,
 } from "./tech-pack-operation-editor";
 import { evaluateTechPackOperationRecordSet } from "./tech-pack-operation-validation";
 import { buildTechPackReferenceReconciliation } from "./tech-pack-operation-reconciliation";
@@ -56,7 +57,14 @@ import { TECH_PACK_POM_RECIPE_IDS, TECH_PACK_POM_UNITS, type TechPackPomDefiniti
 import { techPackShareScopeGroups } from "./tech-pack-sharing";
 import { BRAND_PROFILE_RECORD_VERSION, parseBrandProfileRecord } from "./brand-profile-records";
 import type { BrandProfileColor, BrandProfileRecord, BrandProfileRule } from "./brand-profile-records";
-import { renderBrandProfileEditor, type BrandProfileAssignmentChoice } from "./brand-profile-editor";
+import {
+  BRAND_PROFILE_HEX_ERROR_MESSAGE,
+  brandProfileArtworkState,
+  brandProfileArtworkStatus,
+  brandProfileColorHexErrorIndex,
+  renderBrandProfileEditor,
+  type BrandProfileAssignmentChoice,
+} from "./brand-profile-editor";
 import { renderCollectionMatrix } from "./collection-matrix";
 import {
   collectionDraftsAreDirty,
@@ -98,6 +106,14 @@ import {
   type TechPackPomSampleReading,
   type TechPackPomQaObservation,
 } from "./tech-pack-sample-qa-records";
+import {
+  editProfessionalJsonDraft,
+  pruneProfessionalOrigins,
+  renderProfessionalDraft,
+  type ProfessionalKind,
+  type ProfessionalOriginMemory,
+} from "./professional-fields";
+import "./professional-navigation.css";
 
 export interface ProjectManagerOptions {
   readonly host: HTMLElement;
@@ -107,6 +123,8 @@ export interface ProjectManagerOptions {
   readonly hasUnsavedChanges: () => boolean;
   readonly onStyleLoaded: (loaded: LoadedProject, recovery: RecoveryPayload | null) => void;
   readonly setBusy: (busy: boolean) => void;
+  /** Called while an operation replaces what the editor holds; returns its release. */
+  readonly holdEditor?: () => () => void;
   readonly flushPendingFieldObservations?: () => Promise<void>;
   readonly hasPendingFieldObservations?: () => boolean;
   readonly artworkStore?: ArtworkAssetStore;
@@ -128,6 +146,8 @@ export interface ProjectManagerOptions {
     readonly gradePlanFreeze?: { readonly record: GradePlanRecord; readonly approvalRef: string };
   } | null>;
   readonly getTechPackShareOutput?: (expectedRevisionId: string) => Promise<TechPackShareFreezeInput | null>;
+  /** Why unresolved guided readings hold this stage right now, or null. */
+  readonly getGuidedBlocker?: (stage: "review" | "share") => string | null;
   readonly saveFrozenArtifact?: (filename: string, bytes: Blob, mediaType: string) => Promise<boolean>;
   readonly confirm?: (message: string) => boolean;
   readonly packageOptions?: Pick<ProjectPackageOptions, "idFactory" | "now">;
@@ -144,6 +164,28 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
   })[character]!);
+}
+
+function constructionErrorMessage(error: string): string {
+  if (error === "T03 record set has missing or unknown fields.") {
+    return "Construction details have missing or unrecognized fields. Add required fields and remove extra fields.";
+  }
+  if (error === "T03 record set does not match the expected recipe.") {
+    return "Construction details belong to a different garment.";
+  }
+  return error.replace(/\bT03\b/g, "construction");
+}
+
+function firstProfessionalField(editor: HTMLElement, at: number): HTMLElement | null | undefined {
+  return editor.querySelectorAll(".pf-record")[at]?.querySelector<HTMLElement>("input, select, textarea");
+}
+
+const CHECK_DISCLOSURES = ".t02-validation details, .t03-validation details, .t03-reference-reconciliation details";
+
+/** The record after a removed one, else the one before it: where keyboard focus continues in the removed row's place. */
+function neighbor(ids: readonly string[], id: string): string | undefined {
+  const at = ids.indexOf(id);
+  return ids[at + 1] ?? ids[at - 1];
 }
 
 function errorMessage(error: unknown): string {
@@ -404,6 +446,13 @@ function emptyBrandProfile(): BrandProfileRecord {
   return { schemaVersion: BRAND_PROFILE_RECORD_VERSION, colors: [], artworkAssetIds: [], rules: [] };
 }
 
+function techPackFields(record: TechPackRecord): TechPackField<TechPackFieldValue>[] {
+  return [
+    record.cover, ...record.materials, ...record.bomRows, ...record.colorways,
+    ...record.colorways.flatMap((colorway) => colorway.assignments),
+  ].flatMap((source) => Object.values(source).filter(isTechPackField));
+}
+
 function techPackControlValue(target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, property: string): unknown {
   if (property === "inputRefs" || property === "evidenceRefs") {
     return target.value.split(/\r?\n/).filter((entry) => entry.length > 0);
@@ -423,6 +472,34 @@ function techPackControlValue(target: HTMLInputElement | HTMLSelectElement | HTM
     || property === "capturedBy" || property === "capturedAt" || property === "ruleId" || property === "ruleVersion"
     || property === "unresolvedReason" || property === "nextAction" || property === "inheritedSourceRef") return target.value === "" ? null : target.value;
   return target.value;
+}
+
+type ProjectTask = "project" | "planning" | "specification";
+
+/** Three task groups own the Projects panel; each destination is an existing section. */
+const PROJECT_TASKS: readonly {
+  readonly task: ProjectTask;
+  readonly label: string;
+  readonly destinations: readonly { readonly id: string; readonly label: string }[];
+}[] = [
+  { task: "project", label: "Project and styles", destinations: [
+    { id: "project-index-title", label: "Projects on this device" },
+    { id: "revision-history-title", label: "Revision history" },
+  ] },
+  { task: "planning", label: "Brand and planning", destinations: [
+    { id: "project-destination-brand", label: "Brand profile" },
+    { id: "project-destination-collections", label: "Collections" },
+    { id: "project-destination-scenarios", label: "Scenarios" },
+  ] },
+  { task: "specification", label: "Technical specification", destinations: [
+    { id: "project-destination-cover", label: "Cover and materials" },
+    { id: "project-destination-pom", label: "Measurements (POM)" },
+    { id: "project-destination-construction", label: "Construction" },
+  ] },
+];
+
+function projectDestination(id: string, label: string, content: string): string {
+  return `<section class="project-destination" id="${id}" tabindex="-1" aria-label="${label}">${content}</section>`;
 }
 
 function progressLabel(value: ProjectPackageProgress): string {
@@ -448,8 +525,11 @@ export class ProjectManager {
   private compareLeftId = "";
   private compareRightId = "";
   private techPackDraft: TechPackRecord | null = null;
+  /** Actor and time this editor filled in for a user origin and may still withdraw, by field ID. */
+  private readonly automaticAttribution = new Map<string, Partial<Record<"capturedBy" | "capturedAt", string>>>();
   private techPackDefinitionsJsonDraft: string | null = null;
   private techPackOperationsJsonDraft: string | null = null;
+  private readonly professionalOrigins: ProfessionalOriginMemory = new Map();
   private techPackInputError = "";
   private brandProfileProjectId = "";
   private brandProfileDraft = emptyBrandProfile();
@@ -465,6 +545,10 @@ export class ProjectManager {
   private scenarioDrafts: readonly ScenarioRecord[] = [];
   private scenarioDraftBase: readonly ScenarioRecord[] = [];
   private projectManagerOpen = false;
+  private selectedTask: ProjectTask = "project";
+  private readonly taskScrollPositions = new Map<ProjectTask, number>();
+  /** Open state of each T02/T03 check disclosure by class, kept while an invalid draft hides it so a correction restores it. */
+  private readonly checkDisclosures = new Map<string, boolean>();
   private projects: readonly LoadedProject[];
   private readonly cancelPortal: HTMLDivElement;
 
@@ -499,7 +583,11 @@ export class ProjectManager {
         return;
       }
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
-        if (this.updateScenarioFieldDraft(target)) {
+        if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && target.closest(".t02-add-definition")) {
+          this.clearT02DefinitionFieldError(target);
+        }
+        if (target.dataset.professionalKind) this.updateProfessionalField(target, target.value, false);
+        else if (this.updateScenarioFieldDraft(target)) {
           this.updateScenarioEditorControls();
           this.updateScenarioComparison();
         }
@@ -508,9 +596,27 @@ export class ProjectManager {
         else if (target.dataset.t01Input === "true") this.updateTechPackFromControl(target);
         else if (target.dataset.t02Input) this.updateT02TechPackFromControl(target);
         else if (target.dataset.t03Input === "operations" && target instanceof HTMLTextAreaElement) this.updateT03TechPackFromControl(target);
+        this.updateTaskStates();
       }
     });
     options.host.addEventListener("click", (event) => {
+      const taskLink = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-project-task]") : null;
+      if (taskLink) {
+        event.preventDefault();
+        this.selectTask(taskLink.dataset.projectTask as ProjectTask, taskLink.dataset.projectTaskTarget);
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest("[data-project-task-return]")) {
+        event.preventDefault();
+        this.returnToTaskNav();
+        return;
+      }
+      const professionalAction = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-professional-edit]") : null;
+      if (professionalAction && !this.busy) {
+        event.preventDefault();
+        this.updateProfessionalField(professionalAction, professionalAction.dataset.professionalValue ?? "", true);
+        return;
+      }
       const scenarioTarget = event.target instanceof Element
         ? event.target.closest<HTMLElement>("[data-scenario-action]") : null;
       if (scenarioTarget && !this.busy) {
@@ -567,9 +673,44 @@ export class ProjectManager {
     });
     options.host.addEventListener("change", (event) => {
       const target = event.target;
+      if (target instanceof HTMLSelectElement && target.closest(".t02-add-definition")) {
+        this.clearT02DefinitionFieldError(target);
+      }
+      if (target instanceof HTMLTextAreaElement && (target.dataset.t02Input === "definitions" || target.dataset.t03Input === "operations")) {
+        const kind: ProfessionalKind = target.dataset.t02Input ? "pom" : "operations";
+        if (kind === "pom") this.updateT02TechPackFromControl(target);
+        else this.updateT03TechPackFromControl(target, false);
+        this.syncProfessionalRecords(kind);
+        this.updateTaskStates();
+        return;
+      }
+      if (target instanceof HTMLSelectElement && target.dataset.professionalKind) {
+        const focused = document.activeElement === target;
+        const editorSelector = target.dataset.professionalKind === "pom" ? ".t02-editor" : ".t03-editor";
+        const currentEditor = target.closest<HTMLElement>(editorSelector);
+        if (!currentEditor) return;
+        const disclosureKey = (details: HTMLDetailsElement) => [
+          details.className,
+          details.dataset.professionalFact,
+          details.closest<HTMLElement>("[data-professional-record-id]")?.dataset.professionalRecordId,
+        ].join("|");
+        const openDisclosures = new Set(
+          [...currentEditor.querySelectorAll<HTMLDetailsElement>("details[open]")].map(disclosureKey),
+        );
+        this.updateProfessionalField(target, target.value, false);
+        this.render();
+        for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>(`${editorSelector} details`)) {
+          if (openDisclosures.has(disclosureKey(details))) details.open = true;
+        }
+        if (focused) this.focusReplacement(target, ["professionalKind", "professionalRecord", "professionalPath"]);
+        return;
+      }
       if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)
         && this.updateScenarioFieldDraft(target)) {
+        // A closed native select changes on every arrow key, so its replacement keeps keyboard focus.
+        const focused = document.activeElement === target;
         this.render();
+        if (focused) this.focusReplacement(target, ["seScenario", "seRowKind", "seRowId", "seField", "seNested"]);
         return;
       }
       if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)
@@ -654,6 +795,11 @@ export class ProjectManager {
     const active = this.options.workflow.snapshot.activeStyle;
     if (this.techPackDraft && this.techPackDraft.styleId !== active.id) return null;
     return this.techPackDraft ?? active.techPack;
+  }
+
+  /** The record the tech-pack editors show: a stale other-style draft yields to the active style's saved record. */
+  private renderedTechPackRecord(): TechPackRecord {
+    return this.currentTechPackRecord() ?? this.options.workflow.snapshot.activeStyle.techPack;
   }
 
   private savedBrandProfile(): BrandProfileRecord | null {
@@ -902,13 +1048,20 @@ export class ProjectManager {
     const skuId = target.dataset.ceSkuId;
     const recordId = target.dataset.ceRecordId;
     const nextId = (): string => techPackRecordId(this.options.techPackIdFactory);
-    const update = (draftAction: Parameters<typeof reduceCollectionDrafts>[1]): void => {
+    // A structural render replaces every control, so `focus` names the one a keyboard user continues from.
+    const update = (draftAction: Parameters<typeof reduceCollectionDrafts>[1], focus?: () => HTMLElement | undefined): void => {
       this.collectionDrafts = reduceCollectionDrafts(this.collectionDrafts, draftAction);
       this.render();
+      focus?.()?.focus();
     };
+    const firstField = (scope: CollectionEditorScope, matches: (control: HTMLElement) => boolean) => () =>
+      [...this.options.host.querySelectorAll<HTMLElement>(`[data-ce-scope="${scope}"]`)].find(matches);
+    const addButton = (name: string, owner?: string) => () =>
+      [...this.options.host.querySelectorAll<HTMLElement>(`[data-collection-action="${name}"]`)].find((button) => button.dataset.ceCollectionId === owner);
     if (action === "add-collection") {
       const now = this.options.packageOptions?.now?.() ?? new Date().toISOString();
-      update({ type: "add-collection", collection: emptyCollectionRecord(this.options.workflow.snapshot.project.id, nextId(), now) });
+      const collection = emptyCollectionRecord(this.options.workflow.snapshot.project.id, nextId(), now);
+      update({ type: "add-collection", collection }, firstField("collection", (control) => control.dataset.ceCollectionId === collection.id));
       return;
     }
     if (action === "delete-collection" && collectionId) {
@@ -917,11 +1070,16 @@ export class ProjectManager {
       const confirmed = this.confirm(
         `Delete collection “${collection.name || "Unnamed collection"}”? This removes ${collection.skus.length} SKU row(s), ${variants} nested variant(s), and ${collection.sharedMaterialGroups.length} shared-material group(s) from the draft. Linked source styles remain unchanged.`,
       );
-      if (confirmed) update({ type: "delete-collection", collectionId });
+      const next = neighbor(this.collectionDrafts.map((item) => item.id), collectionId);
+      if (confirmed) {
+        update({ type: "delete-collection", collectionId }, next
+          ? firstField("collection", (control) => control.dataset.ceCollectionId === next) : addButton("add-collection"));
+      }
       return;
     }
     if (action === "add-sku" && collectionId) {
-      update({ type: "add-sku", collectionId, sku: emptyCollectionSku(nextId(), nextId()) });
+      const sku = emptyCollectionSku(nextId(), nextId());
+      update({ type: "add-sku", collectionId, sku }, firstField("sku", (control) => control.dataset.ceSkuId === sku.id));
       return;
     }
     if (action === "delete-sku" && collectionId && skuId) {
@@ -930,7 +1088,11 @@ export class ProjectManager {
       const confirmed = this.confirm(
         `Delete SKU “${sku.code || sku.name || sku.id.slice(0, 8)}”? This removes ${sku.variants.length} nested variant(s). Shared-material member references will remain in the draft and need deliberate repair before saving.`,
       );
-      if (confirmed) update({ type: "delete-sku", collectionId, skuId });
+      const next = neighbor(collection.skus.map((item) => item.id), skuId);
+      if (confirmed) {
+        update({ type: "delete-sku", collectionId, skuId }, next
+          ? firstField("sku", (control) => control.dataset.ceSkuId === next) : addButton("add-sku", collectionId));
+      }
       return;
     }
     if (action === "add-colorway" && collectionId && skuId) {
@@ -1067,12 +1229,32 @@ export class ProjectManager {
   private updateBrandProfileControls(): void {
     const profile = this.brandProfileDraft;
     const parsed = parseBrandProfileRecord(profile);
+    const hexErrorIndex = parsed.ok ? null : brandProfileColorHexErrorIndex(parsed.error);
     const dirty = this.brandProfileIsDirty();
     const key = JSON.stringify(profile.artworkAssetIds);
     const statusReady = key === this.brandProfileAssetStatusKey && this.brandProfileMissingIds !== null;
     const assetsValid = statusReady && this.brandProfileMissingIds!.length === 0;
     const validation = this.options.host.querySelector<HTMLElement>("[data-brand-profile-validation]");
-    if (validation) validation.textContent = parsed.ok ? "" : parsed.error;
+    if (validation) validation.textContent = parsed.ok || hexErrorIndex !== null ? "" : parsed.error;
+    for (const row of this.options.host.querySelectorAll<HTMLElement>("[data-brand-profile-color-row]")) {
+      const colorIndex = profile.colors.findIndex((color) => color.id === row.dataset.brandProfileColorRow);
+      const inlineError = colorIndex === hexErrorIndex;
+      const error = row.querySelector<HTMLElement>("[data-brand-profile-color-error]");
+      const hex = row.querySelector<HTMLInputElement>("[data-brand-profile-color-field='hex']");
+      if (error) {
+        error.textContent = inlineError ? BRAND_PROFILE_HEX_ERROR_MESSAGE : "";
+        error.hidden = !inlineError;
+      }
+      if (hex) {
+        if (inlineError && error) {
+          hex.setAttribute("aria-describedby", error.id);
+          hex.setAttribute("aria-invalid", "true");
+        } else {
+          hex.removeAttribute("aria-describedby");
+          hex.removeAttribute("aria-invalid");
+        }
+      }
+    }
     const save = this.options.host.querySelector<HTMLButtonElement>("[data-brand-profile-action='save-profile']");
     if (save) save.disabled = this.busy || !dirty || !parsed.ok || !assetsValid;
     const discard = this.options.host.querySelector<HTMLButtonElement>("[data-brand-profile-action='discard-profile']");
@@ -1089,14 +1271,12 @@ export class ProjectManager {
 
   private updateBrandProfileAssetRows(missing: readonly string[]): void {
     const status = this.options.host.querySelector<HTMLElement>("[data-brand-profile-assets-status]");
-    if (status) status.textContent = missing.length === 0
-      ? "All existing artwork references resolve locally."
-      : `${missing.length} artwork reference(s) are missing. Remove each missing reference or restore its file before saving.`;
+    if (status) status.textContent = brandProfileArtworkStatus(missing);
     for (const row of this.options.host.querySelectorAll<HTMLElement>("[data-brand-profile-asset-row]")) {
       const assetId = row.dataset.brandProfileAssetRow!;
       const unresolved = missing.includes(assetId);
       const state = row.querySelector<HTMLElement>("[data-brand-profile-asset-state]");
-      if (state) state.textContent = unresolved ? "Missing from local storage" : "Stored locally";
+      if (state) state.textContent = brandProfileArtworkState(missing, assetId);
       const remove = row.querySelector<HTMLButtonElement>("[data-brand-profile-action='remove-artwork']");
       if (remove) remove.textContent = unresolved ? "Remove missing reference" : "Remove reference";
     }
@@ -1202,7 +1382,8 @@ export class ProjectManager {
   private async saveBrandProfile(): Promise<void> {
     const parsed = parseBrandProfileRecord(this.brandProfileDraft);
     if (!parsed.ok) {
-      this.message = parsed.error;
+      const hexErrorIndex = brandProfileColorHexErrorIndex(parsed.error);
+      this.message = hexErrorIndex !== null ? BRAND_PROFILE_HEX_ERROR_MESSAGE : parsed.error;
       this.render();
       return;
     }
@@ -1302,6 +1483,8 @@ export class ProjectManager {
         ...item,
         color: appliedBrandProfileColor(item.color, color, new Date().toISOString()),
       }));
+      // The applied colour records its own actor and time; they are no longer automatic.
+      this.automaticAttribution.delete(latestAssignment.color.fieldId);
       const validationError = this.pendingTechPackJsonError(updated);
       if (validationError) throw new Error(validationError);
       this.techPackDraft = updated;
@@ -1336,6 +1519,27 @@ export class ProjectManager {
     this.updateBrandProfileControls();
   }
 
+  /** Clears only the local add-measurement feedback edited by this control. */
+  private clearT02DefinitionFieldError(target: HTMLInputElement | HTMLSelectElement): void {
+    const field = target.dataset.t02NewPomId !== undefined ? "pom-id"
+      : target.dataset.t02NewPomLabel !== undefined ? "pom-label"
+        : target.dataset.t02NewPomUnit !== undefined ? "pom-unit" : null;
+    if (field === null) return;
+    const error = this.options.host.querySelector<HTMLElement>(`#project-t02-${field}-error`);
+    if (!error || error.hidden) return;
+    error.hidden = true;
+    error.textContent = "";
+    target.removeAttribute("aria-invalid");
+    if (field === "pom-id") target.setAttribute("aria-describedby", "project-t02-pom-id-help");
+    else target.removeAttribute("aria-describedby");
+    const form = target.closest<HTMLElement>(".t02-add-definition");
+    if (form && form.querySelectorAll<HTMLElement>(".t02-add-error:not([hidden])").length === 0
+      && this.techPackInputError.startsWith("Measurement definition needs attention:")) {
+      this.techPackInputError = "";
+      this.updateTechPackStatus("Unsaved measurement edits. Save the tech pack to create one immutable revision.");
+    }
+  }
+
   private updateTechPackFromControl(target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
@@ -1359,6 +1563,8 @@ export class ProjectManager {
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
+      if (property === "provenance") updated = this.attributeUserOrigin(updated, fieldId);
+      else if (property === "capturedBy" || property === "capturedAt") delete this.automaticAttribution.get(fieldId)?.[property];
     } else if (target.dataset.t01MaterialField === "category" && target.dataset.t01MaterialId) {
       if (target.value !== "fabric" && target.value !== "trim") {
         this.techPackInputError = "Choose Fabric or Trim for this material.";
@@ -1402,13 +1608,67 @@ export class ProjectManager {
     }
     this.techPackDraft = updated;
     this.techPackInputError = this.pendingTechPackJsonError(updated);
-    this.updateTechPackStatus("Unsaved T01 edits. Save the tech pack to create one immutable revision.");
+    // A new origin changes which entries and requirements belong beside the value.
+    if (property === "provenance") this.refreshTechPackFieldRow(updated, fieldId!, target);
+    this.updateTechPackStatus("Unsaved tech-pack edits. Save the tech pack to keep them.");
+  }
+
+  /** Fills empty actor and time for a user origin; withdraws only what it filled when the origin leaves. */
+  private attributeUserOrigin(record: TechPackRecord, fieldId: string): TechPackRecord {
+    const field = techPackFields(record).find((candidate) => candidate.fieldId === fieldId)!;
+    const userOrigin = isUserOrigin(field.provenance);
+    const filled = this.automaticAttribution.get(fieldId) ?? {};
+    let next = record;
+    for (const [property, automatic] of [["capturedBy", "Local user"], ["capturedAt", new Date().toISOString()]] as const) {
+      if (userOrigin && field[property] === null) {
+        next = updateTechPackField(next, fieldId, property, automatic)!;
+        filled[property] = automatic;
+      } else if (!userOrigin && filled[property] !== undefined) {
+        next = updateTechPackField(next, fieldId, property, null)!;
+        delete filled[property];
+      }
+    }
+    this.automaticAttribution.set(fieldId, filled);
+    return next;
+  }
+
+  private techPackFieldRow(root: ParentNode, fieldId: string): HTMLElement {
+    return [...root.querySelectorAll<HTMLElement>("[data-t01-field]")].find((row) => row.dataset.t01Field === fieldId)!;
+  }
+
+  /** Re-renders one field in place, keeping its open details and keyboard focus. */
+  private refreshTechPackFieldRow(record: TechPackRecord, fieldId: string, control: HTMLElement): void {
+    const live = this.techPackFieldRow(this.options.host, fieldId);
+    const template = document.createElement("template");
+    template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    const fresh = this.techPackFieldRow(template.content, fieldId);
+    const focused = document.activeElement === control;
+    fresh.querySelector("details")!.open = live.querySelector("details")!.open;
+    live.replaceWith(fresh);
+    if (focused) fresh.querySelector<HTMLElement>("[data-t01-field-property='provenance']")!.focus();
+  }
+
+  /** Names the Cover and materials record and field behind a rejected record, or null when none is at fault. */
+  private describeTechPackProblem(record: TechPackRecord): string | null {
+    const problem = locateTechPackRecordProblem(record);
+    if (!problem) return null;
+    const { where, field, error } = problem;
+    const label = field
+      ? `, ${this.techPackFieldRow(this.options.host, field.fieldId).querySelector(".t01-entry .t01-label")!.textContent}`
+      : "";
+    const missing = field ? missingSourceDetails(field) : "";
+    const hint = error === "Field capture time must be a canonical UTC timestamp."
+      ? " Write Captured at like 2026-11-24T16:30:00.000Z, under Source, evidence and validation details."
+      : missing ? ` Missing: ${missing}.` : "";
+    return `Cover and materials needs attention: ${where}${label}. ${error}${hint}`;
   }
 
   private discardTechPackDraft(): void {
     this.techPackDraft = null;
+    this.automaticAttribution.clear();
     this.techPackDefinitionsJsonDraft = null;
     this.techPackOperationsJsonDraft = null;
+    this.professionalOrigins.clear();
     this.techPackInputError = "";
   }
 
@@ -1436,10 +1696,11 @@ export class ProjectManager {
       : { ...record, schemaVersion: TECH_PACK_T02_RECORD_VERSION, pomData: data };
     const parsed = parseTechPackRecord(candidate);
     this.techPackDraft = parsed.ok ? parsed.value : candidate;
-    this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : parsed.error;
+    const located = parsed.ok ? null : this.describeTechPackProblem(candidate);
+    this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : located ?? parsed.error;
     this.updateTechPackStatus(parsed.ok
-      ? "Unsaved T02 edits. Save the tech pack to create one immutable revision."
-      : `T02 edit needs attention: ${parsed.error}`);
+      ? "Unsaved measurement edits. Save the tech pack to create one immutable revision."
+      : located ?? `Measurement edit needs attention: ${parsed.error}`);
   }
 
   private t03Data(record: TechPackRecord): TechPackOperationRecordSet | null {
@@ -1454,17 +1715,17 @@ export class ProjectManager {
     try {
       const parsedJson: unknown = JSON.parse(this.techPackOperationsJsonDraft);
       const parsed = parseTechPackOperationRecordSet(parsedJson, record.recipeId as TechPackOperationRecipeId);
-      return parsed.ok ? { data: parsed.value, error: null } : { data: null, error: parsed.error };
+      return parsed.ok ? { data: parsed.value, error: null } : { data: null, error: constructionErrorMessage(parsed.error) };
     } catch {
-      return { data: null, error: "T03 operation records must be valid JSON matching the displayed schema." };
+      return { data: null, error: "Construction details must be valid JSON matching the displayed schema." };
     }
   }
 
   private pendingTechPackJsonError(record: TechPackRecord): string {
     const t02 = this.t02DataWithPendingDefinitionDraft(record);
-    if (t02.error) return `POM definition needs attention: ${t02.error}`;
+    if (t02.error) return `Measurement definition needs attention: ${t02.error}`;
     const t03 = this.t03DataWithPendingDraft(record);
-    return t03.error ? `T03 operation record needs attention: ${t03.error}` : "";
+    return t03.error ? `Construction details need attention: ${t03.error}` : "";
   }
 
   private applyT03Draft(record: TechPackRecord, data: TechPackOperationRecordSet): void {
@@ -1472,7 +1733,7 @@ export class ProjectManager {
       ? emptyTechPackPomRecordSet(record.recipeId as TechPackPomRecipeId)
       : null);
     if (!pomData) {
-      this.techPackInputError = "T03 operation editing requires a supported recipe with a T02 record contract.";
+      this.techPackInputError = "Construction editing requires a supported recipe with measurement records.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1483,17 +1744,42 @@ export class ProjectManager {
       operationData: data,
     };
     const parsed = parseTechPackRecord(candidate);
+    const located = parsed.ok ? null : this.describeTechPackProblem(candidate);
+    const invalidRecordMessage = parsed.ok ? "" : located ?? constructionErrorMessage(parsed.error);
     this.techPackDraft = parsed.ok ? parsed.value : candidate;
-    this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : parsed.error;
+    this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : invalidRecordMessage;
     this.updateTechPackStatus(parsed.ok
-      ? "Unsaved T03 operation edits. Save the tech pack to create one immutable revision."
-      : `T03 operation edit needs attention: ${parsed.error}`);
+      ? "Unsaved construction edits. Save the tech pack to create one immutable revision."
+      : located ?? `Construction detail edit needs attention: ${invalidRecordMessage}`);
   }
 
-  private updateT03TechPackFromControl(target: HTMLTextAreaElement): void {
+  private updateProfessionalField(target: HTMLElement, raw: string, structural: boolean): void {
+    const kind = target.dataset.professionalKind as ProfessionalKind;
+    const recordId = target.dataset.professionalRecord;
+    const path = target.dataset.professionalPath;
+    const selector = kind === "pom" ? "[data-t02-input='definitions']" : "[data-t03-input='operations']";
+    const source = this.options.host.querySelector<HTMLTextAreaElement>(selector);
+    if (!source || !recordId || !path) return;
+    try {
+      source.value = editProfessionalJsonDraft(source.value, kind, recordId, path, raw, this.professionalOrigins);
+      if (kind === "pom") this.updateT02TechPackFromControl(source);
+      else this.updateT03TechPackFromControl(source, false);
+      this.updateTaskStates();
+      if (structural) this.renderProfessionalEdit(target);
+      else {
+        this.syncProfessionalFeedback(kind, source.value);
+        if (kind === "pom") this.syncT02Validation();
+      }
+    } catch (error) {
+      this.techPackInputError = errorMessage(error);
+      this.updateTechPackStatus(this.techPackInputError);
+    }
+  }
+
+  private updateT03TechPackFromControl(target: HTMLTextAreaElement, refreshRows = true): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This T03 edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This construction edit belongs to another style. Reload the active project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1502,7 +1788,7 @@ export class ProjectManager {
     try {
       operationData = JSON.parse(target.value);
     } catch {
-      const error = "T03 operation records must be valid JSON matching the displayed schema.";
+      const error = "Construction details must be valid JSON matching the displayed schema.";
       this.techPackInputError = error;
       this.updateTechPackStatus(this.techPackInputError);
       this.updateT03OperationFeedback(null, error);
@@ -1510,49 +1796,52 @@ export class ProjectManager {
     }
     const parsed = parseTechPackOperationRecordSet(operationData, record.recipeId as TechPackOperationRecipeId);
     if (!parsed.ok) {
-      const error = `T03 operation record needs attention: ${parsed.error}`;
+      const error = `Construction details need attention: ${constructionErrorMessage(parsed.error)}`;
       this.techPackInputError = error;
       this.updateTechPackStatus(this.techPackInputError);
       this.updateT03OperationFeedback(null, error);
       return;
     }
     this.applyT03Draft(record, parsed.value);
-    this.updateT03OperationFeedback(parsed.value, null);
+    this.updateT03OperationFeedback(parsed.value, null, refreshRows);
   }
 
-  private updateT03OperationFeedback(data: TechPackOperationRecordSet | null, error: string | null): void {
+  private updateT03OperationFeedback(data: TechPackOperationRecordSet | null, error: string | null, refreshRows = true): void {
     const editor = this.options.host.querySelector<HTMLElement>(".t03-editor");
     if (!editor) return;
     const operations = editor.querySelector<HTMLElement>(".t03-operations");
-    if (data && operations) operations.innerHTML = renderTechPackOperationRows(data, this.busy);
+    if (refreshRows && data && operations) operations.innerHTML = renderTechPackOperationRows(data, this.busy);
     const validation = editor.querySelector<HTMLElement>(".t03-validation");
     if (!validation) return;
+    this.rememberCheckDisclosures();
     validation.innerHTML = renderTechPackOperationValidation(
       data ? evaluateTechPackOperationRecordSet(data) : null,
       error,
     );
+    this.restoreCheckDisclosures();
   }
 
   private handleT03TechPackAction(target: HTMLElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This T03 edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This construction edit belongs to another style. Reload the active project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const pending = this.t03DataWithPendingDraft(record);
     if (pending.error) {
-      this.techPackInputError = `T03 operation record needs attention: ${pending.error}`;
+      this.techPackInputError = `Construction details need attention: ${pending.error}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     if (!pending.data) {
-      this.techPackInputError = "This recipe has no T03 operation record contract.";
+      this.techPackInputError = "Construction details are unavailable for this recipe.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     let operations = [...pending.data.operations];
     const action = target.dataset.t03Action;
+    let place: (editor: HTMLElement) => HTMLElement | null | undefined;
     if (action === "add-unresolved-operation") {
       let sequence = 1;
       let operationId = `operation-${sequence}`;
@@ -1561,16 +1850,26 @@ export class ProjectManager {
         operationId = `operation-${sequence}`;
       }
       operations.push(unresolvedTechPackOperation(operationId));
+      const at = operations.length - 1;
+      place = (editor) => {
+        const recordEditor = editor.querySelectorAll<HTMLElement>(".pf-record")[at];
+        const name = recordEditor?.querySelector<HTMLDetailsElement>('[data-professional-fact="name"]');
+        if (name) name.open = true;
+        return name?.querySelector<HTMLElement>('[data-professional-path="name.status"]');
+      };
     } else if (action === "remove-operation") {
       const operationId = target.dataset.t03OperationId;
-      if (!operationId || !operations.some((operation) => operation.id === operationId)) {
-        this.techPackInputError = "The selected T03 operation no longer exists.";
+      const at = operations.findIndex((operation) => operation.id === operationId);
+      if (at < 0) {
+        this.techPackInputError = "The selected construction detail no longer exists.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
       operations = operations.filter((operation) => operation.id !== operationId);
+      place = (editor) => firstProfessionalField(editor, at)
+        ?? editor.querySelector<HTMLElement>("[data-t03-action='add-unresolved-operation']");
     } else {
-      this.techPackInputError = "That T03 operation action is not supported.";
+      this.techPackInputError = "That construction action is not supported.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1580,19 +1879,19 @@ export class ProjectManager {
       operations,
     }, record.recipeId as TechPackOperationRecipeId);
     if (!parsed.ok) {
-      this.techPackInputError = `T03 operation edit needs attention: ${parsed.error}`;
+      this.techPackInputError = `Construction detail edit needs attention: ${parsed.error}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     this.techPackOperationsJsonDraft = JSON.stringify(parsed.value, null, 2);
     this.applyT03Draft(record, parsed.value);
-    this.render();
+    this.renderProfessionalAction("operations", place);
   }
 
   private updateT02TechPackFromControl(target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This T02 edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This measurement edit belongs to another style. Reload the active project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1609,13 +1908,13 @@ export class ProjectManager {
       }
       const prior = this.t02Data(record);
       if (!prior) {
-        this.techPackInputError = "This recipe has no T02 POM record contract.";
+        this.techPackInputError = "Measurements are unavailable for this recipe.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
       const parsed = parseTechPackPomRecordSet({ ...prior, definitions }, record.recipeId);
       if (!parsed.ok) {
-        this.techPackInputError = `POM definition needs attention: ${parsed.error}`;
+        this.techPackInputError = `Measurement definition needs attention: ${parsed.error}`;
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
@@ -1625,19 +1924,19 @@ export class ProjectManager {
     const pending = this.t02DataWithPendingDefinitionDraft(record);
     const data = pending.data;
     if (pending.error) {
-      this.techPackInputError = `POM definition needs attention: ${pending.error}`;
+      this.techPackInputError = `Measurement definition needs attention: ${pending.error}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     if (!data) {
-      this.techPackInputError = "This recipe has no T02 POM record contract.";
+      this.techPackInputError = "Measurements are unavailable for this recipe.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const roundId = target.dataset.t02RoundId;
     const round = data.sampleQaRounds.find((candidate) => candidate.id === roundId);
     if (!round || !inputKind) {
-      this.techPackInputError = "The edited T02 control is no longer connected to a sample/QA record.";
+      this.techPackInputError = "This measurement control is no longer connected to a sample or QA record.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1650,7 +1949,7 @@ export class ProjectManager {
       const pomId = target.dataset.t02PomId;
       const reading = round.readings.find((candidate) => candidate.pomDefinitionId === pomId);
       if (!reading || !property) {
-        this.techPackInputError = "The edited T02 reading no longer exists. Reload before continuing.";
+        this.techPackInputError = "The edited sample measurement no longer exists. Reload before continuing.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
@@ -1671,7 +1970,7 @@ export class ProjectManager {
       const observationId = target.dataset.t02ObservationId;
       const observation = round.qaObservations.find((candidate) => candidate.id === observationId);
       if (!observation || !property) {
-        this.techPackInputError = "The edited T02 QA observation no longer exists. Reload before continuing.";
+        this.techPackInputError = "The edited sample QA observation no longer exists. Reload before continuing.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
@@ -1686,7 +1985,7 @@ export class ProjectManager {
       if (next) updatedRound = { ...round, qaObservations: round.qaObservations.map((candidate) => candidate.id === observationId ? next! : candidate) };
     }
     if (!updatedRound) {
-      this.techPackInputError = "The edited T02 control is not connected to a supported record field.";
+      this.techPackInputError = "This measurement control is not connected to a supported record field.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1697,19 +1996,19 @@ export class ProjectManager {
   private handleT02TechPackAction(target: HTMLElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This T02 edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This measurement edit belongs to another style. Reload the active project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const pending = this.t02DataWithPendingDefinitionDraft(record);
     const data = pending.data;
     if (pending.error) {
-      this.techPackInputError = `POM definition needs attention: ${pending.error}`;
+      this.techPackInputError = `Measurement definition needs attention: ${pending.error}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     if (!data) {
-      this.updateTechPackStatus("This recipe has no T02 POM record contract.");
+      this.updateTechPackStatus("Measurements are unavailable for this recipe.");
       return;
     }
     const action = target.dataset.t02Action;
@@ -1717,36 +2016,82 @@ export class ProjectManager {
     const rounds = [...data.sampleQaRounds];
     const definitions = [...data.definitions.definitions];
     let nextData: TechPackPomRecordSet = data;
+    let place: (editor: HTMLElement) => HTMLElement | null | undefined;
+    const used = target.closest("[class^='t02-add-']");
     const roundId = target.dataset.t02RoundId;
     const round = rounds.find((candidate) => candidate.id === roundId);
     const invalid = (message: string): void => { this.updateTechPackStatus(message); };
+    const firstField = (input: string, matches: (control: HTMLElement) => boolean) => (editor: HTMLElement) =>
+      [...editor.querySelectorAll<HTMLElement>(`[data-t02-input="${input}"]`)].find(matches);
+    const addField = (attribute: string, owner: string) => (editor: HTMLElement) =>
+      [...editor.querySelectorAll<HTMLElement>(`[${attribute}]`)].find((control) => control.getAttribute(attribute) === owner);
     if (action === "add-definition") {
       const host = target.closest<HTMLElement>(".t02-add-definition");
+      if (!host) return;
       const pomId = host?.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")?.value ?? "";
       const label = host?.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")?.value ?? "";
       const unit = host?.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")?.value ?? "";
-      if (!pomId.trim() || !label.trim() || !TECH_PACK_POM_UNITS.includes(unit as TechPackPomDefinition["unit"])) {
-        invalid("Enter an explicit stable POM ID, label, and unit before adding the definition."); return;
+      const stableId = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
+      const trimmedId = pomId.trim();
+      const errors = {
+        "pom-id": !trimmedId
+          ? "Enter a measurement ID."
+          : !stableId.test(trimmedId)
+            ? "Use a unique lowercase ID starting with a letter; use letters, numbers, periods, or hyphens."
+            : definitions.some((definition) => definition.id === trimmedId) ? "Choose a measurement ID that is not already used." : "",
+        "pom-label": !label.trim() ? "Enter a measurement name." : "",
+        "pom-unit": !TECH_PACK_POM_UNITS.includes(unit as TechPackPomDefinition["unit"]) ? "Choose cm, mm, or in." : "",
+      };
+      for (const [field, message] of Object.entries(errors)) {
+        const id = `project-t02-${field}-error`;
+        const error = host?.querySelector<HTMLElement>(`#${id}`);
+        const control = host?.querySelector<HTMLInputElement | HTMLSelectElement>(field === "pom-id"
+          ? "[data-t02-new-pom-id]" : field === "pom-label" ? "[data-t02-new-pom-label]" : "[data-t02-new-pom-unit]");
+        if (!error || !control) continue;
+        error.textContent = message;
+        error.hidden = message.length === 0;
+        if (message) {
+          control.setAttribute("aria-invalid", "true");
+          control.setAttribute("aria-describedby", field === "pom-id" ? `project-t02-pom-id-help ${id}` : id);
+        } else {
+          control.removeAttribute("aria-invalid");
+          if (field === "pom-id") control.setAttribute("aria-describedby", "project-t02-pom-id-help");
+          else control.removeAttribute("aria-describedby");
+        }
+      }
+      const firstInvalidField = (Object.keys(errors) as (keyof typeof errors)[]).find((field) => errors[field]);
+      if (firstInvalidField) {
+        this.techPackInputError = "Measurement definition needs attention: correct the highlighted fields.";
+        this.updateTechPackStatus(this.techPackInputError);
+        const selector = firstInvalidField === "pom-id" ? "[data-t02-new-pom-id]"
+          : firstInvalidField === "pom-label" ? "[data-t02-new-pom-label]" : "[data-t02-new-pom-unit]";
+        const control = host?.querySelector<HTMLElement>(selector);
+        control?.scrollIntoView?.({ block: "nearest" });
+        control?.focus({ preventScroll: true });
+        return;
       }
       const unresolved = (fact: string) => ({
         status: "UNRESOLVED" as const, value: null, unresolvedReason: "No source has been recorded for this POM fact.",
         nextAction: `Review an authoritative garment source for ${fact}.`,
       });
       const definition: TechPackPomDefinition = {
-        id: pomId.trim(), label: label.trim(), unit: unit as TechPackPomDefinition["unit"],
+        id: trimmedId, label: label.trim(), unit: unit as TechPackPomDefinition["unit"],
         method: unresolved("the measurement method"), landmarks: unresolved("the measurement landmarks"),
         tolerance: unresolved("the tolerance"), sizeRangeSource: unresolved("the size range"), gradeRuleSource: unresolved("the grade rule"),
       };
       nextData = { ...data, definitions: { ...data.definitions, definitions: [...definitions, definition] } };
       this.techPackDefinitionsJsonDraft = null;
+      place = (editor) => firstProfessionalField(editor, definitions.length);
     } else if (action === "remove-definition") {
       const pomId = target.dataset.t02PomId;
-      if (!pomId || !definitions.some((definition) => definition.id === pomId)) { invalid("The selected POM definition is missing from this T02 record."); return; }
+      const at = definitions.findIndex((definition) => definition.id === pomId);
+      if (at < 0) { invalid("The selected measurement definition is missing from this record."); return; }
       if (rounds.some((candidate) => candidate.readings.some((reading) => reading.pomDefinitionId === pomId))) {
         invalid("Remove this POM's sample readings before removing its definition."); return;
       }
       nextData = { ...data, definitions: { ...data.definitions, definitions: definitions.filter((definition) => definition.id !== pomId) } };
       this.techPackDefinitionsJsonDraft = null;
+      place = (editor) => firstProfessionalField(editor, at) ?? editor.querySelector<HTMLElement>("[data-t02-new-pom-id]");
     } else if (action === "add-round") {
       const host = target.closest<HTMLElement>(".t02-add-round");
       const revisionId = host?.querySelector<HTMLSelectElement>("[data-t02-new-round-revision]")?.value ?? "";
@@ -1758,12 +2103,16 @@ export class ProjectManager {
       if (!revision || !sampleLabel || !sampleSizeId || !recordedBy) {
         invalid("Choose an existing style revision and enter a sample label, size ID, and recorder before creating this round."); return;
       }
-      rounds.push({ id: id(), targetRevisionId: revision.revisionId, targetRevisionNumber: revision.revisionNumber,
+      const added = id();
+      rounds.push({ id: added, targetRevisionId: revision.revisionId, targetRevisionNumber: revision.revisionNumber,
         sampleLabel, sampleSizeId, recordedAt: new Date().toISOString(), recordedBy, readings: [], qaObservations: [] });
       nextData = { ...data, sampleQaRounds: rounds };
+      place = firstField("round", (control) => control.dataset.t02RoundId === added);
     } else if (action === "remove-round") {
       if (!roundId || !round) { invalid("The selected sample/QA round is missing."); return; }
       nextData = { ...data, sampleQaRounds: rounds.filter((candidate) => candidate.id !== roundId) };
+      const next = neighbor(rounds.map((candidate) => candidate.id), roundId);
+      place = next ? firstField("round", (control) => control.dataset.t02RoundId === next) : addField("data-t02-new-round-revision", "");
     } else if (action === "add-measured-reading" || action === "add-unresolved-reading") {
       if (!round) { invalid("The selected sample/QA round is missing."); return; }
       const host = target.closest<HTMLElement>(action === "add-measured-reading" ? ".t02-add-reading" : ".t02-add-unresolved-reading");
@@ -1791,12 +2140,16 @@ export class ProjectManager {
       }
       const updatedRound = { ...round, readings: [...round.readings, reading] };
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id ? updatedRound : candidate) };
+      place = firstField("reading", (control) => control.dataset.t02RoundId === round.id && control.dataset.t02PomId === pomId);
     } else if (action === "remove-reading") {
       if (!round) { invalid("The selected sample/QA round is missing."); return; }
       const pomId = target.dataset.t02PomId;
       if (!pomId || !round.readings.some((reading) => reading.pomDefinitionId === pomId)) { invalid("The selected sample reading is missing."); return; }
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id
         ? { ...candidate, readings: candidate.readings.filter((reading) => reading.pomDefinitionId !== pomId) } : candidate) };
+      const next = neighbor(round.readings.map((reading) => reading.pomDefinitionId), pomId);
+      place = next ? firstField("reading", (control) => control.dataset.t02RoundId === round.id && control.dataset.t02PomId === next)
+        : addField("data-t02-new-reading-pom", round.id);
     } else if (action === "add-observation") {
       if (!round) { invalid("The selected sample/QA round is missing."); return; }
       const host = target.closest<HTMLElement>(".t02-add-observation");
@@ -1809,19 +2162,23 @@ export class ProjectManager {
       const observation: TechPackPomQaObservation = { id: id(), status, note, nextAction: actionText || null };
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id
         ? { ...candidate, qaObservations: [...candidate.qaObservations, observation] } : candidate) };
+      place = firstField("observation", (control) => control.dataset.t02ObservationId === observation.id);
     } else if (action === "remove-observation") {
       if (!round) { invalid("The selected sample/QA round is missing."); return; }
       const observationId = target.dataset.t02ObservationId;
       if (!observationId || !round.qaObservations.some((observation) => observation.id === observationId)) { invalid("The selected QA observation is missing."); return; }
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id
         ? { ...candidate, qaObservations: candidate.qaObservations.filter((observation) => observation.id !== observationId) } : candidate) };
+      const next = neighbor(round.qaObservations.map((observation) => observation.id), observationId);
+      place = next ? firstField("observation", (control) => control.dataset.t02ObservationId === next)
+        : addField("data-t02-new-observation-status", round.id);
     } else {
-      invalid("That T02 sample/QA action is not supported."); return;
+      invalid("That sample or QA action is not supported for this measurement."); return;
     }
     const parsed = parseTechPackPomRecordSet(nextData, record.recipeId);
-    if (!parsed.ok) { invalid(`T02 change needs attention: ${parsed.error}`); return; }
+    if (!parsed.ok) { invalid(`Measurement change needs attention: ${parsed.error}`); return; }
     this.applyT02Draft(record, parsed.value);
-    this.render();
+    this.renderProfessionalAction("pom", place, used);
   }
 
   private handleTechPackAction(target: HTMLElement): void {
@@ -1834,9 +2191,12 @@ export class ProjectManager {
     const action = target.dataset.t01Action;
     const nextId = () => techPackRecordId(this.options.techPackIdFactory);
     let updated: TechPackRecord;
-    const message = "Unsaved T01 edits. Save the tech pack to create one immutable revision.";
+    const message = "Unsaved tech-pack edits. Save the tech pack to keep them.";
+    // The ID of a newly added record, so keyboard focus can continue at its first field.
+    let added: string | null = null;
     if (action === "add-fabric" || action === "add-trim") {
       const material = emptyTechPackMaterial(nextId());
+      added = material.id;
       updated = { ...record, materials: [...record.materials, { ...material, category: action === "add-fabric" ? "fabric" : "trim" }] };
     } else if (action === "add-bom-row") {
       if (record.materials.length === 0) {
@@ -1849,9 +2209,13 @@ export class ProjectManager {
         this.updateTechPackStatus("Choose a material for this BOM row before adding it.");
         return;
       }
-      updated = { ...record, bomRows: [...record.bomRows, emptyTechPackBomRow(nextId(), materialId)] };
+      const row = emptyTechPackBomRow(nextId(), materialId);
+      added = row.id;
+      updated = { ...record, bomRows: [...record.bomRows, row] };
     } else if (action === "add-colorway") {
-      updated = { ...record, colorways: [...record.colorways, emptyTechPackColorway(nextId())] };
+      const colorway = emptyTechPackColorway(nextId());
+      added = colorway.id;
+      updated = { ...record, colorways: [...record.colorways, colorway] };
     } else if (action === "add-assignment") {
       const colorwayId = target.dataset.t01ColorwayId;
       const colorwayHost = target.closest<HTMLElement>("[data-t01-colorway]");
@@ -1871,10 +2235,12 @@ export class ProjectManager {
         this.updateTechPackStatus("This colorway already has an assignment for that BOM row. Edit or remove it before adding another.");
         return;
       }
+      const assignment = emptyTechPackAssignment(nextId(), rowId, materialId);
+      added = assignment.id;
       updated = {
         ...record,
         colorways: record.colorways.map((colorway) => colorway.id === colorwayId
-          ? { ...colorway, assignments: [...colorway.assignments, emptyTechPackAssignment(nextId(), rowId, materialId)] }
+          ? { ...colorway, assignments: [...colorway.assignments, assignment] }
           : colorway),
       };
     } else if (action === "remove-material") {
@@ -1929,6 +2295,10 @@ export class ProjectManager {
     this.techPackInputError = "";
     this.updateTechPackStatus(message);
     this.render();
+    if (added !== null) {
+      this.options.host.querySelector<HTMLElement>(["material", "bom-row", "colorway", "assignment"]
+        .map((kind) => `[data-t01-${kind}="${added}"] [data-t01-input]`).join(", "))!.focus();
+    }
   }
 
   private confirmTechPackDraftDiscard(): boolean {
@@ -2132,20 +2502,155 @@ export class ProjectManager {
     if (comparison) comparison.outerHTML = this.scenarioComparisonMarkup(this.options.workflow.snapshot);
   }
 
-  private render(): void {
-    const loaded = this.options.workflow.snapshot;
-    const open = this.options.host.querySelector<HTMLDetailsElement>(".project-manager-details")?.open ?? false;
-    this.projectManagerOpen = open;
-    const activeTechPackRecord = open ? this.currentTechPackRecord() ?? loaded.activeStyle.techPack : null;
-    const brandProfileEditor = open ? this.renderBrandProfile(activeTechPackRecord) : "";
-    const collectionMatrix = open ? this.renderCollectionMatrix(loaded) : "";
-    const collectionEditor = open ? this.renderCollectionEditorPanel(loaded) : "";
-    const scenarioEditor = open ? this.renderScenarioEditorPanel(loaded) : "";
-    const pendingT02 = activeTechPackRecord ? this.t02DataWithPendingDefinitionDraft(activeTechPackRecord) : null;
-    const t02Recipe = activeTechPackRecord && GARMENTS.some((recipe) => recipe.name === activeTechPackRecord.recipeId)
-      ? garmentForConstruction(activeTechPackRecord.recipeId, loaded.activeStyle.design.workspace.teeConstruction)
+  /** Professional draft status per task group; separate from the design editor's global Saved state. */
+  private taskState(task: Exclude<ProjectTask, "project">): { readonly text: string; readonly unsaved: boolean } {
+    const unsaved = task === "planning"
+      ? [
+          ...(this.brandProfileIsDirty() ? ["Brand profile"] : []),
+          ...(this.collectionDraftIsDirty() ? ["Collections"] : []),
+          ...(this.scenarioDraftIsDirty() ? ["Scenarios"] : []),
+        ]
+      : this.techPackDraft || this.techPackDefinitionsJsonDraft !== null || this.techPackOperationsJsonDraft !== null
+        ? ["tech-pack edits"] : [];
+    if (unsaved.length === 0) return { text: "No unsaved edits", unsaved: false };
+    return { text: task === "planning" ? `Unsaved: ${unsaved.join(", ")}` : "Unsaved tech-pack edits", unsaved: true };
+  }
+
+  private renderTaskNav(): string {
+    return `<nav class="project-task-nav" id="project-task-nav" aria-label="Project sections"><ul>` + PROJECT_TASKS.map(({ task, label, destinations }) => {
+      const state = task === "project" ? null : this.taskState(task);
+      return `<li class="project-task-group"><a class="project-task-link" href="#project-task-panel-${task}" data-project-task="${task}"` +
+        `${task === this.selectedTask ? " aria-current=\"true\"" : ""}>${label}</a>` +
+        (state ? `<span class="project-task-state" data-project-task-state="${task}" data-unsaved="${state.unsaved}">${state.text}</span>` : "") +
+        `<ul class="project-task-destinations">${destinations.map((destination) =>
+          `<li><a href="#${destination.id}" data-project-task="${task}" data-project-task-target="${destination.id}">${destination.label}</a></li>`).join("")}</ul></li>`;
+    }).join("") + `</ul></nav>`;
+  }
+
+  private renderTaskPanel(task: ProjectTask, content: string): string {
+    const label = PROJECT_TASKS.find((entry) => entry.task === task)!.label;
+    const back = task === "project" ? ""
+      : `<a class="project-task-return" href="#project-task-nav" data-project-task-return="true">Back to project sections</a>`;
+    return `<div class="project-task-panel" id="project-task-panel-${task}" data-project-task-panel="${task}" role="region" aria-label="${label}" tabindex="-1"` +
+      `${task === this.selectedTask ? "" : " hidden"}>${content}${back}</div>`;
+  }
+
+  /** Refreshes only the nav status text so typing never re-renders the host or moves focus. */
+  private updateTaskStates(): void {
+    for (const task of ["planning", "specification"] as const) {
+      const element = this.options.host.querySelector<HTMLElement>(`[data-project-task-state="${task}"]`);
+      if (!element) continue;
+      const state = this.taskState(task);
+      element.textContent = state.text;
+      element.dataset.unsaved = String(state.unsaved);
+    }
+  }
+
+  private scrollOwner(): HTMLElement | null {
+    return this.options.host.closest<HTMLElement>(".studio-route");
+  }
+
+  /**
+   * Shows one task group without re-rendering, so drafts, typed buffers and file choices stay in place.
+   * A group link returns to the position last used in that group; a destination link moves to that section.
+   */
+  private selectTask(task: ProjectTask, targetId: string | undefined): void {
+    const host = this.options.host;
+    const owner = this.scrollOwner();
+    const previous = this.selectedTask;
+    if (owner) this.taskScrollPositions.set(previous, owner.scrollTop);
+    this.selectedTask = task;
+    for (const panel of host.querySelectorAll<HTMLElement>("[data-project-task-panel]")) {
+      panel.hidden = panel.dataset.projectTaskPanel !== task;
+    }
+    for (const link of host.querySelectorAll<HTMLElement>(".project-task-link")) {
+      if (link.dataset.projectTask === task) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    }
+    const panel = host.querySelector<HTMLElement>(`[data-project-task-panel="${task}"]`)!;
+    const target = (targetId ? host.querySelector<HTMLElement>(`#${targetId}`) : null) ?? panel;
+    const remembered = target === panel && task !== previous ? this.taskScrollPositions.get(task) : undefined;
+    if (owner && remembered !== undefined) owner.scrollTop = remembered;
+    else target.scrollIntoView?.({ block: "start" });
+    target.focus({ preventScroll: true });
+  }
+
+  private returnToTaskNav(): void {
+    const link = this.options.host.querySelector<HTMLElement>(".project-task-link[aria-current='true']")!;
+    this.options.host.querySelector<HTMLElement>(".project-task-nav")!.scrollIntoView?.({ block: "start" });
+    link.focus({ preventScroll: true });
+  }
+
+  /** Focuses the re-rendered control with the same data attributes; dataset equality avoids selector interpolation. */
+  private focusReplacement(previous: HTMLElement, keys: readonly string[]): void {
+    // Search visible task panels only; a host-wide fallback could target stale controls in hidden panels.
+    const replacement = [...this.options.host.querySelectorAll<HTMLElement>(
+      `[data-project-task-panel]:not([hidden]) ${previous.tagName.toLowerCase()}`,
+    )].find((control) => keys.every((key) => control.dataset[key] === previous.dataset[key]));
+    let details: HTMLDetailsElement | null = replacement?.closest<HTMLDetailsElement>("details") ?? null;
+    while (details) {
+      details.open = true;
+      details = details.parentElement?.closest<HTMLDetailsElement>("details") ?? null;
+    }
+    replacement?.focus({ preventScroll: true });
+  }
+
+  /** Sub-row add/remove: focus the new row's first field, else the control now in the removed row's place, else its add button. */
+  private renderProfessionalEdit(target: HTMLElement): void {
+    const { professionalKind: kind, professionalRecord: recordId, professionalPath: path, professionalEdit: edit } = target.dataset;
+    const controls = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-professional-path]")]
+      .filter((control) => control.dataset.professionalKind === kind && control.dataset.professionalRecord === recordId);
+    const known = new Set(controls(this.options.host).map((control) => control.dataset.professionalPath));
+    const addPath = path!.replace(/\.\d+#remove$/, "#add");
+    this.renderProfessionalAction(kind as ProfessionalKind, (editor) => {
+      const next = controls(editor);
+      return (edit === "add" ? next.find((control) => !known.has(control.dataset.professionalPath)) : undefined)
+        ?? next.find((control) => control.dataset.professionalPath === path)
+        ?? next.find((control) => control.dataset.professionalPath === addPath);
+    });
+  }
+
+  /**
+   * Re-renders after a structural professional action without dropping keyboard focus to the document:
+   * disclosures open before the action reopen, and a target inside a collapsed disclosure yields its summary.
+   * Unsubmitted T02 add-row drafts survive, except the `used` row whose values the action consumed.
+   */
+  private renderProfessionalAction(kind: ProfessionalKind, place: (editor: HTMLElement) => HTMLElement | null | undefined,
+    used: Element | null = null): void {
+    const selector = kind === "pom" ? ".t02-editor" : ".t03-editor";
+    const key = (details: HTMLDetailsElement) => [details.className, details.dataset.professionalFact,
+      details.closest<HTMLElement>("[data-professional-record-id]")?.dataset.professionalRecordId].join("|");
+    const open = new Set([...this.options.host.querySelectorAll<HTMLDetailsElement>(`${selector} details[open]`)].map(key));
+    const draftKey = (control: Element) => {
+      const attribute = [...control.attributes].find((candidate) => candidate.name.startsWith("data-t02-new-"));
+      return attribute && `${attribute.name}=${attribute.value}`;
+    };
+    const drafts = (root: Element) => [...root.querySelectorAll<HTMLInputElement>("input, select, textarea")]
+      .flatMap((control) => { const draft = draftKey(control); return draft ? [[draft, control] as const] : []; });
+    const kept = new Map(drafts(this.options.host.querySelector(selector)!)
+      .filter(([, control]) => !used?.contains(control)).map(([draft, control]) => [draft, control.value]));
+    this.render();
+    const editor = this.options.host.querySelector<HTMLElement>(selector)!;
+    this.pruneRemovedOrigins(kind, editor);
+    for (const details of editor.querySelectorAll("details")) if (open.has(key(details))) details.open = true;
+    for (const [draft, control] of drafts(editor)) if (kept.has(draft)) control.value = kept.get(draft)!;
+    const target = place(editor);
+    let focus = target;
+    for (let details = target?.closest("details"); details; details = details.parentElement!.closest("details")) {
+      if (!details.open) focus = details.querySelector("summary");
+    }
+    focus?.focus();
+  }
+
+  private techPackEditorModels(loaded: LoadedProject, record: TechPackRecord): {
+    readonly t02: TechPackT02EditorModel;
+    readonly t03: TechPackOperationEditorModel;
+  } {
+    const pendingT02 = this.t02DataWithPendingDefinitionDraft(record);
+    const t02Recipe = GARMENTS.some((recipe) => recipe.name === record.recipeId)
+      ? garmentForConstruction(record.recipeId, loaded.activeStyle.design.workspace.teeConstruction)
       : undefined;
-    const customOneSizeId = activeTechPackRecord?.cover.baseSizeId.value;
+    const customOneSizeId = record.cover.baseSizeId.value;
     const t02SizeSteps = t02Recipe
       ? isCustomOneSizeStyle(loaded.activeStyle)
         ? typeof customOneSizeId === "string" && customOneSizeId.trim().length > 0
@@ -2153,9 +2658,9 @@ export class ProjectManager {
           : []
         : t02Recipe.sizes
       : [];
-    const t02Validation = activeTechPackRecord && pendingT02?.data && t02Recipe
+    const t02Validation = pendingT02.data && t02Recipe
       ? evaluateTechPackT02({
-          record: activeTechPackRecord,
+          record,
           data: pendingT02.data,
           recipe: t02Recipe,
           measurements: loaded.activeStyle.design.measurements,
@@ -2165,48 +2670,159 @@ export class ProjectManager {
           sizeSteps: t02SizeSteps,
         })
       : null;
-    const pendingT03 = activeTechPackRecord ? this.t03DataWithPendingDraft(activeTechPackRecord) : null;
-    const t03Validation = evaluateTechPackOperationRecordSet(pendingT03?.data ?? null);
-    const t03ReferenceReconciliation = activeTechPackRecord
-      ? buildTechPackReferenceReconciliation(
-          activeTechPackRecord,
+    const pendingT03 = this.t03DataWithPendingDraft(record);
+    return {
+      t02: {
+        record,
+        revisions: loaded.styleRevisions.filter((revision) => revision.styleId === loaded.activeStyle.id)
+          .map((revision) => ({ revisionId: revision.revisionId, revisionNumber: revision.revisionNumber })),
+        definitionsJsonDraft: this.techPackDefinitionsJsonDraft,
+        disabled: this.busy,
+        validation: t02Validation,
+        validationError: pendingT02.error,
+      },
+      t03: {
+        record,
+        operationsJsonDraft: this.techPackOperationsJsonDraft,
+        disabled: this.busy,
+        validation: evaluateTechPackOperationRecordSet(pendingT03.data),
+        validationError: pendingT03.error,
+        referenceReconciliation: buildTechPackReferenceReconciliation(
+          record,
           t02Recipe ?? null,
           loaded.activeStyle.design.measurements,
           t02Recipe ? garmentOptionsForStyle(t02Recipe.options ?? [],
             loaded.activeStyle.design.garmentOptions[t02Recipe.name] ?? {}, loaded.activeStyle.design.workspace.targetStyle, false,
             loaded.activeStyle.design.workspace.starterOrigin?.entryId) : {},
-          pendingT03?.data ?? null,
-        )
-      : null;
-    const techPackEditor = open && activeTechPackRecord
-      ? `<section class="project-tech-pack" aria-label="Living technical pack">` +
-        `<h3>Living technical pack · T01, T02 and T03</h3>` +
-        `<p>Editable production-planning values for ${escapeHtml(loaded.activeStyle.recipeId)}. Unknowns and their next actions remain visible. Saving creates one immutable revision; this does not verify physical fit, supplier facts, or factory acceptance.</p>` +
+          pendingT03.data,
+        ),
+      },
+    };
+  }
+
+  /**
+   * Replaces only the structured records and the checks derived from them after an Advanced JSON commit.
+   * The Advanced disclosure, its textarea, the save/discard actions and unsaved add-row inputs keep their nodes,
+   * so a click that caused the commit still lands and the caret stays put. Advanced opens, never closes, for repair.
+   */
+  private syncProfessionalRecords(kind: ProfessionalKind): void {
+    const loaded = this.options.workflow.snapshot;
+    const models = this.techPackEditorModels(loaded, this.renderedTechPackRecord());
+    const fresh = document.createElement("template");
+    fresh.innerHTML = kind === "pom" ? renderTechPackT02Editor(models.t02) : renderTechPackOperationEditor(models.t03);
+    const live = this.options.host.querySelector<HTMLElement>(kind === "pom" ? ".t02-editor" : ".t03-editor")!;
+    const regions = kind === "pom" ? [".t02-validation"] : [".t03-operations", ".t03-validation", ".t03-reference-reconciliation"];
+    if (kind === "pom") {
+      // T02 records are direct grid children between the heading and the add-definition row.
+      const heading = live.querySelector(".t02-definitions > h4")!;
+      const addRow = live.querySelector(".t02-add-definition")!;
+      while (heading.nextSibling !== addRow) heading.nextSibling!.remove();
+      const freshAddRow = fresh.content.querySelector(".t02-add-definition")!;
+      const records: Node[] = [];
+      for (let node = fresh.content.querySelector(".t02-definitions > h4")!.nextSibling; node !== freshAddRow; node = node!.nextSibling) records.push(node!);
+      addRow.before(...records);
+    }
+    this.rememberCheckDisclosures();
+    for (const selector of regions) live.querySelector(selector)!.replaceWith(fresh.content.querySelector(selector)!);
+    this.restoreCheckDisclosures();
+    if (fresh.content.querySelector<HTMLDetailsElement>(".pf-advanced")!.open) live.querySelector<HTMLDetailsElement>(".pf-advanced")!.open = true;
+    this.pruneRemovedOrigins(kind, live);
+  }
+
+  private pruneRemovedOrigins(kind: ProfessionalKind, editor: HTMLElement): void {
+    const advanced = editor.querySelector<HTMLTextAreaElement>(".pf-advanced textarea")!;
+    pruneProfessionalOrigins(this.professionalOrigins, kind, advanced.value);
+  }
+
+  /**
+   * Brings field feedback in line with the raw draft after a typed edit: issue notes, aria-invalid/describedby,
+   * fact summaries and record captions come from a detached render of the same draft, while every input keeps its
+   * node, text, caret and open disclosure. Issue IDs are numbered across the whole set, so all fields take notes and
+   * links from that one render. A changed field set (an origin switch) is left to the full render its change event runs.
+   */
+  private syncProfessionalFeedback(kind: ProfessionalKind, json: string): void {
+    const live = this.options.host.querySelector<HTMLElement>(kind === "pom" ? ".t02-editor" : ".t03-editor")!;
+    const fresh = document.createElement("template");
+    fresh.innerHTML = renderProfessionalDraft(kind, json, this.busy).html;
+    const fieldKey = (field: HTMLElement) => `${field.dataset.professionalRecord}\n${field.dataset.professionalPath}`;
+    const fields = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(
+      "input[data-professional-path], select[data-professional-path], textarea[data-professional-path]")];
+    const liveFields = new Map(fields(live).map((field) => [fieldKey(field), field]));
+    const freshFields = fields(fresh.content);
+    if (freshFields.length !== liveFields.size || freshFields.some((field) => !liveFields.has(fieldKey(field)))) return;
+    for (const freshField of freshFields) {
+      const field = liveFields.get(fieldKey(freshField))!;
+      for (const name of ["aria-invalid", "aria-describedby"]) {
+        const value = freshField.getAttribute(name);
+        if (value === null) field.removeAttribute(name);
+        else field.setAttribute(name, value);
+      }
+      field.parentElement!.querySelector(":scope > .pf-issue")?.remove();
+      const note = freshField.parentElement!.querySelector(":scope > .pf-issue");
+      if (note) field.after(note);
+    }
+    const recordKey = (element: Element, part: string) =>
+      `${element.closest<HTMLElement>("[data-professional-record-id]")!.dataset.professionalRecordId}\n${part}`;
+    const liveFacts = new Map([...live.querySelectorAll<HTMLElement>("details.pf-fact")]
+      .map((details) => [recordKey(details, details.dataset.professionalFact!), details]));
+    for (const details of fresh.content.querySelectorAll<HTMLElement>("details.pf-fact")) {
+      liveFacts.get(recordKey(details, details.dataset.professionalFact!))!.querySelector(":scope > summary")!.textContent =
+        details.querySelector(":scope > summary")!.textContent;
+    }
+    const liveCaptions = new Map([...live.querySelectorAll("[data-professional-record-id] > h5")]
+      .map((caption) => [recordKey(caption, ""), caption]));
+    for (const caption of fresh.content.querySelectorAll("[data-professional-record-id] > h5")) {
+      liveCaptions.get(recordKey(caption, ""))!.innerHTML = caption.innerHTML;
+    }
+  }
+
+  /** Replaces only the T02 check summary after a typed POM edit; no field or input node is touched. */
+  private syncT02Validation(): void {
+    const fresh = document.createElement("template");
+    fresh.innerHTML = renderTechPackT02Editor(this.techPackEditorModels(this.options.workflow.snapshot, this.renderedTechPackRecord()).t02);
+    this.rememberCheckDisclosures();
+    this.options.host.querySelector(".t02-validation")!.replaceWith(fresh.content.querySelector(".t02-validation")!);
+    this.restoreCheckDisclosures();
+  }
+
+  private rememberCheckDisclosures(): void {
+    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>(CHECK_DISCLOSURES)) {
+      this.checkDisclosures.set(details.className, details.open);
+    }
+  }
+
+  private restoreCheckDisclosures(): void {
+    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>(CHECK_DISCLOSURES)) {
+      details.open = this.checkDisclosures.get(details.className) ?? details.open;
+    }
+  }
+
+  private render(): void {
+    const loaded = this.options.workflow.snapshot;
+    const open = this.options.host.querySelector<HTMLDetailsElement>(".project-manager-details")?.open ?? false;
+    this.projectManagerOpen = open;
+    const activeTechPackRecord = open ? this.renderedTechPackRecord() : null;
+    const brandProfileEditor = open ? this.renderBrandProfile(activeTechPackRecord) : "";
+    const collectionMatrix = open ? this.renderCollectionMatrix(loaded) : "";
+    const collectionEditor = open ? this.renderCollectionEditorPanel(loaded) : "";
+    const scenarioEditor = open ? this.renderScenarioEditorPanel(loaded) : "";
+    const techPackModels = activeTechPackRecord ? this.techPackEditorModels(loaded, activeTechPackRecord) : null;
+    const techPackEditor = techPackModels
+      ? `<section class="project-tech-pack" aria-labelledby="project-tech-pack-title">` +
+        `<h3 id="project-tech-pack-title">Technical specification</h3>` +
+        `<p>Production values for ${escapeHtml(loaded.activeStyle.recipeId)}. Edits stay in this draft until you save or discard them. Saving creates one immutable revision; it does not verify physical fit, supplier facts, or factory acceptance.</p>` +
         `<div class="project-tech-pack-actions">` +
         `<button type="button" data-project-action="save-tech-pack"${this.busy || !this.techPackDraft || this.techPackInputError ? " disabled" : ""}>Save tech-pack revision</button>` +
         `<button type="button" data-project-action="discard-tech-pack"${this.busy || !this.techPackDraft ? " disabled" : ""}>Discard tech-pack edits</button></div>` +
-        `${this.renderTechPackShareControls(activeTechPackRecord, loaded)}` +
-        `${renderTechPackEditor({ record: activeTechPackRecord, recipeLabel: loaded.activeStyle.recipeId, disabled: this.busy })}` +
-        `${renderTechPackT02Editor({
-          record: activeTechPackRecord,
-          revisions: loaded.styleRevisions.filter((revision) => revision.styleId === loaded.activeStyle.id)
-            .map((revision) => ({ revisionId: revision.revisionId, revisionNumber: revision.revisionNumber })),
-          definitionsJsonDraft: this.techPackDefinitionsJsonDraft,
-          disabled: this.busy,
-          validation: t02Validation,
-          validationError: pendingT02?.error,
-        })}` +
-        `${renderTechPackOperationEditor({
-          record: activeTechPackRecord,
-          operationsJsonDraft: this.techPackOperationsJsonDraft,
-          disabled: this.busy,
-          validation: t03Validation,
-          validationError: pendingT03?.error,
-          referenceReconciliation: t03ReferenceReconciliation,
-        })}` +
+        `${this.renderTechPackShareControls(techPackModels.t02.record, loaded)}` +
+        projectDestination("project-destination-cover", "Cover and materials",
+          renderTechPackEditor({ record: techPackModels.t02.record, recipeLabel: loaded.activeStyle.recipeId, disabled: this.busy })) +
+        projectDestination("project-destination-pom", "Measurements (POM)", renderTechPackT02Editor(techPackModels.t02)) +
+        projectDestination("project-destination-construction", "Construction", renderTechPackOperationEditor(techPackModels.t03)) +
         `</section>`
       : "";
     const labels = this.projectLabels(loaded);
+    this.rememberCheckDisclosures();
     this.options.host.innerHTML = `<details class="project-manager-details"${open ? " open" : ""}>` +
       `<summary>Project & styles · ${escapeHtml(loaded.activeStyle.name)}</summary>` +
       `<div class="project-manager" aria-busy="${this.busy}">` +
@@ -2214,6 +2830,7 @@ export class ProjectManager {
       `<span>Current style: ${escapeHtml(loaded.activeStyle.name)}</span></p>` +
       `<p id="project-manager-status" role="status" aria-live="polite">${escapeHtml(this.message)}</p>` +
       `${this.progressState ? `<progress id="project-package-progress" max="${Math.max(1, this.progressState.totalBytes)}" value="${Math.min(this.progressState.completedBytes, this.progressState.totalBytes)}" aria-label="Project package progress"></progress><p class="project-package-progress-label">${escapeHtml(progressLabel(this.progressState))}</p>` : ""}` +
+      this.renderTaskNav() + this.renderTaskPanel("project",
       this.renderProjectIndex(loaded, labels) + `<section class="project-backup-controls" aria-label="Project backup and switching">` +
       `<label for="project-select">Local project</label><select id="project-select"${this.busy ? " disabled" : ""}>` +
       this.projects.map((project) => `<option value="${escapeHtml(project.project.id)}"${project.project.id === loaded.project.id ? " selected" : ""}>${escapeHtml(labels.get(project.project.id)!)}</option>`).join("") +
@@ -2229,8 +2846,14 @@ export class ProjectManager {
       `<button type="button" data-project-action="duplicate"${this.busy ? " disabled" : ""}>Duplicate current design</button>` +
       `<button type="button" data-project-action="rename"${this.busy ? " disabled" : ""}>Rename current style</button>` +
       `<button type="button" data-project-action="reload"${this.busy ? " disabled" : ""}>Reload project</button>` +
-      `</div>` + this.renderStyles(loaded.styles, loaded.activeStyle.id) + brandProfileEditor + collectionMatrix + collectionEditor + scenarioEditor + techPackEditor +
-      this.renderRevisionHistory(loaded) + `</div></details>`;
+      `</div>` + this.renderStyles(loaded.styles, loaded.activeStyle.id) + this.renderRevisionHistory(loaded)) +
+      this.renderTaskPanel("planning", open
+        ? projectDestination("project-destination-brand", "Brand profile", brandProfileEditor) +
+          projectDestination("project-destination-collections", "Collections", collectionMatrix + collectionEditor) +
+          projectDestination("project-destination-scenarios", "Scenarios", scenarioEditor)
+        : "") +
+      this.renderTaskPanel("specification", techPackEditor) + `</div></details>`;
+    this.restoreCheckDisclosures();
     this.cancelPortal.hidden = !(this.busy && this.controller);
     if (this.busy && this.controller) {
       this.cancelPortal.querySelector("span")!.textContent = this.message;
@@ -2260,6 +2883,16 @@ export class ProjectManager {
   /** Labels the listed projects with the open snapshot in place of its possibly older list entry. */
   private projectLabels(current: LoadedProject): ReadonlyMap<string, string> {
     return projectLabels([current, ...this.projects.filter((entry) => entry.project.id !== current.project.id)]);
+  }
+
+  /** For operations that load a style: editor actions are held until they settle. */
+  private async runReplacingEditor(operation: () => Promise<void>, message?: string): Promise<void> {
+    const release = this.options.holdEditor?.();
+    try {
+      await this.run(operation, message);
+    } finally {
+      release?.();
+    }
   }
 
   private async run(operation: () => Promise<void>, message = "Saving the style change…"): Promise<void> {
@@ -2310,7 +2943,11 @@ export class ProjectManager {
         return;
       }
       return this.run(async () => {
-        const loaded = await this.options.workflow.saveActiveTechPack(candidate);
+        const loaded = await this.options.workflow.saveActiveTechPack(candidate).catch((error: unknown) => {
+          const parsed = parseTechPackRecord(candidate);
+          const located = !parsed.ok && errorMessage(error) === parsed.error ? this.describeTechPackProblem(candidate) : null;
+          throw located ? new Error(located) : error;
+        });
         this.discardTechPackDraft();
         const revisionNumber = loaded.activeStyle.techPack.revisionNumber;
         this.message = candidate.schemaVersion === 1
@@ -2372,7 +3009,7 @@ export class ProjectManager {
         return;
       }
       if (this.options.hasUnsavedChanges() && !this.confirm("Restore this saved revision as a new version? Unsaved editor changes will be replaced.")) return;
-      return this.run(async () => {
+      return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.restoreStyleRevision(revisionId);
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
         this.discardTechPackDraft();
@@ -2410,7 +3047,7 @@ export class ProjectManager {
         "Switching projects will discard only unsaved scenario editor edits. Saved scenario records remain unchanged. Continue?")) return;
       if (this.options.hasUnsavedChanges() && !this.confirm(
         "This design has unsaved edits. Switch projects and keep the current project's last saved version?")) return;
-      return this.run(async () => {
+      return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.switchProject(selectedId);
         this.options.onStyleLoaded(loaded, recoveryPayloadOrNull(loaded));
         this.syncCollectionProject(true);
@@ -2422,7 +3059,7 @@ export class ProjectManager {
     }
     if (action === "create") {
       const name = this.nameInput().value;
-      return this.run(async () => {
+      return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.createStyle(name, this.options.getBlankDesign(), "first-run-default");
         this.styleNameDraft = "";
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
@@ -2439,7 +3076,7 @@ export class ProjectManager {
       }
       const base = `Copy of ${this.options.workflow.snapshot.activeStyle.name}`;
       const name = base.length <= 80 ? base : `${base.slice(0, 74)}…`;
-      return this.run(async () => {
+      return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.createStyle(name, design, "copied-style");
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
         this.discardTechPackDraft();
@@ -2462,7 +3099,7 @@ export class ProjectManager {
       if (this.brandProfileIsDirty() && !this.confirm(
         "Reloading the project will discard unsaved Brand Profile edits and staged artwork files. Continue?")) return;
       const hadUnsaved = this.options.hasUnsavedChanges();
-      return this.run(async () => {
+      return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.reload();
         this.syncBrandProfileProject(true);
         this.syncCollectionProject(true);
@@ -2486,7 +3123,7 @@ export class ProjectManager {
     }
     if (action === "switch") {
       const hadUnsaved = this.options.hasUnsavedChanges();
-      return this.run(async () => {
+      return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.switchStyle(styleId);
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
         this.discardTechPackDraft();
@@ -2545,6 +3182,14 @@ export class ProjectManager {
     }, "Freezing exact digital output bytes…");
   }
 
+  /** Runs inside the workflow queue, after its awaits and immediately before the write. */
+  private assertGuidedReadings(stage: "review" | "share"): () => void {
+    return () => {
+      const reason = this.options.getGuidedBlocker?.(stage);
+      if (reason) throw new Error(stage === "share" ? `Nothing was frozen. ${reason}` : reason);
+    };
+  }
+
   private async beginTechPackReview(): Promise<void> {
     if (this.techPackDraft || this.options.hasUnsavedChanges()) {
       this.message = "Save or discard current edits before starting review of the saved Tech Pack revision.";
@@ -2564,7 +3209,8 @@ export class ProjectManager {
       .filter((group) => selectedGroups.has(group.id)).flatMap((group) => group.fieldIds);
     const actor = this.options.host.querySelector<HTMLInputElement>("#tech-pack-share-actor")?.value ?? "";
     return this.run(async () => {
-      const updated = await this.options.workflow.beginActiveTechPackReview(actor, scopeFieldIds, revisionId);
+      const updated = await this.options.workflow.beginActiveTechPackReview(
+        actor, scopeFieldIds, revisionId, this.assertGuidedReadings("review"));
       this.options.onStyleLoaded(updated, recoveryPayloadOrNull(updated));
       this.message = `Started local review for ${scopeFieldIds.length} fields on revision ${revisionId.slice(0, 8)}. The reviewer label is self-attested.`;
     }, "Starting scoped local review…");
@@ -2585,7 +3231,8 @@ export class ProjectManager {
     }
     const actor = this.options.host.querySelector<HTMLInputElement>("#tech-pack-share-actor")?.value ?? "";
     return this.run(async () => {
-      const updated = await this.options.workflow.approveActiveTechPackReview(actor, revisionId);
+      const updated = await this.options.workflow.approveActiveTechPackReview(
+        actor, revisionId, this.assertGuidedReadings("review"));
       this.options.onStyleLoaded(updated, recoveryPayloadOrNull(updated));
       this.message = `Recorded scoped local approval for revision ${revisionId.slice(0, 8)}. The reviewer label is self-attested.`;
     }, "Recording scoped local approval…");
@@ -2622,7 +3269,7 @@ export class ProjectManager {
         this.message = "Local share freeze canceled; the scoped approval remains available.";
         return;
       }
-      const manifest = await this.options.workflow.freezeTechPackShare(actor, output);
+      const manifest = await this.options.workflow.freezeTechPackShare(actor, output, this.assertGuidedReadings("share"));
       const latest = this.options.workflow.snapshot;
       this.options.onStyleLoaded(latest, recoveryPayloadOrNull(latest));
       this.message = `Frozen ${manifest.artifacts.length} Tech Pack share files for revision ${manifest.revisionId.slice(0, 8)} · SHA-256 ${manifest.packetDigest.slice(0, 12)}.`;
@@ -2690,7 +3337,7 @@ export class ProjectManager {
       this.render();
       return;
     }
-    return this.run(async () => {
+    return this.runReplacingEditor(async () => {
       const controller = new AbortController();
       this.controller = controller;
       this.progressPaintedBytes = 0;

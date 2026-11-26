@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
+// @ts-expect-error jsdom is a test-only parser and this repository does not ship its type package.
+import { JSDOM } from "jsdom";
 import { STANDARD_M, GARMENTS, TSHIRT_SIZES, TEE, WOVEN_SHIRT, WOVEN_SHIRT_OPTION_DEFINITIONS, draftTshirt, rolePiece, type Piece } from "../drafting";
 import { garmentToggleMarkup, dartControlsMarkup, exportButtonsMarkup, fieldHistoryDialogContent, fieldObservationSummary, patternAnnotationKeyMarkup, customOneSizeSpecMarkup } from "./view";
 import { DEFAULT_FABRIC } from "../render";
 import { UI_INLINE } from "./ui-theme";
-import { matchStyle, styleNames, TEE_STYLES } from "../style";
+import { matchStyle, styleNames, SKIRT_STYLES, TEE_STYLES } from "../style";
 import { controlsMarkup, appShellMarkup, guidanceMarkup, styleMarkup, surfaceMarkup, nestIntelMarkup, nestIntelReadout, fabricSwatchesMarkup, fabricStretchMarkup, specTableMarkup, viewToggleMarkup, bodyCroquisToggleMarkup, technicalFlatFaceToggleMarkup, fabricWidthMarkup, checkMarkup, editorHintMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup } from "./view";
 import { ARTWORK_CATALOG, ARTWORK_CATEGORIES } from "../surface/artwork-library/catalog";
 import { assessArtworkUse } from "../surface/artwork-library/search";
@@ -104,7 +106,7 @@ describe("controlsMarkup", () => {
 
   it("reports missing field definitions and absent field history without inventing a source", () => {
     expect(fieldObservationSummary("missing-recipe", "measurement", "chest", undefined))
-      .toBe("No source-aware definition is available.");
+      .toBe("Source not tracked for this field.");
     expect(fieldObservationSummary("tee", "measurement", "chest", undefined))
       .toBe("No value history recorded for this recipe field yet.");
     expect(fieldHistoryDialogContent("tee", "measurement", "not-a-field", undefined))
@@ -124,35 +126,96 @@ describe("controlsMarkup", () => {
     expect(html).toContain("Digital target only; no physical-fit claim.");
   });
 
-  it("summarizes a matching source observation", () => {
-    const record: FieldObservationRecord = {
-      schemaVersion: 1,
-      definitionVersion: 1,
-      styleId: "b53a1a03-ea2e-4c4f-82dc-14ac86a29895",
-      revision: 1,
-      updatedAt: "2026-10-22T10:00:00.000Z",
-      observations: [{
-        revision: 1,
-        definitionVersion: 1,
-        fieldId: "body.chest-girth",
-        semanticId: "body.chest-girth",
-        recipeId: "tee",
-        inputKey: "chest",
-        rawValue: "100",
-        canonicalValue: 100,
-        unit: "cm",
-        semanticKind: "BODY_MEASURE",
-        provenance: "USER_CAPTURED",
-        evidenceStatus: "USER_CONFIRMED",
-        validationStatus: "VALID",
-        sourceLabel: "User confirmed body input",
-        recordedAt: null,
-        styleRevision: 1,
-        confidence: "NOT_ASSESSED",
-      }],
-    };
-    expect(fieldObservationSummary("tee", "measurement", "chest", record))
-      .toBe("User entered · USER_CONFIRMED · VALID · User confirmed body input · confidence not assessed");
+  type ChestObservation = FieldObservationRecord["observations"][number];
+  const BUILT_IN_SOURCE = "Built-in digital starting value; not a user measurement or fit validation.";
+  const chestObservation = (overrides: Partial<ChestObservation> = {}): ChestObservation => ({
+    revision: 1,
+    definitionVersion: 1,
+    fieldId: "body.chest-girth",
+    semanticId: "body.chest-girth",
+    recipeId: "tee",
+    inputKey: "chest",
+    rawValue: "100",
+    canonicalValue: 100,
+    unit: "cm",
+    semanticKind: "BODY_MEASURE",
+    provenance: "PRESET",
+    evidenceStatus: "UNCONFIRMED",
+    validationStatus: "VALID",
+    sourceLabel: BUILT_IN_SOURCE,
+    recordedAt: "2026-10-22T10:00:00.000Z",
+    styleRevision: 1,
+    confidence: "NOT_ASSESSED",
+    ...overrides,
+  });
+  const chestRecord = (...observations: ChestObservation[]): FieldObservationRecord => ({
+    schemaVersion: 1,
+    definitionVersion: 1,
+    styleId: "b53a1a03-ea2e-4c4f-82dc-14ac86a29895",
+    revision: observations.length,
+    updatedAt: "2026-10-22T10:00:00.000Z",
+    observations,
+  });
+  const chestSourceLine = (html: string): string =>
+    /data-field-source-current="body\.chest-girth"[^>]*>([^<]*)</.exec(html)![1];
+
+  it.each([
+    ["PRESET", "UNCONFIRMED", "VALID", "Starting value (not user measured)"],
+    ["USER_CAPTURED", "UNCONFIRMED", "VALID", "User entered"],
+    ["USER_CAPTURED", "USER_CONFIRMED", "VALID", "User entered · Confirmed"],
+    ["USER_SELECTED", "UNCONFIRMED", "VALID", "User selected"],
+    ["INHERITED", "UNCONFIRMED", "VALID", "Inherited"],
+    ["UNRESOLVED", "UNCONFIRMED", "VALID", "Source unknown"],
+    ["CALCULATED", "UNCONFIRMED", "VALID", "Calculated from design data"],
+    ["IMAGE_OBSERVED", "UNCONFIRMED", "VALID", "Observed from an image"],
+    ["SUPPLIER", "SOURCE_CONFIRMED", "VALID", "Supplier supplied · Source confirmed"],
+    ["SAMPLE_ACTUAL", "SAMPLE_MEASURED", "VALID", "Measured from a sample · Sample measured"],
+    ["SUPPLIER", "CONFLICT", "VALID", "Supplier supplied · Conflicting evidence"],
+    ["USER_CAPTURED", "UNCONFIRMED", "INVALID", "User entered · Needs correction"],
+    ["UNRESOLVED", "UNCONFIRMED", "INVALID", "Source unknown · Needs correction"],
+    ["SUPPLIER", "CONFLICT", "INVALID", "Supplier supplied · Conflicting evidence · Needs correction"],
+  ] as const)("summarizes %s / %s / %s as “%s”", (provenance, evidenceStatus, validationStatus, expected) => {
+    const record = chestRecord(chestObservation({ provenance, evidenceStatus, validationStatus }));
+    expect(fieldObservationSummary("tee", "measurement", "chest", record)).toBe(expected);
+  });
+
+  it("summarizes only the latest observation, so a corrected value drops the correction flag", () => {
+    const invalid = chestObservation({ provenance: "USER_CAPTURED", rawValue: "400", canonicalValue: 400, validationStatus: "INVALID" });
+    const corrected = chestObservation({ revision: 2, provenance: "USER_CAPTURED", rawValue: "98", canonicalValue: 98 });
+    expect(fieldObservationSummary("tee", "measurement", "chest", chestRecord(corrected, invalid)))
+      .toBe("User entered · Needs correction");
+    expect(fieldObservationSummary("tee", "measurement", "chest", chestRecord(invalid, corrected)))
+      .toBe("User entered");
+  });
+
+  it("keeps the inline source line short while the history dialog retains every stored fact", () => {
+    const record = chestRecord(chestObservation());
+    const before = structuredClone(record);
+    const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee", record);
+    expect(chestSourceLine(html)).toBe("Starting value (not user measured)");
+    expect(html).toContain("Value source & history (1)</button>");
+    expect(html).toContain('data-input-error="chest"');
+    for (const token of ["UNCONFIRMED", "VALID", "confidence", BUILT_IN_SOURCE, "Built-in starting value"]) {
+      expect(html).not.toContain(token);
+    }
+    const dialog = fieldHistoryDialogContent("tee", "measurement", "chest", record);
+    expect(dialog).toContain("Built-in starting value · UNCONFIRMED · VALID");
+    expect(dialog).toContain(`Source detail: ${BUILT_IN_SOURCE}`);
+    expect(dialog).toContain('<time datetime="2026-10-22T10:00:00.000Z">2026-10-22 10:00:00 UTC</time>');
+    expect(dialog).toContain("confidence: not assessed. This record does not establish fit or production validity.");
+    expect(dialog).toContain("data-close-field-history");
+    expect(record).toEqual(before);
+  });
+
+  it("never echoes stored source text into the inline line, and escapes it in history", () => {
+    const record = chestRecord(chestObservation({
+      provenance: "UNRESOLVED", validationStatus: "INVALID", sourceLabel: "<img src=x onerror=alert(1)>",
+    }));
+    const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee", record);
+    expect(chestSourceLine(html)).toBe("Source unknown · Needs correction");
+    expect(html).not.toContain("onerror");
+    expect(fieldHistoryDialogContent("tee", "measurement", "chest", record))
+      .toContain("Source detail: &lt;img src=x onerror=alert(1)&gt;");
   });
 
   it("tags each measurement as body or finished (chest as a circumference)", () => {
@@ -239,6 +302,7 @@ describe("patternAnnotationKeyMarkup", () => {
       marks: [
         { kind: "button", name: "unlabeled-button", at: { x: 1, y: 1 } },
         { kind: "button", name: "labeled-button", label: "Button placement", at: { x: 2, y: 2 } },
+        { kind: "button", name: "matching-labeled-button", label: "Button placement", at: { x: 3, y: 3 } },
       ],
     };
     const foldedWithoutMarks: Piece = {
@@ -246,12 +310,19 @@ describe("patternAnnotationKeyMarkup", () => {
       onFold: true,
       marks: [],
     };
-    const unmarkedOffFoldPiece: Piece = { name: "sleeve", onFold: false, edges: [], marks: [] };
+    const unmarkedOffFoldPiece: Piece = { name: "sleeve", onFold: false, edges: [] };
     const html = patternAnnotationKeyMarkup([piece, foldedWithoutMarks, unmarkedOffFoldPiece]);
     expect(html).not.toContain("unlabeled-button");
     expect(html).toContain("Button placement");
+    expect(html).toContain("(2 marks)");
     expect(html).toContain("Cut on fold");
     expect(html).toContain("No written construction marks.");
+  });
+
+  it("escapes feedback while keeping its live status visible", () => {
+    const html = patternAnnotationKeyMarkup([], null, "Review <pattern> & labels");
+    expect(html).toContain('role="status" aria-live="polite">Review &lt;pattern&gt; &amp; labels</p>');
+    expect(html).not.toContain("Review <pattern> & labels");
   });
 });
 
@@ -487,6 +558,12 @@ describe("inspectionMarkup", () => {
   it("falls back to a neutral canvas title for an unknown inspection view", () => {
     expect(inspectionMarkup("<div></div>", "future")).toContain("Canvas inspection");
   });
+
+  it("marks a pattern view for its dedicated inspection layout", () => {
+    const html = inspectionMarkup("<svg></svg>", "pattern");
+    expect(html).toContain('class="inspection-frame pattern-inspection"');
+    expect(html).toContain('data-inspection-view="pattern"');
+  });
 });
 
 describe("woven option controls", () => {
@@ -526,6 +603,12 @@ describe("raglan Tee option controls", () => {
     expect(explicit).not.toContain(`data-option="${optional.id}" disabled`);
     expect(explicit).toContain(`data-set-option="${optional.id}" hidden`);
     expect(explicit).toContain(`data-reset-option="${optional.id}"`);
+  });
+
+  it("selects raglan in the garment construction control", () => {
+    const html = garmentToggleMarkup("tee", null, "raglan");
+    expect(html).toContain('<option value="raglan" selected>Raglan sleeve</option>');
+    expect(html).not.toContain('<option value="set-in" selected>');
   });
 });
 
@@ -756,14 +839,48 @@ describe("guidanceMarkup", () => {
     expect(html).toContain('aria-controls="input-chest"');
     expect(html).toContain('data-guidance-focus="option-buttonCount"');
     expect(html).toContain('aria-controls="input-option-buttonCount"');
-    expect(html).toContain('aria-controls="stretch-select"');
+    expect(html).toContain('aria-controls="material-choices"');
   });
 
-  it("offers Set-aside beside Review so warnings without a canvas target can be dismissed", () => {
+  it("routes Review fabric to a keyboard-focusable visible material group", () => {
+    const dom = new JSDOM(`<main>${guidanceMarkup([
+      { level: "warn", field: "stretchFabric", text: "Review the selected material." },
+    ])}${fabricStretchMarkup("Cotton jersey")}</main>`);
+    try {
+      const { document } = dom.window;
+      const target = document.querySelector<HTMLElement>('[data-guidance-control="stretchFabric"]');
+      const select = document.querySelector<HTMLSelectElement>("#stretch-select");
+      const action = document.querySelector<HTMLButtonElement>('[data-guidance-focus="stretchFabric"]');
+
+      expect(target?.id).toBe("material-choices");
+      expect(target?.getAttribute("role")).toBe("group");
+      expect(target?.getAttribute("aria-label")).toBe("Material choices");
+      expect(target?.getAttribute("tabindex")).toBe("-1");
+      expect(target?.querySelector("[data-material-option]")).not.toBeNull();
+      expect(action?.getAttribute("aria-controls")).toBe(target?.id);
+      expect(select).not.toBeNull();
+      expect(select?.getAttribute("class")).toContain("studio-visually-hidden");
+      expect(select?.getAttribute("aria-label")).toBe("Material and stretch");
+      expect(select?.value).toBe("Cotton jersey");
+      expect(select?.hasAttribute("data-guidance-control")).toBe(false);
+
+      target?.focus();
+      expect(document.activeElement).toBe(target);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it("places full-width advice copy before its Review and Set-aside actions", () => {
     const html = guidanceMarkup([
-      { level: "warn", field: "surface-0-widthCm", text: "Artwork 'x' on A: bad width" },
+      { level: "warn", field: "stretchFabric", text: "Preset stretch is an assumption; compatibility remains UNKNOWN." },
     ]);
-    expect(html).toContain('data-ignore-guidance="surface-0-widthCm"');
+    expect(html).toContain('data-guidance-copy style=');
+    expect(html.indexOf("Preset stretch is an assumption; compatibility remains UNKNOWN.")).toBeLessThan(html.indexOf("data-guidance-actions"));
+    expect(html).toContain('data-guidance-focus="stretchFabric"');
+    expect(html).toContain('data-ignore-guidance="stretchFabric"');
+    expect(html).toContain("Review fabric");
+    expect(html).toContain('aria-label="Set aside fabric guidance"');
     expect(html).toContain(">Set aside<");
   });
 
@@ -849,6 +966,14 @@ describe("customOneSizeSpecMarkup", () => {
 });
 
 describe("styleMarkup", () => {
+  it("describes the skirt length styles in sewing terms", () => {
+    const html = styleMarkup("Midi skirt", matchStyle(STANDARD_M, "Midi skirt", SKIRT_STYLES), styleNames(SKIRT_STYLES), true);
+    expect(html).toContain("Above-knee length");
+    expect(html).toContain("Knee length");
+    expect(html).toContain("Mid-calf length");
+    expect(html).toContain("Full length");
+  });
+
   it("renders the target selector with all styles and the chosen one selected", () => {
     const html = styleMarkup("Classic tee", matchStyle(STANDARD_M, "Classic tee", TEE_STYLES), styleNames(TEE_STYLES), true);
     expect(html).toContain('id="style-target"');
@@ -869,14 +994,16 @@ describe("styleMarkup", () => {
   it("shows the gap to a target you are not yet in", () => {
     const html = styleMarkup("Oversized tee", matchStyle(STANDARD_M, "Oversized tee", TEE_STYLES), styleNames(TEE_STYLES), true);
     expect(html).toContain("To reach Oversized tee");
-    expect(html).toContain("Ease +9 cm");
+    expect(html).toContain("Increase ease by 9 cm");
+    expect(html).not.toContain("Ease +9");
     expect(html).toContain("Enter the numeric inputs");
     expect(html).toContain("preview updates immediately");
   });
 
-  it("shows a negative delta without a plus sign", () => {
+  it("words a negative delta as a reduction, not as a value", () => {
     const html = styleMarkup("Crop tee", matchStyle(STANDARD_M, "Crop tee", TEE_STYLES), styleNames(TEE_STYLES), true);
-    expect(html).toContain("Length -13 cm");
+    expect(html).toContain("Reduce length by 13 cm");
+    expect(html).not.toContain("-13 cm");
   });
 
   it("withholds the green ✓ when the target is matched but measurements are implausible", () => {
@@ -1197,17 +1324,40 @@ describe("surfaceMarkup — artwork sets per style", () => {
     expect(html).toContain("#1 · body-front · front");
   });
   it("shows the empty artwork search result while keeping catalog inventory unchanged", () => {
-    const html = surfaceMarkup({
+    const data: Parameters<typeof surfaceMarkup>[0] = {
       style: "Scoop", placements: [], errors: new Map(), preview: "",
       artworkLibrary: {
         query: "no match", category: "", garmentFamily: "", pieceRoleGroup: "",
         printUseFilter: "", assessmentUse: "all-over", selectedPlacementIndex: "",
         actionMessage: "No reference selected.", isOpen: true, totalCount: ARTWORK_CATALOG.length, items: [],
       },
-    });
+    };
+    const html = surfaceMarkup(data);
+    const uiqHtml = surfaceMarkup({ ...data, uiqArtworkEnabled: true });
     expect(html).toContain("0 of " + ARTWORK_CATALOG.length + " bundled references shown.");
     expect(html).toContain("No artwork references match. Clear or broaden a search or filter");
     expect(html).toContain('id="surface-library-target"');
+    expect(uiqHtml).toContain('class="surface-empty uiq-artwork-empty"');
+  });
+
+  it("enables attaching a reference when an existing placement is selected", () => {
+    const record = ARTWORK_CATALOG[0]!;
+    const html = surfaceMarkup({
+      style: "Scoop",
+      placements: [{
+        id: "chest-print", kind: "print", pieceRole: "front", widthCm: 20, heightCm: 25,
+        transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 }, zOrder: 0, sourceName: "existing.svg",
+      }],
+      errors: new Map(), preview: "",
+      artworkLibrary: {
+        query: "", category: "", garmentFamily: "", pieceRoleGroup: "", printUseFilter: "",
+        assessmentUse: "all-over", selectedPlacementIndex: "0", actionMessage: "Placement selected.",
+        isOpen: true, totalCount: ARTWORK_CATALOG.length,
+        items: [{ record, assessment: assessArtworkUse(record, "all-over") }],
+      },
+    });
+    expect(html).toContain(`data-artwork-apply-id="${record.assetId}" aria-label="Attach`);
+    expect(html).not.toContain(`data-artwork-apply-id="${record.assetId}" disabled`);
   });
   it("adds only scoped UIQ artwork classes and a recovery control when enabled", () => {
     const data: Parameters<typeof surfaceMarkup>[0] = {
@@ -1297,18 +1447,21 @@ describe("surfaceMarkup — artwork sets per style", () => {
     expect(html).toContain("CC BY");
   });
   it("keeps the optional catalog collapsed until the user opens it", () => {
-    const html = surfaceMarkup({
+    const data: Parameters<typeof surfaceMarkup>[0] = {
       style: "Scoop", placements: [], errors: new Map(), preview: "",
       artworkLibrary: {
         query: "", category: "", garmentFamily: "", pieceRoleGroup: "",
         printUseFilter: "", assessmentUse: "placement", selectedPlacementIndex: "",
         actionMessage: "Choose a reference.", isOpen: false, totalCount: ARTWORK_CATALOG.length, items: [],
       },
-    });
+    };
+    const html = surfaceMarkup(data);
+    const uiqHtml = surfaceMarkup({ ...data, uiqArtworkEnabled: true });
     expect(html).toContain("Local artwork library");
     expect(html).toContain("Open to browse, search, inspect provenance");
     expect(html).not.toContain('id="surface-library-search"');
     expect(html).not.toContain("data-artwork-card");
+    expect(uiqHtml).toContain('class="artwork-library-collapsed uiq-artwork-intro"');
   });
   it("states the empty set without a preview", () => {
     const html = surfaceMarkup({ style: "Scoop", placements: [], errors: new Map(), preview: "" });
@@ -1427,6 +1580,16 @@ describe("nestIntelReadout — planning lines", () => {
     expect(badAvailable.availableError).toContain("above 0");
     const badWaste = nestIntelReadout(100, 2, "10", "", true, "Single size");
     expect(badWaste.waste).toContain("unavailable");
+  });
+
+  it("handles a cleared cutting buffer and an unavailable nesting layout", () => {
+    const clearedBuffer = nestIntelReadout(100, 0.5, "", "100", true, "Single size");
+    expect(clearedBuffer.bufferError).toContain("finite");
+    expect(clearedBuffer.planned).toContain("unavailable");
+
+    const unavailable = nestIntelReadout(Number.NaN, Number.NaN, "10", "100", true, "Single size");
+    expect(unavailable.verdict).toBe("Fit: unknown — A current nesting layout is not available.");
+    expect(unavailable.planned).toBe("Planned length unavailable · ");
   });
 });
 

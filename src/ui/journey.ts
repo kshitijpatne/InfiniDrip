@@ -200,6 +200,8 @@ export interface JourneyBarOptions {
   readonly correctionLabel?: string;
   readonly hideNextWhenBlocked?: boolean;
   readonly tutorialActive?: boolean;
+  /** A one-click fix the host offers beside the blocker it belongs to. */
+  readonly blockerAction?: { readonly id: string; readonly label: string };
 }
 
 const STEP_IDS: readonly JourneyStep[] = [
@@ -262,8 +264,10 @@ export function journeyBarMarkup(
     ? `<button class="journey-nav-button journey-next" id="journey-next" type="button"` +
       `${blocker ? ' disabled aria-describedby="journey-blocker"' : ""}>${escapeHtml(options.nextLabel ?? "Next →")}</button>`
     : "";
+  const action = options.blockerAction;
   const blockerMarkup = blocker
     ? `<div id="journey-blocker" class="journey-blocker" role="alert">${escapeHtml(blocker.message)}</div>` +
+      (action ? `<button class="journey-blocker-action" id="${escapeHtml(action.id)}" type="button">${escapeHtml(action.label)}</button>` : "") +
       `<button class="journey-correction${options.tutorialActive ? " tutorial-primary-action" : ""}" id="journey-correction" type="button"` +
       ` data-correction-step="${escapeHtml(blocker.step)}"` +
       `${blocker.field ? ` data-correction-field="${escapeHtml(blocker.field)}"` : ""}>` +

@@ -2329,6 +2329,89 @@ describe("mountApp", () => {
     }
   });
 
+  it("keeps an incomplete guided route browsable but fails every export closed until values are explicit", () => {
+    localStorage.clear();
+    const downloads: string[] = [];
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    const originalAnchorClick = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = vi.fn(() => "blob:s1332");
+    URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = vi.fn(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    const exportIds = [
+      "export-svg", "export-tee-neckband", "export-dxf", "export-cad-dxf", "export-dxf-source-package",
+      "export-pdf", "export-tee-selected-techpack", "export-techpack", "export-projector",
+      "export-surface-sheet", "export-a0",
+    ];
+    const stage = (root: HTMLElement): string | undefined => root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage;
+    const root = mount();
+    // Attach so keyboard focus is observable through document.activeElement.
+    document.body.append(root);
+    try {
+      clickIfPresent(root, "welcome-skip");
+      const chestBefore = root.querySelector<HTMLInputElement>('#controls-panel input[data-field="chest"]')!.value;
+      clickId(root, "journey-guided");
+      expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(true);
+
+      // Style and Check stay available for browsing and editing.
+      clickId(root, "journey-step-fit");
+      expect(stage(root)).toBe("fit");
+      clickId(root, "journey-next");
+      expect(stage(root)).toBe("refine");
+      const firstField = getCaptureFieldDefinitions("tee")[0]!;
+      expect(root.querySelector("#journey-blocker")!.textContent)
+        .toBe(`${measurementHelp.measurementHelpFor("tee", firstField.id)!.label} needs an explicit value or a selected digital preset.`);
+      expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(true);
+      const correction = root.querySelector<HTMLButtonElement>("#journey-correction")!;
+      expect(correction.textContent).toBe("Review in Measure");
+      expect(correction.dataset.correctionField).toBe(firstField.id);
+
+      // Direct DOM dispatch cannot reach Export or write any file.
+      root.querySelector<HTMLButtonElement>("#journey-next")!.dispatchEvent(new Event("click", { bubbles: true }));
+      root.querySelector<HTMLButtonElement>("#journey-step-output")!.dispatchEvent(new Event("click", { bubbles: true }));
+      expect(stage(root)).toBe("refine");
+      for (const id of exportIds) {
+        const button = root.querySelector<HTMLButtonElement>(`#${id}`)!;
+        expect(button.disabled, id).toBe(true);
+        button.dispatchEvent(new Event("click"));
+      }
+      expect(downloads).toEqual([]);
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+      // Review in Measure returns to the first unresolved guided field.
+      clickId(root, "journey-correction");
+      expect(stage(root)).toBe("measure");
+      const focused = document.activeElement as HTMLInputElement;
+      expect(focused.dataset.action).toBe("capture-edit-raw");
+      expect(focused.dataset.fieldId).toBe(firstField.id);
+      expect(root.querySelectorAll('.measurement-capture-panel__field[data-state="resolved"]')).toHaveLength(0);
+      expect(root.querySelector<HTMLInputElement>('#controls-panel input[data-field="chest"]')!.value).toBe(chestBefore);
+
+      // Explicitly accepted named presets complete the route and restore export.
+      for (const definition of getCaptureFieldDefinitions("tee")) {
+        const preset = [...root.querySelectorAll<HTMLButtonElement>('[data-action="capture-accept-preset"]')]
+          .find((button) => button.dataset.fieldId === definition.id)!;
+        clickId(root, preset.id);
+      }
+      clickId(root, "journey-next");
+      expect(stage(root)).toBe("fit");
+      clickId(root, "journey-next");
+      expect(root.querySelector("#journey-blocker")).toBeNull();
+      clickId(root, "journey-next");
+      expect(stage(root)).toBe("output");
+      expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(false);
+      root.querySelector<HTMLButtonElement>("#export-svg")!.dispatchEvent(new Event("click"));
+      expect(downloads).toEqual(["tee-M.svg"]);
+    } finally {
+      root.remove();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+      HTMLAnchorElement.prototype.click = originalAnchorClick;
+    }
+  });
+
   it("replaces the active canvas with Assembled, then returns to the same view", () => {
     localStorage.clear();
     const root = mount();
@@ -4328,7 +4411,8 @@ describe("mountApp", () => {
   it("shows a fabric-stretch ease note and updates it when fabric changes", () => {
     localStorage.clear();
     const root = mount();
-    expect(root.querySelector("#guidance-host")!.innerHTML).toContain("Cotton jersey stretches");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("Cotton jersey preset assumes 25% stretch");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("Draft allowance estimate:");
     const stretch = root.querySelector<HTMLSelectElement>("#stretch-select")!;
     stretch.value = "Spandex blend";
     stretch.dispatchEvent(new Event("change"));

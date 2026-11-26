@@ -282,6 +282,29 @@ describe("collection editor draft model", () => {
 });
 
 describe("collection editor rendering", () => {
+  it("labels collection drafts without claiming they are saved", () => {
+    const saved = collection();
+    const revisionCaption = `<p>Revision ${saved.revision} · created ${saved.createdAt} · updated ${saved.updatedAt}</p>`;
+    const persisted = renderCollectionEditor(editorInput({
+      collections: [saved],
+      savedCollections: [saved],
+    }));
+    expect(persisted).toContain(revisionCaption);
+    expect(persisted).not.toContain("<p>Saved revision ");
+    expect(persisted).toContain('data-collection-action="save"  disabled');
+
+    const draft = { ...saved, name: "Spring draft" };
+    const unsaved = renderCollectionEditor(editorInput({
+      collections: [draft],
+      savedCollections: [saved],
+    }));
+    expect(unsaved).toContain(revisionCaption);
+    expect(unsaved).not.toContain("<p>Saved revision ");
+    expect(unsaved).toContain("Edits stay in this local draft until saved.");
+    expect(unsaved).not.toContain('data-collection-action="save"  disabled');
+    expect(draft).toMatchObject({ revision: 1, createdAt: TIME, updatedAt: TIME, name: "Spring draft" });
+    expect(saved).toMatchObject({ revision: 1, createdAt: TIME, updatedAt: TIME, name: "Spring" });
+  });
   it("shows exact frozen-revision choices, pin state and escaped authored text", () => {
     const escapedCollection = collection({ name: "Spring <Drop>" });
     const html = renderCollectionEditor(editorInput({
