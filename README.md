@@ -5,6 +5,10 @@ sewing-pattern draft that can be refined through the app's measurement and
 style controls. It runs locally in a browser or desktop app and creates digital
 files that can be reviewed, printed, or used in other design tools.
 
+I’m building InfiniDrip as a solo developer, from designing the workflow to testing that measurement changes carry through to the exported pattern.
+
+![Classic Tee demo: the chest measurement changes from 100 to 104 cm, the pattern redraws, and the same draft exports as a full-size A0 PDF.](docs/tee-workflow.gif)
+
 A sewing pattern is a set of shapes cut from fabric and joined to make a
 garment. InfiniDrip helps prepare and inspect those shapes; it does not drape
 cloth on a body or prove that a sewn garment will fit.
