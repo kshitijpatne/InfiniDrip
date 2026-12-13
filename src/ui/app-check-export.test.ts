@@ -1,0 +1,917 @@
+// @vitest-environment jsdom
+// The Tee's Check and Export steps, mounted: the pattern stays drawn, one list says
+// what blocks a file and agrees with every export control, and each download is
+// confirmed once, beside its button.
+import { webcrypto } from "node:crypto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mountApp, unmountApp } from "./app";
+import { SHARE_UNCHECKED_NOTE } from "./check-export";
+import { STANDARD_M } from "../drafting";
+import { DEFAULT_APPEARANCE } from "./appearance";
+import { serialize, DEFAULT_WORKSPACE } from "./persist";
+import { openProjectWorkflow, type ProjectWorkflow } from "./project-workflow";
+
+const roots: HTMLElement[] = [];
+let workflow: ProjectWorkflow | null = null;
+
+function mount(options?: Parameters<typeof mountApp>[1]): HTMLElement {
+  const root = document.createElement("div");
+  document.body.append(root);
+  mountApp(root, options);
+  roots.push(root);
+  return root;
+}
+const get = <T extends Element = HTMLElement>(root: ParentNode, selector: string): T =>
+  root.querySelector<Element>(selector) as T;
+const click = (root: ParentNode, selector: string): void => { get<HTMLElement>(root, selector).click(); };
+const edit = (root: HTMLElement, selector: string, value: string): void => {
+  const input = get<HTMLInputElement>(root, selector);
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+};
+const ease = (root: HTMLElement, value: string): void => edit(root, '#controls-panel input[data-field="ease"]', value);
+const next = (root: HTMLElement): void => click(root, "#journey-next");
+const stage = (root: HTMLElement): string => get(root, "#infini-shell").dataset.stage!;
+const verdict = (root: HTMLElement): HTMLElement => get(root, "#output-verdict");
+const rows = (root: HTMLElement, kind: string): string[] =>
+  [...root.querySelectorAll(`#output-body [data-output-kind="${kind}"] p`)].map((row) => row.textContent!);
+const buttons = (root: HTMLElement): HTMLButtonElement[] =>
+  [...root.querySelectorAll<HTMLButtonElement>('#export-host button[id^="export-"]')];
+const enabledExports = (root: HTMLElement): string[] => buttons(root).filter((button) => !button.disabled).map((button) => button.id);
+const result = (root: HTMLElement, id: string): string => root.querySelector(`[data-export-result="${id}"]`)?.textContent ?? "";
+/** The words a screen reader gets as a control's description, from the ids it names. */
+const described = (root: HTMLElement, id: string): string =>
+  (get(root, `#${id}`).getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean)
+    .map((target) => get(root, `#${target}`).textContent).join(" ");
+const blockedReason = (root: HTMLElement): string => get(root, "#export-blocked-reason").textContent!;
+
+function teeAtStyle(options?: Parameters<typeof mountApp>[1]): HTMLElement {
+  const root = mount(options);
+  click(root, "#garment-tee");
+  click(root, "#journey-step-fit");
+  return root;
+}
+/** A saved logo wider than the Tee: advice that never blocks a file. */
+function teeWithWideLogo(): HTMLElement {
+  localStorage.setItem("patternworks_save_v1", serialize(STANDARD_M, "#3A4150", {}, DEFAULT_WORKSPACE, DEFAULT_APPEARANCE, {
+    "tee/Classic tee": { styleName: "Classic tee", placements: [{
+      id: "logo", kind: "print", pieceRole: "front", widthCm: 60, heightCm: 20,
+      transform: { dx: -14, dy: -18, scale: 1, rotationDeg: 0 }, zOrder: 0, sourceName: "",
+    }] },
+  }));
+  return teeAtStyle();
+}
+function teeAtExport(options?: Parameters<typeof mountApp>[1]): HTMLElement {
+  const root = teeAtStyle(options);
+  next(root);
+  next(root);
+  expect(stage(root)).toBe("output");
+  return root;
+}
+
+let blobs: Blob[] = [];
+const created = URL.createObjectURL;
+const revoked = URL.revokeObjectURL;
+beforeEach(() => {
+  localStorage.clear();
+  blobs = [];
+  URL.createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return "blob:tee"; });
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  unmountApp();
+  roots.splice(0).forEach((root) => root.remove());
+  workflow?.close();
+  workflow = null;
+  URL.createObjectURL = created;
+  URL.revokeObjectURL = revoked;
+  delete window.electronAPI;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("Tee Check", () => {
+  it("shows one blocker and one advice beside the drawing, and the blocker's action leads to the fix", () => {
+    const root = teeWithWideLogo();
+    ease(root, "-8");
+    next(root);
+
+    expect(stage(root)).toBe("refine");
+    expect(root.querySelector("#analysis-host svg")).not.toBeNull();
+    expect(get(root, "#view-pattern").getAttribute("aria-pressed")).toBe("true");
+    expect(verdict(root).dataset.verdict).toBe("blocked");
+    expect(verdict(root).textContent).toMatch(/\b1 thing\b/);
+    expect(rows(root, "blocker")).toEqual([expect.stringContaining("8 cm smaller than your chest")]);
+    expect(rows(root, "advice").join()).toContain("Artwork \"logo\"");
+    expect(rows(root, "blocker").join()).not.toContain("Artwork");
+    expect(root.querySelector('#output-body [data-output-kind="blocker"] [data-output-dismiss]')).toBeNull();
+    expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(true);
+    expect(get<HTMLButtonElement>(root, "#journey-step-output").disabled).toBe(true);
+    expect(enabledExports(root)).toEqual([]);
+    expect(get(root, "#output-body").textContent).not.toContain("surface-0");
+
+    expect(get(root, "[data-output-blocker='0']").textContent).toBe("Adjust ease");
+    click(root, "[data-output-blocker='0']");
+    expect(stage(root)).toBe("fit");
+    expect(document.activeElement).toBe(get(root, '#controls-panel input[data-field="ease"]'));
+
+    ease(root, "10");
+    next(root);
+    expect(verdict(root).dataset.verdict).toBe("review");
+    expect(rows(root, "blocker")).toEqual([]);
+    expect(rows(root, "advice").join()).toContain("Artwork \"logo\"");
+    expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(false);
+
+    next(root);
+    expect(stage(root)).toBe("output");
+    expect(verdict(root).dataset.verdict).toBe("clear");
+    // Export repeats no check result and shows no success banner.
+    expect(verdict(root).textContent).toBe("");
+    expect(get(root, "#output-body").textContent).toBe("");
+    expect(enabledExports(root)).toContain("export-pdf");
+    expect(get(root, "[data-output-to-check]").textContent).toContain("See advice on Check");
+    click(root, "[data-output-to-check]");
+    expect(stage(root)).toBe("refine");
+  });
+
+  it("drops a set-aside note the moment it starts to block, and offers no Dismiss or Restore on it", () => {
+    const root = teeAtStyle();
+    ease(root, "17");
+    next(root);
+    expect(rows(root, "blocker")).toEqual([]);
+    click(root, "[data-output-dismiss=\"ease\"]");
+    expect(rows(root, "dismissed")).toHaveLength(1);
+    click(root, "#journey-step-fit");
+    ease(root, "-8");
+    next(root);
+    // The same field now blocks files: one blocker row, its one action, nothing to set aside.
+    expect(rows(root, "blocker")).toHaveLength(1);
+    expect(rows(root, "dismissed")).toEqual([]);
+    expect(root.querySelector("#output-body [data-output-dismiss], #output-body [data-output-restore]")).toBeNull();
+    expect(get(root, "#output-body").textContent).not.toMatch(/still blocks|Dismissed/);
+    // Back above the usual range it is advice again, offered fresh.
+    click(root, "#journey-step-fit");
+    ease(root, "17");
+    next(root);
+    expect(rows(root, "dismissed")).toEqual([]);
+    expect(root.querySelector("#output-body [data-output-dismiss=\"ease\"]")).not.toBeNull();
+  });
+
+  it("dismisses and restores advice without changing what may be exported", () => {
+    const root = teeWithWideLogo();
+    next(root);
+    const advice = rows(root, "advice").length;
+    click(root, '[data-output-dismiss="surface-0-scale"]');
+    expect(rows(root, "advice")).toHaveLength(advice - 1);
+    expect(rows(root, "dismissed").join()).toContain("Artwork \"logo\"");
+    expect(document.activeElement).toBe(get(root, "#output-title"));
+    click(root, '[data-output-restore="surface-0-scale"]');
+    expect(rows(root, "advice")).toHaveLength(advice);
+    expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(false);
+  });
+
+  it("opens the artwork setting an advice names", () => {
+    const root = teeWithWideLogo();
+    next(root);
+    [...root.querySelectorAll<HTMLButtonElement>("[data-output-advice]")]
+      .find((button) => button.textContent === "Review artwork size")!.click();
+    expect(stage(root)).toBe("fit");
+    expect((document.activeElement as HTMLElement).dataset.guidanceControl).toBe("surface-0-scale");
+  });
+
+  it("states a blank value's range and never says finite number, on Check or Save", () => {
+    const root = teeAtStyle();
+    click(root, "#journey-step-measure");
+    edit(root, '#controls-panel input[data-field="chest"]', "");
+    click(root, "#save-pattern");
+    expect(get(root, "#persist-status").textContent).toBe("Save failed: Chest: enter a number from 60 to 160.");
+    click(root, "#view-check");
+    expect(stage(root)).toBe("refine");
+    expect(rows(root, "blocker").join()).toContain("Chest: enter a number from 60 to 160.");
+    expect(get(root, "#output-panel").textContent).not.toContain("finite number");
+    click(root, "[data-output-blocker='0']");
+    expect(document.activeElement).toBe(get(root, '#controls-panel input[data-field="chest"]'));
+  });
+
+  it("never reads as a pass while a reopened design has every export disabled", () => {
+    const root = teeAtExport();
+    unmountApp();
+    root.remove();
+    const again = mount();
+    expect(verdict(again).dataset.verdict).toBe("blocked");
+    expect(rows(again, "blocker")).toHaveLength(1);
+    expect(get<HTMLButtonElement>(again, "#journey-next").disabled).toBe(true);
+    expect(enabledExports(again)).toEqual([]);
+    expect(get(again, "#analysis-host svg")).not.toBeNull();
+    [...again.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
+      .find((button) => button.textContent === "Review Style")!.click();
+    expect(stage(again)).toBe("fit");
+    expect(document.activeElement).toBe(get(again, "#journey-next"));
+  });
+
+  it("leaves other garments with their own check view, export words and downloads", async () => {
+    window.electronAPI = { saveFile: async () => ({ saved: true }) };
+    const root = mount();
+    click(root, "#garment-skirt");
+    click(root, "#journey-step-fit");
+    next(root);
+    expect(stage(root)).toBe("refine");
+    expect(get<HTMLElement>(root, "#output-panel").hidden).toBe(true);
+    expect(get(root, "#view-check").getAttribute("aria-pressed")).toBe("true");
+    next(root);
+    expect(root.querySelector<HTMLElement>("#tee-export")!.hidden).toBe(true);
+    expect(get(root, "#export-pdf").textContent).toBe("PDF");
+    click(root, "#export-pdf");
+    // The same one confirmation, at the button, and no card over the drawing.
+    await vi.waitFor(() => expect(result(root, "export-pdf")).toContain("skirt-M.pdf"));
+    expect(root.querySelector("#journey-celebration")).toBeNull();
+  }, 30_000);
+});
+
+describe("Tee Export", () => {
+  it("confirms each download once, beside its button, naming the file", () => {
+    const root = teeAtExport();
+    click(root, "#export-pdf");
+    expect(result(root, "export-pdf")).toBe("Download started: tee-M.pdf");
+    expect(get(root, "#persist-status").textContent).toBe("");
+    expect(root.querySelector("#journey-celebration")).toBeNull();
+    click(root, "#export-svg");
+    expect(result(root, "export-svg")).toBe("Download started: tee-M.svg");
+    expect(result(root, "export-pdf")).toBe("Download started: tee-M.pdf");
+    // Another size is another file: the earlier words would name the wrong one.
+    const size = get<HTMLSelectElement>(root, "#export-size");
+    size.value = "1";
+    size.dispatchEvent(new Event("change"));
+    expect(result(root, "export-pdf")).toBe("");
+    expect(result(root, "export-svg")).toBe("");
+  });
+
+  it("says what to do when the browser will not start a file", () => {
+    URL.createObjectURL = vi.fn(() => { throw new Error("blocked"); });
+    const root = teeAtExport();
+    click(root, "#export-dxf");
+    const note = get(root, '[data-export-result="export-dxf"]');
+    expect(note.textContent).toBe("The browser did not start tee-M.dxf. Press the button to try again.");
+    expect(note.hasAttribute("data-failed")).toBe(true);
+  });
+
+  it.each([
+    ["a saved file under its chosen name", async () => ({ saved: true, filePath: "C:\\Downloads\\mine.svg" }), "Saved: mine.svg"],
+    ["a saved file with no path", async () => ({ saved: true }), "Saved: tee-M.svg"],
+    ["a cancelled save", async () => ({ saved: false }), "Not saved: tee-M.svg. Press the button again and choose a location."],
+    ["a failed save", async () => { throw new Error("disk"); }, "Not saved: tee-M.svg. Check the destination, then press the button again."],
+  ])("reports %s from the desktop shell", async (_name, saveFile, words) => {
+    window.electronAPI = { saveFile };
+    const root = teeAtExport();
+    click(root, "#export-svg");
+    await vi.waitFor(() => expect(result(root, "export-svg")).toBe(words));
+    expect(root.querySelector("#journey-celebration")).toBeNull();
+    expect(get(root, "#persist-status").textContent).toBe("");
+  }, 30_000);
+
+  it("keeps every format behind one main download, with other formats closed", () => {
+    const root = teeAtExport();
+    expect(buttons(root).map((button) => button.id).sort()).toEqual([
+      "export-a0", "export-cad-dxf", "export-dxf", "export-dxf-source-package", "export-pdf", "export-projector",
+      "export-surface-sheet", "export-svg", "export-techpack", "export-tee-neckband", "export-tee-selected-techpack",
+    ]);
+    expect(get(root, "#export-pdf").textContent).toBe("Download PDF");
+    expect(get(root, "#export-pdf").closest(".tee-export-primary")).not.toBeNull();
+    expect(get(root, "#export-size").closest("#tee-export")).not.toBeNull();
+    const more = get<HTMLDetailsElement>(root, "#output-more-formats");
+    expect(more.open).toBe(false);
+    for (const id of ["export-a0", "export-svg", "export-dxf", "export-projector", "export-surface-sheet",
+      "export-tee-neckband", "export-cad-dxf", "export-dxf-source-package"]) {
+      expect(more.contains(get(root, `#${id}`))).toBe(true);
+    }
+    // One Tech Pack section; its files wait in the reader footer (DZ-02).
+    for (const id of ["export-tee-selected-techpack", "export-techpack"]) {
+      expect(get(root, `#${id}`).closest("#tech-pack-reader footer")).not.toBeNull();
+    }
+    expect(get(root, "#tech-pack-card h3").textContent).toBe("Tech Pack");
+    expect(get(root, "#production-pack-details").closest("[hidden]")).not.toBeNull();
+    expect(get(root, "#export-cad-dxf").closest("#output-cad-more")).not.toBeNull();
+    expect(root.querySelector("#infini-shell")!.textContent).not.toMatch(/does not show fit/);
+    expect(root.querySelector("#export-host")!.textContent).not.toMatch(/surface-\d|receiver-compatibility|USER_|⌘|Finder/);
+  });
+
+  it("puts what to do where the main download was, with one reason for every file it stops", () => {
+    const root = teeAtExport();
+    expect(blockedReason(root)).toBe("");
+    expect(get<HTMLElement>(root, "#output-fix").hidden).toBe(true);
+    // A refusal the panel cannot name still has its reason, said by the PDF button.
+    edit(root, '[data-tee-neckband-option]', "5");
+    expect(get<HTMLElement>(root, '[data-export-format="export-pdf"]').hidden).toBe(false);
+    expect(get<HTMLDetailsElement>(root, "#output-more-formats").open).toBe(true);
+    expect(described(root, "export-tee-neckband")).toContain("75 to 90%");
+    edit(root, '[data-tee-neckband-option]', "80");
+    expect(described(root, "export-tee-neckband")).not.toContain("75 to 90%");
+  });
+
+  it("puts every control back for another garment", () => {
+    const root = teeAtExport();
+    const words = get(root, "#export-pdf-description").textContent;
+    click(root, "#export-pdf");
+    click(root, "#journey-step-start");
+    click(root, "#garment-skirt");
+    expect(get(root, "#export-pdf-description").textContent).not.toBe(words);
+    expect(get(root, "#export-pdf").textContent).toBe("PDF");
+    expect([...root.querySelectorAll('[data-export-scope="selected-size"] button')].map((button) => button.id))
+      .toEqual(["export-svg", "export-dxf", "export-pdf", "export-a0", "export-tee-selected-techpack"]);
+    expect([...root.querySelectorAll('[data-export-scope="whole-run"] button')].map((button) => button.id))
+      .toEqual(["export-techpack", "export-projector"]);
+    expect(get(root, "#export-size").closest(".export-size-context")).not.toBeNull();
+    expect(get<HTMLElement>(root, "#tee-export").hidden).toBe(true);
+    expect(root.querySelector("#export-host #output-cad-more")).toBeNull();
+    expect(root.querySelectorAll("#export-host .export-reason")).toHaveLength(0);
+    expect([...root.querySelectorAll("#export-host .export-result")].map((note) => note.textContent).join("")).toBe("");
+    expect(get(root, "#dxf-interchange-panel").closest("#export-host")).not.toBeNull();
+    expect(get<HTMLElement>(root, "#output-print-help").hidden).toBe(true);
+  });
+
+  it("shows print facts on demand that match the file the button downloads", async () => {
+    const root = teeAtExport();
+    const help = get<HTMLDetailsElement>(root, "#output-print-help");
+    expect(help.querySelectorAll("li")).toHaveLength(0);
+    help.open = true;
+    help.dispatchEvent(new Event("toggle"));
+    click(root, "#export-pdf");
+    const pdf = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(blobs[blobs.length - 1]!);
+    });
+    const pages = pdf.match(/\/Type\s*\/Page(?![a-zA-Z])/g)!.length;
+    expect(help.textContent).toContain(`Pages: ${pages}.`);
+    expect(help.textContent).toContain("A4 (210 × 297 mm)");
+    expect(help.textContent).toContain("1 cm seams, 2 cm hems");
+  }, 30_000);
+
+  it("says beside a disabled file why, with the way to enable it", () => {
+    const root = teeAtExport();
+    expect(get<HTMLButtonElement>(root, "#export-surface-sheet").disabled).toBe(true);
+    expect(described(root, "export-surface-sheet")).toContain("Add artwork");
+    expect(get(root, "#audit-dxf-return").nextElementSibling!.textContent).toBe("Choose both files above to enable this check.");
+    click(root, "[data-export-add-artwork]");
+    expect(stage(root)).toBe("fit");
+    expect(document.activeElement).toBe(get(root, "#logo-add"));
+    expect(get<HTMLDetailsElement>(root, "#style-artwork").open).toBe(true);
+  });
+
+  it("marks only the neckband files when its settings block them, and leads to the setting", () => {
+    const root = teeAtStyle();
+    click(root, '[data-set-option="teeVNeckDropCm"]');
+    next(root);
+    next(root);
+    edit(root, '[data-tee-neckband-option]', "5");
+    expect(verdict(root).dataset.verdict).toBe("partly");
+    expect(get<HTMLButtonElement>(root, "#export-tee-neckband").disabled).toBe(true);
+    expect(get<HTMLButtonElement>(root, "#export-tee-selected-techpack").disabled).toBe(true);
+    expect(get<HTMLButtonElement>(root, "#export-pdf").disabled).toBe(false);
+    // The Tech Pack sits outside "More formats", so its reason does too.
+    expect(described(root, "export-tee-selected-techpack")).toContain("neckband");
+    expect(described(root, "export-tee-neckband")).not.toBe("");
+    click(root, "#export-notes [data-output-note='0']");
+    expect(document.activeElement).toBe(get(root, "[data-tee-neckband-option]"));
+    expect(get<HTMLDetailsElement>(root, "#output-more-formats").open).toBe(true);
+    // Check lists the files it stops.
+    click(root, "#journey-step-refine");
+    expect(rows(root, "blocker").join()).toContain("Blocks: Neckband SVG, Tech Pack for this size.");
+  });
+
+  it("lists a refused crew neckband setting as stopping only the neckband file", () => {
+    const root = teeAtExport();
+    edit(root, '[data-tee-neckband-option]', "5");
+    expect(verdict(root).dataset.verdict).toBe("partly");
+    // The setting's own line is the one reason; nothing repeats it beside the files.
+    expect(get(root, "#export-notes").textContent).toBe("");
+    expect(get<HTMLButtonElement>(root, "#export-pdf").disabled).toBe(false);
+    const neckband = get<HTMLButtonElement>(root, "#export-tee-neckband");
+    expect(neckband.disabled).toBe(true);
+    const words = get(root, "#tee-neckband-control-error").textContent!;
+    expect(words).toContain("75 to 90%");
+    expect(described(root, "export-tee-neckband")).toContain(words);
+    expect(get<HTMLButtonElement>(root, "#export-tee-selected-techpack").disabled).toBe(false);
+    // The click guard behind it still refuses a forced press.
+    neckband.disabled = false;
+    click(root, "#export-tee-neckband");
+    expect(result(root, "export-tee-neckband")).toBe(words);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    edit(root, '[data-tee-neckband-option]', "80");
+    expect(verdict(root).dataset.verdict).toBe("clear");
+    expect(neckband.disabled).toBe(false);
+    expect(described(root, "export-tee-neckband")).not.toContain(words);
+    click(root, "#export-tee-neckband");
+    expect(result(root, "export-tee-neckband")).toBe("Download started: tee-M-neckband.svg");
+  }, 30_000);
+
+  it("opens a Check correction that lives on Export once the checks are marked reviewed", () => {
+    const root = teeAtStyle();
+    click(root, '[data-set-option="teeVNeckDropCm"]');
+    next(root);
+    expect(stage(root)).toBe("refine");
+    edit(root, '[data-tee-neckband-option]', "5");
+    // Before the review mark the row says what will happen, and the button leads to the review button.
+    expect(rows(root, "blocker").join()).toContain("after you mark the checks reviewed");
+    click(root, "[data-output-blocker='0']");
+    expect(stage(root)).toBe("refine");
+    expect(document.activeElement).toBe(get(root, "#journey-next"));
+    next(root);
+    expect(stage(root)).toBe("output");
+    expect(document.activeElement).toBe(get(root, "[data-tee-neckband-option]"));
+    expect(get<HTMLDetailsElement>(root, "#output-more-formats").open).toBe(true);
+  }, 30_000);
+
+  it("lists the two-neckline conflict once, with the action that takes one off", () => {
+    const root = teeAtStyle();
+    click(root, '[data-set-option="teeVNeckDropCm"]');
+    click(root, '[data-set-option="teeScoopNeckDropCm"]');
+    next(root);
+    expect(rows(root, "blocker")).toEqual([expect.stringContaining("V neck and scoop neck are both on")]);
+    expect(verdict(root).textContent).toMatch(/\b1 thing\b/);
+    expect(get(root, "#output-body").textContent!.match(/V neck and scoop neck are both on/g)).toHaveLength(1);
+    expect(get(root, "[data-output-blocker='0']").textContent).toBe("Fix neckline");
+    click(root, "[data-output-blocker='0']");
+    expect(stage(root)).toBe("fit");
+    expect(document.activeElement).toBe(get(root, '[data-reset-option="teeScoopNeckDropCm"]'));
+    (document.activeElement as HTMLButtonElement).click();
+    next(root);
+    expect(rows(root, "blocker")).toEqual([]);
+  }, 30_000);
+
+  it("confirms each production-pack file at its own button, inside the saved-version record", async () => {
+    const root = await projectTee();
+    next(root);
+    next(root);
+    // The card names the saved version; Open makes the pack and opens the reader (DZ-03, DZ-05).
+    expect(get(root, "#tech-pack-card").textContent).toContain("Version 1");
+    expect(get(root, "#tech-pack-card").textContent).not.toMatch(/last saved version/);
+    click(root, "#tech-pack-open");
+    expect(document.activeElement).toBe(get(root, "#tech-pack-reader-title"));
+    await vi.waitFor(() => expect(root.querySelector('[data-production-pack-download="pdf"]')).not.toBeNull(),
+      { timeout: 20_000 });
+    for (const kind of ["pdf", "archive"]) {
+      click(root, `[data-production-pack-download="${kind}"]`);
+      await vi.waitFor(() => expect(result(root, `pack-${kind}`)).toContain("Download started: "));
+    }
+    for (const kind of ["pdf", "archive"]) {
+      const button = get(root, `[data-production-pack-download="${kind}"]`);
+      expect((button.nextElementSibling as HTMLElement).dataset.exportResult).toBe(`pack-${kind}`);
+    }
+    expect(result(root, "pack-pdf")).toContain("production-pack.pdf");
+    expect(result(root, "pack-archive")).toContain("-r1-techpack.zip");
+    expect(get(root, '[data-production-pack-download="pdf"]').textContent).toBe("Production pack PDF · version 1");
+    expect(get(root, '[data-production-pack-download="archive"]').textContent).toBe("Editable pack (ZIP) · version 1");
+  }, 30_000);
+
+  it("says the pattern changed since the saved version and saves it as the next version", async () => {
+    const root = await projectTee();
+    const ease = get<HTMLInputElement>(root, "#input-ease");
+    ease.value = "11";
+    ease.dispatchEvent(new Event("input", { bubbles: true }));
+    next(root);
+    next(root);
+    const card = (): string => get(root, "#tech-pack-card").textContent!;
+    expect(card()).toContain("Pattern changed");
+    expect(card()).toContain("Save first to include your newer changes.");
+    expect(get(root, "#tech-pack-card [data-pack-save]").textContent).toBe("Save as version 2");
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(root.querySelector("#tech-pack-card [data-pack-save]")).toBeNull(), { timeout: 20_000 });
+    expect(card()).toContain("Version 2");
+    expect(card()).toContain("Latest · matches pattern");
+    expect(card()).toContain("Changed from version 1: Ease 10 cm → 11 cm");
+  }, 30_000);
+
+  it("says at the Tech Pack share, passing or blocked, that it is no sign the checks passed", async () => {
+    const root = await projectTee();
+    const line = SHARE_UNCHECKED_NOTE;
+    click(root, "#studio-nav-projects");
+    get<HTMLDetailsElement>(root, ".project-manager-details").open = true;
+    get(root, ".project-manager-details").dispatchEvent(new Event("toggle"));
+    await vi.waitFor(() => expect(root.querySelector("[data-share-unchecked]")?.textContent).toBe(line));
+    click(root, "#studio-nav-design");
+    ease(root, "-8");
+    click(root, "#studio-nav-projects");
+    await vi.waitFor(() => expect(root.querySelector("[data-share-unchecked]")?.textContent).toBe(line));
+  }, 30_000);
+
+  it("names the blocker where Freeze is refused and leads back to Check", async () => {
+    const root = await projectTee();
+    ease(root, "-8");
+    next(root);
+    click(root, "#studio-nav-projects");
+    get<HTMLDetailsElement>(root, ".project-manager-details").open = true;
+    get(root, ".project-manager-details").dispatchEvent(new Event("toggle"));
+    await vi.waitFor(() => expect(root.querySelector("[data-project-show-checks]")).not.toBeNull());
+    expect(get<HTMLButtonElement>(root, '[data-project-action="freeze-outputs"]').disabled).toBe(true);
+    click(root, "[data-project-show-checks]");
+    expect(stage(root)).toBe("refine");
+    expect(document.activeElement).toBe(get(root, "#output-title"));
+  }, 30_000);
+
+  it("links Export to Freeze and to the style name the production pack will carry", async () => {
+    const root = await projectTee();
+    next(root);
+    next(root);
+    // Edit name: the Style name only, saved alone as the next version (DZ-07, DZ-Q1 = A).
+    expect(get(root, "#tech-pack-card").textContent).toContain("Style name: not set");
+    click(root, "#tech-pack-card [data-pack-edit-name]");
+    const input = get<HTMLInputElement>(root, "#tech-pack-name-input");
+    expect(document.activeElement).toBe(input);
+    expect(get(root, "#tech-pack-name-dialog").querySelectorAll("input")).toHaveLength(1);
+    input.value = "Weekend tee";
+    get<HTMLFormElement>(root, "#tech-pack-name-dialog form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(get(root, "#tech-pack-card").textContent).toContain("Version 2 · Weekend tee"), { timeout: 20_000 });
+    expect(root.querySelector("#tech-pack-name-dialog")).toBeNull();
+    expect((document.activeElement as HTMLElement).hasAttribute("data-pack-edit-name")).toBe(true);
+    // The name keeps its honest status: nothing is sourced, confirmed or valid.
+    const field = workflow!.snapshot.activeStyle.techPack.cover.styleName;
+    expect([field.value, field.provenance, field.evidenceStatus, field.validationStatus, field.sourceRef, field.method])
+      .toEqual(["Weekend tee", "UNRESOLVED", "UNCONFIRMED", "INVALID", null, null]);
+    expect(get(root, "#output-freeze-link").textContent).toBe("Keep a copy of version 2's files");
+    click(root, "#output-freeze-link");
+    expect(get(root, "#infini-shell").dataset.studioRoute).toBe("projects");
+    expect((document.activeElement as HTMLElement).dataset.projectAction).toBe("freeze-outputs");
+  }, 30_000);
+});
+
+describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
+  const rename = async (root: HTMLElement, name: string): Promise<void> => {
+    click(root, "#tech-pack-card [data-pack-edit-name]");
+    get<HTMLInputElement>(root, "#tech-pack-name-input").value = name;
+    get<HTMLFormElement>(root, "#tech-pack-name-dialog form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(get(root, "#tech-pack-card").textContent).toContain(name), { timeout: 20_000 });
+  };
+  const save = async (root: HTMLElement): Promise<void> => {
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(root.querySelector("#tech-pack-card [data-pack-save]")).toBeNull(), { timeout: 20_000 });
+  };
+  const head = () => {
+    const { activeStyle, styleRevisions } = workflow!.snapshot;
+    return styleRevisions.find((item) => item.revisionId === activeStyle.revisionHeadId)!;
+  };
+
+  it("keeps an unsaved V-neck neckband setting out of both version-labelled Tech Pack PDFs", async () => {
+    const root = await projectTee();
+    click(root, '[data-set-option="teeVNeckDropCm"]');
+    next(root);
+    next(root);
+    await save(root);
+    const download = async (id: string): Promise<string> => {
+      const before = blobs.length;
+      click(root, `#${id}`);
+      expect(blobs).toHaveLength(before + 1);
+      return new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.readAsText(blobs[before]!);
+      });
+    };
+    const ids = ["export-tee-selected-techpack", "export-techpack"];
+    const saved = [await download(ids[0]!), await download(ids[1]!)];
+    // The words on the page, with the PDF's line wrapping taken out.
+    const words = (pdf: string): string => [...pdf.matchAll(/\((.*?)\) Tj/g)].map((match) => match[1]).join(" ").replace(/\s+/g, " ");
+    expect(words(saved[0]!)).toContain("at 75%");
+    expect(words(saved[0]!)).toContain("Finished width 2.0 cm");
+    edit(root, '[data-tee-neckband-option="teeNeckbandLengthPercent"]', "85");
+    edit(root, '[data-tee-neckband-option="teeNeckbandFinishedWidthCm"]', "2.6");
+    expect(get(root, "#tech-pack-card").textContent).toContain("Save first");
+    expect(await download(ids[0]!)).toBe(saved[0]);
+    expect(await download(ids[1]!)).toBe(saved[1]);
+    // The all-sizes file prints no band figures; a refused value must not change it either.
+    edit(root, '[data-tee-neckband-option="teeNeckbandLengthPercent"]', "5");
+    expect(await download(ids[1]!)).toBe(saved[1]);
+    // Once saved, the newer settings are in the files.
+    edit(root, '[data-tee-neckband-option="teeNeckbandLengthPercent"]', "85");
+    await save(root);
+    const newer = words(await download(ids[0]!));
+    expect(newer).toContain("at 85%");
+    expect(newer).toContain("Finished width 2.6 cm");
+  }, 60_000);
+
+  it.each([
+    ["geometry that cannot be drawn", { length: ["40", "70"], armholeDepth: ["40", "24"] }],
+    ["Ease -8", { ease: ["-8", "10"] }],
+  ] as const)("makes no Tech Pack PDF from a saved version that fails Check: %s", async (_name, values) => {
+    const root = await projectTee();
+    const field = (id: string): string => `#controls-panel input[data-field="${id}"]`;
+    const set = (index: 0 | 1): void => Object.entries(values)
+      .forEach(([id, pair]) => edit(root, field(id), pair[index]));
+    set(0);
+    click(root, "#save-pattern");
+    await vi.waitFor(() => expect(head().revisionNumber).toBe(2), { timeout: 20_000 });
+    set(1);
+    click(root, "#journey-step-fit");
+    next(root);
+    next(root);
+    expect(stage(root)).toBe("output");
+
+    for (const id of ["export-tee-selected-techpack", "export-techpack"]) {
+      click(root, `#${id}`);
+      expect(result(root, id)).toBe(
+        "No file was made. Version 2 has values that fail Check. Fix them and save a new version.");
+    }
+    expect(blobs).toHaveLength(0);
+    for (const [id, pair] of Object.entries(values)) {
+      expect(get<HTMLInputElement>(root, field(id)).value).toBe(pair[1]);
+    }
+    expect(head().revisionNumber).toBe(2);
+    // The draft still passes: its own pattern file, then its saved version's Tech Packs.
+    click(root, "#export-pdf");
+    expect(blobs).toHaveLength(1);
+    await save(root);
+    click(root, "#export-tee-selected-techpack");
+    click(root, "#export-techpack");
+    expect(blobs).toHaveLength(3);
+  }, 60_000);
+
+  describe("with the Tech Pack reader open (S1347 R4)", () => {
+    // A throw inside a listener reaches the window, not the test that clicked.
+    const errors: string[] = [];
+    const note = (event: ErrorEvent): void => { errors.push(event.message); };
+    beforeEach(() => { errors.length = 0; window.addEventListener("error", note); });
+    afterEach(() => window.removeEventListener("error", note));
+    const reader = (root: HTMLElement): HTMLElement => get(root, "#tech-pack-reader");
+    const open = (root: HTMLElement): boolean => reader(root).hasAttribute("open");
+    const labels = (root: HTMLElement): string[] =>
+      ["export-tee-selected-techpack", "export-techpack"].map((id) => get(root, `#${id}`).textContent!);
+    const shortcut = (root: HTMLElement, key: string): void => {
+      get(root, "#tech-pack-reader-title").dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }));
+    };
+    const versionLabels = (number: number): string[] =>
+      [`Tech Pack PDF · size M · version ${number}`, `Tech Pack PDF · all sizes · version ${number}`];
+    /** Version 1, then one edit for each value, then the reader open on Export. */
+    const readerAfter = async (...values: string[]): Promise<HTMLElement> => {
+      const root = await projectTee();
+      values.forEach((value) => ease(root, value));
+      click(root, "#journey-step-fit");
+      next(root);
+      next(root);
+      click(root, "#tech-pack-open");
+      expect(open(root)).toBe(true);
+      return root;
+    };
+
+    it("saves from the reader and shows the new version and its downloads", async () => {
+      const root = await readerAfter("11");
+      click(reader(root), "[data-pack-save]");
+      await vi.waitFor(() => expect(reader(root).querySelector(".tech-pack-reader__heading p")!.textContent)
+        .toMatch(/^Version 2 · .*Latest · matches your pattern/), { timeout: 20_000 });
+      expect(open(root)).toBe(true);
+      expect(labels(root)).toEqual(versionLabels(2));
+      expect(document.activeElement).toBe(get(root, "#tech-pack-reader-title"));
+      click(root, "#export-tee-selected-techpack");
+      expect(blobs).toHaveLength(1);
+      expect(errors).toEqual([]);
+    }, 60_000);
+
+    it("closes onto Check when Undo restores a failing value", async () => {
+      const root = await readerAfter("-8", "12");
+      shortcut(root, "z");
+      expect(get<HTMLInputElement>(root, '#controls-panel input[data-field="ease"]').value).toBe("-8");
+      expect(errors).toEqual([]);
+      expect(open(root)).toBe(false);
+      expect(stage(root)).toBe("refine");
+      expect(root.querySelector("[inert]")).toBeNull();
+      expect(get<HTMLButtonElement>(root, "#export-tee-selected-techpack").disabled).toBe(true);
+      expect(get<HTMLButtonElement>(root, "#export-techpack").disabled).toBe(true);
+    }, 60_000);
+
+    it("closes onto Check on Undo and Redo of passing values, and reopens correctly", async () => {
+      const root = await readerAfter("11", "12");
+      const reopened = (): void => {
+        expect(errors).toEqual([]);
+        expect(open(root)).toBe(false);
+        expect(stage(root)).toBe("refine");
+        // The restored value's review marks were never given, so the style is confirmed again.
+        click(root, "#journey-step-fit");
+        next(root);
+        next(root);
+        expect(stage(root)).toBe("output");
+        click(root, "#tech-pack-open");
+        expect(reader(root).querySelector(".tech-pack-reader__heading p")!.textContent).toMatch(/^Version 1 · /);
+        expect(labels(root)).toEqual(versionLabels(1));
+        expect(get<HTMLButtonElement>(root, "#export-techpack").disabled).toBe(false);
+      };
+      shortcut(root, "z");
+      reopened();
+      shortcut(root, "y");
+      reopened();
+    }, 60_000);
+
+    it("closes when the window becomes phone sized", async () => {
+      const root = await readerAfter("11");
+      const width = window.innerWidth;
+      try {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: 760 });
+        window.dispatchEvent(new Event("resize"));
+        expect(open(root)).toBe(false);
+        expect(root.querySelector(".tech-pack-presentation > #tech-pack-reader")).toBeNull();
+        expect(errors).toEqual([]);
+      } finally {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      }
+    }, 60_000);
+  });
+
+  describe("across the 760 px boundary (S1347 R5)", () => {
+    const width = window.innerWidth;
+    const resize = (value: number): void => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value });
+      window.dispatchEvent(new Event("resize"));
+    };
+    afterEach(() => { Object.defineProperty(window, "innerWidth", { configurable: true, value: width }); });
+    /** Everything on Export that says which version a Tech Pack file comes from. */
+    const exportFacts = (root: HTMLElement): unknown => ({
+      card: root.querySelector("#tech-pack-card")!.textContent!.replace(/saved [^·]+·/, ""),
+      inTeeLayout: ["export-tee-selected-techpack", "export-techpack"]
+        .map((id) => get(root, `#${id}`).closest("#tech-pack-reader") !== null),
+      buttons: ["export-pdf", "export-tee-selected-techpack", "export-techpack"].map((id) => {
+        const button = get<HTMLButtonElement>(root, `#${id}`);
+        return [button.textContent, button.disabled];
+      }),
+    });
+
+    it("keeps Export's version labels and Save first after a redraw at phone width", async () => {
+      const root = await projectTee();
+      ease(root, "11");
+      next(root);
+      next(root);
+      const fresh = exportFacts(root);
+      expect(JSON.stringify(fresh)).toContain("Tech Pack PDF · all sizes · version 1");
+      expect(JSON.stringify(fresh)).toContain("Save first to include your newer changes.");
+      for (const theme of ["dark", "light"]) {
+        resize(760);
+        click(root, `[data-theme-option="${theme}"]`);
+        resize(761);
+        expect(exportFacts(root)).toEqual(fresh);
+      }
+      // A redraw on the wide side, then crossing with none on the narrow side.
+      click(root, '[data-theme-option="dark"]');
+      resize(760);
+      resize(1024);
+      expect(exportFacts(root)).toEqual(fresh);
+    }, 60_000);
+
+    it("keeps typing, focus, Undo and zoom through the crossing", async () => {
+      const root = await projectTee();
+      ease(root, "11");
+      click(root, '[data-inspection-zoom="in"]');
+      const zoom = get(root, "#inspection-zoom").textContent;
+      const field = get<HTMLInputElement>(root, '#controls-panel input[data-field="ease"]');
+      const hem = get<HTMLInputElement>(root, "#hem-length");
+      field.focus();
+      field.value = "12";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      hem.value = "7";
+      for (const value of [760, 761]) {
+        resize(value);
+        expect(get(root, '#controls-panel input[data-field="ease"]')).toBe(field);
+        expect(field.value).toBe("12");
+        expect(hem.value).toBe("7");
+        expect(document.activeElement).toBe(field);
+        expect(get(root, "#inspection-zoom").textContent).toBe(zoom);
+        expect(get<HTMLButtonElement>(root, "#undo-pattern").disabled).toBe(false);
+      }
+      // The phone layout hides the field and the browser drops focus; widening gives it back.
+      resize(760);
+      field.blur();
+      resize(761);
+      expect(document.activeElement).toBe(field);
+      click(root, "#undo-pattern");
+      expect(get<HTMLInputElement>(root, '#controls-panel input[data-field="ease"]').value).toBe("11");
+    }, 60_000);
+  });
+
+  it("saves a name without the draft's field history, which the next Save then records", async () => {
+    const root = await projectTee();
+    next(root);
+    next(root);
+    const before = head();
+    edit(root, '#controls-panel input[data-field="length"]', "74");
+    const draftLength = (): boolean => workflow!.snapshot.fieldObservations
+      .find((record) => record.styleId === workflow!.snapshot.activeStyle.id)!
+      .observations.some((item) => item.canonicalValue === 74);
+    await vi.waitFor(() => expect(draftLength()).toBe(true), { timeout: 20_000 });
+    click(root, "#journey-step-refine");
+    next(root);
+
+    await rename(root, "Weekend tee");
+    expect(head().revisionNumber).toBe(2);
+    expect(head().payload.design.measurements.length).toBe(70);
+    expect(head().payload.fieldObservations).toEqual(before.payload.fieldObservations);
+    expect(draftLength()).toBe(true);
+    expect(get<HTMLInputElement>(root, '#controls-panel input[data-field="length"]').value).toBe("74");
+
+    await save(root);
+    expect(head().payload.design.measurements.length).toBe(74);
+    expect(head().payload.fieldObservations.observations.some((item) => item.canonicalValue === 74)).toBe(true);
+  }, 60_000);
+
+  it("marks Finished chest as changed only when the figure moved", async () => {
+    const root = await projectTee();
+    click(root, '[data-set-option="chestEase"]');
+    next(root);
+    next(root);
+    await save(root);
+    const finished = (): string => [...root.querySelectorAll("#tech-pack-reader tr")]
+      .find((row) => row.querySelector("th")?.textContent === "Finished chest")!.querySelector("td")!.textContent!;
+    const read = async (): Promise<string> => {
+      click(root, "#tech-pack-open");
+      const words = finished();
+      click(root, '#tech-pack-reader [data-tech-pack-reader="close"]');
+      return words;
+    };
+    click(root, "#journey-step-measure");
+    ease(root, "5");
+    click(root, "#journey-step-refine");
+    next(root);
+    await save(root);
+    expect(await read()).toBe("110 cm");
+    click(root, "#journey-step-measure");
+    edit(root, '#controls-panel input[data-field="chest"]', "102");
+    click(root, "#journey-step-refine");
+    next(root);
+    await save(root);
+    expect(await read()).toBe("112 cm · changed");
+  }, 60_000);
+});
+
+async function projectTee(): Promise<HTMLElement> {
+  vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+  workflow = await openProjectWorkflow({
+    repositoryOptions: { name: `tee-output-${Date.now()}-${Math.random()}`, factory: new IDBFactory(),
+      crypto: webcrypto as unknown as Crypto },
+    storage: localStorage,
+    now: () => "2026-11-30T00:00:00.000Z",
+  });
+  const root = teeAtStyle({ projectWorkflow: workflow });
+  await vi.waitFor(() => expect(get(root, "#project-persistence-state").textContent).toBeTruthy());
+  return root;
+}
+
+describe("Tech Pack refused save", () => {
+  it("keeps the details open, marks the field and focuses it", async () => {
+    const root = await projectTee();
+    click(root, "#studio-nav-projects");
+    get<HTMLDetailsElement>(root, ".project-manager-details").open = true;
+    get(root, ".project-manager-details").dispatchEvent(new Event("toggle"));
+    await vi.waitFor(() => expect(root.querySelector('[data-t01-field="cover.styleName"]')).not.toBeNull());
+    const row = (): HTMLElement => get(root, '[data-t01-field="cover.styleName"]');
+    const set = (property: string, value: string): void => {
+      const control = get<HTMLInputElement>(row(), `[data-t01-field-property="${property}"]`);
+      control.value = value;
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    set("provenance", "USER_SELECTED");
+    set("value", "Weekend tee");
+    set("method", "typed");
+    set("capturedAt", "today");
+    get<HTMLDetailsElement>(row(), "details.t01-controls").open = false;
+    click(root, '[data-project-action="save-tech-pack"]');
+
+    await vi.waitFor(() => expect(get(root, "#project-manager-status").textContent).toContain("Captured at"));
+    await vi.waitFor(() => expect(get<HTMLDetailsElement>(row(), "details.t01-controls").open).toBe(true));
+    const at = get<HTMLInputElement>(row(), '[data-t01-field-property="capturedAt"]');
+    expect(at.value).toBe("today");
+    expect(at.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(at);
+    set("capturedAt", "2026-11-30T16:30:00.000Z");
+    expect(get(row(), '[data-t01-field-property="capturedAt"]').hasAttribute("aria-invalid")).toBe(false);
+  }, 30_000);
+});
+
+describe("Tech Pack style name from Export (S1347)", () => {
+  it("saves the name beside the edited row, goes back to Export and shows the saved name there at once", async () => {
+    const root = await projectTee();
+    next(root);
+    next(root);
+    expect(stage(root)).toBe("output");
+    // The advanced route from the name dialog opens the unchanged Projects specification.
+    click(root, "[data-pack-edit-name]");
+    click(root, "[data-name-advanced]");
+    await vi.waitFor(() => expect(root.querySelector('[data-t01-field="cover.styleName"]')).not.toBeNull());
+    const row = (): HTMLElement => get(root, '[data-t01-field="cover.styleName"]');
+    const set = (property: string, value: string): void => {
+      const control = get<HTMLInputElement>(row(), `[data-t01-field-property="${property}"]`);
+      control.value = value;
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    set("value", "Weekend tee");
+    // The same Save follows the edited row, so it is in reach without scrolling back up.
+    expect(row().nextElementSibling!.textContent).toBe("Save specification");
+    expect(row().nextElementSibling!.getAttribute("data-project-action")).toBe("save-tech-pack");
+    // A name typed alone saves (owner decision DZ-Q1 = A), still not sourced.
+    (row().nextElementSibling as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(get(root, "#project-manager-status").textContent).toMatch(/^Saved as version r2\./));
+    click(root, "[data-project-back-to-export]");
+    expect(get(root, "#infini-shell").dataset.studioRoute).toBe("design");
+    expect(stage(root)).toBe("output");
+    expect(get(root, "#tech-pack-card").textContent).toContain("Version 2 · Weekend tee");
+  }, 30_000);
+});

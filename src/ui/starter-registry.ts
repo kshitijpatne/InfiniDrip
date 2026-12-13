@@ -33,6 +33,7 @@ import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_E
   SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID,
   SKIRT_CIRCLE_ENTRY_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY } from "../drafting/skirt";
 import { FIELDS } from "./controls";
+import { rangeCorrection } from "../guidance/wording";
 import { DEFAULT_TROUSER_OPTIONS, TROUSER_BARREL_BOW_OPTION, TROUSER_BARREL_LEG_ENTRY_ID as TROUSER_BARREL_LEG_PROFILE_ENTRY_ID, TROUSER_BOOTCUT_ENTRY_ID as TROUSER_BOOTCUT_PROFILE_ENTRY_ID, TROUSER_PLEATED_FRONT_ENTRY_ID as TROUSER_PLEATED_FRONT_PROFILE_ENTRY_ID, TROUSER_ELASTIC_PULLON_ENTRY_ID as TROUSER_ELASTIC_PULLON_PROFILE_ENTRY_ID, TROUSER_CARGO_ENTRY_ID as TROUSER_CARGO_PROFILE_ENTRY_ID, TROUSER_FIELDS, TROUSER_OPTION_DEFINITIONS, TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY, TROUSER_BOOTCUT_PROFILE_ROUTE_KEY, TROUSER_CARGO_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY, TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY, TROUSER_TAPERED_PROFILE_ROUTE_KEY } from "../drafting/trouser-contract";
 
 export const POLO_CLASSIC_TWO_BUTTON_ENTRY_ID = "polo-classic-two-button-digital-v1";
@@ -2939,25 +2940,17 @@ export function starterOriginError(value: unknown): string | null {
 export function starterControlError(entryId: string | null, fieldId: string, value: number): string | null {
   if (!entryId) return null;
   const entry = starterEntryById(entryId);
-  if (!entry) return "The selected starter is unavailable; choose a supported design candidate.";
+  if (!entry) return "This starting garment is no longer available. Choose another.";
   const control = entry.supportedControls.find((item) => item.fieldId === fieldId);
   if (!control) return null;
-  if (!Number.isFinite(value)) return control.label + ": enter a finite number in " + control.unit + ".";
-  if (value < control.min || value > control.max) {
-    return control.label + ": this candidate supports " + control.min + "–" + control.max + " " + control.unit + ".";
-  }
   const stepsFromMinimum = (value - control.min) / control.step;
-  if (Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) > 1e-8) {
-    if (control.unit === "buttons") {
-      return control.label + ": choose " + control.min + " or " + control.max + " whole buttons.";
-    }
-    if (control.unit === "groups") {
-      return control.label + ": choose 4, 8 or 12 whole groups.";
-    }
-    if (control.unit === "tiers") {
-      return control.label + ": choose a whole number of tiers from " + control.min + " to " + control.max + ".";
-    }
-    return control.label + ": use " + control.step + " " + control.unit + " increments from " + control.min + " " + control.unit + ".";
+  const offStep = Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) > 1e-8;
+  if (Number.isFinite(value) && value >= control.min && value <= control.max) {
+    if (!offStep) return null;
+    if (control.unit === "buttons") return control.label + ": choose " + control.min + " or " + control.max + " buttons.";
+    if (control.unit === "groups") return control.label + ": choose 4, 8 or 12 groups.";
   }
-  return null;
+  const step = control.unit === "tiers" || control.unit === "buttons" || control.unit === "groups" || !offStep
+    ? undefined : control.step;
+  return rangeCorrection(control.label, control.min, control.max, control.unit === "ratio" ? "" : control.unit, step);
 }

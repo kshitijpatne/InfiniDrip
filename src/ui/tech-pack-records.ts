@@ -12,6 +12,8 @@ export const TECH_PACK_T02_RECORD_VERSION = 2;
 export const TECH_PACK_T03_RECORD_VERSION = 3;
 export const TECH_PACK_MAX_RECORDS = 10_000;
 export const UNVERSIONED_RECIPE_MARKER = "unversioned";
+/** The one field whose value may be saved while it is still not sourced (DZ-Q1 = A). */
+export const STYLE_NAME_FIELD_ID = "cover.styleName";
 
 export const TECH_PACK_SEMANTIC_KINDS = Object.freeze([
   "BODY_MEASURE",
@@ -396,7 +398,12 @@ function parseField<T extends TechPackFieldValue>(
   if (value.evidenceStatus === "CONFLICT" && value.validationStatus !== "INVALID") return fail("Conflicting evidence cannot be marked valid.");
   if (value.evidenceStatus === "SAMPLE_MEASURED" && value.provenance !== "SAMPLE_ACTUAL") return fail("Sample-measured evidence requires SAMPLE_ACTUAL provenance.");
   if (value.provenance === "UNRESOLVED") {
-    if (value.value !== null || value.evidenceStatus === "SOURCE_CONFIRMED" || value.evidenceStatus === "SAMPLE_MEASURED") {
+    // Owner decision DZ-Q1 = A (2026-12-03): the Style name alone may carry a value while it
+    // stays honestly not sourced, unconfirmed and invalid. Every other field keeps this rule.
+    const nameOnly = value.fieldId === STYLE_NAME_FIELD_ID && typeof value.value === "string"
+      && value.value.trim() !== "";
+    if ((value.value !== null && !nameOnly)
+      || value.evidenceStatus === "SOURCE_CONFIRMED" || value.evidenceStatus === "SAMPLE_MEASURED") {
       return fail("Unresolved fields cannot carry a value or confirmed evidence.");
     }
   } else if (value.value === null) {

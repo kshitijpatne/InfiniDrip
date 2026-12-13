@@ -106,111 +106,111 @@ interface MeasurementSpec {
 const MEASUREMENT_SPECS: Readonly<Partial<Record<string, MeasurementSpec>>> = Object.freeze({
   neck: {
     id: "body.neck-base-girth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Neck-base girth input used by the woven-shirt neckline calculation.",
-    captureBoundary: "Exact neck-base path and head posture are not reviewed. Keep user supplied and unconfirmed; never infer this from chest or appearance.",
+    meaning: "Around the base of the neck. The woven shirt uses it to size the neckline.",
+    captureBoundary: "The exact line and head position are not settled. Enter your own figure; do not work it out from your chest.",
   },
   chest: {
     id: "body.chest-girth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Full wearer chest/bust girth used by the current recipe; the recipe's chest-derived neckline remains a calculation.",
-    captureBoundary: "The chest/bust path is not defined by an accepted guide. Preserve the user-entered value as unconfirmed; a girth does not describe torso shape or prove fit.",
+    meaning: "Around the fullest part you chose of the chest or bust. The neck opening is calculated from it.",
+    captureBoundary: "The exact path around the chest is not settled. One measurement does not describe your shape.",
   },
   shoulderWidth: {
     id: "body.shoulder-breadth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Biacromial breadth between the lateral borders of the left and right acromial processes; consumed as a straight horizontal body span.",
-    captureBoundary: "Entered values do not record who took them and are not verified by the app. Self-measure reliability and garment fit are not established.",
+    meaning: "Straight across between the outer tips of the shoulder bones.",
+    captureBoundary: "The app does not check who took the measurement.",
   },
   bicep: {
     id: "body.upper-arm-girth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Upper-arm girth input used by sleeved recipes.",
-    captureBoundary: "The body station, side, and posture are not specified by the current block. Do not present the resulting sleeve as fit validated.",
+    meaning: "Around the upper arm. Used for sleeves.",
+    captureBoundary: "The level, side and posture are not settled.",
   },
   length: {
     id: "target.top-hps-to-hem", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "User-selected finished top length from high-point shoulder to hem.",
-    captureBoundary: "This is a finished target, not body stature. Preserve the selected start/end landmarks and do not infer it from a preset.",
+    meaning: "The finished top length you want, from the high point of the shoulder to the hem.",
+    captureBoundary: "This is the garment length, not your height.",
   },
   armholeDepth: {
     id: "pattern.target-underarm-drop", kind: "PATTERN_PARAMETER", frame: "pattern",
-    meaning: "Pattern distance from the HPS origin to the drafted underarm station.",
-    captureBoundary: "This is a user-selected pattern target, not a body HPS-to-underarm measurement. A body transform is not accepted.",
+    meaning: "How far the underarm sits below the high point of the shoulder on the pattern.",
+    captureBoundary: "A pattern setting, not a body measurement.",
     label: "Target underarm drop",
   },
   sleeveLength: {
     id: "target.sleeve-cap-to-hem", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "Desired finished sleeve length from cap top to sleeve hem.",
-    captureBoundary: "This is a finished garment target, not a wearer arm path.",
+    meaning: "The finished sleeve length you want, from the top of the cap to the hem.",
+    captureBoundary: "A garment length, not your arm length.",
     label: "Sleeve length (cap to hem target)",
   },
   waist: {
     id: "body.girth-at-wear-line", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Girth at the user's selected garment wear line.",
-    captureBoundary: "The intended waistline and capture path are not independently reviewed. Natural waist and a lower garment's worn line are not interchangeable.",
+    meaning: "Around the line where you want the garment to sit.",
+    captureBoundary: "Your natural waist and where a lower garment sits may differ.",
   },
   hip: {
     id: "body.girth-at-selected-seat-level", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Girth at a user-selected hip/seat level.",
-    captureBoundary: "The level and path are method dependent and not qualified. One girth does not encode front/back body shape.",
+    meaning: "Around the hip or seat at the level you choose.",
+    captureBoundary: "One measurement does not describe your shape.",
   },
   hipDepth: {
     id: "body.wear-line-to-hip-level", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Vertical distance between the selected wear line and the same hip level used for hip girth.",
-    captureBoundary: "The two reference levels and vertical method need review. A draft POM is not a body observation.",
+    meaning: "From your waist line down to the level where you measured the hip.",
+    captureBoundary: "Use the same two levels as your waist and hip.",
   },
   crotchDepth: {
     id: "body.seated-waist-to-seat-depth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Seated waist-to-seat depth used by the current trouser draft.",
-    captureBoundary: "The seated posture and waistband reference are not qualified; one scalar does not establish front/back rise or fit.",
+    meaning: "Measured sitting, from the waist down to the seat.",
+    captureBoundary: "The sitting position is not settled. This one value does not set front and back balance.",
   },
   thigh: {
     id: "target.finished-thigh-girth", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "Exploratory finished thigh-girth target at the current pattern station.",
-    captureBoundary: "The current pattern station is a fixed offset without a reviewed anatomical mapping; this is not a body-thigh capture.",
+    meaning: "The finished width you want around the upper thigh.",
+    captureBoundary: "A garment width, not your thigh measurement.",
     label: "Target finished thigh girth",
   },
   knee: {
     id: "target.finished-knee-girth", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "Exploratory finished knee-girth target at the current pattern station.",
-    captureBoundary: "The current pattern station is a 52%-of-inseam heuristic without a reviewed anatomical mapping; this is not a body-knee capture.",
+    meaning: "The finished width you want around the knee.",
+    captureBoundary: "A garment width, not your knee measurement.",
     label: "Target finished knee girth",
   },
   inseam: {
     id: "target.trouser-finished-inseam", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "Desired finished crotch-seam-to-hem length.",
-    captureBoundary: "This is a finished garment target, not a wearer body inseam or outseam.",
+    meaning: "The finished leg length you want, from the crotch seam to the hem.",
+    captureBoundary: "A garment length, not your body's inseam.",
     label: "Inseam (finished seam target)",
   },
   ease: {
     id: "style.shared-ease", kind: "STYLE_CONTROL", frame: "design-control",
-    meaning: "One shared recipe control currently applied to different regions and ratios by different recipes.",
-    captureBoundary: "This scalar is a digital design control, not a body measure or a validated ease standard; review the affected regions and material choice.",
+    meaning: "Room added to the garment. Different garments apply it in different places.",
+    captureBoundary: "A design choice, not a body measurement. Check it against your fabric.",
   },
   strapWidth: {
     id: "style.tank-strap-width", kind: "STYLE_CONTROL", frame: "design-control",
-    meaning: "Tank design span from neckline edge to armhole start.",
-    captureBoundary: "Finished design control; the current tank tech pack has no independent strap-width POM.",
+    meaning: "The strap, from the neckline edge to where the armhole starts.",
+    captureBoundary: "A design choice.",
   },
   neckDrop: {
     id: "style.tank-neck-drop", kind: "STYLE_CONTROL", frame: "design-control",
-    meaning: "Additional front tank neckline depth beyond the chest-derived baseline.",
-    captureBoundary: "A user design choice, not a body measurement or sourced default.",
+    meaning: "Extra depth for the front neckline of the tank.",
+    captureBoundary: "A design choice, not a body measurement.",
   },
   neckWidthEase: {
     id: "style.tank-neck-width-per-side", kind: "STYLE_CONTROL", frame: "design-control",
-    meaning: "Per-side neckline width adjustment applied to front and back.",
-    captureBoundary: "This is a per-side design control, not a neck girth.",
+    meaning: "Width added to each side of the front and back neckline.",
+    captureBoundary: "A design choice, not a neck measurement.",
   },
 });
 
 const SHORTS_MEASUREMENT_SPECS: Readonly<Partial<Record<string, MeasurementSpec>>> = Object.freeze({
   crotchDepth: {
     id: "body.seated-waist-to-seat-depth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "Seated waist-to-seat depth input used to seed the shorts front and back crotch stations through the inherited digital lower-body method.",
-    captureBoundary: "The seated posture and waistband reference are not qualified. The inherited coordinate seed is not a shorts fit method; one scalar does not establish front/back balance or fit.",
+    meaning: "Measured sitting, from the waist down to the seat. It places the front and back crotch of the shorts.",
+    captureBoundary: "The sitting position is not settled. This one value does not set front and back balance.",
   },
   thigh: {
     id: "target.shorts-finished-thigh-girth", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "User-selected finished shorts thigh-girth target at the block's upper-thigh station.",
-    captureBoundary: "This is a finished target, not a wearer thigh capture. The station is inherited from a fixed digital offset and has no reviewed anatomical mapping.",
+    meaning: "The finished width you want around each leg at the upper thigh.",
+    captureBoundary: "A garment width, not your thigh measurement.",
     label: "Target finished thigh girth",
   },
 });
@@ -219,46 +219,46 @@ type JeansMeasurementField = (typeof JEANS_FIELDS)[number];
 const JEANS_MEASUREMENT_SPECS: Readonly<Record<JeansMeasurementField, MeasurementSpec>> = Object.freeze({
   waist: {
     id: "body.girth-at-jeans-wear-line", kind: "BODY_MEASURE", frame: "body",
-    meaning: "User-supplied girth input at the intended Jeans wear line; the Jeans draft combines it with shared ease at the digital waist edges.",
-    captureBoundary: "The intended Jeans wear line and capture path are not reviewed. Preserve the entered value as unconfirmed; this does not establish fit.",
+    meaning: "Around the line where you want the jeans to sit.",
+    captureBoundary: "Where to take the jeans waist line is not settled.",
   },
   hip: {
     id: "body.girth-at-jeans-seat-level", kind: "BODY_MEASURE", frame: "body",
-    meaning: "User-supplied girth input at a selected hip/seat level used by the Jeans digital seat geometry.",
-    captureBoundary: "The level, path, and posture are not qualified; one girth does not encode front/back body shape or establish fit.",
+    meaning: "Around the hip or seat at the level you choose.",
+    captureBoundary: "One measurement does not describe your shape.",
   },
   hipDepth: {
     id: "body.jeans-wear-line-to-seat-depth", kind: "BODY_MEASURE", frame: "body",
-    meaning: "User-supplied vertical-depth input between the Jeans wear-line reference and the selected hip/seat station.",
-    captureBoundary: "Reference endpoints and vertical method are unreviewed. The resulting pattern station is calculated, not a body observation.",
+    meaning: "From your jeans waist line down to where you measured the hip.",
+    captureBoundary: "Where this depth starts and ends is not settled.",
   },
   crotchDepth: {
     id: "body.jeans-seated-depth-input", kind: "BODY_MEASURE", frame: "body",
-    meaning: "User-supplied seated-depth input used with Jeans rise controls to locate digital front and back crotch stations.",
-    captureBoundary: "The seated posture and reference are not qualified. This input does not establish front/back balance or fit.",
+    meaning: "Measured sitting. With the rise settings it places the front and back crotch.",
+    captureBoundary: "The sitting position is not settled.",
   },
   thigh: {
     id: "target.jeans-finished-thigh-girth", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "User-selected finished digital thigh-girth target at the Jeans pattern's internal thigh station.",
-    captureBoundary: "This is a finished pattern target, not a wearer thigh capture. The internal station has no reviewed anatomical mapping.",
+    meaning: "The finished width you want at the thigh of the jeans.",
+    captureBoundary: "A garment width, not your thigh measurement.",
     label: "Target finished thigh girth",
   },
   knee: {
     id: "target.jeans-finished-knee-transition-girth", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "User-selected finished digital girth at the Jeans pattern's internal knee-transition station.",
-    captureBoundary: "This internal pattern transition has no reviewed anatomical mapping; it is not a wearer knee landmark or body capture.",
+    meaning: "The finished width you want at the knee of the jeans.",
+    captureBoundary: "A garment width, not your knee measurement.",
     label: "Target finished knee-transition girth",
   },
   inseam: {
     id: "target.jeans-crotch-to-hem", kind: "GARMENT_MEASURE", frame: "finished-garment",
-    meaning: "User-selected vertical digital crotch-to-hem target; the separate finished Jeans inseam POM follows the sloped pattern seam.",
-    captureBoundary: "This is a finished pattern target, not a wearer body inseam. Its POM describes digital seam geometry, not sewn fit.",
+    meaning: "The finished leg length you want below the crotch.",
+    captureBoundary: "A garment length, not your body's inseam.",
     label: "Crotch-to-hem target",
   },
   ease: {
     id: "style.jeans-shared-ease", kind: "STYLE_CONTROL", frame: "design-control",
-    meaning: "Shared digital Jeans control applied at waist and seat; thigh and knee-transition girths have separate Jeans options.",
-    captureBoundary: "This is a product design control, not a body measure or validated ease standard. Review the affected regions and material choice.",
+    meaning: "Room added at the waist and seat. Thigh and knee have their own settings.",
+    captureBoundary: "A design choice, not a body measurement. Check it against your fabric.",
   },
 });
 
@@ -267,16 +267,16 @@ const CREWNECK_MEASUREMENT_SPECS: Readonly<Partial<Record<string, MeasurementSpe
     id: "style.crewneck-front-neck-depth",
     kind: "STYLE_CONTROL",
     frame: "design-control",
-    meaning: "Digital depth adjustment applied to the front crew neckline beyond its chest-derived baseline; the back neckline retains its derived depth.",
-    captureBoundary: "This is a user-editable pattern control, not an anatomical measurement or validated fit target.",
+    meaning: "Extra depth for the front crew neckline.",
+    captureBoundary: "A design choice, not a body measurement.",
     label: "Front neckline depth adjustment",
   },
   neckWidthEase: {
     id: "style.crewneck-neckline-width-per-side",
     kind: "STYLE_CONTROL",
     frame: "design-control",
-    meaning: "Per-side digital width adjustment applied to both the front and back crew neckline shapes.",
-    captureBoundary: "This is a user-editable pattern control, not a neck-girth measurement or validated fit target.",
+    meaning: "Width added to each side of the front and back crew neckline.",
+    captureBoundary: "A design choice, not a neck measurement.",
     label: "Per-side neckline width adjustment",
   },
 });
@@ -342,6 +342,22 @@ function validationStatus(
   return value !== null && Number.isFinite(value) && value >= min && value <= max
     && rawValue.trim() !== "" && Number.isFinite(Number(rawValue))
     ? "VALID" : "INVALID";
+}
+
+/** Screen wording for a stored value source. The stored text is not changed. */
+export function sourceLabelText(stored: string): string {
+  if (stored === OPTIONAL_INHERITANCE_SOURCE) return "Not set. It follows the shared measurement.";
+  if (stored === OPTIONAL_INACTIVE_SOURCE) return "Not selected, so it has no effect.";
+  if (stored.startsWith("Built-in digital starting value")) return "A starting value, not your measurement.";
+  if (stored.startsWith("Imported legacy SaveFile") || stored.startsWith("Existing local style predates")
+    || stored.startsWith("Imported package version 1")) return "Carried over from earlier work. Where it came from was not recorded.";
+  if (stored.startsWith("Inherited from another local style")) return "Copied from another style.";
+  if (stored.startsWith("The shared legacy control value")) return "Carried over from another garment, where it meant something different. Check it.";
+  if (stored.startsWith("Value entered or selected in the InfiniDrip control")) return "Entered or chosen here.";
+  if (stored.startsWith("Value carried by the current design") || stored.startsWith("Saved design value differs")) {
+    return "This value was carried over from your design; no one has confirmed it.";
+  }
+  return stored;
 }
 
 function sourceLabel(origin: InitialObservationOrigin): string {
@@ -418,10 +434,10 @@ export function getFieldDefinitions(recipeId: string, starterEntryId?: string | 
       ? "target.skirt-waistline-to-hem"
       : spec.id;
     const meaning = inputKey === "length" && recipe.name === "skirt"
-      ? "User-selected finished skirt length from the intended waistline to hem."
+      ? "The finished skirt length you want, from the waistline to the hem."
       : spec.meaning;
     const captureBoundary = inputKey === "length" && recipe.name === "skirt"
-      ? "This is a finished target, not body stature. The existing shared UI range conflicts with the Maxi label range; current guardrails are not industry standards."
+      ? "This is the garment length, not your height. Lengths above 100 cm are not available yet."
       : spec.captureBoundary;
     definitions.push({
       id: semanticId,
@@ -456,8 +472,8 @@ export function getFieldDefinitions(recipeId: string, starterEntryId?: string | 
       semanticKind: "STYLE_CONTROL",
       unit: option.unit ?? "cm",
       referenceFrame: "design-control",
-      meaning: option.help ?? `${option.label} construction/design choice owned by the ${recipe.label} recipe.`,
-      captureBoundary: "This is a user-editable digital construction choice. Its range is an existing UI guardrail, not a sewing tolerance or industry standard.",
+      meaning: option.help ?? `${option.label}: a ${recipe.label} design setting.`,
+      captureBoundary: "A design choice you can change.",
       min: option.min,
       max: option.max,
       step: option.step,

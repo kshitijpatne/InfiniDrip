@@ -128,14 +128,14 @@ describe("C2 workflow recovery", () => {
     clickId(root, `starter-${id}`);
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("set-in");
     expect(root.querySelector(`#starter-${id}`)!.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("#starter-origin-status")!.textContent).toContain("Starting design:");
-    expect(root.querySelector("#starter-origin-status")!.textContent).not.toContain("Modified from");
+    expect(root.querySelector("#starter-origin-status")!.textContent).toContain("Started from");
+    expect(root.querySelector("#starter-origin-status")!.textContent).not.toContain("then changed for");
     clickId(root, "save-pattern");
     const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
     expect(saved.workspace).toMatchObject({ garment: entry.recipeId, teeConstruction: "set-in", starterOrigin: { entryId: id } });
     const style = root.querySelector<HTMLSelectElement>("#style-target");
     if (style && style.options.length > 1) { style.value = [...style.options].find((option) => option.value !== style.value)!.value; style.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(root.querySelector("#starter-origin-status")!.textContent).toContain("Modified from"); }
+      expect(root.querySelector("#starter-origin-status")!.textContent).toContain("then changed for"); }
   });
 });
 

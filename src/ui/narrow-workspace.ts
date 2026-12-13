@@ -11,11 +11,15 @@ export type NarrowPane = "pattern" | "controls";
 export interface NarrowWorkspaceOptions {
   /** Called after the selected pane changes, e.g. so the parent can remeasure the canvas. */
   onChange?(pane: NarrowPane): void;
+  /** A name for the toggle while the pane holds something more specific. */
+  label?(pane: NarrowPane): string | undefined;
 }
 
 export interface NarrowWorkspaceController {
   showControls(): void;
   showPattern(): void;
+  /** Re-read the toggle's name. */
+  refresh(): void;
   dispose(): void;
 }
 
@@ -27,7 +31,9 @@ export function mountNarrowWorkspace(root: HTMLElement, options: NarrowWorkspace
   const body = root.querySelector<HTMLElement>("#studio-body");
   const inspector = root.querySelector<HTMLElement>("#studio-inspector");
   const workspace = root.querySelector<HTMLElement>("#infini-workspace");
-  if (!body || !inspector || !workspace) return { showControls: () => undefined, showPattern: () => undefined, dispose: () => undefined };
+  if (!body || !inspector || !workspace) {
+    return { showControls: () => undefined, showPattern: () => undefined, refresh: () => undefined, dispose: () => undefined };
+  }
 
   // A remount without dispose() must not leave two toggles in the body.
   root.querySelector(`#${TOGGLE_ID}`)?.remove();
@@ -43,7 +49,8 @@ export function mountNarrowWorkspace(root: HTMLElement, options: NarrowWorkspace
   const mounted = (): boolean => button.parentNode !== null;
   const render = (): void => {
     root.dataset.narrowPane = pane;
-    button.textContent = LABELS[pane];
+    const label = options.label?.(pane) ?? LABELS[pane];
+    if (button.textContent !== label) button.textContent = label;
     button.setAttribute("aria-expanded", String(pane === "controls"));
   };
   const select = (next: NarrowPane): void => {
@@ -60,6 +67,7 @@ export function mountNarrowWorkspace(root: HTMLElement, options: NarrowWorkspace
   return {
     showControls: () => select("controls"),
     showPattern: () => select("pattern"),
+    refresh: () => { if (mounted()) render(); },
     dispose: () => {
       button.removeEventListener("click", onClick);
       if (!mounted()) return;

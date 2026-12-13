@@ -18,10 +18,12 @@ import {
   type TeeConstruction,
 } from "../drafting";
 import { renderBlueprint, type CanvasPalette } from "../render/canvas";
+import { pieceBounds } from "../render/shape";
+import type { Piece } from "../drafting/piece";
 import { DEFAULT_WORKSPACE } from "./persist";
 import { starterOptionDefinitions, starterRouteOptions, type StarterEntry } from "./starter-registry";
 
-export const CATALOG_PREVIEW_CAPTION = "Digital pattern";
+export const CATALOG_PREVIEW_CAPTION = "Pattern preview";
 export const CATALOG_PREVIEW_UNAVAILABLE = "Preview unavailable";
 
 export interface CatalogPreviewRequest {
@@ -33,6 +35,16 @@ export interface CatalogPreviewRequest {
   readonly teeConstruction?: TeeConstruction;
   /** Starter entry id, for entry-scoped options and tank profile routes. */
   readonly starterEntryId?: string;
+  /** Draw only the largest pieces, so a many-part garment still reads at card size. */
+  readonly mainPiecesOnly?: boolean;
+}
+
+/** Up to three of the largest pieces, in drafting order; small parts are left out. */
+export function mainPreviewPieces(pieces: readonly Piece[]): readonly Piece[] {
+  const area = (piece: Piece): number => pieceBounds(piece).width * pieceBounds(piece).height;
+  const largest = [...pieces].sort((left, right) => area(right) - area(left));
+  const kept = new Set(largest.filter((piece) => area(piece) >= area(largest[0]) * 0.2).slice(0, 3));
+  return pieces.filter((piece) => kept.has(piece));
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -92,7 +104,7 @@ function previewSvg(request: CatalogPreviewRequest): { readonly recipe: GarmentR
   );
   const block = draftBlock(recipe, inputs.measurements, options);
   if (block === null) return null;
-  const svg = renderBlueprint(blockPieces(block), {
+  const svg = renderBlueprint(request.mainPiecesOnly ? mainPreviewPieces(blockPieces(block)) : blockPieces(block), {
     active: "", // a catalog thumbnail has no selected piece
     notches: notchesForRecipeOptions(recipe, options, block),
     allowances: recipe.allowances,

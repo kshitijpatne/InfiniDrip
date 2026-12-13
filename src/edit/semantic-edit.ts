@@ -497,19 +497,19 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
   for (const [field, value] of Object.entries(measurements)) {
     if (!Number.isFinite(value)) add({
       code: "measurement-non-finite",
-      message: `Graded source measurement "${field}" is not finite at ${sizeLabel}.`,
+      message: `${field} has no number for size ${sizeLabel}. Check your measurements.`,
     });
   }
   for (const [roleId, piece] of Object.entries(block.roles)) {
     const names = piece.edges.map((edge) => edge.name);
-    if (new Set(names).size !== names.length) add({ code: "piece-edge-name-duplicate", roleId, message: `Piece "${roleId}" has duplicate semantic edge names.` });
+    if (new Set(names).size !== names.length) add({ code: "piece-edge-name-duplicate", roleId, message: `${roleId}: two edges have the same name. Undo the edit.` });
     const finitePoints: Point[] = [];
     for (const edge of piece.edges) {
       finitePoints.push(edgeStart(edge), edgeEnd(edge));
       if (edge.kind === "curve") finitePoints.push(edge.curve.control1, edge.curve.control2);
     }
     if (finitePoints.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
-      add({ code: "piece-non-finite", roleId, message: `Piece "${roleId}" contains a non-finite coordinate.` });
+      add({ code: "piece-non-finite", roleId, message: `${roleId}: a point cannot be placed. Undo the edit.` });
       continue;
     }
     for (let index = 0; index < piece.edges.length; index++) {
@@ -518,25 +518,25 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
       const end = edgeEnd(edge);
       const start = edgeStart(next);
       if (Math.hypot(end.x - start.x, end.y - start.y) > JOIN_EPS) {
-        add({ code: "piece-open", roleId, message: `Piece "${roleId}" is open between "${edge.name}" and "${next.name}".` });
+        add({ code: "piece-open", roleId, message: `${roleId}: the outline is open between "${edge.name}" and "${next.name}". Undo or adjust the edit.` });
         break;
       }
     }
     const sewOutline = outlinePoints(piece);
     const area = polygonArea(sewOutline);
-    if (!Number.isFinite(area) || area <= AREA_EPS) add({ code: "piece-degenerate", roleId, message: `Piece "${roleId}" has no usable enclosed area.` });
-    if (hasNonAdjacentCrossing(sewOutline)) add({ code: "piece-self-intersection", roleId, message: `Piece "${roleId}" has crossing or touching non-adjacent sewing-outline segments.` });
+    if (!Number.isFinite(area) || area <= AREA_EPS) add({ code: "piece-degenerate", roleId, message: `${roleId}: the piece has no area left. Undo or adjust the edit.` });
+    if (hasNonAdjacentCrossing(sewOutline)) add({ code: "piece-self-intersection", roleId, message: `${roleId}: this edit makes the outline cross itself. Undo or adjust it.` });
     if (piece.onFold) {
       const foldEdges = piece.edges.filter((edge) => foldEdgeName(edge.name));
       if (foldEdges.length !== 1) {
-        add({ code: "fold-edge-ambiguous", roleId, message: `Folded piece "${roleId}" must expose exactly one named center/fold edge.` });
+        add({ code: "fold-edge-ambiguous", roleId, message: `${roleId}: a folded piece needs exactly one fold edge. Undo the edit.` });
       } else {
         const fold = foldEdges[0];
         if (fold.kind !== "line" || Math.abs(fold.start.x) > FOLD_EPS || Math.abs(fold.end.x) > FOLD_EPS) {
-          add({ code: "fold-edge-invalid", roleId, message: `Fold edge "${fold.name}" on "${roleId}" must stay straight on x=0 within ${FOLD_EPS} cm.` });
+          add({ code: "fold-edge-invalid", roleId, message: `${roleId}: the fold edge "${fold.name}" must stay straight. Undo or adjust the edit.` });
         }
         if (sewOutline.some((point) => point.x < -FOLD_EPS)) {
-          add({ code: "fold-side-crossed", roleId, message: `Piece "${roleId}" crosses to the other side of its x=0 fold.` });
+          add({ code: "fold-side-crossed", roleId, message: `${roleId}: the outline crosses its fold. Undo or adjust the edit.` });
         }
       }
     }
@@ -546,7 +546,7 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
       if (!check.ok) add({ code: "stitch-invalid", checkName: check.name, message: `${check.name}: ${check.detail}.` });
     }
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "Stitch references are invalid.";
+    const detail = error instanceof Error ? error.message : "The seams cannot be checked. Undo the edit.";
     add({ code: "stitch-invalid", message: detail });
   }
   try {
@@ -554,7 +554,7 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
       if (!check.ok) add({ code: "recipe-check-invalid", checkName: check.name, message: `${check.name}: ${check.detail}.` });
     }
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "Recipe checks could not be evaluated.";
+    const detail = error instanceof Error ? error.message : "The pattern cannot be checked. Undo the edit.";
     add({ code: "recipe-check-invalid", message: detail });
   }
   for (const pom of pomsForRecipeOptions(recipe, options)) {
@@ -562,16 +562,16 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
       const value = pom.measure(block);
       const roundedValue = Math.round(value * 10) / 10;
       if (!Number.isFinite(value) || !Number.isFinite(roundedValue)) {
-        add({ code: "spec-invalid", checkName: pom.label, message: `Point of measure "${pom.label}" is not finite at ${sizeLabel}.` });
+        add({ code: "spec-invalid", checkName: pom.label, message: `${pom.label} cannot be measured for size ${sizeLabel}. Undo or adjust the edit.` });
       }
       if (pom.anchor) {
         const point = pom.anchor(block);
         if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-          add({ code: "spec-invalid", checkName: pom.label, message: `Tech-pack callout for "${pom.label}" is not finite at ${sizeLabel}.` });
+          add({ code: "spec-invalid", checkName: pom.label, message: `${pom.label} cannot be marked on the drawing for size ${sizeLabel}. Undo or adjust the edit.` });
         }
       }
     } catch (error) {
-      const detail = error instanceof Error ? error.message : `Point of measure "${pom.label}" could not be evaluated.`;
+      const detail = error instanceof Error ? error.message : `${pom.label} could not be measured. Undo or adjust the edit.`;
       add({ code: "spec-invalid", checkName: pom.label, message: detail });
     }
   }
@@ -607,7 +607,7 @@ function applyOperationsToBlock(
         !Array.isArray(operation.moves) || operation.moves.length !== 1 ||
         !operation.moves[0]?.anchorId || !operation.moves[0]?.signature ||
         !Number.isFinite(operation.moves[0]?.deltaCm?.x) || !Number.isFinite(operation.moves[0]?.deltaCm?.y)) {
-      issues.push({ code: "invalid-operation", recipeId: recipe.name, sizeLabel, operationId: operation.id, message: `Operation "${operation.id}" is not valid for recipe "${recipe.name}".` });
+      issues.push({ code: "invalid-operation", recipeId: recipe.name, sizeLabel, operationId: operation.id, message: `An edit does not fit ${recipe.label}. Remove it.` });
       continue;
     }
     const move = operation.moves[0];
@@ -615,16 +615,16 @@ function applyOperationsToBlock(
     try {
       anchor = semanticAnchorCatalog(recipe.name, block).find((candidate) => candidate.id === move.anchorId);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : "The semantic anchor catalog is invalid.";
+      const detail = error instanceof Error ? error.message : "This edit no longer matches the pattern. Remove or redo it.";
       issues.push({ code: "anchor-changed", recipeId: recipe.name, sizeLabel, anchorId: move.anchorId, operationId: operation.id, message: detail });
       continue;
     }
     if (!anchor) {
-      issues.push({ code: "anchor-missing", recipeId: recipe.name, sizeLabel, anchorId: move.anchorId, operationId: operation.id, message: `Anchor "${move.anchorId}" is absent at ${sizeLabel}. Rebase or remove this edit explicitly.` });
+      issues.push({ code: "anchor-missing", recipeId: recipe.name, sizeLabel, anchorId: move.anchorId, operationId: operation.id, message: `A point you edited is not in size ${sizeLabel}. Remove or redo the edit.` });
       continue;
     }
     if (anchor.signature !== move.signature) {
-      issues.push({ code: "anchor-changed", recipeId: recipe.name, sizeLabel, anchorId: move.anchorId, operationId: operation.id, message: `Anchor "${move.anchorId}" changed meaning at ${sizeLabel}. Rebase or remove this edit explicitly.` });
+      issues.push({ code: "anchor-changed", recipeId: recipe.name, sizeLabel, anchorId: move.anchorId, operationId: operation.id, message: `A point you edited means something different in size ${sizeLabel}. Remove or redo the edit.` });
       continue;
     }
     block = translateAnchor(block, anchor, move.deltaCm);
@@ -650,7 +650,7 @@ export function replaySemanticEditsForDrafts(
     || document.sourceFingerprint !== currentSourceFingerprint) {
     const issue: SemanticEditIssue = {
       code: "rebase-required", recipeId: recipe.name,
-      message: "The saved semantic edit source does not match this approved grade-plan base.",
+      message: "Your pattern edits were made on a different design from this size plan. Review the edits.",
     };
     return drafts.map((draft) => ({ label: draft.label, block: draft.block, issues: [issue] }));
   }
@@ -673,7 +673,7 @@ export function evaluateSemanticEditDocument(
   sizeSteps: readonly SizeStep[] = recipe.sizes,
 ) : SemanticEditEvaluation {
   if (document.recipeId !== recipe.name || document.schemaVersion !== SEMANTIC_EDIT_SCHEMA_VERSION) {
-    const issue: SemanticEditIssue = { code: "invalid-operation", recipeId: recipe.name, message: "The edit document does not match this recipe or schema." };
+    const issue: SemanticEditIssue = { code: "invalid-operation", recipeId: recipe.name, message: "These edits belong to a different garment. Remove them." };
     return { status: "blocked", sourceFingerprint: currentSourceFingerprint, sizes: [], issues: [issue], canExportSize: () => false, canExportRun: false };
   }
   let changedInputs: string[] = [];
@@ -687,12 +687,12 @@ export function evaluateSemanticEditDocument(
         .filter((key) => before[key] !== after[key]).map((key) => `${group}.${key}`);
     });
   } catch {
-    const issue: SemanticEditIssue = { code: "invalid-source", recipeId: recipe.name, message: "The current semantic-edit source inputs are invalid." };
+    const issue: SemanticEditIssue = { code: "invalid-source", recipeId: recipe.name, message: "Your edits cannot be checked against the current design. Fix the listed problems." };
     return { status: "blocked", sourceFingerprint: currentSourceFingerprint, sizes: [], issues: [issue], canExportSize: () => false, canExportRun: false };
   }
   if (document.sourceFingerprint !== currentSourceFingerprint || changedInputs.length > 0) {
     const detail = changedInputs.length > 0 ? ` Changed inputs: ${changedInputs.join(", ")}.` : "";
-    const issue: SemanticEditIssue = { code: "rebase-required", recipeId: recipe.name, message: `The source pattern or its reviewed inputs changed.${detail} Review the values and rebase or remove the edits before using dependent outputs.` };
+    const issue: SemanticEditIssue = { code: "rebase-required", recipeId: recipe.name, message: `The pattern changed after you edited it.${detail} Review your edits before making files.` };
     return { status: "rebase-required", sourceFingerprint: currentSourceFingerprint, sizes: [], issues: [issue], canExportSize: () => false, canExportRun: false };
   }
   const graded = gradeRecipeRun(recipe, measurements, sizeSteps, options);
@@ -719,13 +719,13 @@ export function rebaseSemanticEditDocument(
   if (document.recipeId !== recipe.name || !validFingerprint(nextSourceFingerprint)
     || !exactKeys(nextSourceInputs, ["measurements", "options"])
     || !validInputValues(nextSourceInputs.measurements) || !validInputValues(nextSourceInputs.options)) {
-    return { ok: false, document, issues: [{ code: "invalid-source", recipeId: recipe.name, message: "Rebase requires the matching recipe and a current source fingerprint." }] };
+    return { ok: false, document, issues: [{ code: "invalid-source", recipeId: recipe.name, message: "These edits cannot be moved onto this pattern. Open the matching garment." }] };
   }
   let anchors: readonly SemanticAnchor[];
   try {
     anchors = semanticAnchorCatalog(recipe.name, newBaseBlock);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "The new source has ambiguous semantic anchors.";
+    const detail = error instanceof Error ? error.message : "Your edits cannot be matched to the new pattern. Remove or redo them.";
     return { ok: false, document, issues: [{ code: "anchor-changed", recipeId: recipe.name, message: detail }] };
   }
   const byId = new Map(anchors.map((anchor) => [anchor.id, anchor]));
@@ -738,8 +738,8 @@ export function rebaseSemanticEditDocument(
   for (const operation of allOperations) {
     for (const move of operation.moves) {
       const anchor = byId.get(move.anchorId);
-      if (!anchor) issues.push({ code: "anchor-missing", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: `Anchor "${move.anchorId}" cannot be resolved on the new source.` });
-      else if (anchor.signature !== move.signature) issues.push({ code: "anchor-changed", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: `Anchor "${move.anchorId}" changed meaning; this edit needs a new user-authored target.` });
+      if (!anchor) issues.push({ code: "anchor-missing", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: `A point you edited is not in the new pattern. Remove or redo that edit.` });
+      else if (anchor.signature !== move.signature) issues.push({ code: "anchor-changed", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: `A point you edited means something different now. Redo that edit.` });
     }
   }
   if (issues.length > 0) return { ok: false, document, issues };
@@ -774,7 +774,7 @@ export function mergeConcurrentEditOperations(
       conflicts: [],
       issues: [{
         code: "source-conflict",
-        message: "Edits from different recipes or source patterns cannot be merged; explicitly rebase them onto one current source first.",
+        message: "Edits made on different patterns cannot be combined. Update both to the current pattern first.",
       }],
     };
   }
@@ -784,7 +784,7 @@ export function mergeConcurrentEditOperations(
     for (const operation of operations) {
       const previous = indexed.get(operation.id);
       if (previous && !sameOperation(previous, operation)) {
-        issues.push({ code: "identity-conflict", operationId: operation.id, message: `Operation ID "${operation.id}" is duplicated with different contents.` });
+        issues.push({ code: "identity-conflict", operationId: operation.id, message: `The same edit appears twice with different changes. Remove one.` });
       } else indexed.set(operation.id, operation);
     }
     return indexed;
@@ -794,7 +794,7 @@ export function mergeConcurrentEditOperations(
   for (const [id, localOperation] of localById) {
     const remoteOperation = remoteById.get(id);
     if (remoteOperation && !sameOperation(localOperation, remoteOperation)) {
-      issues.push({ code: "identity-conflict", operationId: id, message: `Operation ID "${id}" has different local and remote contents.` });
+      issues.push({ code: "identity-conflict", operationId: id, message: `The two copies of an edit differ. Choose one.` });
     }
   }
   if (issues.length > 0) return { ok: false, operations: [], conflicts: [], issues };
@@ -813,11 +813,11 @@ export function mergeConcurrentEditOperations(
   const invalidResolutions = conflicts.filter((conflict) => resolutions[conflict.targetId] !== undefined &&
     resolutions[conflict.targetId] !== "keep-local" && resolutions[conflict.targetId] !== "keep-remote");
   if (invalidResolutions.length > 0) {
-    issues.push(...invalidResolutions.map((conflict) => ({ code: "target-conflict" as const, anchorId: conflict.targetId, message: `Conflict resolution for "${conflict.targetId}" must explicitly keep the local or remote edit.` })));
+    issues.push(...invalidResolutions.map((conflict) => ({ code: "target-conflict" as const, anchorId: conflict.targetId, message: `Choose which copy of this edit to keep.` })));
     return { ok: false, operations: [], conflicts, issues };
   }
   if (unresolved.length > 0) {
-    issues.push(...unresolved.map((conflict) => ({ code: "target-conflict" as const, anchorId: conflict.targetId, message: `Local and remote edits both change "${conflict.targetId}". Choose the local or remote value.` })));
+    issues.push(...unresolved.map((conflict) => ({ code: "target-conflict" as const, anchorId: conflict.targetId, message: `Both copies change the same point. Choose one.` })));
     return { ok: false, operations: [], conflicts, issues };
   }
   const droppedLocal = new Set<string>();

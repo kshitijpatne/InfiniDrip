@@ -8,8 +8,7 @@
 //
 // All positions are fractional (t ∈ [0, 1]) along the named edge.
 
-import { NotchRule, GrainlineRule, pointOnEdge } from "../render/notch";
-import { pieceEdge, type Piece } from "./piece";
+import { NotchRule, GrainlineRule } from "../render/notch";
 import { sleevedTopStitches } from "./tshirt-checks";
 import { matchedNotch } from "./stitch";
 
@@ -27,14 +26,6 @@ export interface PieceNotches {
 // panel-owned hem/waist-square checks.
 const [SHOULDER, SIDE, UNDERARM] = sleevedTopStitches(["side"], false);
 
-/** Body grain runs parallel to the centre fold, retaining the existing inset. */
-function bodyGrain(piece: Piece) {
-  const top = pointOnEdge(pieceEdge(piece, "neckline"), 0.5);
-  const bottom = pointOnEdge(pieceEdge(piece, "hem"), 0.5);
-  const x = (top.x + bottom.x) / 2;
-  return { top: { x, y: top.y }, bottom: { x, y: bottom.y } };
-}
-
 /** The complete notch + grainline recipe for a t-shirt. */
 export const TSHIRT_NOTCHES: readonly PieceNotches[] = [
   {
@@ -44,7 +35,7 @@ export const TSHIRT_NOTCHES: readonly PieceNotches[] = [
       matchedNotch(SIDE, "a", 0.5),
       { edgeName: "armhole", t: 0.33 }, // sleeve-cap ease — not a matched point
     ],
-    grainline: { topEdge: "neckline", topT: 0.5, bottomEdge: "hem", bottomT: 0.5, resolve: bodyGrain },
+    grainline: { topEdge: "neckline", topT: 0.5, bottomEdge: "hem", bottomT: 0.5 },
   },
   {
     pieceName: "back",
@@ -54,7 +45,7 @@ export const TSHIRT_NOTCHES: readonly PieceNotches[] = [
       matchedNotch(SIDE, "b", 0.5),
       { edgeName: "armhole", t: 0.33 },
     ],
-    grainline: { topEdge: "neckline", topT: 0.5, bottomEdge: "hem", bottomT: 0.5, resolve: bodyGrain },
+    grainline: { topEdge: "neckline", topT: 0.5, bottomEdge: "hem", bottomT: 0.5 },
   },
   {
     pieceName: "sleeve",

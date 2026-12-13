@@ -399,7 +399,7 @@ describe("review notes controller with real store and format", () => {
       const returned = await note(504);
       const bytes = await fileOf([returned]);
       files = [fakeFile(bytes), fakeFile(bytes)];
-      expectedError = "duplicate note IDs";
+      expectedError = "cannot be used";
     } else if (scenario === "malformed JSON") {
       files = [fakeFile(new TextEncoder().encode("not JSON"))];
       expectedError = "valid review-notes JSON";
@@ -564,7 +564,7 @@ describe("review notes controller with real store and format", () => {
     await rejectedSet([{ bytes: valid }, { bytes: invalidJson }], "valid review-notes JSON");
     await rejectedSet([{ bytes: valid }, { bytes: new Uint8Array(), size: 1024 * 1024 + 1 }], "smaller than 1 MiB each");
     await rejectedSet([{ bytes: valid }, { bytes: foreignFile }], "different project");
-    await rejectedSet([{ bytes: valid }, { bytes: duplicateFile }], "duplicate note IDs");
+    await rejectedSet([{ bytes: valid }, { bytes: duplicateFile }], "cannot be used");
   });
   it("cancels a multi-file read without preview, note writes or receipt changes", async () => {
     await open();

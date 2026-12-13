@@ -3,7 +3,8 @@
 // minimum SVG framing needed to display it.
 
 import { Measurements, derive } from "../drafting";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 import { CroquisRegion, croquisPath } from "./croquis";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
@@ -35,7 +36,8 @@ function sideFrame(m: Measurements, region: CroquisRegion): SideFrame {
 /** Render one visible, explicitly schematic Side croquis. There are no
  * measurement dimensions or edge spotlight groups because the current model
  * has no side-specific measurements. */
-export function renderSideCroquis(m: Measurements, region: CroquisRegion): string {
+export function renderSideCroquis(m: Measurements, region: CroquisRegion, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   const frame = sideFrame(m, region);
   const marginX = 8;
   const minX = -frame.half - marginX;

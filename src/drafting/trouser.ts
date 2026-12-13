@@ -35,6 +35,8 @@ import type { LowerBodyUpperMetrics } from "./lower-body-upper";
 import type { AllowanceSpec } from "./allowance";
 import type { PieceNotches } from "./tshirt-notches";
 import type { Note } from "../guidance/note";
+import { rangeCorrection } from "../guidance/wording";
+import { lowerBodyText } from "./lower-body-wording";
 
 export interface TrouserDraftMetrics extends LowerBodyUpperMetrics {
   readonly finishedKnee: number;
@@ -889,11 +891,11 @@ export function trouserCargoNotes(
   const notes: Note[] = [];
   if (layout.finishedWidth <= 0) {
     notes.push({ field: "option-cargoPocketWidthCm", level: "warn",
-      text: "The cargo pocket has no positive finished body width — increase the finished pocket width; the value is retained." });
+      text: "The cargo pocket has no width. Increase Cargo pocket finished width." });
   }
   if (layout.flapDepth >= layout.bodyHeight) {
     notes.push({ field: "option-cargoFlapDepthCm", level: "warn",
-      text: "The cargo flap depth must stay smaller than the pocket body height — reduce flap depth or increase body height; the values are retained." });
+      text: "The cargo flap is as deep as the pocket. Reduce Cargo pocket flap depth or increase Cargo pocket body height." });
   }
   const bodyFits = cargoRectFitsPanel(front, frontLayout.bodyRect) && cargoRectFitsPanel(back, backLayout.bodyRect);
   const flapFits = cargoRectFitsPanel(front, frontLayout.flapRect) && cargoRectFitsPanel(back, backLayout.flapRect);
@@ -901,34 +903,34 @@ export function trouserCargoNotes(
     const field = layout.bodyRect.left <= 0 ? "option-cargoPocketWidthCm"
       : options.cargoPocketVerticalOffsetCm !== 0 ? "option-cargoPocketVerticalOffsetCm" : "option-cargoPocketHeightCm";
     const correction = field === "option-cargoPocketWidthCm"
-      ? "reduce the finished pocket width or pleat intake"
+      ? "Reduce the cargo pocket width or pleat intake."
       : field === "option-cargoPocketVerticalOffsetCm"
-        ? "move the vertical offset toward the mid-thigh anchor"
-        : "reduce pocket height";
+        ? "Move the pocket toward mid-thigh."
+        : "Reduce Cargo pocket body height.";
     notes.push({ field, level: "warn",
-      text: `The cargo body leaves the drafted leg-panel envelope — ${correction}; no automatic resizing or repositioning is applied.` });
+      text: `The cargo pocket does not fit on the leg. ${correction}` });
   } else if (!flapFits) {
     const field = options.cargoPocketVerticalOffsetCm !== 0
       ? "option-cargoPocketVerticalOffsetCm" : "option-cargoFlapDepthCm";
     const correction = field === "option-cargoPocketVerticalOffsetCm"
-      ? "move the vertical offset toward the mid-thigh anchor"
-      : "reduce flap depth";
+      ? "Move the pocket toward mid-thigh."
+      : "Reduce Cargo pocket flap depth.";
     notes.push({ field, level: "warn",
-      text: `The cargo flap leaves the drafted leg-panel envelope — ${correction}; no automatic resizing or repositioning is applied.` });
+      text: `The cargo flap does not fit on the leg. ${correction}` });
   }
   if (layout.flapRect.top <= options.waistbandDepth + 1) {
     notes.push({ field: "option-cargoPocketVerticalOffsetCm", level: "warn",
-      text: "The cargo flap is too close to the waistband — move the vertical offset down toward the mid-thigh anchor or reduce the flap depth." });
+      text: "The cargo flap sits too close to the waistband. Move the pocket down toward mid-thigh or reduce Cargo pocket flap depth." });
   }
   if (layout.bodyRect.bottom >= layout.kneeY - 1 || layout.bodyRect.bottom >= layout.hemY - 1) {
     notes.push({ field: "option-cargoPocketVerticalOffsetCm", level: "warn",
-      text: "The cargo body reaches the knee or hem clearance — move the vertical offset up toward the mid-thigh anchor or reduce pocket height." });
+      text: "The cargo pocket reaches the knee or hem. Move it up toward mid-thigh or reduce Cargo pocket body height." });
   }
   const opening = trouserPocketOpening(m, options);
   if (cargoSegmentIntersectsRect(opening.start, opening.end, frontLayout.bodyRect)
     || cargoSegmentIntersectsRect(opening.start, opening.end, frontLayout.flapRect)) {
     notes.push({ field: "option-cargoPocketWidthCm", level: "warn",
-      text: "The cargo placement crosses the front pocket opening — reduce the cargo width or move the pocket toward the side seam; values are retained." });
+      text: "The cargo pocket crosses the front pocket opening. Reduce its width or move it toward the side seam." });
   }
   return notes;
 }
@@ -1117,8 +1119,7 @@ export function trouserPocketGuidance(
       notes.push({
         field: `option-${definition.id}`,
         level: "warn",
-        text: `${definition.label} (${value}${definition.unit === "°" ? "°" : " cm"}) is outside V1's ` +
-          `${definition.min}–${definition.max}${definition.unit === "°" ? "°" : " cm"} range — adjust it into that range.`,
+        text: rangeCorrection(definition.label, definition.min, definition.max, definition.unit === "°" ? "°" : "cm"),
       });
     }
   }
@@ -1131,14 +1132,14 @@ export function trouserPocketGuidance(
     notes.push({
       field: "option-pocketOpening",
       level: "warn",
-      text: "Pocket opening leaves the front panel — shorten the opening, reduce its angle/drop, or add waist ease.",
+      text: lowerBodyText.pocketLeavesFront,
     });
   }
   if (opening.end.y >= metrics.frontCrotchY) {
     notes.push({
       field: "option-pocketDrop",
       level: "warn",
-      text: `Pocket opening reaches the front rise (${opening.end.y.toFixed(1)} cm versus ${metrics.frontCrotchY.toFixed(1)} cm) — reduce pocket drop/angle or shorten the opening.`,
+      text: lowerBodyText.pocketReachesRise(opening.end.y, metrics.frontCrotchY),
     });
   }
   const bagStart = point(opening.start.x, bottomY);
@@ -1147,14 +1148,14 @@ export function trouserPocketGuidance(
     notes.push({
       field: "option-pocketBagDepth",
       level: "warn",
-      text: `Pocket bag reaches the knee region (${bottomY.toFixed(1)} cm) — shorten pocket-bag depth or increase inseam.`,
+      text: lowerBodyText.bagReachesKnee(bottomY),
     });
   }
   if (bottomY >= metrics.hemY) {
     notes.push({
       field: "option-pocketBagDepth",
       level: "warn",
-      text: `Pocket bag reaches the hem (${bottomY.toFixed(1)} cm versus ${metrics.hemY.toFixed(1)} cm) — shorten pocket-bag depth or increase inseam.`,
+      text: lowerBodyText.bagReachesHem(bottomY, metrics.hemY),
     });
   }
   if (bottomY < metrics.hemY &&
@@ -1162,7 +1163,7 @@ export function trouserPocketGuidance(
     notes.push({
       field: "option-pocketBagDepth",
       level: "warn",
-      text: "Pocket bag extends past the front side seam — shorten the bag or reduce the opening/drop so its bottom stays inside the panel.",
+      text: lowerBodyText.bagLeavesSide,
     });
   }
   return notes;

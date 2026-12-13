@@ -8,26 +8,26 @@ export interface DxfInterchangePanelOptions {
 }
 
 export function requireDxfInterchangeSourceBlock(sourceBlock: Block | null): Block {
-  if (!sourceBlock) throw new Error("The selected size has no verified source pattern.");
+  if (!sourceBlock) throw new Error("This size has no pattern to export.");
   return sourceBlock;
 }
 
 const panelMarkup = (): string =>
   `<section id="dxf-interchange-panel" aria-labelledby="dxf-interchange-title" ` +
   `style="display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px;border:1px solid ${UI_INLINE.border};border-radius:8px">` +
-  `<h3 id="dxf-interchange-title" style="margin:0;color:${UI_INLINE.line};font-size:13px">CAD exchange</h3>` +
-  `<p style="margin:0;color:${UI_INLINE.label};font-size:11px;line-height:1.4">` +
-  `Export the DXF with its source package JSON. Use the JSON and a returned DXF for a local check. ` +
-  `This output has no receiver-compatibility claim; files are checked in this app and are not uploaded.</p>` +
+  `<h3 id="dxf-interchange-title" style="margin:0;color:${UI_INLINE.line};font-size:14px">CAD exchange</h3>` +
+  `<p style="margin:0;color:${UI_INLINE.label};font-size:14px;line-height:1.4">` +
+  `Export the DXF with its reference file (JSON), then check the DXF your CAD software returns. ` +
+  `Files stay on this device.</p>` +
   `<div style="display:flex;gap:6px;flex-wrap:wrap">` +
   `<button id="export-cad-dxf" type="button" class="export-format-button">CAD exchange DXF</button>` +
-  `<button id="export-dxf-source-package" type="button" class="export-format-button">Source package JSON</button></div>` +
-  `<label style="display:flex;flex-direction:column;gap:4px;color:${UI_INLINE.line};font-size:11px">` +
-  `Original source package JSON <input id="dxf-source-package-file" type="file" accept=".json,application/json" /></label>` +
-  `<label style="display:flex;flex-direction:column;gap:4px;color:${UI_INLINE.line};font-size:11px">` +
+  `<button id="export-dxf-source-package" type="button" class="export-format-button">Reference file (JSON)</button></div>` +
+  `<label style="display:flex;flex-direction:column;gap:4px;color:${UI_INLINE.line};font-size:14px">` +
+  `Original reference file (JSON) <input id="dxf-source-package-file" type="file" accept=".json,application/json" /></label>` +
+  `<label style="display:flex;flex-direction:column;gap:4px;color:${UI_INLINE.line};font-size:14px">` +
   `Returned DXF <input id="dxf-returned-file" type="file" accept=".dxf,application/dxf,text/plain" /></label>` +
   `<button id="audit-dxf-return" type="button" disabled class="export-format-button">Check returned DXF</button>` +
-  `<p id="dxf-audit-status" role="status" aria-live="polite" style="margin:0;min-height:16px;color:${UI_INLINE.label};font-size:11px"></p>` +
+  `<p id="dxf-audit-status" role="status" aria-live="polite" style="margin:0;min-height:16px;color:${UI_INLINE.label};font-size:14px"></p>` +
   `</section>`;
 
 function fileFrom(input: HTMLInputElement): File | undefined {
@@ -69,22 +69,22 @@ export function createDxfInterchangePanel(options: DxfInterchangePanelOptions): 
       try {
         sourcePackage = JSON.parse(sourceText) as unknown;
       } catch {
-        throw new Error("The source package file is not valid JSON.");
+        throw new Error("The reference file cannot be read. Export it again.");
       }
       const report = await options.audit(sourcePackage, returnedDxf);
       if (activeRequest !== request) return;
       if (!report.passed) {
         status.setAttribute("role", "alert");
-        status.textContent = `Check failed: ${report.reason ?? "Returned DXF did not pass."}`;
+        status.textContent = `Check failed: ${report.reason ?? "The returned DXF differs from what you sent."}`;
         return;
       }
       if (![report.pieceCount, report.outlineCount, report.markEntityCount, report.maxGeometryDeltaCm].every(Number.isFinite)) {
         status.setAttribute("role", "alert");
-        status.textContent = "Check failed: audit returned an incomplete result.";
+        status.textContent = "Check failed: the comparison did not finish. Try again.";
         return;
       }
       status.textContent = `Passed: ${report.pieceCount} pieces, ${report.outlineCount} outlines, ` +
-        `${report.markEntityCount} mark entities; maximum difference ${report.maxGeometryDeltaCm.toFixed(6)} cm.`;
+        `${report.markEntityCount} marks; largest difference ${report.maxGeometryDeltaCm.toFixed(6)} cm.`;
     } catch (error) {
       if (activeRequest !== request) return;
       status.setAttribute("role", "alert");

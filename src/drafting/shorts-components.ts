@@ -1,6 +1,7 @@
 import { cubicPoint, point } from "../geometry";
 import type { Point } from "../geometry";
 import type { Note } from "../guidance/note";
+import { rangeCorrection } from "../guidance/wording";
 import { block } from "./block";
 import type { Block } from "./block";
 import type { Measurements } from "./measurements";
@@ -491,9 +492,9 @@ function maximumCorrection(id: keyof ShortsOptions, limit: number, alternative: 
     Math.floor((limit + GEOMETRY_EPSILON) / definition.step) * definition.step,
   );
   if (maximum < definition.min) {
-    return `No in-range ${definition.label.toLowerCase()} (${definition.min}–${definition.max} cm) fits; the computed maximum is ${formatCm(maximum)} cm; ${alternative}`;
+    return `No ${definition.label} from ${definition.min} to ${definition.max} cm fits (at most ${formatCm(maximum)} cm would). ${alternative}.`;
   }
-  return `reduce it to at most ${formatCm(maximum)} cm`;
+  return `Reduce ${definition.label} to ${formatCm(maximum)} cm or less.`;
 }
 
 function minimumCorrection(id: keyof ShortsOptions, limit: number, alternative: string): string {
@@ -503,26 +504,20 @@ function minimumCorrection(id: keyof ShortsOptions, limit: number, alternative: 
     Math.ceil((limit - GEOMETRY_EPSILON) / definition.step) * definition.step,
   );
   if (minimum > definition.max) {
-    return `No in-range ${definition.label.toLowerCase()} (${definition.min}–${definition.max} cm) fits; the computed minimum is ${formatCm(minimum)} cm; ${alternative}`;
+    return `No ${definition.label} from ${definition.min} to ${definition.max} cm is enough (at least ${formatCm(minimum)} cm would be). ${alternative}.`;
   }
-  return `increase it to at least ${formatCm(minimum)} cm`;
+  return `Increase ${definition.label} to at least ${formatCm(minimum)} cm.`;
 }
 
 function optionRangeNotes(options: ShortsOptions): Note[] {
   const notes: Note[] = [];
   for (const definition of SHORTS_OPTION_DEFINITIONS) {
     const value = options[definition.id as keyof ShortsOptions];
-    if (!Number.isFinite(value)) {
+    if (!Number.isFinite(value) || value < definition.min || value > definition.max) {
       notes.push({
         field: `option-${definition.id}`,
         level: "warn",
-        text: `${definition.label} must be a finite number; enter a value from ${definition.min} to ${definition.max}${definition.unit === "°" ? "°" : " cm"}.`,
-      });
-    } else if (value < definition.min || value > definition.max) {
-      notes.push({
-        field: `option-${definition.id}`,
-        level: "warn",
-        text: `${definition.label} (${value}${definition.unit === "°" ? "°" : " cm"}) is outside the ${definition.min}–${definition.max}${definition.unit === "°" ? "°" : " cm"} range; adjust it into that range.`,
+        text: rangeCorrection(definition.label, definition.min, definition.max, definition.unit === "°" ? "°" : "cm"),
       });
     }
   }
@@ -551,7 +546,7 @@ export function shortsComponentGuidance(
     notes.push({
       field: "option-waistbandDepth",
       level: "warn",
-      text: `Waistband depth must stay below both finished rises (${formatCm(metrics.frontRise)} cm front, ${formatCm(metrics.backRise)} cm back); ${maximumCorrection("waistbandDepth", shortestRise - GEOMETRY_EPSILON, "increase the shorter finished rise")}.`,
+      text: `The waistband is as deep as the rise (front ${formatCm(metrics.frontRise)} cm, back ${formatCm(metrics.backRise)} cm) or deeper. ${maximumCorrection("waistbandDepth", shortestRise - GEOMETRY_EPSILON, "Increase the shorter rise")}`,
     });
   }
 
@@ -559,7 +554,7 @@ export function shortsComponentGuidance(
     notes.push({
       field: "option-flyLength",
       level: "warn",
-      text: `Fly length must end at least ${SEAM_ALLOWANCE} cm above the front rise (${formatCm(metrics.frontCrotchY)} cm); ${maximumCorrection("flyLength", metrics.frontCrotchY - SEAM_ALLOWANCE - GEOMETRY_EPSILON, "increase front rise ease")}.`,
+      text: `The fly ends within ${SEAM_ALLOWANCE} cm of the bottom of the front rise (${formatCm(metrics.frontCrotchY)} cm), or past it. ${maximumCorrection("flyLength", metrics.frontCrotchY - SEAM_ALLOWANCE - GEOMETRY_EPSILON, "Increase Front rise ease")}`,
     });
   }
   const maximumFlyBeforeHem = metrics.hemY - HEM_TURN - SEAM_ALLOWANCE;
@@ -568,13 +563,13 @@ export function shortsComponentGuidance(
     notes.push({
       field: "option-shortsInseam",
       level: "warn",
-      text: `Fly length enters the ${HEM_TURN} cm hem turn; ${minimumCorrection("shortsInseam", minimumLength, "shorten the fly")}.`,
+      text: `The fly runs into the ${HEM_TURN} cm hem turn. ${minimumCorrection("shortsInseam", minimumLength, "Shorten the fly")}`,
     });
   }
 
   const front = drafted.roles.frontLeft;
   if (!front) {
-    notes.push({ field: "recipe-shorts", level: "warn", text: "The shorts front panel is missing; restore the four base leg roles before checking components." });
+    notes.push({ field: "recipe-shorts", level: "warn", text: "The shorts front is missing, so nothing can be checked. Reload the project." });
     return notes;
   }
   const opening = shortsPocketOpening(measurements, options);
@@ -584,7 +579,7 @@ export function shortsComponentGuidance(
     notes.push({
       field: "option-pocketOpening",
       level: "warn",
-      text: `Pocket opening leaves the front panel or enters its ${SEAM_ALLOWANCE} cm seam clearance; ${maximumCorrection("pocketOpening", maximumOpening, "reduce its drop or angle")}.`,
+      text: `The pocket opening leaves the front or comes within ${SEAM_ALLOWANCE} cm of a seam. ${maximumCorrection("pocketOpening", maximumOpening, "Reduce Pocket drop or Pocket angle")}`,
     });
   }
   if (opening.end.y + SEAM_ALLOWANCE >= metrics.frontCrotchY) {
@@ -592,7 +587,7 @@ export function shortsComponentGuidance(
     notes.push({
       field: "option-pocketDrop",
       level: "warn",
-      text: `Pocket opening reaches the front rise (${formatCm(opening.end.y)} cm); ${maximumCorrection("pocketDrop", maximumDrop, "shorten the opening or increase front rise ease")}.`,
+      text: `The pocket opening (${formatCm(opening.end.y)} cm down) reaches the front rise. ${maximumCorrection("pocketDrop", maximumDrop, "Shorten the opening or increase Front rise ease")}`,
     });
   }
   if (openingInside) {
@@ -601,7 +596,7 @@ export function shortsComponentGuidance(
       notes.push({
         field: "option-pocketBagDepth",
         level: "warn",
-        text: `Pocket bag must stay inside the front panel and above the ${HEM_TURN} cm hem turn plus ${SEAM_ALLOWANCE} cm seam clearance; ${maximumCorrection("pocketBagDepth", maximumDepth, "reduce the opening/drop or increase shorts length")}.`,
+        text: `The pocket bag leaves the front or runs into the hem. ${maximumCorrection("pocketBagDepth", maximumDepth, "Reduce the pocket opening or drop, or increase Shorts length")}`,
       });
     }
   }

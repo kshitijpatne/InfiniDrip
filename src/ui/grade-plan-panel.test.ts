@@ -64,7 +64,7 @@ describe("grade-plan panel markup", () => {
       createBlocker: "Save a measurement capture first.",
       canCreate: false,
     }));
-    expect(blocked).toContain("There is no grade plan for this Woven tee style yet.");
+    expect(blocked).toContain("There is no size plan for this Woven tee style yet.");
     expect(blocked).toContain("Save a measurement capture first.");
     expect(blocked).toContain("data-grade-plan-action=\"create\" disabled");
 
@@ -96,8 +96,8 @@ describe("grade-plan panel markup", () => {
     };
     const html = gradePlanPanelMarkup(model(draft));
 
-    expect(html).toContain("On narrow screens, scroll horizontally to review every size.");
-    expect(html).toContain('role="region" aria-label="Grade plan target and size matrix" tabindex="0"');
+    expect(html).toContain("Scroll sideways to see every size.");
+    expect(html).toContain('role="region" aria-label="Size plan: measurements by size" tabindex="0"');
     expect(html).toContain('data-grade-plan-basis-fields="population-source" hidden');
     expect(html).toContain('data-grade-plan-basis-fields="user-authored-digital-rule">');
     expect(html).toContain('data-grade-plan-decision maxlength="240" value="Design-led"');
@@ -123,7 +123,7 @@ describe("grade-plan panel markup", () => {
     expect(markup).toContain("data-grade-plan-basis-fields=\"population-source\"");
     expect(markup).toContain("data-grade-plan-action=\"save-draft\"");
     expect(markup).toContain("data-grade-plan-action=\"review\"");
-    expect(markup).toContain("Approval records your review");
+    expect(markup).toContain("Each size is checked before its files can be made.");
   });
 
   it("shows stale plans as unusable and offers a base refresh", () => {
@@ -131,7 +131,7 @@ describe("grade-plan panel markup", () => {
       stale: true,
       message: "The current base changed.",
     }));
-    expect(markup).toContain("Stale — approval cannot be used");
+    expect(markup).toContain("Out of date. Refresh and approve again");
     expect(markup).toContain("The current base changed.");
     expect(markup).toContain("data-grade-plan-action=\"refresh\"");
     expect(markup).toMatch(/data-grade-plan-action="approve" disabled/);
@@ -141,11 +141,11 @@ describe("grade-plan panel markup", () => {
     const approved = completePlan();
     const reviewed: GradePlanRecord = { ...approved, status: "reviewed", approvedAt: null };
     const reviewMarkup = gradePlanPanelMarkup(model(reviewed));
-    expect(reviewMarkup).toContain("Reviewed; approval still required");
+    expect(reviewMarkup).toContain("Reviewed. Approve it to use it");
     expect(reviewMarkup).toContain("data-grade-plan-action=\"approve\"");
 
     const approvedMarkup = gradePlanPanelMarkup(model(approved));
-    expect(approvedMarkup).toContain("Approved grade-plan record");
+    expect(approvedMarkup).toContain("Approved size plan");
     expect(approvedMarkup).toContain("data-grade-plan-delta");
     expect(approvedMarkup).toContain("Chest");
     expect(approvedMarkup).toContain("S change from base");

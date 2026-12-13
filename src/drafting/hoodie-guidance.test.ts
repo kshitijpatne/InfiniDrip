@@ -66,18 +66,18 @@ describe("hoodieGuidance", () => {
     const { block, measurements } = draft();
     for (const definition of HOODIE_OPTION_DEFINITIONS) {
       const field = definition.id as keyof HoodieOptions;
-      for (const [value, expected, blocksGeometry] of [
-        [Number.NaN, "must be finite", true],
-        [definition.min - definition.step, "outside", true],
-        [definition.min + definition.step / 2, "step", false],
+      for (const [value, offStep, blocksGeometry] of [
+        [Number.NaN, false, true],
+        [definition.min - definition.step, false, true],
+        [definition.min + definition.step / 2, true, false],
       ] as const) {
         const raw = { [field]: value } as Partial<HoodieOptions>;
         const notes = hoodieGuidance(block, measurements, raw);
         const fieldNotes = notes.filter(({ field: noteField }) => noteField === definition.id);
         if (blocksGeometry) expect(notes).toHaveLength(1);
-        expect(fieldNotes.some(({ level, text }) => level === "warn" && text.includes(expected))).toBe(true);
-        expect(fieldNotes.filter(({ text }) => text.includes("does not follow the") && text.includes("step")))
-          .toHaveLength(expected === "step" ? 1 : 0);
+        expect(fieldNotes.some(({ level }) => level === "warn")).toBe(true);
+        expect(fieldNotes.filter(({ text }) => text.includes("in steps of")))
+          .toHaveLength(offStep ? 1 : 0);
         expect(raw[field]).toBe(value);
       }
     }
@@ -106,52 +106,38 @@ describe("hoodieGuidance", () => {
       expect.objectContaining({
         field: "hoodNecklineFrontDrop",
         level: "warn",
-        text: expect.stringContaining("drops below the underarm"),
+        text: expect.stringContaining("below the underarm"),
       }),
     ]));
   });
 
   it("reports controls made unused by a zero pouch dimension", () => {
-    const widthDisabled = notesFor({ pocketWidth: 0 });
-    expect(widthDisabled.filter(({ level }) => level === "info").map(({ field }) => field)).toEqual([
-      "pocketHeight",
-      "pocketOpeningLength",
-      "pocketOpeningAngle",
-      "pocketHemClearance",
-    ]);
-
-    const heightDisabled = notesFor({ pocketHeight: 0 });
-    expect(heightDisabled.filter(({ level }) => level === "info").map(({ field }) => field)).toEqual([
-      "pocketWidth",
-      "pocketOpeningLength",
-      "pocketOpeningAngle",
-      "pocketHemClearance",
-    ]);
-
-    const bothDisabled = notesFor({ pocketWidth: 0, pocketHeight: 0 });
-    expect(bothDisabled.filter(({ level }) => level === "info").map(({ field }) => field)).toEqual([
-      "pocketOpeningLength",
-      "pocketOpeningAngle",
-      "pocketHemClearance",
-    ]);
+    // One note per omitted pouch, on the dimension that omits it.
+    for (const [overrides, field] of [
+      [{ pocketWidth: 0 }, "pocketWidth"],
+      [{ pocketHeight: 0 }, "pocketHeight"],
+      [{ pocketWidth: 0, pocketHeight: 0 }, "pocketWidth"],
+    ] as const) {
+      expect(notesFor(overrides).filter(({ level }) => level === "info").map((note) => note.field)).toEqual([field]);
+    }
   });
 
-  it("reports casing exit spacing as unused while retaining the drawcord note", () => {
+  it("keeps the unused drawcord warning when there is no casing", () => {
     const notes = notesFor({ hoodCasingWidth: 0 });
     expect(notes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "hoodDrawcordLength", level: "warn", text: expect.stringContaining("is unused") }),
-      expect.objectContaining({ field: "hoodExitSpacing", level: "info", text: expect.stringContaining("is unused") }),
+      expect.objectContaining({ field: "hoodDrawcordLength", level: "warn" }),
     ]));
+    expect(notes.some(({ field }) => field === "hoodExitSpacing")).toBe(false);
   });
 
   it("detects diagonal openings that cross the fold or pouch bottom", () => {
     const foldCrossing = notesFor({ pocketWidth: 20, pocketOpeningLength: 18, pocketOpeningAngle: 30 });
     expect(foldCrossing.filter(({ field }) => field === "pocketOpeningLength" || field === "pocketOpeningAngle"))
       .toHaveLength(2);
-    expect(foldCrossing.some(({ text }) => text.includes("on-fold edge"))).toBe(true);
+    expect(foldCrossing.some(({ text }) => text.includes("crosses the fold"))).toBe(true);
 
     const bottomCrossing = notesFor({ pocketHeight: 10, pocketOpeningLength: 18, pocketOpeningAngle: 60 });
-    expect(bottomCrossing.filter(({ text }) => text.includes("lower edge"))).toHaveLength(2);
+    expect(bottomCrossing.filter(({ text }) => text.includes("bottom of the pouch"))).toHaveLength(2);
   });
 
   it("checks the pouch against live front side and upper-body edges at XS–XL", () => {
@@ -165,7 +151,7 @@ describe("hoodieGuidance", () => {
 
       const tallNotes = notesFor({ pocketHeight: 38, pocketHemClearance: 25 }, size.step);
       expect(tallNotes.some(({ field, text }) =>
-        field === "pocketHeight" && text.includes("leaves the front panel at"))).toBe(true);
+        field === "pocketHeight" && text.includes("leaves the front"))).toBe(true);
     }
   });
 
@@ -177,7 +163,7 @@ describe("hoodieGuidance", () => {
       roles: { ...block.roles, pocket: shifted(pouch, 20) },
     };
     const notes = hoodieGuidance(movedBlock, measurements, HOODIE_DEFAULT_OPTIONS);
-    expect(notes.some(({ field, text }) => field === "pocketHemClearance" && text.includes("hem-band attachment seam")))
+    expect(notes.some(({ field, text }) => field === "pocketHemClearance" && text.includes("hem band")))
       .toBe(true);
   });
 
@@ -198,7 +184,7 @@ describe("hoodieGuidance", () => {
       roles: { ...block.roles, front: { ...block.roles.front!, edges: [] } },
     };
     expect(hoodieGuidance(emptyFront, measurements, HOODIE_DEFAULT_OPTIONS))
-      .toEqual(expect.arrayContaining([expect.objectContaining({ field: "pocketHeight", text: expect.stringContaining("panel") })]));
+      .toEqual(expect.arrayContaining([expect.objectContaining({ field: "pocketHeight", text: expect.stringContaining("front") })]));
   });
 
   it("reports malformed pouch topology with an actionable correction", () => {
@@ -209,7 +195,7 @@ describe("hoodieGuidance", () => {
     expect(hoodieGuidance(malformedBlock, measurements, HOODIE_DEFAULT_OPTIONS))
       .toEqual(expect.arrayContaining([expect.objectContaining({
         field: "pocketOpeningLength",
-        text: expect.stringContaining("missing its opening, fold, or bottom edge"),
+        text: expect.stringContaining("missing part of its outline"),
       })]));
   });
 
@@ -217,13 +203,13 @@ describe("hoodieGuidance", () => {
     const { block, measurements } = draft();
     const zeroOpening = replaceSleeveHem(block, point(1, 1), point(1, 1));
     const zeroNotes = hoodieGuidance(zeroOpening, measurements, HOODIE_DEFAULT_OPTIONS);
-    expect(zeroNotes.some(({ level, text }) => level === "warn" && text.includes("cuffLeft") && text.includes("greater than zero")))
+    expect(zeroNotes.some(({ level, text }) => level === "warn" && text.includes("left cuff")))
       .toBe(true);
     expect(zeroNotes.some(({ text }) => /material|fit|recovery|sewability/i.test(text))).toBe(false);
 
     const unrepresentable = replaceSleeveHem(block, point(0, 0), point(1e308, 0));
     const overflowNotes = hoodieGuidance(unrepresentable, measurements, HOODIE_DEFAULT_OPTIONS);
-    expect(overflowNotes.some(({ level, text }) => level === "warn" && text.includes("cuffLeft") && text.includes("representable")))
+    expect(overflowNotes.some(({ level, text }) => level === "warn" && text.includes("left cuff")))
       .toBe(true);
   });
 });

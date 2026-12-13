@@ -16,7 +16,7 @@ const useRecorded = (root: HTMLElement): HTMLButtonElement | null =>
   root.querySelector<HTMLButtonElement>("#journey-use-recorded");
 const exportButton = (root: HTMLElement, id = "export-svg"): HTMLButtonElement =>
   root.querySelector<HTMLButtonElement>(`#${id}`)!;
-const MISMATCH = "Your design does not use the recorded value";
+const MISMATCH = "Your pattern is not using your reading";
 
 async function chooseGuided(root: HTMLElement): Promise<void> {
   clickId(root, "journey-guided");
@@ -170,14 +170,14 @@ describe("guided exports use the recorded values or stay blocked", () => {
       control(root, key).dispatchEvent(new Event("input", { bubbles: true }));
     }
     expectBlocked(root, "Chest");
-    expect(blocker(root)).toContain("values for");
+    expect(blocker(root)).toContain("readings for");
     expect(blocker(root)).toContain("Length");
     useRecorded(root)!.click();
     expect(control(root, "chest").value).toBe(String(43 * 2.54));
     expect(useRecorded(root)).toBeNull();
     // One Undo reverts the whole apply, which blocks again.
     clickId(root, "undo-pattern");
-    expect(blocker(root)).toContain("values for");
+    expect(blocker(root)).toContain("readings for");
   });
 
   it("compares garment options as well as measurements", async () => {
@@ -245,7 +245,7 @@ describe("guided exports use the recorded values or stay blocked", () => {
     // The live design now matches, but the saved revision the files are built from does not.
     useRecorded(reopened)!.click();
     expect(useRecorded(reopened)).toBeNull();
-    expect(packStatus()).toContain("The saved style does not hold the recorded value for");
+    expect(packStatus()).toContain("Save the style so it holds your reading for");
     expect(packStatus()).toContain("Chest");
     expect(generate().disabled).toBe(true);
     expect(outputs).not.toHaveBeenCalled();

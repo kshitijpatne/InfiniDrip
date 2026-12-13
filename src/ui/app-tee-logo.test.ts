@@ -1,0 +1,624 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { mountApp, unmountApp, type MountAppOptions } from "./app";
+import { DEFAULT_APPEARANCE } from "./appearance";
+import { serialize, DEFAULT_WORKSPACE } from "./persist";
+import { STANDARD_M } from "../drafting";
+import type { ArtworkAssetStore, StoredArtworkAsset } from "../surface/artwork-store";
+import type { InspectedArtworkFile } from "../surface/artwork-file";
+import type { ArtworkPlacement } from "../surface/placement";
+import type { MeasuredArtwork } from "../surface/visible-mark";
+
+/** The 200 × 100 file whose visible mark is 150 × 60, inset 25 and 20. */
+const measured = async (blob: Blob): Promise<MeasuredArtwork> => ({
+  drawable: blob, vector: true, warnings: [],
+  ink: { x: 25, y: 20, w: 150, h: 60, unitsW: 200, unitsH: 100, method: "test" },
+});
+const inspect = async (file: File): Promise<InspectedArtworkFile> => ({
+  name: file.name, mimeType: "image/svg+xml", blob: file, widthPx: 200, heightPx: 100,
+});
+
+function memoryStore(): ArtworkAssetStore & { assets: Map<string, StoredArtworkAsset> } {
+  const assets = new Map<string, StoredArtworkAsset>();
+  return {
+    assets,
+    put: async (asset) => { assets.set(asset.assetId, asset); },
+    get: async (id) => assets.get(id) ?? null,
+    remove: async (id) => { assets.delete(id); },
+  };
+}
+
+const roots: HTMLElement[] = [];
+let listeners: [string, EventListenerOrEventListenerObject, (boolean | AddEventListenerOptions)?][] = [];
+
+beforeEach(() => {
+  localStorage.clear();
+  URL.createObjectURL = vi.fn(() => "blob:test");
+  URL.revokeObjectURL = vi.fn();
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
+    listeners.push([type, listener, options]);
+    add(type, listener, options);
+  });
+});
+
+afterEach(() => {
+  unmountApp();
+  for (const [type, listener, options] of listeners) window.removeEventListener(type, listener, options);
+  listeners = [];
+  for (const root of roots.splice(0)) root.remove();
+  vi.restoreAllMocks();
+});
+
+function mount(options: MountAppOptions = {}): HTMLElement {
+  const root = document.createElement("div");
+  document.body.append(root);
+  roots.push(root);
+  mountApp(root, { measureArtwork: measured, inspectArtworkFile: inspect, ...options });
+  return root;
+}
+
+const q = <T extends Element = HTMLElement>(root: HTMLElement, selector: string): T => root.querySelector<T>(selector)!;
+const press = (root: HTMLElement, selector: string): void => q(root, selector).click();
+const flush = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0)); };
+const type = (root: HTMLElement, selector: string, value: string): void => {
+  const input = q<HTMLInputElement>(root, selector);
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+};
+const choose = async (root: HTMLElement, name = "mark.svg"): Promise<void> => {
+  const picker = q<HTMLInputElement>(root, "#logo-file");
+  Object.defineProperty(picker, "files", { configurable: true, value: [new File(["<svg/>"], name, { type: "image/svg+xml" })] });
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  await flush();
+};
+const toStyle = (root: HTMLElement): void => {
+  root.querySelector<HTMLElement>("#welcome-skip")?.click();
+  press(root, "#journey-step-fit");
+};
+const addLogo = async (root: HTMLElement, width = "15"): Promise<void> => {
+  press(root, "#logo-add");
+  await choose(root);
+  type(root, "#logo-new-width", width);
+  press(root, "#logo-place");
+  await flush();
+};
+const SAVE_KEY = "patternworks_save_v1";
+const saved = (): ArtworkPlacement[] =>
+  JSON.parse(localStorage.getItem(SAVE_KEY)!).surface["tee/Classic tee"]?.placements ?? [];
+const save = async (root: HTMLElement): Promise<void> => { press(root, "#save-pattern"); await flush(); };
+const value = (root: HTMLElement, id: string): string => q<HTMLInputElement>(root, `#logo-${id}`).value;
+const mark = (root: HTMLElement): SVGGElement => q<SVGGElement>(root, "[data-logo-mark]");
+const key = (element: Element, name: string, extra: KeyboardEventInit = {}): void => {
+  element.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra }));
+};
+const v8Save = (records: object[]): string => serialize(STANDARD_M, "#3A4150", {}, DEFAULT_WORKSPACE, DEFAULT_APPEARANCE,
+  { "tee/Classic tee": { styleName: "Classic tee", placements: records } });
+
+describe("Classic Tee logo", () => {
+  it("places the visible mark at the typed size on the garment's neck landmark, and keeps the original bytes", async () => {
+    const store = memoryStore();
+    const root = mount({ artworkAssetStore: store });
+    toStyle(root);
+    expect(q(root, "#style-artwork summary").textContent).toBe("Artwork");
+    expect(root.querySelector("#style-artwork #surface-new-id")).toBeNull();
+    expect(root.querySelector(".artwork-library")).toBeNull();
+    await addLogo(root);
+    expect([value(root, "width"), value(root, "height"), value(root, "down"), value(root, "across")])
+      .toEqual(["15.0", "6.0", "7.5", "0.0"]);
+    expect(q(root, "#style-artwork summary").textContent).toBe("Artwork (1 placed)");
+    // The garment is shown with the logo: the whole file at 20 × 10, its mark 15 × 6 below the neck point.
+    const layer = q(root, "#garment-host [data-logo-layer]");
+    expect(layer.getAttribute("transform")).toBe("translate(0 8)");
+    const image = layer.querySelector("image")!;
+    expect([image.getAttribute("x"), image.getAttribute("y"), image.getAttribute("width"), image.getAttribute("height")]
+      .map(Number)).toEqual([-10, 5.5, 20, 10]);
+    expect(layer.querySelector("polygon")!.getAttribute("points")).toBe("-7.5,7.5 7.5,7.5 7.5,13.5 -7.5,13.5");
+    expect(mark(root).getAttribute("aria-label")).toBe(
+      "Logo 15.0 × 6.0 cm, 7.5 cm below the neck seam, centred on centre front. Inside the print area.");
+    expect(document.activeElement).toBe(mark(root));
+    expect([...store.assets.values()].map((asset) => asset.blob.size)).toEqual([6]);
+  });
+
+  it("edits by field and keyboard with one Undo step per burst, and keeps an invalid entry", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    type(root, "#logo-down", "abc");
+    expect(q(root, "#logo-down-error").textContent).toBe("Enter a distance from -30 to 80 cm. Nothing was changed.");
+    expect(value(root, "down")).toBe("abc");
+    type(root, "#logo-down", "9");
+    expect(value(root, "down")).toBe("9.0");
+    mark(root).focus();
+    key(mark(root), "ArrowRight");
+    key(mark(root), "ArrowRight");
+    key(mark(root), "ArrowDown", { shiftKey: true });
+    key(mark(root), "+");
+    expect([value(root, "across"), value(root, "down"), value(root, "width"), value(root, "height")])
+      .toEqual(["1.0", "9.1", "15.5", "6.2"]);
+    expect(document.activeElement).toBe(mark(root));
+    press(root, "#undo-pattern");
+    expect([value(root, "across"), value(root, "down"), value(root, "width")]).toEqual(["0.0", "9.0", "15.0"]);
+    press(root, "#redo-pattern");
+    expect(value(root, "width")).toBe("15.5");
+    key(mark(root), "Delete");
+    expect(root.querySelector("[data-logo-mark]")).toBeNull();
+    press(root, "#undo-pattern");
+    expect(root.querySelector("[data-logo-mark]")).not.toBeNull();
+  });
+
+  it("never moves or shrinks a logo that does not fit, and offers explicit fixes", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root, "40");
+    type(root, "#logo-across", "1.2");
+    type(root, "#logo-down", "0.9");
+    expect(q(root, ".logo-verdict").textContent).toBe(
+      "Too close to the neckband: keep 1 cm below the neck seam (short by 0.1 cm). It cannot fit here at any size. Move it first.");
+    expect([value(root, "down"), value(root, "across"), value(root, "width")]).toEqual(["0.9", "1.2", "40.0"]);
+    type(root, "#logo-down", "1");
+    expect(root.querySelector(".logo-verdict")).toBeNull();
+    type(root, "#logo-down", "-0.5");
+    press(root, '[data-logo-action="move"]');
+    expect(root.querySelector(".logo-verdict")).toBeNull();
+    expect(Number(value(root, "down"))).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps size and Down/Across when measurements change, in the same Undo step, and warns on Measure", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root, "50");
+    press(root, "#journey-step-measure");
+    await flush();
+    expect(root.querySelector("#garment-host [data-logo-layer]")).not.toBeNull();
+    type(root, "#input-chest", "84");
+    expect(q(root, "#garment-host [data-logo-layer]").getAttribute("transform")).toBe("translate(0 7.2)");
+    expect(root.querySelectorAll(".logo-verdict")).toHaveLength(1);
+    expect(q(root, "#canvas-host .logo-verdict").textContent).toMatch(/^Too close to/);
+    // One copy: the guidance list does not repeat it here.
+    expect(q(root, "#guidance-host").textContent).not.toMatch(/Too close|logo-1/);
+    press(root, "#journey-step-fit");
+    expect([value(root, "width"), value(root, "down"), value(root, "across")]).toEqual(["50.0", "7.5", "0.0"]);
+    press(root, "#undo-pattern");
+    expect(q<HTMLInputElement>(root, "#input-chest").value).toBe("100");
+  });
+});
+
+describe("logo outputs", () => {
+  it("offers the placement PDF, the original image and a Tech Pack with the same numbers", async () => {
+    const names: string[] = [];
+    const texts: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => { texts.push(blob); return "blob:test"; });
+    HTMLAnchorElement.prototype.click = vi.fn(function (this: HTMLAnchorElement) { names.push(this.download); });
+    const readArtworkPixels = vi.fn(async (_blob: Blob, width = 4, height = 2) => ({
+      width: 4, height: 2, data: new Uint8ClampedArray(4 * 2 * 4).fill(255), asked: [width, height],
+    }));
+    const root = mount({ artworkAssetStore: memoryStore(), readArtworkPixels });
+    toStyle(root);
+    await addLogo(root);
+    press(root, "#journey-next");
+    press(root, "#journey-next");
+    const sheet = q<HTMLButtonElement>(root, "#export-surface-sheet");
+    expect([sheet.textContent, sheet.disabled]).toEqual(["Placement PDF", false]);
+    sheet.click();
+    await vi.waitFor(() => expect(names).toContain("tee-placement.pdf"));
+    // The whole file is drawn for 300 dpi at its 20 cm print size.
+    expect(readArtworkPixels).toHaveBeenCalledWith(expect.anything(), 2363, 1182);
+    press(root, "#logo-original-download");
+    press(root, "#export-techpack");
+    expect(names).toEqual(["tee-placement.pdf", "mark.svg", "tee-techpack.pdf"]);
+    const read = (blob: Blob): Promise<string> => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(blob);
+    });
+    const pdfs = (await Promise.all(texts.map(read))).filter((text) => text.startsWith("%PDF"));
+    expect(pdfs[0]).toContain("Production placement reference");
+    const pack = pdfs[pdfs.length - 1]!.replace(/\) Tj ET\nBT \/F1 [\d.]+ Tf [\d.]+ [\d.]+ Td \(/g, "");
+    // PDF strings escape parentheses.
+    expect(pack.replace(/\\([()])/g, "$1")).toContain("#1 Logo - Tee front. Printed size (visible mark) 15.0 x 6.0 cm. Down 7.5 cm from the neck seam at centre front");
+    expect(pack).not.toContain("logo-1");
+    expect(pack).toContain("centred on centre front");
+  });
+});
+
+describe("older saved artwork", () => {
+  const front = {
+    id: "front-print", kind: "print", pieceRole: "front", widthCm: 18, heightCm: 9,
+    transform: { dx: -14, dy: -20, scale: 1, rotationDeg: 0 }, zOrder: 0, sourceName: "mark.svg",
+    assetId: "local-0123456789abcdef0123456789abcdef-svg", sourcePxWidth: 200, sourcePxHeight: 100,
+  };
+  const sleeve = {
+    id: "arm-badge", kind: "patch", pieceRole: "sleeve", widthCm: 6, heightCm: 6,
+    transform: { dx: 1, dy: -2, scale: 1.5, rotationDeg: 15 }, zOrder: 4, sourceName: "badge",
+    assetId: "local-fedcba9876543210fedcba9876543210-svg",
+  };
+  const broken = { id: "odd", kind: "print", pieceRole: "front", widthCm: -3, heightCm: 2, extra: [1] };
+  const store = (): ArtworkAssetStore => {
+    const memory = memoryStore();
+    for (const record of [front, sleeve]) {
+      memory.assets.set(record.assetId, {
+        assetId: record.assetId, name: "mark.svg", mimeType: "image/svg+xml", blob: new Blob(["<svg/>"], { type: "image/svg+xml" }),
+      });
+    }
+    return memory;
+  };
+
+  it("opens, saves and reopens without rewriting any record", async () => {
+    localStorage.setItem(SAVE_KEY, v8Save([front, sleeve, broken]));
+    const root = mount({ artworkAssetStore: store() });
+    toStyle(root);
+    await flush();
+    expect(q(root, ".logo-kept").textContent).toContain("arm-badge on sleeve: kept from an earlier version.");
+    expect(q(root, ".logo-kept").textContent).toContain("odd:");
+    expect(value(root, "width")).toBe("13.5");
+    await save(root);
+    expect(saved()).toEqual([front, sleeve, broken]);
+  });
+
+  it("rewrites only the edited front record, keeping its identity", async () => {
+    localStorage.setItem(SAVE_KEY, v8Save([front, sleeve, broken]));
+    const root = mount({ artworkAssetStore: store() });
+    toStyle(root);
+    await flush();
+    const down = value(root, "down");
+    type(root, "#logo-down", String(Number(down) + 1));
+    await save(root);
+    const [edited, other, third] = saved() as unknown as Record<string, unknown>[];
+    expect(other).toEqual(sleeve);
+    expect(third).toEqual(broken);
+    expect(edited).toMatchObject({ id: "front-print", kind: "print", pieceRole: "front", zOrder: 0,
+      sourceName: "mark.svg", assetId: front.assetId });
+    expect(edited!.anchor).toMatchObject({ v: 1, landmark: "classic-tee.front.cf-neck-seam", markWidthCm: 13.5 });
+  });
+});
+
+describe("arrival, refusal and names", () => {
+  it("offers one Add logo at the top of Style, open, and only there", () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    const section = q<HTMLDetailsElement>(root, "#style-artwork");
+    expect(q(root, "#studio-inspector").firstElementChild).toBe(section);
+    expect([section.hidden, section.open]).toEqual([false, true]);
+    expect([...root.querySelectorAll("button")].filter((button) => button.textContent === "Add logo")).toHaveLength(1);
+    press(root, "#journey-step-measure");
+    expect(q<HTMLDetailsElement>(root, "#style-artwork").hidden).toBe(true);
+  });
+
+  it("shows the drawing after Place, names the way back, and says the refusal once beside it", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    expect(root.dataset.narrowPane).toBe("pattern");
+    expect(document.activeElement).toBe(mark(root));
+    expect(q(root, "#narrow-workspace-toggle").textContent).toBe("Edit logo size and position");
+    press(root, "#narrow-workspace-toggle");
+    expect(q(root, "#narrow-workspace-toggle").textContent).toBe("Show logo on the Tee");
+    expect(q<HTMLDetailsElement>(root, "#style-artwork").open).toBe(true);
+    type(root, "#logo-down", "-0.5");
+    expect(root.querySelectorAll(".logo-verdict")).toHaveLength(1);
+    const reason = q(root, "#canvas-host .logo-verdict").textContent!;
+    expect(reason).toMatch(/^Too close to the neckband/);
+    // The strip adds why only one fix is offered; elsewhere the reason stands alone.
+    const sentence = reason.replace(" It cannot fit here at any size. Move it first.", "");
+    expect(sentence).not.toBe(reason);
+    expect(q(root, "#style-artwork").textContent).not.toContain(sentence);
+    expect(q(root, "#guidance-host").textContent).not.toContain(sentence);
+    expect(q(root, ".logo-live").textContent).toContain(reason);
+    // Check lists it under a plain name; the id this app made stays out.
+    press(root, "#journey-next");
+    expect(root.querySelector(".logo-verdict")).toBeNull();
+    expect(q(root, "#guidance-host").textContent).toContain(`Logo: ${sentence}`);
+    expect(root.textContent).not.toContain("logo-1");
+  });
+
+  it("puts the fixes beside the drawing and keeps focus on the logo after one", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    type(root, "#logo-down", "-0.5");
+    q<HTMLButtonElement>(root, '#canvas-host .logo-problem [data-logo-action="move"]').click();
+    expect(root.querySelector(".logo-verdict")).toBeNull();
+    expect(document.activeElement).toBe(mark(root));
+  });
+});
+
+describe("focus after logo actions", () => {
+  it("moves to the Width field when the drawing is not displayed, and to a control after Remove and Undo", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    const focus = vi.spyOn(SVGElement.prototype, "focus").mockImplementation(() => undefined);
+    await addLogo(root);
+    expect(document.activeElement?.id).toBe("logo-width");
+    type(root, "#logo-down", "-0.5");
+    q<HTMLButtonElement>(root, '[data-logo-action="move"]').focus();
+    press(root, '[data-logo-action="move"]');
+    expect(document.activeElement?.id).toBe("logo-width");
+    press(root, '[data-logo-action="remove"]');
+    expect(document.activeElement?.id).toBe("logo-add");
+    for (let i = 0; i < 20 && !q<HTMLButtonElement>(root, "#undo-pattern").disabled; i++) {
+      q<HTMLElement>(root, "#undo-pattern").focus();
+      press(root, "#undo-pattern");
+    }
+    expect(document.activeElement?.id).toBe("redo-pattern");
+    focus.mockRestore();
+  });
+
+  it("keeps the logo itself focused where the drawing is displayed", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    expect(document.activeElement).toBe(mark(root));
+  });
+});
+
+describe("print advice", () => {
+  it("shows the height the typed width gives, and warns when a raster may print soft", async () => {
+    const raster = async (blob: Blob): Promise<MeasuredArtwork> => ({
+      drawable: blob, vector: false, warnings: [],
+      ink: { x: 0, y: 0, w: 600, h: 240, unitsW: 600, unitsH: 240, method: "test" },
+    });
+    const root = mount({ artworkAssetStore: memoryStore(), measureArtwork: raster });
+    toStyle(root);
+    press(root, "#logo-add");
+    await choose(root);
+    type(root, "#logo-new-width", "25");
+    expect(q(root, "#logo-new-height").textContent).toBe("Height 10.0 cm");
+    press(root, "#logo-place");
+    await flush();
+    expect(q(root, ".logo-panel").textContent).toContain("61 pixels per inch at this size: may print soft. 150 or more is safer.");
+    type(root, "#logo-width", "10");
+    expect(q(root, ".logo-panel").textContent).not.toContain("may print soft");
+  });
+});
+
+describe("older records that need a choice", () => {
+  const asset = (n: string) => `local-${n.repeat(32)}-svg`;
+  const record = (id: string, extra: object = {}) => ({
+    id, kind: "print", pieceRole: "front", widthCm: 10, heightCm: 5,
+    transform: { dx: -14, dy: -18, scale: 1, rotationDeg: 0 }, zOrder: 0, sourceName: `${id}.svg`, assetId: asset("a"), ...extra,
+  });
+  const tilted = record("tilted", { transform: { dx: -14, dy: -18, scale: 1, rotationDeg: 10 } });
+  const gone = record("gone", { assetId: asset("b") });
+  const odd = record("odd", { widthCm: -3 });
+  const store = (): ArtworkAssetStore => {
+    const memory = memoryStore();
+    memory.assets.set(asset("a"), {
+      assetId: asset("a"), name: "tilted.svg", mimeType: "image/svg+xml", blob: new Blob(["<svg/>"], { type: "image/svg+xml" }),
+    });
+    return memory;
+  };
+
+  it("levels, reports a missing image and removes only on request", async () => {
+    localStorage.setItem(SAVE_KEY, v8Save([tilted, gone, odd]));
+    const root = mount({ artworkAssetStore: store() });
+    toStyle(root);
+    await flush();
+    const panel = (): string => q(root, ".logo-panel").textContent!;
+    expect(panel()).toContain("Rotated 10° by an earlier version.");
+    expect(root.querySelector("#logo-down")).toBeNull();
+    press(root, '[data-logo-action="level"]');
+    expect(value(root, "width")).toBe("7.5");
+    type(root, "#logo-select", "1");
+    expect(panel()).toContain("Image missing: choose it again.");
+    expect(q(root, '[data-logo-mark="1"]').textContent).toContain("Image missing");
+    press(root, '[data-logo-action="discard"]');
+    await save(root);
+    const [levelled, missing, third] = saved() as unknown as Record<string, unknown>[];
+    expect(levelled!.transform).toMatchObject({ rotationDeg: 0 });
+    expect(missing).toEqual(gone);
+    expect(third).toBeUndefined();
+  });
+
+  it("treats a style or garment switch as no edit to the logo records", async () => {
+    localStorage.setItem(SAVE_KEY, v8Save([tilted, gone]));
+    const root = mount({ artworkAssetStore: store() });
+    toStyle(root);
+    await flush();
+    const other = [...root.querySelectorAll<HTMLElement>("[data-style-target]")]
+      .find((card) => card.dataset.styleTarget !== "Classic tee")!;
+    other.click();
+    q(root, '[data-style-target="Classic tee"]').click();
+    press(root, "#journey-step-start");
+    press(root, "#garment-polo");
+    press(root, "#garment-tee");
+    await save(root);
+    expect(saved()).toEqual([tilted, gone]);
+  });
+
+  it("takes one dropped file, to add or to replace, and refuses several", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    const drop = async (...names: string[]): Promise<void> => {
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { files: names.map((name) => new File(["<svg/>"], name, { type: "image/svg+xml" })) },
+      });
+      q(root, "#style-artwork summary").dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      await flush();
+    };
+    await drop("one.svg", "two.svg");
+    expect(q(root, "#logo-new-message").textContent).toBe("Choose one artwork file at a time.");
+    await drop("one.svg");
+    press(root, "#logo-place");
+    await flush();
+    expect(q(root, ".logo-name").textContent).toBe("one.svg");
+    await drop("other.svg");
+    press(root, "#logo-place");
+    await flush();
+    expect(q(root, ".logo-name").textContent).toBe("other.svg");
+    expect(root.querySelectorAll("[data-logo-mark]")).toHaveLength(1);
+  });
+
+  it("says why a file was refused and places nothing", async () => {
+    const refuse = vi.fn(async () => { throw new Error("SVG element <image> is not supported by the safe static-artwork importer."); });
+    const root = mount({ artworkAssetStore: memoryStore(), inspectArtworkFile: refuse });
+    toStyle(root);
+    press(root, "#logo-add");
+    await choose(root, "words.svg");
+    expect(q(root, "#logo-new-message").textContent).toBe(
+      "words.svg: This SVG links to or holds a separate picture or web page. Save it as a PNG and add that instead.");
+    expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
+  });
+});
+
+describe("the problem strip where only one pane is shown", () => {
+  /** The drawing is not displayed and the fields are, as on the fields pane. */
+  const fieldsPane = (): void => {
+    vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+      return (this.id === "canvas-host" || this.closest("#canvas-host") || this.closest("[hidden]")
+        ? [] : [new DOMRect(0, 0, 1, 1)]) as unknown as DOMRectList;
+    });
+  };
+  const spoken = (root: HTMLElement): (() => number) => {
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(q(root, ".logo-live"), { childList: true });
+    return () => observer.takeRecords().length;
+  };
+  const numbers = (root: HTMLElement): string[] => ["width", "down", "across"].map((id) => value(root, id));
+  const open = async (): Promise<HTMLElement> => {
+    fieldsPane();
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    return root;
+  };
+  const fix = (root: HTMLElement, action: string): void => press(root, `.logo-problem [data-logo-action="${action}"]`);
+
+  it.each([
+    ["Move it inside", "move", "down", "-1", ["15.0", "-1.0", "0.0"], ["15.0", "1.0", "0.0"]],
+    ["Make it fit", "fit", "width", "55", ["55.0", "7.5", "0.0"], ["46.0", "7.5", "0.0"]],
+  ])("%s on the fields acts once, says it once and is one Undo", async (_name, action, field, typed, before, after) => {
+    const root = await open();
+    type(root, `#logo-${field}`, typed);
+    expect(numbers(root)).toEqual(before);
+    const count = spoken(root);
+    fix(root, action);
+    expect(numbers(root)).toEqual(after);
+    expect(count()).toBe(1);
+    press(root, "#undo-pattern");
+    expect(numbers(root)).toEqual(before);
+  });
+
+  it("shows the reason on the Measure fields when a measurement change causes it", async () => {
+    const root = await open();
+    type(root, "#logo-width", "45");
+    press(root, "#journey-step-measure");
+    expect(root.querySelector(".logo-problem")).toBeNull();
+    const count = spoken(root);
+    type(root, "#input-chest", "80");
+    expect(root.querySelectorAll(".logo-problem")).toHaveLength(1);
+    const strip = q(root, "#studio-inspector .logo-problem");
+    expect(strip.closest("[hidden]")).toBeNull();
+    expect(q(root, ".logo-verdict").textContent).toMatch(/^Too close to/);
+    expect(count()).toBe(1);
+    // The same change typed again is not said again.
+    type(root, "#input-chest", "81");
+    expect(count()).toBeLessThanOrEqual(1);
+  });
+
+  it("offers no fix that would do nothing, and says why", async () => {
+    const root = await open();
+    type(root, "#logo-down", "-0.5");
+    expect(root.querySelector('.logo-problem [data-logo-action="fit"]')).toBeNull();
+    expect(q(root, ".logo-problem").textContent).toContain("It cannot fit here at any size. Move it first.");
+    expect(root.querySelector('.logo-problem [data-logo-action="move"]')).not.toBeNull();
+    type(root, "#logo-down", "7.5");
+    type(root, "#logo-width", "60");
+    expect(root.querySelector('.logo-problem [data-logo-action="move"]')).toBeNull();
+    expect(q(root, ".logo-problem").textContent).toContain("No nearby spot fits this size. Make it smaller.");
+    expect(root.querySelector('.logo-problem [data-logo-action="fit"]')).not.toBeNull();
+    type(root, "#logo-width", "15");
+    type(root, "#logo-down", "-30");
+    expect(root.querySelector(".logo-problem button")).toBeNull();
+    expect(q(root, ".logo-problem").textContent).toContain("Neither fix works here. Change Down, Across or Width.");
+  });
+
+  it("runs each panel button once", async () => {
+    const root = await open();
+    const chooser = vi.spyOn(q<HTMLInputElement>(root, "#logo-file"), "click").mockImplementation(() => undefined);
+    press(root, '[data-logo-action="replace"]');
+    expect(chooser).toHaveBeenCalledTimes(1);
+    const count = spoken(root);
+    press(root, '[data-logo-action="remove"]');
+    expect(count()).toBe(1);
+    press(root, "#logo-add");
+    expect(chooser).toHaveBeenCalledTimes(2);
+    press(root, "#undo-pattern");
+    expect(numbers(root)).toEqual(["15.0", "7.5", "0.0"]);
+  });
+});
+
+describe("fresh Style entry", () => {
+  const garmentShown = (root: HTMLElement): boolean => !q(root, "#garment-host").hidden && q(root, "#analysis-host").hidden;
+
+  it("opens on the garment with Add your logo and a 10 cm scale, and the prompt opens the file chooser", () => {
+    const root = mount();
+    toStyle(root);
+    expect(garmentShown(root)).toBe(true);
+    const prompt = q(root, "#garment-host [data-logo-prompt]");
+    expect(prompt.getAttribute("role")).toBe("button");
+    expect(prompt.getAttribute("aria-label")).toBe("Add your logo");
+    expect(q(root, "#garment-host [data-logo-scale]").textContent).toBe("10 cm");
+    const picker = q<HTMLInputElement>(root, "#logo-file");
+    const opened = vi.spyOn(picker, "click").mockImplementation(() => undefined);
+    prompt.dispatchEvent(new Event("click", { bubbles: true }));
+    key(q(root, "#garment-host [data-logo-prompt]"), "Enter");
+    key(q(root, "#garment-host [data-logo-prompt]"), " ");
+    key(q(root, "#garment-host [data-logo-prompt]"), "a");
+    expect(opened).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the person's last view when Style is left and entered again", () => {
+    const root = mount();
+    toStyle(root);
+    press(root, "#assembled-preview-toggle");
+    expect(garmentShown(root)).toBe(false);
+    press(root, "#journey-step-measure");
+    press(root, "#journey-step-fit");
+    expect(garmentShown(root)).toBe(false);
+    press(root, "#assembled-preview-toggle");
+    press(root, "#journey-step-measure");
+    press(root, "#journey-step-fit");
+    expect(garmentShown(root)).toBe(true);
+  });
+
+  it("keeps a Pattern choice made on Style for Style only: Measure shows the garment with the logo as before", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    press(root, "#assembled-preview-toggle");
+    expect(garmentShown(root)).toBe(false);
+    press(root, "#journey-step-measure");
+    expect(garmentShown(root)).toBe(true);
+    press(root, "#journey-step-fit");
+    expect(garmentShown(root)).toBe(false);
+  });
+
+  it("opens the artwork panel when a file is chosen from the garment prompt", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    q<HTMLDetailsElement>(root, "#style-artwork").open = false;
+    await choose(root);
+    expect(q<HTMLDetailsElement>(root, "#style-artwork").open).toBe(true);
+    expect(root.querySelector("#logo-new-width")).not.toBeNull();
+  });
+
+  it("replaces the prompt with the logo once one is placed, and reopens with that logo and no prompt", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    expect(root.querySelector("[data-logo-prompt], [data-logo-scale]")).toBeNull();
+    expect(garmentShown(root)).toBe(true);
+    await save(root);
+    unmountApp();
+    const reopened = mount({ artworkAssetStore: memoryStore() });
+    toStyle(reopened);
+    expect(garmentShown(reopened)).toBe(true);
+    expect(reopened.querySelectorAll("[data-logo-mark]")).toHaveLength(1);
+    expect(reopened.querySelector("[data-logo-prompt]")).toBeNull();
+  });
+});

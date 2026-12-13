@@ -18,7 +18,6 @@ beforeEach(() => {
   document.body.innerHTML = "<div id='app'></div>";
   root = document.querySelector<HTMLDivElement>("#app")!;
   mountApp(root);
-  click("#welcome-skip");
 });
 
 describe("bounded measurement groups", () => {
@@ -43,6 +42,12 @@ describe("bounded measurement groups", () => {
       click(`#journey-step-${stage === "measure" ? "measure" : "fit"}`);
       const stagePages = pages.filter((page) => page.dataset.controlStage === stage);
       expect(stagePages.length).toBeGreaterThan(0);
+      // The Tee shows every group of a step at once, with no paging.
+      if (recipe.name === "tee") {
+        expect(pages.filter((candidate) => !candidate.hidden)).toEqual(stagePages);
+        stagePages.forEach((page) => expect(page.querySelector("input")).not.toBeNull());
+        return stagePages;
+      }
       stagePages.forEach((page) => {
         changeGroup(Number(page.dataset.controlPage));
         expect(stagePages.filter((candidate) => !candidate.hidden)).toEqual([page]);
@@ -110,6 +115,7 @@ describe("bounded measurement groups", () => {
       const input = root.querySelector<HTMLInputElement>(`input[data-field="${id}"]`)!;
       const page = input.closest<HTMLFieldSetElement>("[data-control-page]")!;
       click(page.dataset.controlStage === "fit" ? "#journey-step-fit" : "#journey-step-measure");
+      click("#view-body"); // field-to-diagram correlation is a Body view feature
       changeGroup(Number(page.dataset.controlPage));
       expect(page.hidden).toBe(false);
       expect(input.type).toBe("number");
@@ -121,6 +127,11 @@ describe("bounded measurement groups", () => {
       expect(control.querySelector<HTMLButtonElement>('button[data-step-direction="1"]')).not.toBeNull();
 
       input.focus();
+      // The Tee's Measure and Style steps name only a field that was just edited.
+      if (recipe.name === "tee") {
+        expect(root.querySelector<HTMLElement>("#spatial-cue")!.hidden).toBe(true);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
       assertCorrelation(String(id));
       const row = input.closest<HTMLElement>("[data-dim-row]")!;
       row.dispatchEvent(new Event("mouseenter"));
@@ -144,6 +155,7 @@ describe("bounded measurement groups", () => {
 
   it("exposes the four waist-dart controls only when the F02 starter is selected", () => {
     click('[data-starter-entry-id="fitted-waist-dart-tee-digital-v1"]');
+    click("#template-apply");
     const options = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-option]")]
       .map((input) => input.dataset.option);
     expect(options.filter((id) => id?.startsWith("waistDart"))).toEqual([
@@ -153,6 +165,11 @@ describe("bounded measurement groups", () => {
   });
 
   it("reveals a guidance target in its group before focusing the named input", () => {
+    // An ease note with an action: the Tee's fabric note names no ease, so it offers none.
+    const ease = root.querySelector<HTMLInputElement>("#input-ease")!;
+    ease.value = "-8";
+    ease.dispatchEvent(new Event("input", { bubbles: true }));
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
     click('#guidance-details summary');
     click('[data-guidance-focus="ease"]');
     const input = root.querySelector<HTMLInputElement>("#input-ease")!;
@@ -197,7 +214,9 @@ describe("reversible assembled lens", () => {
     expect(root.querySelector<HTMLElement>("#garment-host")!.hidden).toBe(false);
     expect(root.querySelectorAll("#canvas-inspection")).toHaveLength(1);
     click("#assembled-preview-toggle");
-    expect(root.querySelector<HTMLElement>("#canvas-inspection")!.dataset.inspectionView).toBe(view);
+    // The Tee's Check keeps the pattern drawn beside the check panel (S1347).
+    expect(root.querySelector<HTMLElement>("#canvas-inspection")!.dataset.inspectionView)
+      .toBe(view === "check" ? "pattern" : view);
     expect(root.querySelector("#analysis-host")!.innerHTML).toBe(analysis);
     expect(root.querySelector<HTMLElement>("#inspection-viewport")!.scrollTop).toBe(48);
     expect(root.querySelector<HTMLElement>("#inspection-viewport")!.scrollLeft).toBe(17);
@@ -225,7 +244,7 @@ describe("reversible assembled lens", () => {
     input.dispatchEvent(new Event("input"));
     click("#assembled-preview-toggle");
     expect(root.querySelector("#canvas-host svg")).toBeNull();
-    expect(root.querySelector("#canvas-inspection")!.textContent).toContain("Draft paused");
+    expect(root.querySelector("#canvas-inspection")!.textContent).toContain("Fix the highlighted values");
     click("#assembled-preview-toggle");
     expect(root.querySelector("#canvas-host svg")).toBeNull();
   });

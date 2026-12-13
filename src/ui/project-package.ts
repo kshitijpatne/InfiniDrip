@@ -1367,7 +1367,7 @@ async function validateArchiveAssets(
   const total = archive.entries.get("manifest.json")!.uncompressedSize
     + archive.manifest.assets.reduce((sum, asset) => sum + asset.byteLength, 0);
   let completed = archive.entries.get("manifest.json")!.uncompressedSize;
-  const inspect = options.inspectAsset ?? ((file: File) => inspectArtworkFile(file));
+  const inspect = options.inspectAsset ?? inspectStoredArtwork;
   for (const record of archive.manifest.assets) {
     checkCancelled(options.signal);
     const entry = archive.entries.get(record.path);
@@ -1388,6 +1388,9 @@ async function validateArchiveAssets(
     completed += bytes.byteLength;
   }
 }
+
+/** A packaged asset is validated and then stored with its own bytes. */
+const inspectStoredArtwork = (file: File): Promise<InspectedArtworkFile> => inspectArtworkFile(file, { keepOriginal: true });
 
 function copyName(name: string): string {
   const prefix = "Copy of ";
@@ -1484,7 +1487,7 @@ async function verifiedAssetBlob(
   if (bytes.byteLength !== asset.byteLength || await sha256(bytes, options) !== asset.sha256) {
     throw new ProjectPackageError("invalid-package", `Artwork ${asset.assetId} changed between validation and staging.`);
   }
-  const inspect = options.inspectAsset ?? ((file: File) => inspectArtworkFile(file));
+  const inspect = options.inspectAsset ?? inspectStoredArtwork;
   const inspected = await inspect(new File([blobPart(bytes)], asset.name, { type: ASSET_MIME_BY_SUFFIX[asset.mimeType] }));
   if (inspected.mimeType !== ASSET_MIME_BY_SUFFIX[asset.mimeType]
     || await hashBlob(inspected.blob, options) !== asset.sha256) {

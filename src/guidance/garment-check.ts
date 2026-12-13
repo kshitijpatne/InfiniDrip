@@ -41,7 +41,7 @@ export function notchGrainCheck(
   return present(
     "Notches + grainline on every piece",
     declared,
-    declared ? `all ${pieceNames.length} pieces marked` : `a piece is missing notches`
+    declared ? `all ${pieceNames.length} pieces marked` : `a piece is missing its notches. This is a pattern fault: choose another garment or report it.`
   );
 }
 
@@ -72,7 +72,7 @@ export function garmentReport(
   if (!b) return buildReport([{
     name: "Draft geometry is available",
     ok: false,
-    detail: review?.notes.map((note) => note.text).join(" ") || "The current settings do not produce a supported draft.",
+    detail: review?.notes.map((note) => note.text).join(" ") || "These settings cannot be drawn. Check your measurements.",
   }]);
 
   const checks: CheckResult[] = [

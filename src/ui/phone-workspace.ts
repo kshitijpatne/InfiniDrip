@@ -38,12 +38,14 @@ const PREVIEW_FAILED_ERROR = "The saved preview image failed its check. Your sav
 
 function phoneStatus(projectStatus: string): string {
   if (projectStatus.startsWith("Construction details need attention:")
+    || projectStatus.startsWith("Construction detail edit needs attention:")
+    || projectStatus.startsWith("Measurement edit needs attention:")
     || projectStatus.startsWith("Measurement definition needs attention:")
     || projectStatus.startsWith("Cover and materials needs attention:")
     || projectStatus.startsWith("User-entered values require actor, time and capture/selection method")) {
     return "Technical edits need attention on desktop.";
   }
-  if (/^Unsaved (?:tech-pack|measurement|construction) edits\./.test(projectStatus)) {
+  if (projectStatus.startsWith("Unsaved changes. Save the technical specification")) {
     return "Unsaved edits on desktop. Save the tech pack there to keep them.";
   }
   return projectStatus;

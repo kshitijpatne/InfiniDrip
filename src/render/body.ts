@@ -14,7 +14,8 @@
 // Pure: measurements in, one SVG string out. A sibling to render/garment.ts.
 
 import { Measurements, derive, necklineEdge, NecklineParams, NECKLINE_DEFAULT } from "../drafting";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 import { armholePathCommand, necklinePathCommand } from "./neckline-path";
 import { poloDetailsSvg } from "./polo-details";
 import { upperCroquisFigure, UpperCroquisLowerShape } from "./croquis";
@@ -46,7 +47,7 @@ const round = (n: number): number => Math.round(n * 1000) / 1000;
 
 const FONT = 'font-family="system-ui, sans-serif"';
 
-function txt(x: number, y: number, s: string, anchor = "middle", size = 3): string {
+function txt(T: CanvasPalette, x: number, y: number, s: string, anchor = "middle", size = 3): string {
   return `<text x="${round(x)}" y="${round(y)}" fill="${T.label}" font-size="${size}" ` +
     `${FONT} text-anchor="${anchor}">${s}</text>`;
 }
@@ -57,26 +58,26 @@ function line(x1: number, y1: number, x2: number, y2: number, color: string, opa
 }
 
 // A horizontal dimension line with end caps and a centred label above it.
-function dimH(xa: number, xb: number, y: number, label: string): string {
+function dimH(T: CanvasPalette, xa: number, xb: number, y: number, label: string): string {
   return line(xa, y, xb, y, T.marker) +
     line(xa, y - 1.2, xa, y + 1.2, T.marker) +
     line(xb, y - 1.2, xb, y + 1.2, T.marker) +
-    txt((xa + xb) / 2, y - 1.8, label);
+    txt(T, (xa + xb) / 2, y - 1.8, label);
 }
 
 // A vertical dimension line with end caps and a label to one side.
-function dimV(x: number, ya: number, yb: number, label: string, side: "left" | "right"): string {
+function dimV(T: CanvasPalette, x: number, ya: number, yb: number, label: string, side: "left" | "right"): string {
   const lx = side === "right" ? x + 1.8 : x - 1.8;
   const anchor = side === "right" ? "start" : "end";
   return line(x, ya, x, yb, T.marker) +
     line(x - 1.2, ya, x + 1.2, ya, T.marker) +
     line(x - 1.2, yb, x + 1.2, yb, T.marker) +
-    txt(lx, (ya + yb) / 2, label, anchor);
+    txt(T, lx, (ya + yb) / 2, label, anchor);
 }
 
 // One outline segment, drawn in the silhouette's own colour and weight so the
 // overlay sits invisibly on top of the figure until the UI lifts or fades it.
-function seg(x1: number, y1: number, x2: number, y2: number, width: number): string {
+function seg(T: CanvasPalette, x1: number, y1: number, x2: number, y2: number, width: number): string {
   return `<line x1="${round(x1)}" y1="${round(y1)}" x2="${round(x2)}" y2="${round(y2)}" ` +
     `stroke="${T.line}" stroke-width="${width}" stroke-linecap="round" ` +
     `vector-effect="non-scaling-stroke"/>`;
@@ -107,7 +108,9 @@ export function renderBody(
   strapWidth?: number, position: "front" | "back" = "front", polo?: PoloBodyVisual,
   necklineVisual?: BodyNecklineVisual, lowerShape?: UpperCroquisLowerShape,
   backArmholeControlOffsetCm?: number,
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const d = derive(m);
   const adjustableNeckline = frontNeckline !== NECKLINE_DEFAULT;
   const poloV2 = polo !== undefined && (polo.collarProfile === "band" || polo.standFrontRise !== undefined || polo.collarPointExtension !== undefined || polo.sideVentDepth !== undefined || polo.backHemDrop !== undefined);
@@ -158,26 +161,26 @@ export function renderBody(
       `stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
   };
   const dims =
-    dim("shoulderWidth", dimH(-shoulderHalf, shoulderHalf, headTop - 3, `Shoulder ${m.shoulderWidth}`)) +
-    (necklineVisual ? dim("neck", dimH(-neckHalf, neckHalf, -4, `Neck ${m.neck} (circ)`)) : "") +
-    dim("chest", dimH(-bodyHalf, bodyHalf, ad + (len - ad) * 0.22, `Chest ${m.chest} (circ)`)) +
-    (lowerShape ? dim("waist", dimH(-lowerShape.waistHalf, lowerShape.waistHalf, lowerShape.waistY, `Waist ${m.waist} (circ)`)) : "") +
-    (lowerShape ? dim("hip", dimH(-lowerShape.hipHalf, lowerShape.hipHalf, lowerShape.hipY - 2.5, `Hip ${m.hip} (circ)`)) : "") +
-    (lowerShape ? dim("hipDepth", dimV(leftDimX, 0, lowerShape.hipY, `Hip depth ${m.hipDepth}`, "left")) : "") +
-    dim("length", dimV(rightDimX, 0, len, `Length ${m.length}`, "right")) +
-    dim("armholeDepth", dimV(leftDimX, 0, ad, `Armhole depth ${m.armholeDepth}`, "left")) +
+    dim("shoulderWidth", dimH(T, -shoulderHalf, shoulderHalf, headTop - 3, `Shoulder ${m.shoulderWidth}`)) +
+    (necklineVisual ? dim("neck", dimH(T, -neckHalf, neckHalf, -4, `Neck ${m.neck} (circ)`)) : "") +
+    dim("chest", dimH(T, -bodyHalf, bodyHalf, ad + (len - ad) * 0.22, `Chest ${m.chest} (circ)`)) +
+    (lowerShape ? dim("waist", dimH(T, -lowerShape.waistHalf, lowerShape.waistHalf, lowerShape.waistY, `Waist ${m.waist} (circ)`)) : "") +
+    (lowerShape ? dim("hip", dimH(T, -lowerShape.hipHalf, lowerShape.hipHalf, lowerShape.hipY - 2.5, `Hip ${m.hip} (circ)`)) : "") +
+    (lowerShape ? dim("hipDepth", dimV(T, leftDimX, 0, lowerShape.hipY, `Hip depth ${m.hipDepth}`, "left")) : "") +
+    dim("length", dimV(T, rightDimX, 0, len, `Length ${m.length}`, "right")) +
+    dim("armholeDepth", dimV(T, leftDimX, 0, ad, `Armhole depth ${m.armholeDepth}`, "left")) +
     (hasSleeve ? dim("sleeveLength",
       line(a1.x, a1.y, (a2.x + a3.x) / 2, (a2.y + a3.y) / 2, T.marker) +
-      txt((a2.x + a3.x) / 2 + 2, (a2.y + a3.y) / 2, `Sleeve ${m.sleeveLength}`, "start")) : "") +
+      txt(T, (a2.x + a3.x) / 2 + 2, (a2.y + a3.y) / 2, `Sleeve ${m.sleeveLength}`, "start")) : "") +
     (hasSleeve ? dim("bicep",
       line(bIn.x, bIn.y, bOut.x, bOut.y, T.marker) +
-      txt(bOut.x + 2, bOut.y - 1, `Bicep ${m.bicep} (circ)`, "start")) : "") +
+      txt(T, bOut.x + 2, bOut.y - 1, `Bicep ${m.bicep} (circ)`, "start")) : "") +
     (!hasSleeve ? dim("strapWidth",
-      dimH(neckHalf, strapX, slope - 3, `Strap width ${m.strapWidth}`)) : "") +
+      dimH(T, neckHalf, strapX, slope - 3, `Strap width ${m.strapWidth}`)) : "") +
     ((!hasSleeve || adjustableNeckline) && position === "front" ? dim("neckDrop",
-      dimV(-neckHalf - 5, 0, cNeck.y, `Neck depth ${m.neckDrop}`, "left")) : "") +
+      dimV(T, -neckHalf - 5, 0, cNeck.y, `Neck depth ${m.neckDrop}`, "left")) : "") +
     ((!hasSleeve || adjustableNeckline) ? dim("neckWidthEase",
-      dimH(-neckHalf, neckHalf, -4, `Neck width Δ ${m.neckWidthEase}`)) : "");
+      dimH(T, -neckHalf, neckHalf, -4, `Neck width Δ ${m.neckWidthEase}`)) : "");
 
   // The measurement→EDGES map, the sibling of the measurement→dimension-line map
   // above: the dimension line says what a number IS, these say what it SHAPES.
@@ -204,34 +207,34 @@ export function renderBody(
   const bothArms = (fn: (sx: number) => string): string => fn(1) + fn(-1);
   const poloVentTop = m.length - poloVentDepth;
   const lowerEdges = lowerShape
-    ? edge("chest", bothArms((sx) => seg(sx * bodyHalf, ad, sx * lowerShape.waistHalf, lowerShape.waistY, 1.4))) +
-      edge("waist", bothArms((sx) => seg(sx * lowerShape.waistHalf, lowerShape.waistY, sx * lowerShape.hipHalf, lowerShape.hipY, 1.4))) +
-      edge("hip", bothArms((sx) => seg(sx * lowerShape.hipHalf, lowerShape.hipY, sx * lowerShape.hipHalf, len, 1.4))) +
-      edge("hipDepth", seg(-lowerShape.hipHalf, lowerShape.hipY, lowerShape.hipHalf, lowerShape.hipY, 1.4) +
-        bothArms((sx) => seg(sx * lowerShape.waistHalf, lowerShape.waistY, sx * lowerShape.hipHalf, lowerShape.hipY, 1.4)))
+    ? edge("chest", bothArms((sx) => seg(T, sx * bodyHalf, ad, sx * lowerShape.waistHalf, lowerShape.waistY, 1.4))) +
+      edge("waist", bothArms((sx) => seg(T, sx * lowerShape.waistHalf, lowerShape.waistY, sx * lowerShape.hipHalf, lowerShape.hipY, 1.4))) +
+      edge("hip", bothArms((sx) => seg(T, sx * lowerShape.hipHalf, lowerShape.hipY, sx * lowerShape.hipHalf, len, 1.4))) +
+      edge("hipDepth", seg(T, -lowerShape.hipHalf, lowerShape.hipY, lowerShape.hipHalf, lowerShape.hipY, 1.4) +
+        bothArms((sx) => seg(T, sx * lowerShape.waistHalf, lowerShape.waistY, sx * lowerShape.hipHalf, lowerShape.hipY, 1.4)))
     : poloV2 && poloVentDepth > 0
-      ? edge("chest", bothArms((sx) => seg(sx * bodyHalf, ad, sx * bodyHalf, poloVentTop, 1.4))) +
-        edge("option-sideVentDepth", bothArms((sx) => seg(sx * bodyHalf, poloVentTop, sx * bodyHalf, len, 1.4)))
-    : edge("chest", bothArms((sx) => seg(sx * bodyHalf, ad, sx * bodyHalf, len, 1.4)));
+      ? edge("chest", bothArms((sx) => seg(T, sx * bodyHalf, ad, sx * bodyHalf, poloVentTop, 1.4))) +
+        edge("option-sideVentDepth", bothArms((sx) => seg(T, sx * bodyHalf, poloVentTop, sx * bodyHalf, len, 1.4)))
+    : edge("chest", bothArms((sx) => seg(T, sx * bodyHalf, ad, sx * bodyHalf, len, 1.4)));
   const hemHalf = lowerShape?.hipHalf ?? bodyHalf;
   const poloDropEdges = poloV2
     ? edge("option-backHemDrop", position === "back" && poloDrop !== 0
-      ? bothArms((sx) => seg(sx * hemHalf, m.length, sx * hemHalf, len, 1.4))
+      ? bothArms((sx) => seg(T, sx * hemHalf, m.length, sx * hemHalf, len, 1.4))
       : "")
     : "";
   const edges =
-    edge("shoulderWidth", bothArms((sx) => seg(sx * neckHalf, 0, sx * strapX, slope, 1.4))) +
+    edge("shoulderWidth", bothArms((sx) => seg(T, sx * neckHalf, 0, sx * strapX, slope, 1.4))) +
     edge("armholeDepth", tankArmhole
       ? armholeHighlight(1) + armholeHighlight(-1)
-      : bothArms((sx) => seg(sx * strapX, slope, sx * bodyHalf, ad, 1.4))) +
+      : bothArms((sx) => seg(T, sx * strapX, slope, sx * bodyHalf, ad, 1.4))) +
     lowerEdges +
-    edge("length", seg(-hemHalf, len, hemHalf, len, 1.4)) +
-    (!hasSleeve ? edge("strapWidth", bothArms((sx) => seg(sx * neckHalf, 0, sx * strapX, slope, 1.4))) : "") +
+    edge("length", seg(T, -hemHalf, len, hemHalf, len, 1.4)) +
+    (!hasSleeve ? edge("strapWidth", bothArms((sx) => seg(T, sx * neckHalf, 0, sx * strapX, slope, 1.4))) : "") +
     ((!hasSleeve || adjustableNeckline) && position === "front" ? edge("neckDrop", neckHighlight()) : "") +
     ((!hasSleeve || adjustableNeckline) ? edge("neckWidthEase", neckHighlight()) : "") +
     (necklineVisual ? edge("neck", neckHighlight()) : "") +
-    (hasSleeve ? edge("sleeveLength", bothArms((sx) => seg(sx * a1.x, a1.y, sx * a2.x, a2.y, 1.2))) : "") +
-    (hasSleeve ? edge("bicep", bothArms((sx) => seg(sx * a2.x, a2.y, sx * a3.x, a3.y, 1.2))) : "") +
+    (hasSleeve ? edge("sleeveLength", bothArms((sx) => seg(T, sx * a1.x, a1.y, sx * a2.x, a2.y, 1.2))) : "") +
+    (hasSleeve ? edge("bicep", bothArms((sx) => seg(T, sx * a2.x, a2.y, sx * a3.x, a3.y, 1.2))) : "") +
     poloDropEdges;
 
   // The longest left-side dimension is currently "Armhole depth 24"; leave
@@ -274,11 +277,13 @@ export function renderBodyPair(
   backNeckline: NecklineParams = NECKLINE_DEFAULT,
   strapWidth?: number, polo?: PoloBodyVisual, necklineVisual?: BodyNecklineVisual,
   lowerShape?: UpperCroquisLowerShape, backArmholeControlOffsetCm?: number,
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const pairPolo = polo ? { ...polo, frontNeckline, backNeckline } : polo;
   return `<div style="display:flex;gap:8px;width:100%">` +
-    `<div style="flex:1;min-width:0"><div style="font-size:11px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Front</div>` +
-    renderBody(m, hasSleeve, frontNeckline, strapWidth, "front", pairPolo, necklineVisual, lowerShape) + `</div>` +
-    `<div style="flex:1;min-width:0"><div style="font-size:11px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Back</div>` +
-    renderBody(m, hasSleeve, backNeckline, strapWidth, "back", pairPolo, necklineVisual, lowerShape, backArmholeControlOffsetCm) + `</div></div>`;
+    `<div style="flex:1;min-width:0"><div style="font-size:${T === BLUEPRINT ? 11 : 14}px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Front</div>` +
+    renderBody(m, hasSleeve, frontNeckline, strapWidth, "front", pairPolo, necklineVisual, lowerShape, undefined, T) + `</div>` +
+    `<div style="flex:1;min-width:0"><div style="font-size:${T === BLUEPRINT ? 11 : 14}px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Back</div>` +
+    renderBody(m, hasSleeve, backNeckline, strapWidth, "back", pairPolo, necklineVisual, lowerShape, backArmholeControlOffsetCm, T) + `</div></div>`;
 }

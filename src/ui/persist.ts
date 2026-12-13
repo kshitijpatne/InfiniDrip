@@ -3,6 +3,7 @@
 import { Measurements, STANDARD_M, GarmentOptionsByRecipe, GARMENTS, STRETCH_FABRICS } from "../drafting";
 import { DEFAULT_FABRIC } from "../render";
 import { FIELDS, inputError } from "./controls";
+import { rangeText } from "../guidance/wording";
 import { Appearance, DEFAULT_APPEARANCE, parseAppearance } from "./appearance";
 import { parseSurfaceBook, type SurfaceBook } from "../surface/store";
 import {
@@ -208,7 +209,7 @@ export function deserialize(json: string): LoadResult {
     const error = inputError(typeof value === "number" ? value : NaN, field);
     if (error) {
       if (legacy && !LEGACY_REQUIRED.includes(field.id)) continue;
-      return { ok: false, error: `Invalid ${field.id}. ${error}` };
+      return { ok: false, error };
     }
     measurements[field.id] = value as number;
   }
@@ -223,14 +224,16 @@ export function deserialize(json: string): LoadResult {
       const definitions = GARMENTS.find((candidate) => candidate.name === recipe)?.options ?? [];
       garmentOptions[recipe] = {};
       for (const [key, value] of Object.entries(raw)) {
+        const definition = definitions.find((candidate) => candidate.id === key);
+        const garment = GARMENTS.find((candidate) => candidate.name === recipe)?.label ?? recipe;
+        const name = `${garment} ${definition?.label ?? key}`;
         if (typeof value !== "number" || !Number.isFinite(value)) {
           if (legacy) continue;
-          return { ok: false, error: `${recipe} ${key}: enter a finite number before saving.` };
+          return { ok: false, error: `${name}: enter a number before saving.` };
         }
-        const definition = definitions.find((candidate) => candidate.id === key);
         if (definition && inputError(value, definition)) {
           if (legacy) continue;
-          return { ok: false, error: `${recipe} ${key}: enter ${definition.min}–${definition.max}.` };
+          return { ok: false, error: `${name}: enter a number ${rangeText(definition.min, definition.max)} before saving.` };
         }
         // Preserve finite work-in-progress choices; guidance still gates output.
         garmentOptions[recipe][key] = value;
@@ -383,6 +386,13 @@ export function clearRecoveryFromStorage(): boolean {
     localStorage.removeItem(RECOVERY_STORAGE_KEY);
     return true;
   } catch { return false; }
+}
+
+/** What to tell the user when a saved workspace does not open. The detailed
+ *  reason stays in the result for diagnosis. */
+export function loadErrorText(error: string): string {
+  if (error === "Nothing saved" || error.startsWith("Saved workspace is unavailable")) return error;
+  return "This saved file cannot be opened. It may be damaged or from another version.";
 }
 
 export function loadFromStorage(): Omit<SaveFile, "v"> | null {

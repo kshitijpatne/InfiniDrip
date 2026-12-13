@@ -13,9 +13,10 @@
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #studio-navigation { margin: 0; justify-content: center; }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #studio-navigation button { padding-inline: 8px; }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions {
-    display: grid; grid-template-columns: repeat(4, auto); max-width: 310px; gap: 4px;
+    display: grid; grid-template-columns: repeat(5, auto); max-width: 420px; gap: 4px;
   }
-  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions button { grid-row: 1; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions button,
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions .workspace-settings { grid-row: 1; }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #persist-status,
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #project-persistence-state { grid-column: 1 / -1; }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #journey-area:has(.tutorial-replay) {

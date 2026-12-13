@@ -1,3 +1,4 @@
+import { reviewNotesErrorText } from "./screen-errors";
 import {
   createReviewNote, parseReviewNotesFile, serializeReviewNotesParts, reviewNoteContent, reviewNoteIdKey,
   REVIEW_NOTES_MAX_BYTES, REVIEW_NOTE_MAX_LENGTH, ReviewNotesError, type ReviewNote, type ReviewNoteContent, type ReviewNotesFile,
@@ -124,7 +125,7 @@ export function createReviewNotesController(options: ReviewNotesControllerOption
     const savedContext: NewNoteContext = { ...ctx, canCompose: true, reviewedRevisionHash: ctx.reviewedRevisionHash };
     return { context: savedContext, original: null, body: "", targetId: null, deviceLabel: "" };
   }
-  const message = (error: unknown): string => error instanceof Error ? error.message : "Try again. Your existing notes are unchanged.";
+  const message = (error: unknown): string => reviewNotesErrorText(error) ?? (error instanceof Error ? error.message : "Try again. Your existing notes are unchanged.");
   function card(note: ReviewNote): ReviewNoteCard {
     const ctx = context!;
     const facts = ctx.resolveTarget(note);

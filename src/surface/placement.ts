@@ -96,6 +96,27 @@ export function placementError(p: unknown): string | null {
   return null;
 }
 
+const PLACEMENT_CONTROL_LABELS: Readonly<Record<string, string>> = {
+  dx: "Shift X", dy: "Shift Y", scale: "Scale", rotationDeg: "Rotation", widthCm: "Width", heightCm: "Height",
+  zOrder: "Stack order", sourcePxWidth: "Source width", sourcePxHeight: "Source height",
+};
+
+/** Screen wording for a placement error. The error itself names stored fields
+ *  and is read to find the control; this names what is on the control. */
+export function placementErrorText(error: string): string {
+  if (error.includes("Placement kind")) return "Choose print, patch or color block.";
+  if (error.includes("Placement id")) return "Name this artwork.";
+  if (error.includes("pieceRole")) return "Choose a pattern piece.";
+  if (error.includes("sourceName")) return "Enter the source or asset reference as text.";
+  if (error.includes("assetId")) return "Choose this artwork file again.";
+  const field = Object.keys(PLACEMENT_CONTROL_LABELS).find((id) => error.includes(` ${id}:`));
+  if (!field) return "This artwork setting cannot be read. Remove the artwork and add it again.";
+  const label = PLACEMENT_CONTROL_LABELS[field]!;
+  if (field === "zOrder") return `${label}: enter a whole number.`;
+  if (field.startsWith("sourcePx")) return `${label}: enter a number above 0, or leave it empty.`;
+  return error.includes("above 0") ? `${label}: enter a number above 0.` : `${label}: enter a number.`;
+}
+
 /** Insert or replace by id, so ids stay unique without hiding input. */
 export function addPlacement(surface: StyleSurface, placement: ArtworkPlacement): StyleSurface {
   const rest = surface.placements.filter((existing) => existing.id !== placement.id);

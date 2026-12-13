@@ -6,6 +6,7 @@ import type { GarmentOptions } from "../drafting/options";
 import type { GarmentRecipe } from "../drafting/recipe";
 import { coherenceChecks, notchGrainCheck, plausibilityChecks } from "../guidance";
 import { FIELDS } from "./controls";
+import { rangeText } from "../guidance/wording";
 import {
   gradePlanCompletionIssues,
   gradePlanIsStale,
@@ -98,12 +99,12 @@ export function evaluateGradePlanRun(
     && plan.styleId === context.binding.styleId
     && plan.recipeId === recipe.name
     && context.binding.recipeId === recipe.name;
-  if (!plan) blockers.push("Create and approve a grade plan before generating a size run.");
-  else if (!context) blockers.push("The current grade-plan base could not be verified.");
-  else if (!approved) blockers.push("The grade plan is not current and approved for this style and recipe.");
+  if (!plan) blockers.push("Create and approve a size plan first.");
+  else if (!context) blockers.push("The size plan's base could not be checked. Refresh it.");
+  else if (!approved) blockers.push("Refresh and approve the size plan for this style.");
   if (plan && context) {
     blockers.push(...gradePlanCompletionIssues(plan, context.targets.map((target) => target.targetId)));
-    if (!sameTargetCatalog(plan, context)) blockers.push("The approved target catalog or base values changed; refresh and review the plan again.");
+    if (!sameTargetCatalog(plan, context)) blockers.push("The base values changed. Refresh and review the size plan again.");
   }
   if (!approved || !plan || !context || blockers.length > 0) {
     return { recipeId: recipe.name, sizes: [], issues: [...new Set(blockers)], approved, wholeRunReady: false };
@@ -120,22 +121,22 @@ export function evaluateGradePlanRun(
       const exception = planException(plan, target.targetId, size.label);
       const delta = deltaFor(target, size.label);
       if (exception || delta === null) {
-        issues.push(`${target.label} at ${size.label} leaves a required drafting input unresolved.`);
+        issues.push(`${target.label} for size ${size.label} still needs a value.`);
         continue;
       }
       const value = target.baseValue + delta;
       if (!Number.isFinite(value)) {
-        issues.push(`${target.label} at ${size.label} is not finite.`);
+        issues.push(`${target.label} for size ${size.label} is not a number.`);
         continue;
       }
       if (target.kind === "measurement") {
         const field = measurementFields.get(target.targetId.slice("measurement.".length));
         if (!field || !(recipe.fields as readonly string[]).includes(String(field.id))) {
-          issues.push(`${target.label} is not a current input for ${recipe.label}.`);
+          issues.push(`${recipe.label} no longer uses ${target.label}.`);
           continue;
         }
         if (value < field.min || value > field.max) {
-          issues.push(`${target.label} at ${size.label} is outside the supported ${field.min}–${field.max} ${target.unit} input range.`);
+          issues.push(`${target.label} for size ${size.label} must be ${rangeText(field.min, field.max, target.unit)}.`);
           continue;
         }
         measurements[field.id] = value;
@@ -143,11 +144,11 @@ export function evaluateGradePlanRun(
         const optionId = target.targetId.slice(`option.${recipe.name}.`.length);
         const option = optionDefinitions.get(optionId);
         if (!option || target.targetId !== `option.${recipe.name}.${optionId}`) {
-          issues.push(`${target.label} is not a current control for ${recipe.label}.`);
+          issues.push(`${recipe.label} no longer has a ${target.label} setting.`);
           continue;
         }
         if (!inStepRange(value, option.min, option.max, option.step)) {
-          issues.push(`${target.label} at ${size.label} is outside its supported range or increment.`);
+          issues.push(`${target.label} for size ${size.label} is outside its allowed range or step.`);
           continue;
         }
         options[option.id] = value;
@@ -184,7 +185,7 @@ export function evaluateGradePlanRun(
           if (warning.level === "warn") issues.push(`${size.label}: ${warning.text}`);
         }
       } catch (error) {
-        issues.push(error instanceof Error ? `${size.label}: ${error.message}` : `${size.label}: drafting failed.`);
+        issues.push(error instanceof Error ? `${size.label}: ${error.message}` : `${size.label}: this size cannot be drawn.`);
       }
     }
     const activePoms = pomsForRecipeOptions(recipe, options);
@@ -201,7 +202,7 @@ export function evaluateGradePlanRun(
       // applicable POM; incomplete rows exit at gradePlanCompletionIssues.
       const expected = target.baseValue + delta!;
       if (!pom || !block || expected === null || !Number.isFinite(expected)) {
-        issues.push(`${displayLabel} at ${size.label} has no computable target and drafted POM.`);
+        issues.push(`${displayLabel} for size ${size.label} cannot be calculated.`);
         return {
           targetId: target.targetId, label: target.label, displayLabel, unit: target.unit,
           expected, actual: null, difference: null, exceptionReason: null, matches: false,
@@ -211,13 +212,13 @@ export function evaluateGradePlanRun(
         const actual = pom.measure(block);
         const difference = actual - expected;
         const matches = Number.isFinite(actual) && difference === 0;
-        if (!matches) issues.push(`${displayLabel} at ${size.label}: target ${expected} ${target.unit}, generated ${actual} ${target.unit}, difference ${difference} ${target.unit}.`);
+        if (!matches) issues.push(`${displayLabel} for size ${size.label}: planned ${expected} ${target.unit}, drawn ${actual} ${target.unit}, a difference of ${difference} ${target.unit}.`);
         return {
           targetId: target.targetId, label: target.label, displayLabel, unit: target.unit,
           expected, actual, difference, exceptionReason: null, matches,
         };
       } catch (error) {
-        issues.push(error instanceof Error ? `${displayLabel} at ${size.label}: ${error.message}` : `${displayLabel} at ${size.label}: POM could not be measured.`);
+        issues.push(error instanceof Error ? `${displayLabel} at ${size.label}: ${error.message}` : `${displayLabel} for size ${size.label} could not be measured.`);
         return {
           targetId: target.targetId, label: target.label, displayLabel, unit: target.unit,
           expected, actual: null, difference: null, exceptionReason: null, matches: false,

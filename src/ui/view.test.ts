@@ -4,7 +4,8 @@ import { JSDOM } from "jsdom";
 import { STANDARD_M, GARMENTS, TSHIRT_SIZES, TEE, WOVEN_SHIRT, WOVEN_SHIRT_OPTION_DEFINITIONS, draftTshirt, rolePiece, type Piece } from "../drafting";
 import { garmentToggleMarkup, dartControlsMarkup, exportButtonsMarkup, fieldHistoryDialogContent, fieldObservationSummary, patternAnnotationKeyMarkup, customOneSizeSpecMarkup } from "./view";
 import { DEFAULT_FABRIC } from "../render";
-import { UI_INLINE } from "./ui-theme";
+import { UI_CANVAS_DARK, UI_CANVAS_LIGHT, UI_INLINE } from "./ui-theme";
+import { refreshCatalogThumbnails } from "./view";
 import { matchStyle, styleNames, SKIRT_STYLES, TEE_STYLES, TROUSER_STYLES } from "../style";
 import { DEFAULT_TROUSER_OPTIONS } from "../drafting/trouser-contract";
 import { controlsMarkup, appShellMarkup, guidanceMarkup, styleMarkup, surfaceMarkup, nestIntelMarkup, nestIntelReadout, fabricSwatchesMarkup, fabricStretchMarkup, specTableMarkup, viewToggleMarkup, bodyCroquisToggleMarkup, technicalFlatFaceToggleMarkup, fabricWidthMarkup, checkMarkup, editorHintMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup } from "./view";
@@ -33,11 +34,11 @@ describe("controlsMarkup", () => {
     expect(html).not.toContain("Sleeve length (cap to hem target)");
   });
 
-  it("labels the Tee chest calculation as a modeled draft estimate", () => {
+  it("labels the Tee chest calculation as modeled, with no routine caveat", () => {
     const html = controlsMarkup(STANDARD_M, TEE.fields, [], {}, "tee");
     expect(html).toContain("Ease");
     expect(html).toContain("Modeled chest circumference:");
-    expect(html).toContain("Digital draft estimate; not measured on a sewn sample.");
+    expect(html).not.toMatch(/sewn sample/);
     expect(html).toContain("110 cm");
     expect(html).not.toContain("Finished chest:");
   });
@@ -47,7 +48,6 @@ describe("controlsMarkup", () => {
     expect(html).toContain("Finished chest:");
     expect(html).toContain("110 cm");
     expect(html).not.toContain("Modeled chest circumference");
-    expect(html).not.toContain("Digital draft estimate; not measured on a sewn sample.");
   });
 
   it("does not invent a finished-width summary for unrelated fields", () => {
@@ -58,7 +58,7 @@ describe("controlsMarkup", () => {
     const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee");
     expect(html).toContain('data-open-field-history="body.chest-girth"');
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toContain("No value history recorded for this recipe field yet.");
+    expect(html).toContain("No history yet.");
   });
 
   it("escapes imported observation text and bounds invalid history pagination inputs", () => {
@@ -109,11 +109,11 @@ describe("controlsMarkup", () => {
     expect(fieldObservationSummary("missing-recipe", "measurement", "chest", undefined))
       .toBe("Source not tracked for this field.");
     expect(fieldObservationSummary("tee", "measurement", "chest", undefined))
-      .toBe("No value history recorded for this recipe field yet.");
+      .toBe("No history yet.");
     expect(fieldHistoryDialogContent("tee", "measurement", "not-a-field", undefined))
       .toContain("This field is not defined for the selected recipe.");
     expect(fieldHistoryDialogContent("tee", "measurement", "chest", undefined))
-      .toContain("No value history is recorded for this field yet.");
+      .toContain("No history yet.");
   });
 
   it("shows starter-specific measurement meaning in field history", () => {
@@ -161,7 +161,7 @@ describe("controlsMarkup", () => {
     /data-field-source-current="body\.chest-girth"[^>]*>([^<]*)</.exec(html)![1];
 
   it.each([
-    ["PRESET", "UNCONFIRMED", "VALID", "Starting value (not user measured)"],
+    ["PRESET", "UNCONFIRMED", "VALID", "Starting value (not measured)"],
     ["USER_CAPTURED", "UNCONFIRMED", "VALID", "User entered"],
     ["USER_CAPTURED", "USER_CONFIRMED", "VALID", "User entered · Confirmed"],
     ["USER_SELECTED", "UNCONFIRMED", "VALID", "User selected"],
@@ -193,17 +193,19 @@ describe("controlsMarkup", () => {
     const record = chestRecord(chestObservation());
     const before = structuredClone(record);
     const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee", record);
-    expect(chestSourceLine(html)).toBe("Starting value (not user measured)");
+    expect(chestSourceLine(html)).toBe("Starting value (not measured)");
     expect(html).toContain("Value source & history (1)</button>");
     expect(html).toContain('data-input-error="chest"');
     for (const token of ["UNCONFIRMED", "VALID", "confidence", BUILT_IN_SOURCE, "Built-in starting value"]) {
       expect(html).not.toContain(token);
     }
     const dialog = fieldHistoryDialogContent("tee", "measurement", "chest", record);
-    expect(dialog).toContain("Built-in starting value · UNCONFIRMED · VALID");
-    expect(dialog).toContain(`Source detail: ${BUILT_IN_SOURCE}`);
+    expect(dialog).toContain("Built-in starting value · Not confirmed · Within range");
+    expect(dialog).not.toMatch(/UNCONFIRMED|BODY_MEASURE|NOT_ASSESSED/);
+    expect(dialog).toContain("Source detail: A starting value, not your measurement.");
+    expect(dialog).not.toContain("fit validation");
     expect(dialog).toContain('<time datetime="2026-10-22T10:00:00.000Z">2026-10-22 10:00:00 UTC</time>');
-    expect(dialog).toContain("confidence: not assessed. This record does not establish fit or production validity.");
+    expect(dialog).not.toMatch(/confidence|production validity/);
     expect(dialog).toContain("data-close-field-history");
     expect(record).toEqual(before);
   });
@@ -220,9 +222,30 @@ describe("controlsMarkup", () => {
   });
 
   it("tags each measurement as body or finished (chest as a circumference)", () => {
+    const html = controlsMarkup(STANDARD_M, TEE.fields, [], {}, "tank");
+    expect(html).toContain("body · circ"); // chest
+    expect(html).toContain("finished");    // length
+  });
+
+  it("separates the Tee body measurements from finished values under plain headings", () => {
     const html = controlsMarkup(STANDARD_M, TEE.fields);
-    expect(html).toContain("body · circ"); // chest / bicep
-    expect(html).toContain("finished");    // length / armhole / sleeve
+    const group = (label: string): string =>
+      html.match(new RegExp(`<fieldset[^>]*data-control-label="${label}"[^>]*>[\\s\\S]*?</fieldset>`))![0];
+    const body = group("Body measurements");
+    expect(body).toContain("<legend>Your body</legend>");
+    for (const id of ["chest", "shoulderWidth", "bicep"]) expect(body).toContain(`data-dim-row="${id}"`);
+    expect(body).toContain('around · <span data-range-text>60–160 cm</span>');
+    expect(body).toContain('across · <span data-range-text>30–70 cm</span>');
+    expect(body).toContain('aria-label="Shoulder width"');
+    expect(body).not.toContain("biacromial");
+    const finished = group("Lengths & shape");
+    expect(finished).toContain("<legend>Finished garment</legend>");
+    for (const id of ["length", "armholeDepth", "sleeveLength"]) expect(finished).toContain(`data-dim-row="${id}"`);
+    expect(finished).not.toContain("around");
+    // Help, source and history open on demand and start closed.
+    expect(html.match(/<details class="field-about"/g)).toHaveLength(TEE.fields.length);
+    expect(html).not.toContain("field-about\" open");
+    expect(html).toContain("This is the garment, not your height.");
   });
 
   it("does not tag the ease parameter as a measurement", () => {
@@ -365,8 +388,8 @@ describe("appShellMarkup", () => {
     expect(html).toContain('<main id="infini-shell" aria-labelledby="product-title"');
     expect(html).toContain('<header id="product-header"');
     expect(html).toContain('<h1 id="product-title"');
-    expect(html).toContain("Parametric garment design workspace");
-    expect(html).toContain('<p id="product-subtitle">Parametric garment design workspace</p>');
+    expect(html).not.toContain("Parametric garment design workspace");
+    expect(html).not.toContain('id="product-subtitle"');
     expect(html).toContain('id="workspace-actions"');
     expect(html).toContain('id="undo-pattern"');
     expect(html).toContain('id="redo-pattern"');
@@ -375,7 +398,6 @@ describe("appShellMarkup", () => {
     expect(html).toContain('id="workspace-confirm-cancel"');
     expect(html).toContain('id="workspace-confirm-accept"');
     expect(html).toContain('<span id="current-garment">Tee</span>');
-    expect(html).toContain('<div id="review-context"></div>');
     expect(html).toContain('id="journey-area"');
     expect(html).toContain('id="tutorial-host"');
     expect(html).toContain('id="readiness-host"');
@@ -425,16 +447,13 @@ describe("appShellMarkup", () => {
 describe("exportButtonsMarkup", () => {
   it("explains each file's purpose and keeps size scope explicit", () => {
     const html = exportButtonsMarkup(TSHIRT_SIZES);
-    expect(html.indexOf("Selected size")).toBeLessThan(html.indexOf('id="export-svg"'));
-    expect(html).toContain("Vector cutting outline · selected size");
-    expect(html).toContain("CAD exchange file · selected size");
-    expect(html).toContain("Tiled paper print · selected size");
-    expect(html).toContain("Full-sheet print · selected size");
-    expect(html).toContain("One-size digital draft · physical fit not validated");
-    expect(html).toContain('id="export-tee-selected-techpack"');
-    expect(html).toContain("Draft specs and construction reference · all sizes · overview not to scale");
-    expect(html).toContain("Layered projection SVG · all sizes");
-    expect(html).toContain("Drives selected-size files and Single size nesting.");
+    expect(html.indexOf('id="export-size"')).toBeLessThan(html.indexOf('id="export-svg"'));
+    for (const id of ["export-svg", "export-dxf", "export-pdf", "export-a0", "export-tee-selected-techpack",
+      "export-techpack", "export-projector"]) {
+      // Every file keeps a described purpose.
+      expect(html).toContain(`aria-describedby="${id}-description"`);
+    }
+    expect(html).not.toMatch(/physical fit|not to scale|Drives selected-size/);
     expect(html).toContain('aria-describedby="export-svg-description"');
   });
   it("shows the selected-size Tee Tech Pack only for the Tee", () => {
@@ -468,17 +487,17 @@ describe("exportButtonsMarkup", () => {
     expect(teeMarkup).toContain('data-tee-neckband-option="teeNeckbandFinishedWidthCm"');
     expect(teeMarkup).toContain('aria-describedby="export-tee-neckband-description tee-neckband-v-limitation"');
     expect(teeMarkup).toContain('id="tee-neckband-v-limitation" role="status" hidden');
-    expect(teeMarkup).toContain("does not model the V-point join");
+    expect(teeMarkup).not.toMatch(/physical fit|provisional|candidate/);
     expect(teeMarkup).not.toContain('data-option="teeNeckbandLengthPercent"');
     expect(tankMarkup).toContain('data-export-scope="tee-neckband" class="export-scope" hidden>');
   });
 });
 
 describe("viewToggleMarkup", () => {
-  it("offers a Nesting view and highlights the active one", () => {
+  it("offers a Marker view and highlights the active one", () => {
     const html = viewToggleMarkup("fabric");
     expect(html).toContain('id="view-fabric"');
-    expect(html).toContain(">Nesting<");
+    expect(html).toContain(">Marker<");
     expect(html).toContain('role="group" aria-label="Canvas view"');
     expect(html).toContain('id="view-fabric" type="button" aria-pressed="true"');
   });
@@ -575,7 +594,7 @@ describe("woven option controls", () => {
     expect(html).toContain('data-field-unit="option-buttonCount"');
     expect(html).toContain(">buttons<");
     expect(html).toContain('data-field-unit="option-neckEase"');
-    expect(html).toContain("one additional button belongs on the collar stand");
+    expect(html).toContain("One more goes on the collar stand.");
     expect(html).toContain('aria-describedby="error-option-buttonCount help-option-buttonCount"');
 
     const w03Options = WOVEN_SHIRT_OPTION_DEFINITIONS.filter((option) =>
@@ -621,10 +640,11 @@ describe("raglan Tee option controls", () => {
 });
 
 describe("assembled inspection", () => {
-  it("uses the same named frame and labels the physical limitation", () => {
+  it("uses the same named frame with no routine caveat", () => {
     const html = inspectionMarkup("<svg></svg>", "assembled");
     expect(html).toContain('data-inspection-view="assembled"');
-    expect(html).toContain("Assembled preview · schematic, not a fit simulation");
+    expect(html).toContain("Assembled preview");
+    expect(html).not.toMatch(/fit simulation/);
     expect(html).toContain('data-inspection-zoom="fit"');
   });
 });
@@ -646,9 +666,8 @@ describe("editorHintMarkup", () => {
     const html = editorHintMarkup();
     expect(html).toContain('id="editor-reset"');
     expect(html).toContain('data-editor-contract="preview-only"');
-    expect(html).toContain("Exploratory edit");
-    expect(html).toContain("assembled garment");
-    expect(html).toContain("exports");
+    expect(html).toContain('<span hidden data-editor-validation="valid"></span>');
+    expect(html).not.toMatch(/physical fit|deterministic/);
   });
 
   it("shows deterministic invalid-preview issues without claiming that exports use them", () => {
@@ -658,13 +677,12 @@ describe("editorHintMarkup", () => {
     ], "Jacket <front>");
     expect(html).toContain('data-editor-validation="invalid"');
     expect(html).toContain('role="alert"');
-    expect(html).toContain("Preview blocked by 2 digital checks.");
+    expect(html).toMatch(/\b2 problems\b/);
     expect(html).toContain("Panel &lt;front&gt; crosses itself.");
-    expect(html).toContain("Jacket &lt;front&gt; piece only.");
-    expect(html).toContain("current outputs still use the parametric draft");
+    expect(html).toContain("Jacket &lt;front&gt; piece");
     expect(html).not.toContain("Panel <front>");
     const singular = editorHintMarkup([{ code: "piece-open", message: "One edge gap." }]);
-    expect(singular).toContain("Preview blocked by 1 digital check.");
+    expect(singular).toMatch(/\b1 problem\./);
   });
 
 });
@@ -680,14 +698,14 @@ describe("semanticEditorHintMarkup", () => {
       feedback: "Review <pattern>",
     } as const;
     const checking = semanticEditorHintMarkup([], "front", { ...common, status: "checking" });
-    expect(checking).toContain("Checking source");
+    expect(checking).toContain("data-editor-state>Checking<");
     expect(checking).toContain('data-editor-validation="checking"');
     expect(checking).toContain('<option value="front" selected>front</option>');
 
     const failed = semanticEditorHintMarkup([{
       code: "invalid-source", message: "Source <hash> failed.", sizeLabel: "M",
     }], "missing-role", { ...common, status: "failed" });
-    expect(failed).toContain("Source unavailable");
+    expect(failed).toContain("data-editor-state>Pattern unavailable<");
     expect(failed).toContain('data-editor-validation="failed"');
     expect(failed).toContain('data-editor-size="M"');
     expect(failed).toContain("M: Source &lt;hash&gt; failed.");
@@ -697,7 +715,7 @@ describe("semanticEditorHintMarkup", () => {
     const rebase = semanticEditorHintMarkup([{
       code: "rebase-required", message: "Source changed.",
     }], "front", { ...common, status: "rebase-required", feedback: undefined });
-    expect(rebase).toContain("Review and rebase required");
+    expect(rebase).toContain("data-editor-state>Review your edits<");
     expect(rebase).toContain('data-editor-validation="rebase-required"');
     expect(rebase).not.toContain("data-editor-feedback");
 
@@ -705,27 +723,21 @@ describe("semanticEditorHintMarkup", () => {
       { code: "stitch-invalid", message: "Seam mismatch.", sizeLabel: "S" },
       { code: "anchor-changed", message: "Anchor moved." },
     ], "front", { ...common, status: "blocked" });
-    expect(blocked).toContain("Digital checks blocked");
+    expect(blocked).toContain("data-editor-state>Edit needs a fix<");
     expect(blocked).toContain('data-editor-validation="invalid"');
-    expect(blocked).toContain("2 digital checks");
     expect(blocked).toContain("S: Seam mismatch.");
     expect(blocked).toContain("Anchor moved.");
     expect(blocked).toContain('id="editor-undo" type="button">Undo edit</button>');
     expect(blocked).toContain('id="editor-redo" type="button">Redo edit</button>');
-    expect(blocked).toContain('id="editor-rebase" type="button">Rebase edits</button>');
-    const singular = semanticEditorHintMarkup([{ code: "stitch-invalid", message: "One seam mismatch." }], "front", {
-      ...common, status: "blocked",
-    });
-    expect(singular).toContain("1 digital check.");
-
+    expect(blocked).toContain('id="editor-rebase" type="button">Update edits</button>');
     const ready = semanticEditorHintMarkup([], "front", {
       ...common, status: "ready", canUndo: false, canRedo: false, canRebase: false, hasEdits: false, feedback: undefined,
     });
     expect(ready).toContain("Ready for editing");
-    expect(ready).toContain('data-editor-validation="valid"');
+    expect(ready).toContain('<span hidden data-editor-validation="valid"></span>');
     expect(ready).toContain('id="editor-undo" type="button" disabled>Undo edit</button>');
     expect(ready).toContain('id="editor-redo" type="button" disabled>Redo edit</button>');
-    expect(ready).toContain('id="editor-rebase" type="button" hidden>Rebase edits</button>');
+    expect(ready).toContain('id="editor-rebase" type="button" hidden>Update edits</button>');
     expect(ready).not.toContain("data-editor-feedback");
   });
 });
@@ -746,9 +758,9 @@ describe("editorHandleControlsMarkup", () => {
 });
 
 describe("checkMarkup", () => {
-  it("shows a ready banner and a tick when every check passes", () => {
+  it("shows each passing check with a tick and no banner", () => {
     const html = checkMarkup(buildReport([present("Seam", true, "agree")]), true);
-    expect(html).toContain("Digital checks pass");
+    expect(html).not.toContain("data-check-banner");
     expect(html).toContain("✓");
     expect(html).toContain("Seam");
     expect(html).toContain("agree");
@@ -756,30 +768,43 @@ describe("checkMarkup", () => {
 
   it("shows a not-ready banner and a cross when a check fails", () => {
     const html = checkMarkup(buildReport([present("Seam", false, "off by 3 cm")]), true);
-    expect(html).toContain("Digital checks need review");
+    expect(html).toContain("data-check-banner");
     expect(html).toContain("✗");
     expect(html).toContain("off by 3 cm");
   });
 
-  it("states that one-size outputs need an approved plan and are not generated in this step", () => {
-    const html = checkMarkup(buildReport([present("Seam", true, "agree")]), true, [], true);
-    expect(html).toContain("Single custom size");
-    expect(html).toContain("Review and approve a grade plan first");
-    expect(html).toContain("are not generated in this step");
-    const approved = checkMarkup(buildReport([present("Seam", true, "agree")]), true, [], true, true);
-    expect(approved).toContain("Grade plan approved");
-    expect(approved).toContain("are not generated in this step");
+  it("asks a custom size for an approved plan, and says nothing once it has one", () => {
+    const report = buildReport([present("Seam", true, "agree")]);
+    expect(checkMarkup(report, true, [], true)).toContain("data-grade-plan-required");
+    const approved = checkMarkup(report, true, [], true, true);
+    expect(approved).not.toContain("data-grade-plan-required");
+    expect(approved).not.toContain("not generated");
   });
 
-  it("keeps grade-plan refresh guidance scoped to an existing plan and its graded outputs", () => {
+  it("asks for a save first only when a plan exists over unsaved changes", () => {
     const report = buildReport([present("Seam", true, "agree")]);
     const noPlan = checkMarkup(report, true, [], true, false, false, false);
-    expect(noPlan).toContain("Single custom size");
-    expect(noPlan).toContain("Review and approve a grade plan first");
-    expect(noPlan).not.toContain("refresh, review, and approve");
-    const existingPlan = checkMarkup(report, true, [], true, false, false, true);
-    expect(existingPlan).toContain("Save the style, then refresh, review, and approve");
-    expect(existingPlan).toContain("graded sizes or whole-run files");
+    expect(noPlan).toContain("data-grade-plan-required");
+    expect(noPlan).not.toContain("Save the style");
+    expect(checkMarkup(report, true, [], true, false, false, true)).toContain("Save the style");
+  });
+});
+
+describe("fabricStretchMarkup on screen (S1347 FIX3)", () => {
+  it("names the sweatshirt knit without its width-seed note and keeps the stored value", () => {
+    const stored = "Stable sweatshirt knit (10% width seed)";
+    const html = fabricStretchMarkup(stored);
+    expect(html).toContain(`<option value="${stored}" selected>Stable sweatshirt knit</option>`);
+    expect(html).toContain(`data-material-option="${stored}"`);
+    expect(html).toContain("aria-label=\"Choose Stable sweatshirt knit\"");
+    expect(html).toContain("<span class=\"material-card-name\">Stable sweatshirt knit</span>");
+    expect(html.replace(/(value|data-material-option)="[^"]*"/g, "")).not.toContain("width seed");
+  });
+
+  it("does not say the fabric sets ease advice", () => {
+    const html = fabricStretchMarkup("Cotton jersey");
+    expect(html).toContain("Sets the material advice and the Tech Pack material; garment color is separate.");
+    expect(html).not.toContain("ease advice");
   });
 });
 
@@ -822,9 +847,10 @@ describe("guidanceMarkup", () => {
     expect(html).toContain("✓"); // ok glyph
   });
 
-  it("heads a clean panel with a production-ready verdict", () => {
+  it("puts no verdict line over a clean panel", () => {
     const html = guidanceMarkup([{ level: "ok", text: "All good" }]);
-    expect(html).toContain("✓ Digital checks pass");
+    expect(html).not.toContain("to review");
+    expect(html.startsWith("<div data-guidance-row") || html.indexOf("data-guidance-row") >= 0).toBe(true);
   });
 
   it("heads a panel with warnings with a count to review", () => {
@@ -888,8 +914,26 @@ describe("guidanceMarkup", () => {
     expect(html).toContain('data-guidance-focus="stretchFabric"');
     expect(html).toContain('data-ignore-guidance="stretchFabric"');
     expect(html).toContain("Review fabric");
-    expect(html).toContain('aria-label="Set aside fabric guidance"');
-    expect(html).toContain(">Set aside<");
+    expect(html).toContain('aria-label="Dismiss fabric advice"');
+    expect(html).toContain(">Dismiss<");
+  });
+
+  it("offers no Dismiss on a note that blocks files and names the ease action plainly", () => {
+    const blocking = { level: "warn" as const, field: "ease", text: "At -8 cm ease, the tee is 8 cm smaller around the chest than the body measurement." };
+    const advice = { level: "info" as const, field: "chest", text: "Chest is near the top of the usual range." };
+    const html = guidanceMarkup([blocking, advice], new Set(), new Set([blocking]));
+    const rows = html.split("data-guidance-row=").slice(1);
+    expect(rows[0]).toContain("Adjust ease");
+    expect(rows[0]).not.toContain("data-ignore-guidance");
+    expect(rows[0]).not.toContain(">Dismiss<");
+    expect(rows[1]).toContain("data-ignore-guidance=\"chest\"");
+    expect(rows[1]).toContain("Review chest");
+  });
+
+  it("names a surface note by its control, never by its internal id", () => {
+    const html = guidanceMarkup([{ level: "warn", field: "surface-0-scale", text: "Artwork is large." }]);
+    expect(html).toContain("Review artwork size");
+    expect(html).not.toContain("surface-0-scale advice");
   });
 
   it("marks a dismissed advisory and offers a restore action", () => {
@@ -898,26 +942,25 @@ describe("guidanceMarkup", () => {
       new Set(["chest"]),
     );
     expect(html).toContain('data-guidance-ignored');
-    expect(html).toContain("Set aside for this draft");
+    expect(html).toContain("guidance-ignored-state");
     expect(html).toContain('data-restore-guidance="chest"');
   });
 });
 
 describe("checkMarkup — plausibility gates the green", () => {
-  it("reads green only when the pattern is sound AND plausible", () => {
+  it("raises no banner only when the pattern is sound AND plausible", () => {
     const html = checkMarkup(buildReport([present("Seam", true, "agree")]), true);
-    expect(html).toContain("✓ Digital checks pass");
+    expect(html).not.toContain("data-check-banner");
   });
 
-  it("withholds green when geometry passes but a measurement is implausible", () => {
+  it("warns when geometry passes but a measurement is implausible", () => {
     const html = checkMarkup(buildReport([present("Seam", true, "agree")]), false);
-    expect(html).not.toContain("✓ Digital checks pass");
-    expect(html).toContain("Review the flagged inputs and design guidance");
+    expect(html).toMatch(/data-check-banner[^>]*>⚠/);
   });
 
   it("still shows the not-ready banner when a check fails, regardless of plausibility", () => {
     const html = checkMarkup(buildReport([present("Seam", false, "off by 3 cm")]), true);
-    expect(html).toContain("Digital checks need review");
+    expect(html).toMatch(/data-check-banner[^>]*>✗/);
   });
 
   it("shows dismissed guidance as a reconsideration cue", () => {
@@ -926,7 +969,7 @@ describe("checkMarkup — plausibility gates the green", () => {
       true,
       [{ level: "warn", field: "chest", text: "Check chest" }],
     );
-    expect(html).toContain("Advisory set aside for this draft");
+    expect(html).toContain("data-ignored-guidance");
     expect(html).toContain('data-restore-guidance="chest"');
   });
 });
@@ -968,7 +1011,7 @@ describe("customOneSizeSpecMarkup", () => {
     expect(markup).not.toMatch(/\b(?:XS|S|M|L|XL)\b/);
 
     const paused = customOneSizeSpecMarkup(null, STANDARD_M, poms, false);
-    expect(paused).toContain("Single-size specifications are paused");
+    expect(paused).toContain("data-semantic-output-paused");
     expect(paused).toContain('role="status"');
   });
 });
@@ -994,18 +1037,17 @@ describe("styleMarkup", () => {
     expect(html).toContain("Target fit");
   });
 
-  it("confirms when you already match the chosen target", () => {
+  it("lists no change and no green note when you already match the chosen target", () => {
     const html = styleMarkup("Classic tee", matchStyle(STANDARD_M, "Classic tee", TEE_STYLES), styleNames(TEE_STYLES), true);
-    expect(html).toContain("You're making a Classic tee");
+    expect(html).toContain("Target fit");
+    expect(html).not.toMatch(/✓ |You're making|Increase \w+ by|Reduce \w+ by/);
   });
 
   it("shows the gap to a target you are not yet in", () => {
     const html = styleMarkup("Oversized tee", matchStyle(STANDARD_M, "Oversized tee", TEE_STYLES), styleNames(TEE_STYLES), true);
-    expect(html).toContain("To reach Oversized tee");
+    expect(html).toContain("Oversized tee:");
     expect(html).toContain("Increase ease by 9 cm");
     expect(html).not.toContain("Ease +9");
-    expect(html).toContain("Enter the numeric inputs");
-    expect(html).toContain("preview updates immediately");
   });
 
   it("words a negative delta as a reduction, not as a value", () => {
@@ -1017,7 +1059,7 @@ describe("styleMarkup", () => {
   it("withholds the green ✓ when the target is matched but measurements are implausible", () => {
     const html = styleMarkup("Classic tee", matchStyle(STANDARD_M, "Classic tee", TEE_STYLES), styleNames(TEE_STYLES), false);
     expect(html).not.toContain("✓ You're making a Classic tee");
-    expect(html).toContain("matches Classic tee on paper");
+    expect(html).toContain("⚠");
   });
 
   it("withholds style confirmation when a target requires unavailable option context", () => {
@@ -1027,7 +1069,7 @@ describe("styleMarkup", () => {
       styleNames(TROUSER_STYLES),
       true,
     );
-    expect(html).toContain("Wider digital leg at thigh, knee and hem");
+    expect(html).toContain("Wider leg at thigh, knee and hem");
     expect(html).toContain("Option values are unavailable");
     expect(html).not.toContain("You're making a Wide-leg trouser");
   });
@@ -1079,7 +1121,9 @@ describe("garmentToggleMarkup", () => {
     const blankCount = STARTER_REGISTRY.entries.filter((entry) => entry.catalogKind === "blank").length;
     expect(html).toContain(`Starter Blank Library</span><span>${blankCount}</span>`);
     expect(html).toContain('id="tee-construction"');
-    expect(html).toContain("Raglan is crew-neck only");
+    // No permanent paragraph: the app fills this only while Raglan is chosen.
+    expect(html).toContain('<p id="tee-construction-help" role="status" hidden></p>');
+    expect(html).not.toContain("Raglan is crew-neck only");
     expect(html).toContain('data-starter-entry-id="tee-raglan-digital-v1" aria-pressed="false"');
     expect(html).toContain('data-starter-entry-id="fitted-tee-digital-v1" aria-pressed="false"');
     expect(html).toContain('<span class="garment-card-title">Fitted crew Tee</span>');
@@ -1095,22 +1139,20 @@ describe("garmentToggleMarkup", () => {
     expect(html).toContain('<span class="garment-card-title">Tee Longline</span>');
     expect(html).toContain('data-starter-entry-id="tee-vneck-digital-v1" aria-pressed="false"');
     expect(html).toContain('<span class="garment-card-title">Tee V-neck</span>');
-    expect(html).toContain("outside the 56 digitally complete count");
     expect(html).toContain('data-starter-entry-id="tee-scoop-digital-v1" aria-pressed="false"');
     expect(html).toContain('<span class="garment-card-title">Tee Scoop-neck</span>');
-    expect(html).toContain("5 cm added front depth are product choices");
+    expect(html).toContain("A short-sleeve tee with a rounded scoop neckline.");
     expect(html).toContain("Length (design input): 78–100 cm");
     expect(html).toContain("Ease (design input): 7–18 cm");
-    expect(html).toContain("The Tech Pack maps modeled length to HPS-to-hem; Tol ± values are generic Tee recipe references, not validated tolerances for this starter.");
     expect(html).toContain("Length (design input): 40–57 cm");
     expect(html).toContain("Ease (design input): 13–30 cm");
-    expect(html).toContain("drop-shoulder geometry is not implemented");
+    expect(html).toContain("The shoulder is not dropped.");
     expect(html).toContain('data-starter-entry-id="tee-classic-custom-v1" aria-pressed="false"');
     expect(html).toContain('<span class="garment-card-title">Tee Classic</span>');
     expect(html).toContain('<span class="garment-card-title">Tee Relaxed</span>');
-    expect(html).toContain("13 cm ease is a software choice");
-    expect(html).toContain("B1 technical review pending · physical validation not-validated");
-    expect(html).toContain("not a population chart or validated size-M profile");
+    expect(html).toContain("A crew-neck, short-sleeve tee with more room through the body.");
+    expect(html).not.toContain("B1 technical review");
+    expect(html).not.toMatch(/software choice|population chart|validated/);
     const blankHeading = html.indexOf('<section id="starter-blank-library"');
     const customHeading = html.indexOf('<section id="custom-measurement-candidates"');
     expect(blankHeading).toBeGreaterThan(-1);
@@ -1122,13 +1164,9 @@ describe("garmentToggleMarkup", () => {
     expect(html.indexOf('data-starter-entry-id="tee-boxy-crop-digital-v1"', blankHeading))
       .toBeGreaterThan(html.indexOf('data-starter-entry-id="tee-relaxed-digital-v1"', blankHeading));
     expect(html.indexOf('data-starter-entry-id="tee-classic-custom-v1"', customHeading)).toBeGreaterThan(customHeading);
-    expect(html).toContain("B1 technical review approved for digital scope · physical validation not-validated");
-    expect(html).toContain("HPS-to-hem");
-    expect(html).toContain("Tol columns are generic recipe references");
-    expect(html).toContain("Tech Pack size labels (such as M) and XS–XL graded outputs");
-    expect(html).toContain("not starter-specific size or grade guidance");
     expect(html).toContain("Length (design input): 59–74 cm");
-    expect(html).toContain("No fit-probability, physical-fit");
+    expect(html).toContain("Starts with length 70 cm");
+    expect(html).not.toMatch(/HPS-to-hem|Tol columns|fit-probability|physical-fit/);
     expect(garmentToggleMarkup("tee", "tee-classic-custom-v1"))
       .toContain('data-starter-entry-id="tee-classic-custom-v1" aria-pressed="true"');
     expect(garmentToggleMarkup("tee", "tee-classic-digital-v1"))
@@ -1193,15 +1231,13 @@ describe("exportButtonsMarkup", () => {
     expect(html).toContain('value="0" selected'); // base size is the default
     expect(html).toContain('data-export-scope="selected-size"');
     expect(html).toContain('data-export-scope="whole-run"');
-    expect(html).toContain("All graded sizes; ignores Selected size");
-    expect(html).toContain("Selected size for per-size exports");
+    expect(html).toContain('aria-label="Size"');
   });
 
   it("declares the print sheet as current-style output, ignoring Selected size", () => {
     const html = exportButtonsMarkup(TSHIRT_SIZES);
     expect(html).toContain('data-export-scope="current-style"');
     expect(html).toContain('id="export-surface-sheet"');
-    expect(html).toContain("One style's artwork; ignores Selected size");
   });
 });
 
@@ -1285,19 +1321,18 @@ describe("surfaceMarkup — artwork sets per style", () => {
     expect(html).toContain('data-surface-field="sourcePxHeight"');
     expect(html).toContain('value="1200"');
     expect(html).toContain('value="1500"');
-    expect(html).toContain("Enter both original image dimensions in pixels to estimate print resolution.");
+    expect(html).toContain('id="surface-source-pixels-help-0"');
   });
   it("explains source references, piece-role choices, placement geometry, and layer order", () => {
     const html = surfaceMarkup(data);
     expect(html).toContain('list="surface-piece-role-options"');
     expect(html).toContain('<option value="front"></option>');
     expect(html).toContain('<option value="sleeve"></option>');
-    expect(html).toContain("creator, citation/source URL, local filename, or asset ID");
-    expect(html).toContain("URLs are never fetched");
-    expect(html).toContain("before scale");
-    expect(html).toContain("cut-box centre");
-    expect(html).toContain("larger stack-order numbers render above smaller ones");
-    expect(html).toContain("placement rectangle, not the artwork image");
+    // Each control group keeps one described help line.
+    for (const id of ["surface-source-help-0", "surface-role-help-0", "surface-size-help-0", "surface-position-help-0"]) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).not.toMatch(/never fetched|cut-box/);
   });
   it("offers a local drop/picker path and recovery controls for a saved asset ID", () => {
     const html = surfaceMarkup({
@@ -1327,7 +1362,6 @@ describe("surfaceMarkup — artwork sets per style", () => {
     expect(html).toContain('id="surface-new-width"');
     expect(html).toContain('id="surface-new-height"');
     expect(html).toContain('id="surface-preview"');
-    expect(html).toContain("placement area for this style");
   });
   it("renders the local library, all taxonomy filters, transparent provenance, and local-only actions", () => {
     const record = ARTWORK_CATALOG[0]!;
@@ -1359,12 +1393,11 @@ describe("surfaceMarkup — artwork sets per style", () => {
     expect(html).toContain(record.source.creditLine);
     expect(html).toContain(record.source.itemRecordUrl);
     expect(html).toContain(record.image.sha256);
-    expect(html).toContain("Not a verified seamless tile");
+    expect(html).toContain("May not repeat seamlessly");
     expect(html).toContain(`data-artwork-stage-id="${record.assetId}"`);
     expect(html).toContain(`data-artwork-apply-id="${record.assetId}" disabled`);
     expect(html).not.toContain(`href="${record.source.itemRecordUrl}"`);
     expect(html).not.toContain(`src="${record.source.originalImageUrl}"`);
-    expect(html).toContain("the app does not fetch them");
     expect(html).toContain("#1 · body-front · front");
   });
   it("shows the empty artwork search result while keeping catalog inventory unchanged", () => {
@@ -1378,8 +1411,8 @@ describe("surfaceMarkup — artwork sets per style", () => {
     };
     const html = surfaceMarkup(data);
     const uiqHtml = surfaceMarkup({ ...data, uiqArtworkEnabled: true });
-    expect(html).toContain("0 of " + ARTWORK_CATALOG.length + " bundled references shown.");
-    expect(html).toContain("No artwork references match. Clear or broaden a search or filter");
+    expect(html).toContain("0 of " + ARTWORK_CATALOG.length + " reference images shown.");
+    expect(html).toContain("surface-empty");
     expect(html).toContain('id="surface-library-target"');
     expect(uiqHtml).toContain('class="surface-empty uiq-artwork-empty"');
   });
@@ -1483,10 +1516,10 @@ describe("surfaceMarkup — artwork sets per style", () => {
     expect(html).toContain("Artwork image");
     expect(html).toContain("Photographed paper study");
     expect(html).toContain("Image presentation unconfirmed");
-    expect(html).toContain("Verified seamless tile");
+    expect(html).toContain("<span>Seamless tile</span>");
     expect(html).toContain("Recommended");
-    expect(html).toContain("Resolution estimate unavailable.");
-    expect(html).toContain("resolution estimate unavailable.");
+    expect(html).toContain("No print sharpness estimate.");
+    expect(html).toContain("no print sharpness estimate.");
     expect(html).toContain("The Met API: isPublicDomain = true");
     expect(html).toContain("CC BY");
   });
@@ -1502,7 +1535,6 @@ describe("surfaceMarkup — artwork sets per style", () => {
     const html = surfaceMarkup(data);
     const uiqHtml = surfaceMarkup({ ...data, uiqArtworkEnabled: true });
     expect(html).toContain("Local artwork library");
-    expect(html).toContain("Open to browse, search, inspect provenance");
     expect(html).not.toContain('id="surface-library-search"');
     expect(html).not.toContain("data-artwork-card");
     expect(uiqHtml).toContain('class="artwork-library-collapsed uiq-artwork-intro"');
@@ -1603,7 +1635,7 @@ describe("nestIntelReadout — planning lines", () => {
     expect(readout.waste).toBe("Waste: 56.0% of cloth · ");
     expect(readout.available).toBe("On hand: not entered · ");
     expect(readout.verdict).toContain("unknown");
-    expect(readout.nap).toContain("never rotate");
+    expect(readout.nap).toContain("never turned");
     expect(readout.bufferError).toBe("");
     expect(readout.availableError).toBe("");
   });
@@ -1611,14 +1643,14 @@ describe("nestIntelReadout — planning lines", () => {
     const readout = nestIntelReadout(200, 0.5, "10", "300", false, "Graded marker");
     expect(readout.scope).toBe("Graded marker · ");
     expect(readout.verdict).toBe("Fit: fits the fabric on hand.");
-    expect(readout.nap).toContain("no rotation");
+    expect(readout.nap).toContain("nothing packs tighter");
   });
   it("measures shortage and invalid entries without inventing numbers", () => {
     const short = nestIntelReadout(100, 0.5, "10", "100", true, "Single size");
     expect(short.verdict).toBe("Fit: short by 10.0 cm.");
     const badBuffer = nestIntelReadout(100, 0.5, "abc", "100", true, "Single size");
     expect(badBuffer.planned).toContain("unavailable");
-    expect(badBuffer.bufferError).toContain("finite");
+    expect(badBuffer.bufferError).toContain("enter a number");
     expect(badBuffer.verdict).toContain("unknown");
     const badAvailable = nestIntelReadout(100, 0.5, "10", "0", true, "Single size");
     expect(badAvailable.availableError).toContain("above 0");
@@ -1628,12 +1660,75 @@ describe("nestIntelReadout — planning lines", () => {
 
   it("handles a cleared cutting buffer and an unavailable nesting layout", () => {
     const clearedBuffer = nestIntelReadout(100, 0.5, "", "100", true, "Single size");
-    expect(clearedBuffer.bufferError).toContain("finite");
+    expect(clearedBuffer.bufferError).toContain("enter a number");
     expect(clearedBuffer.planned).toContain("unavailable");
 
     const unavailable = nestIntelReadout(Number.NaN, Number.NaN, "10", "100", true, "Single size");
-    expect(unavailable.verdict).toBe("Fit: unknown — A current nesting layout is not available.");
+    expect(unavailable.verdict).toBe("Fit: unknown — There is no layout to estimate yet.");
     expect(unavailable.planned).toBe("Planned length unavailable · ");
   });
 });
 
+
+describe("screen theme in the shell markup", () => {
+  const parse = (html: string): HTMLElement => {
+    const host = new JSDOM("<!doctype html><div></div>").window.document.querySelector("div")!;
+    host.innerHTML = html;
+    return host;
+  };
+  const thumbnails = (host: ParentNode): string[] => [...host.querySelectorAll<HTMLImageElement>(".catalog-preview img")]
+    .map((image) => decodeURIComponent(image.getAttribute("src")!));
+
+  it("places the Settings control beside the workspace actions with the resolved theme", () => {
+    const light = parse(appShellMarkup(STANDARD_M, DEFAULT_FABRIC, TSHIRT_SIZES, TEE.fields));
+    expect(light.querySelector("#workspace-actions > #load-pattern + #workspace-settings > summary")!.textContent).toBe("Settings");
+    expect(light.querySelector("#theme-status")!.textContent).toBe("Following OS: Light");
+    for (const svg of thumbnails(light)) expect(svg).toContain(`background:${UI_CANVAS_LIGHT.background}`);
+
+    const dark = parse(appShellMarkup(STANDARD_M, DEFAULT_FABRIC, TSHIRT_SIZES, TEE.fields, undefined, "tee",
+      undefined, undefined, false, false, {}, null, "set-in", {}, "dark"));
+    expect(dark.querySelector("#theme-status")!.textContent).toBe("Following OS: Dark");
+    expect(thumbnails(dark)).toHaveLength(thumbnails(light).length);
+    for (const svg of thumbnails(dark)) expect(svg).toContain(`background:${UI_CANVAS_DARK.background}`);
+  });
+
+  it("caches each thumbnail per theme and swaps only the thumbnails on a theme change", () => {
+    const host = parse(garmentToggleMarkup("fitted"));
+    const original = thumbnails(host);
+    expect(parse(garmentToggleMarkup("fitted", null, "set-in", "dark")).innerHTML).not.toBe(host.innerHTML);
+    expect(thumbnails(parse(garmentToggleMarkup("fitted")))).toEqual(original);
+    const cards = [...host.querySelectorAll("button")];
+    const names = cards.map((card) => card.textContent);
+
+    refreshCatalogThumbnails(host, "dark");
+    expect(thumbnails(host)).toEqual(thumbnails(parse(garmentToggleMarkup("fitted", null, "set-in", "dark"))));
+    expect([...host.querySelectorAll("button")]).toEqual(cards);
+    expect(cards.map((card) => card.textContent)).toEqual(names);
+    expect(host.querySelector("#garment-fitted")!.getAttribute("aria-pressed")).toBe("true");
+    refreshCatalogThumbnails(host, "light");
+    expect(thumbnails(host)).toEqual(original);
+
+    // A host without catalog cards is left untouched.
+    const empty = parse("<p>no cards</p>");
+    refreshCatalogThumbnails(empty, "dark");
+    expect(empty.innerHTML).toBe("<p>no cards</p>");
+  });
+
+  it("puts selected-state text on accent fills in the on-accent role", () => {
+    const pressed = (html: string): string[] => [...parse(html).querySelectorAll<HTMLButtonElement>("button[aria-pressed='true']")]
+      .map((button) => button.getAttribute("style")!);
+    for (const html of [viewToggleMarkup("pattern"), bodyCroquisToggleMarkup("front"),
+      technicalFlatFaceToggleMarkup("FRONT_FLAT"), fabricWidthMarkup(150)]) {
+      const styles = pressed(html);
+      expect(styles.length).toBeGreaterThan(0);
+      for (const style of styles) expect(style).toContain(`color:${UI_INLINE.onActive}`);
+    }
+    expect(parse(appShellMarkup(STANDARD_M, DEFAULT_FABRIC, TSHIRT_SIZES, TEE.fields))
+      .querySelector("#field-history-dialog")!.getAttribute("style")).toContain("font:16px/1.5 var(--ui-sans);box-shadow:0 12px 32px var(--ui-shadow)");
+  });
+
+  it("puts the check banner text on its accent fill in the on-accent role", () => {
+    const html = checkMarkup(buildReport([present("Seam", false, "detail")]), true);
+    expect(html).toContain(`color:${UI_INLINE.onActive};background:${UI_INLINE.lineActive}`);
+  });
+});

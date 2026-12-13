@@ -44,6 +44,8 @@ const removeNativeWindowListener = window.removeEventListener.bind(window);
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -101,7 +103,7 @@ describe("mountApp", () => {
   it("opens the contextual appearance editor and updates color, texture, and shine", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "journey-step-fit");
     clickId(root, "appearance-toggle");
     expect(root.querySelector<HTMLElement>("#appearance-editor")!.hidden).toBe(false);
@@ -128,7 +130,7 @@ describe("mountApp", () => {
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     try {
       const root = mount();
-      clickId(root, "welcome-skip");
+      root.querySelector<HTMLElement>("#welcome-skip")?.click();
       clickId(root, "journey-step-fit");
       clickId(root, "appearance-toggle");
       expect(scrollIntoView).toHaveBeenCalled();
@@ -165,7 +167,7 @@ describe("mountApp", () => {
   it("rejects an incomplete exact color without changing the live preview", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "journey-step-fit");
     const before = root.querySelector("#garment-host svg")!.innerHTML;
     clickId(root, "appearance-toggle");
@@ -174,13 +176,13 @@ describe("mountApp", () => {
     hex.dispatchEvent(new Event("change", { bubbles: true }));
     expect(root.querySelector("#garment-host svg")!.innerHTML).toBe(before);
     expect(root.querySelector("#appearance-hex-status")!.textContent).toContain("#RRGGBB");
-    expect(hex.validationMessage).toContain("six-digit");
+    expect(hex.validationMessage).toContain("colour code");
   });
 
   it("round-trips appearance choices through the existing local workspace save", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "journey-step-fit");
     clickId(root, "appearance-toggle");
     const hex = root.querySelector<HTMLInputElement>("#appearance-hex")!;
@@ -214,6 +216,13 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     document.body.appendChild(root);
+    // The Tee and the sleeved tops say their notes in each field's own slot (S1347 DZ-16), and
+    // no garment shows the fabric note any more (DZ-W2); the skirt's ease note carries this route.
+    clickIfPresent(root, "welcome-skip");
+    clickId(root, "garment-skirt");
+    const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
+    ease.value = "-8";
+    ease.dispatchEvent(new Event("input", { bubbles: true }));
     const review = root.querySelector<HTMLButtonElement>('button[data-guidance-focus="ease"]')!;
     review.dispatchEvent(new Event("click", { bubbles: true }));
     expect(document.activeElement).toBe(root.querySelector('input[data-field="ease"]'));
@@ -282,7 +291,7 @@ describe("mountApp", () => {
     option.dispatchEvent(new Event("input"));
     clickId(invalid, "journey-step-fit");
     clickId(invalid, "journey-next");
-    expect(invalid.querySelector("#journey-host")!.textContent).toContain("Current stage: 4 Check");
+    expect(invalid.querySelector("#journey-host")!.textContent).toContain("Current stage: Check");
   });
 
   it("routes a field-backed journey correction to its input", () => {
@@ -293,10 +302,28 @@ describe("mountApp", () => {
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "";
     chest.dispatchEvent(new Event("input"));
-    clickId(root, "journey-step-fit");
-    root.querySelector<HTMLButtonElement>("#journey-correction")!.click();
+    // A blank still being typed changes nothing; committed on blur it is the one refusal.
+    chest.dispatchEvent(new Event("change"));
+    // The Tee: Check names the one problem with one fix, and the fix focuses the field.
+    clickId(root, "journey-step-refine");
+    root.querySelector<HTMLButtonElement>('[data-output-blocker="0"]')!.click();
     expect(document.activeElement).toBe(root.querySelector('input[data-field="chest"]'));
+    expect(root.querySelector("#journey-host")!.textContent).toContain("Current stage: Measure");
     root.remove();
+    // Other garments keep the journey correction, which routes to the same input.
+    localStorage.clear();
+    const polo = mount();
+    document.body.append(polo);
+    clickIfPresent(polo, "welcome-skip");
+    clickId(polo, "garment-polo");
+    const poloChest = polo.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    poloChest.value = "";
+    poloChest.dispatchEvent(new Event("input"));
+    poloChest.dispatchEvent(new Event("change"));
+    clickId(polo, "journey-step-fit");
+    polo.querySelector<HTMLButtonElement>("#journey-correction")!.click();
+    expect(document.activeElement).toBe(polo.querySelector('input[data-field="chest"]'));
+    polo.remove();
   });
 
   it("supports readable single-figure body focus and bounded zoom", () => {
@@ -348,14 +375,16 @@ describe("mountApp", () => {
     const enabledChest = enabled.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     enabledChest.value = "";
     enabledChest.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(enabled.querySelector("#canvas-host [role='status']")?.textContent).toContain("Draft paused");
+    enabledChest.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(enabled.querySelector("#canvas-host [role='status']")?.textContent).toContain("Fix the highlighted values");
     expect(enabled.querySelector<HTMLElement>("#inspection-toolbar")!.classList.contains("uiq-inspection-toolbar--opaque")).toBe(true);
 
     const disabled = mount({ uiqInspectionToolbarEnabled: false });
     const disabledChest = disabled.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     disabledChest.value = "";
     disabledChest.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(disabled.querySelector("#canvas-host [role='status']")?.textContent).toContain("Draft paused");
+    disabledChest.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(disabled.querySelector("#canvas-host [role='status']")?.textContent).toContain("Fix the highlighted values");
     const expected = document.createElement("div");
     expected.innerHTML = inspectionMarkup("<p>fixture</p>", "pattern");
     const disabledToolbar = disabled.querySelector<HTMLElement>("#inspection-toolbar")!;
@@ -389,7 +418,7 @@ describe("mountApp", () => {
   it("offers the schematic Side body view for both upper and lower garments", () => {
     localStorage.clear();
     const root = mount();
-    root.querySelector<HTMLButtonElement>("#welcome-skip")!.dispatchEvent(new Event("click", { bubbles: true }));
+    root.querySelector<HTMLButtonElement>("#welcome-skip")?.dispatchEvent(new Event("click", { bubbles: true }));
     root.querySelector<HTMLButtonElement>("#view-body")!.dispatchEvent(new Event("click"));
     expect(root.querySelector<HTMLElement>("#body-croquis-toggle-host")!.style.display).toBe("flex");
 
@@ -446,7 +475,7 @@ describe("mountApp", () => {
     length.dispatchEvent(new Event("input", { bubbles: true }));
 
     root.querySelector<HTMLButtonElement>('[data-material-option="Cotton jersey"]')!.click();
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("stable woven material");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("does not stretch");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
     root.querySelector<HTMLButtonElement>('[data-material-option="Cotton woven"]')!.click();
 
@@ -657,6 +686,8 @@ describe("mountApp", () => {
 
       const scope = root.querySelector<HTMLElement>('[data-export-scope="tee-neckband"]')!;
       clickId(root, "garment-tank");
+      // The edit is unsaved, so the switch waits for an explicit choice.
+      clickId(root, "switch-confirm-save");
       expect(scope.hidden).toBe(true);
       root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled = false;
       clickId(root, "export-tee-neckband");
@@ -807,26 +838,33 @@ describe("mountApp", () => {
       const width = root.querySelector<HTMLInputElement>('[data-tee-neckband-option=teeNeckbandFinishedWidthCm]')!;
       ratio.value = "74";
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(ratio.validationMessage).toContain("75–90%");
-      expect(root.querySelector("#tee-neckband-control-error")?.textContent).toContain("75–90%");
+      expect(ratio.validationMessage).toContain("75 to 90%");
+      expect(root.querySelector("#tee-neckband-control-error")?.textContent).toContain("75 to 90%");
       ratio.value = "91";
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(ratio.validationMessage).toContain("75–90%");
+      expect(ratio.validationMessage).toContain("75 to 90%");
       ratio.value = "75.5";
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(ratio.validationMessage).toContain("increments of 1%");
+      expect(ratio.validationMessage).toContain("in steps of 1");
       width.value = "2.35";
       width.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(width.validationMessage).toContain("0.1 cm");
+      expect(width.validationMessage).toContain("in steps of 0.1");
       ratio.value = "";
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(ratio.validationMessage).toContain("enter a value");
+      expect(ratio.validationMessage).toContain("enter a number");
       Object.defineProperty(ratio, "value", { configurable: true, value: "1e999" });
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
       expect(ratio.getAttribute("aria-invalid")).toBe("true");
+      // S1347 review: the listed problem disables the button and says why beside it.
+      const neckband = root.querySelector<HTMLButtonElement>("#export-tee-neckband")!;
+      expect(neckband.disabled).toBe(true);
+      expect(root.querySelector("#tee-neckband-control-error")?.textContent).toContain("enter a number");
+      // The click guard behind it still refuses a forced press.
+      neckband.disabled = false;
       clickId(root, "export-tee-neckband");
       expect(saveFile).not.toHaveBeenCalled();
-      expect(root.querySelector("#persist-status")?.textContent).toContain("finite number");
+      // S1347: the Tee says a failed export beside its button.
+      expect(root.querySelector('[data-export-result="export-tee-neckband"]')?.textContent).toContain("enter a number");
     } finally {
       delete window.electronAPI;
     }
@@ -842,14 +880,14 @@ describe("mountApp", () => {
       reachExportStage(root);
       clickId(root, "export-tee-neckband");
       expect(saveFile).not.toHaveBeenCalled();
-      expect(root.querySelector("#persist-status")?.textContent).toContain("neckline geometry unavailable");
+      expect(root.querySelector('[data-export-result="export-tee-neckband"]')?.textContent).toContain("neckline geometry unavailable");
 
       const fallbackRoot = mount();
       reachExportStage(fallbackRoot);
       clickId(fallbackRoot, "export-tee-neckband");
       expect(saveFile).not.toHaveBeenCalled();
-      expect(fallbackRoot.querySelector("#persist-status")?.textContent)
-        .toContain("The neckband template could not be generated.");
+      expect(fallbackRoot.querySelector('[data-export-result="export-tee-neckband"]')?.textContent)
+        .toContain("cannot make a band");
     } finally {
       generate.mockRestore();
       delete window.electronAPI;
@@ -919,7 +957,7 @@ describe("mountApp", () => {
       setFileInput(root.querySelector<HTMLInputElement>("#dxf-returned-file")!, returnedFile);
       root.querySelector<HTMLButtonElement>("#audit-dxf-return")!.click();
       await vi.waitFor(() => expect(root.querySelector("#dxf-audit-status")?.textContent).toContain("Passed:"));
-      expect(root.querySelector("#dxf-audit-status")?.textContent).toContain("maximum difference 0.000000 cm");
+      expect(root.querySelector("#dxf-audit-status")?.textContent).toContain("largest difference 0.000000 cm");
     } finally {
       root.remove();
       vi.unstubAllGlobals();
@@ -935,23 +973,23 @@ describe("mountApp", () => {
       reachExportStage(root);
       digest.mockRejectedValueOnce(new Error("hash unavailable"));
       root.querySelector<HTMLButtonElement>("#export-cad-dxf")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent)
-        .toContain("CAD exchange export failed: hash unavailable"));
+      await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-cad-dxf"]')?.textContent)
+        .toContain("The CAD exchange file was not made. hash unavailable"));
 
       digest.mockRejectedValueOnce("unknown CAD package failure");
       root.querySelector<HTMLButtonElement>("#export-cad-dxf")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent)
-        .toContain("CAD exchange export failed: source package could not be created."));
+      await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-cad-dxf"]')?.textContent)
+        .toContain("The CAD exchange file was not made. Try again."));
 
       digest.mockRejectedValueOnce("unknown digest failure");
       root.querySelector<HTMLButtonElement>("#export-dxf-source-package")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent)
-        .toContain("Source package export failed: source package could not be created."));
+      await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-dxf-source-package"]')?.textContent)
+        .toContain("The reference file was not made. Try again."));
 
       digest.mockRejectedValueOnce(new Error("source package hash unavailable"));
       root.querySelector<HTMLButtonElement>("#export-dxf-source-package")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent)
-        .toContain("Source package export failed: source package hash unavailable"));
+      await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-dxf-source-package"]')?.textContent)
+        .toContain("The reference file was not made. source package hash unavailable"));
       expect(window.electronAPI.saveFile).not.toHaveBeenCalled();
     } finally {
       digest.mockRestore();
@@ -1219,7 +1257,7 @@ describe("mountApp", () => {
     expect(confirmation.hidden).toBe(true);
   });
 
-  it("recovers an unfinished input without allowing drafting or Save to accept it", () => {
+  it("never carries a half-typed input into recovery; the last number comes back", () => {
     localStorage.clear();
     const first = mount();
     clickIfPresent(first, "welcome-skip");
@@ -1228,24 +1266,24 @@ describe("mountApp", () => {
     buttonCount.value = "6";
     buttonCount.dispatchEvent(new Event("input"));
     const firstChest = first.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    const lastNumber = firstChest.value;
     firstChest.value = "";
     firstChest.dispatchEvent(new Event("input"));
+    firstChest.dispatchEvent(new Event("change"));
 
     const recovered = mount();
     expect(recovered.querySelector("#recovery-host")!.textContent).toContain("Unfinished draft found");
     recovered.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
-    expect(recovered.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("");
+    expect(recovered.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe(lastNumber);
     expect(recovered.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!.value).toBe("6");
-    expect(recovered.querySelector("#canvas-host")!.textContent).toContain("Draft paused");
-    recovered.querySelector<HTMLButtonElement>("#save-pattern")!.click();
-    expect(recovered.querySelector("#persist-status")!.textContent).toContain("Save failed");
+    expect(recovered.querySelector("#canvas-host")!.textContent).not.toContain("Fix the highlighted values");
   });
 
-  it("discards an unfinished recovery draft explicitly", () => {
+  it("discards a recovery draft explicitly", () => {
     localStorage.clear();
     const first = mount();
     const chest = first.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    chest.value = "";
+    chest.value = "101";
     chest.dispatchEvent(new Event("input"));
     const recovered = mount();
     recovered.querySelector<HTMLButtonElement>("#recovery-discard")!.click();

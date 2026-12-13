@@ -140,7 +140,8 @@ describe("production-pack reader", () => {
     await withGeneratedPack("app-pack-reader", async (root) => {
       const read = opener(root)!;
       expect(read.textContent).toBe("Read production pack");
-      expect(root.querySelectorAll("dialog.tech-pack-reader")).toHaveLength(1);
+      // The Tee's saved-version reader (DZ-05) shares the reader styles; one production-pack reader stays.
+      expect(root.querySelectorAll("dialog.tech-pack-reader:not(.tech-pack-version-reader)")).toHaveLength(1);
       expect(reader(root)!.hasAttribute("open")).toBe(false);
       const ids = [...root.querySelectorAll("[id]")].map((element) => element.id);
       expect(new Set(ids).size).toBe(ids.length);
@@ -241,7 +242,7 @@ describe("production-pack reader", () => {
       });
       window.dispatchEvent(new Event("focus"));
       await vi.waitFor(() => expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent)
-        .toContain("changed while this tab was inactive"));
+        .toContain("saved version changed"));
       expect(reader(root)).toBeNull();
       expect(opener(root)).toBeNull();
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
@@ -260,7 +261,7 @@ describe("production-pack reader", () => {
       expect(reader(root)).toBeNull();
       expect(root.querySelector("[inert]")).toBeNull();
       expect(document.activeElement).toBe(root.querySelector('#production-pack-host [role="alert"]'));
-      expect(document.activeElement!.textContent).toContain("Section selection changed");
+      expect(document.activeElement!.textContent).toContain("new sections");
 
       const failure = vi.spyOn(productionPackOutput, "createProductionPackOutputs")
         .mockRejectedValueOnce(new Error("Synthetic <b>renderer</b> failure."));
@@ -268,7 +269,7 @@ describe("production-pack reader", () => {
       expect(root.querySelector('#production-pack-host [aria-busy="true"]')).not.toBeNull();
       expect(opener(root)).toBeNull();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("could not be generated. Synthetic <b>renderer</b> failure."));
+        .toContain("The preview could not be made"));
       failure.mockRestore();
       expect(root.querySelector("#production-pack-host b")).toBeNull();
       expect(opener(root)).toBeNull();

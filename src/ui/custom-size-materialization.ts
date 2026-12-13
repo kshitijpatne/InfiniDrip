@@ -19,18 +19,18 @@ export function materializeCustomSizeDesign(
   session: MeasurementCaptureSession,
 ): SavedDesign {
   const parsedSession = parseMeasurementCaptureSession(session);
-  if (!parsedSession.ok) throw new Error("The saved capture session is malformed; reload it before creating a custom style.");
+  if (!parsedSession.ok) throw new Error("Reload, then try again.");
   session = parsedSession.value;
   const recipe = GARMENTS.find((candidate) => candidate.name === session.recipeId);
   if (!recipe || seed.workspace.garment !== recipe.name) {
-    throw new Error("Choose the captured garment's fresh design seed before creating a custom style.");
+    throw new Error("Choose this garment's starting design, then try again.");
   }
   const definitions = getCaptureFieldDefinitions(recipe.name);
   if (!measurementCaptureReadiness(session).ready) {
-    throw new Error("Resolve every measurement field before creating a custom one-size style.");
+    throw new Error("Finish every measurement first.");
   }
   const values = selectedCaptureValues(session);
-  if (!values) throw new Error("The selected measurement readings are not ready to create a custom style.");
+  if (!values) throw new Error("Finish every measurement first.");
 
   // SaveFile still has a complete shared measurement object. Start its
   // non-recipe slots at the explicit digital baseline so no values from an
@@ -47,7 +47,7 @@ export function materializeCustomSizeDesign(
   for (const definition of definitions) {
     const value = values[definition.inputKey];
     if (value === undefined || !Number.isFinite(value)) {
-      throw new Error(`The selected value for ${definition.label} is missing or invalid.`);
+      throw new Error(`${definition.label}: choose a reading first.`);
     }
     if (definition.inputKind === "measurement") {
       (measurements as unknown as Record<string, number>)[definition.inputKey] = value;
@@ -77,23 +77,23 @@ export function requireMatchingCaptureSession(
   recipeId: string,
 ): MeasurementCaptureSession {
   if (!session || session.recipeId !== recipeId) {
-    throw new Error("Reload the active garment's guided capture before continuing.");
+    throw new Error("Reload your guided measurements, then try again.");
   }
   return session;
 }
 
 export function requireSavedCaptureCopy<T extends { readonly session: MeasurementCaptureSession }>(capture: T | null): T {
-  if (!capture) throw new Error("The custom style was saved, but its capture copy could not be reloaded.");
+  if (!capture) throw new Error("Your custom style was saved, but its measurements could not be reloaded. Reload the page.");
   return capture;
 }
 
 export function customStyleCreationErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The custom one-size style could not be saved.";
+  return error instanceof Error ? error.message : "Your custom style could not be saved.";
 }
 
 export function gradedMarkerAvailabilityTitle(isCustomOneSize: boolean, gradePlanApproved = false): string {
   if (!isCustomOneSize) return "Nest every graded size";
   return gradePlanApproved
-    ? "The grade plan is approved; graded Marker output will be added in the next step."
-    : "Graded Marker is unavailable until you review and approve a grade plan.";
+    ? "Your size plan is approved."
+    : "Approve your size plan to see a layout for all sizes.";
 }

@@ -10,8 +10,7 @@ const BAD_M = { ...STANDARD_M, ease: 2, armholeDepth: 10 };
 describe("guide (recipe-driven)", () => {
   it("gives the standard tee a clean bill (cap matches, ease comfortable)", () => {
     const notes = guide(TEE, STANDARD_M);
-    expect(notes).toHaveLength(2); // OK cap-match note + OK ease note
-    expect(notes.every((n) => n.level === "ok")).toBe(true);
+    expect(notes).toHaveLength(0); // a matching cap and ease within range need no note
   });
 
   it("collects multiple notes when several things are off", () => {
@@ -22,7 +21,7 @@ describe("guide (recipe-driven)", () => {
 
   it("warns on an implausible chest that used to draft silently", () => {
     const notes = guide(TEE, { ...STANDARD_M, chest: 160 });
-    expect(notes.some((n) => n.level === "warn" && n.text.includes("Chest (160 cm)"))).toBe(true);
+    expect(notes.some((n) => n.level === "warn" && n.field === "chest" && n.text.includes("160 cm"))).toBe(true);
   });
 
   it("surfaces a coherence warning for a proportionally impossible set", () => {
@@ -81,7 +80,7 @@ describe("guide is garment-aware (Slice 41 bugfix)", () => {
 
   it("tee guidance is unaffected: still warns on an implausible chest", () => {
     const notes = guide(TEE, { ...STANDARD_M, chest: 160 });
-    expect(notes.some((n) => n.level === "warn" && n.text.includes("Chest (160 cm)"))).toBe(true);
+    expect(notes.some((n) => n.level === "warn" && n.field === "chest" && n.text.includes("160 cm"))).toBe(true);
   });
 });
 

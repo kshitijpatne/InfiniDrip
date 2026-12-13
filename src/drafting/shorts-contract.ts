@@ -22,11 +22,11 @@ export interface ShortsComponentOptions {
 export type ShortsOptions = ShortsGeometryOptions & ShortsComponentOptions;
 
 export const SHORTS_GEOMETRY_OPTION_DEFINITIONS: readonly GarmentOption[] = [
-  { id: "shortsInseam", label: "Shorts length", unit: "cm", group: "Leg shape", help: "Sets the vertical distance from the back crotch station to the finished hem; change it to lengthen or shorten the short without adding a knee station.", defaultValue: 20, min: 5.5, max: 45, step: 0.5 },
-  { id: "hemOpening", label: "Hem opening", unit: "cm", group: "Leg shape", help: "Sets the finished opening around one leg at the actual hem; change it to widen or narrow the leg opening.", defaultValue: 60, min: 40, max: 90, step: 0.5 },
-  { id: "frontRiseEase", label: "Front rise ease", unit: "cm", group: "Rise & waistband", help: "Adds to crotch depth for the finished front rise; adjust it if the front rise is too long or short.", defaultValue: 1, min: -2, max: 8, step: 0.5 },
-  { id: "backRiseEase", label: "Back rise ease", unit: "cm", group: "Rise & waistband", help: "Adds to crotch depth for the finished back rise; keep enough seat room for the intended style.", defaultValue: 9, min: 2, max: 14, step: 0.5 },
-  { id: "waistbandDepth", label: "Waistband depth", unit: "cm", group: "Rise & waistband", help: "Sets the separate finished waistband height; it must remain below both finished rises.", defaultValue: 3.5, min: 2, max: 6, step: 0.5 },
+  { id: "shortsInseam", label: "Shorts length", unit: "cm", group: "Leg shape", help: "Makes the shorts longer or shorter, measured from the crotch to the hem.", defaultValue: 20, min: 5.5, max: 45, step: 0.5 },
+  { id: "hemOpening", label: "Hem opening", unit: "cm", group: "Leg shape", help: "Sets the distance around each leg opening.", defaultValue: 60, min: 40, max: 90, step: 0.5 },
+  { id: "frontRiseEase", label: "Front rise ease", unit: "cm", group: "Rise & waistband", help: "Adds length to the front rise.", defaultValue: 1, min: -2, max: 8, step: 0.5 },
+  { id: "backRiseEase", label: "Back rise ease", unit: "cm", group: "Rise & waistband", help: "Adds length to the back rise, for seat room.", defaultValue: 9, min: 2, max: 14, step: 0.5 },
+  { id: "waistbandDepth", label: "Waistband depth", unit: "cm", group: "Rise & waistband", help: "Sets the finished height of the waistband.", defaultValue: 3.5, min: 2, max: 6, step: 0.5 },
 ];
 
 export const DEFAULT_SHORTS_GEOMETRY_OPTIONS: ShortsGeometryOptions = {
@@ -38,11 +38,11 @@ export const DEFAULT_SHORTS_GEOMETRY_OPTIONS: ShortsGeometryOptions = {
 };
 
 export const SHORTS_COMPONENT_OPTION_DEFINITIONS: readonly GarmentOption[] = [
-  { id: "flyLength", label: "Fly length", unit: "cm", group: "Front closure", help: "Sets the front fly length; shorten it if it approaches the front rise, pocket opening, or hem turn.", defaultValue: 11, min: 6, max: 18, step: 0.5 },
-  { id: "pocketOpening", label: "Pocket opening", unit: "cm", group: "Pocket", help: "Sets each angled front pocket opening; shorten it if it leaves the front panel or approaches the front rise.", defaultValue: 12, min: 8, max: 20, step: 0.5 },
-  { id: "pocketAngle", label: "Pocket angle", unit: "°", group: "Pocket", help: "Sets the angled pocket opening; reduce it if the opening approaches center front or the front rise.", defaultValue: 58, min: 35, max: 70, step: 1 },
-  { id: "pocketBagDepth", label: "Pocket bag depth", unit: "cm", group: "Pocket", help: "Sets the pocket bag depth; reduce it if the bag reaches the hem turn or leaves the front panel.", defaultValue: 13, min: 8, max: 25, step: 0.5 },
-  { id: "pocketDrop", label: "Pocket drop", unit: "cm", group: "Pocket", help: "Moves the pocket opening below the waist seam; adjust it if the opening approaches the front rise or hem.", defaultValue: 2, min: 0, max: 10, step: 0.5 },
+  { id: "flyLength", label: "Fly length", unit: "cm", group: "Front closure", help: "Sets the front fly length.", defaultValue: 11, min: 6, max: 18, step: 0.5 },
+  { id: "pocketOpening", label: "Pocket opening", unit: "cm", group: "Pocket", help: "Sets the length of each angled front pocket opening.", defaultValue: 12, min: 8, max: 20, step: 0.5 },
+  { id: "pocketAngle", label: "Pocket angle", unit: "°", group: "Pocket", help: "Sets the slant of the pocket opening.", defaultValue: 58, min: 35, max: 70, step: 1 },
+  { id: "pocketBagDepth", label: "Pocket bag depth", unit: "cm", group: "Pocket", help: "Sets how deep the pocket bag is.", defaultValue: 13, min: 8, max: 25, step: 0.5 },
+  { id: "pocketDrop", label: "Pocket drop", unit: "cm", group: "Pocket", help: "Moves the pocket opening down from the waist seam.", defaultValue: 2, min: 0, max: 10, step: 0.5 },
 ];
 
 export const DEFAULT_SHORTS_COMPONENT_OPTIONS: ShortsComponentOptions = {

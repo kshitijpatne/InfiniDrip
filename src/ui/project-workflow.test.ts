@@ -324,6 +324,25 @@ describe("local project/style workflow", () => {
     });
   });
 
+  it("keeps the head's field history only when the save does not also write the field record", async () => {
+    const workflow = await open();
+    const stored = workflow.snapshot.activeStyle.techPack;
+    const candidate: TechPackRecord = {
+      ...stored,
+      cover: { ...stored.cover, styleCode: capturedTechPackText(stored.cover.styleCode, "TP-01") },
+    };
+    const repository = workflow.repository;
+    const save = repository.saveProjectBundle.bind(repository);
+    const records = workflow.snapshot.fieldObservations;
+    vi.spyOn(repository, "saveProjectBundle").mockImplementationOnce((input) =>
+      save({ ...input, fieldObservations: records }));
+
+    await expect(workflow.saveActiveTechPack(candidate, { keepHeadObservations: true }))
+      .rejects.toMatchObject({ code: "invalid-data" });
+    const saved = await workflow.saveActiveTechPack(candidate, { keepHeadObservations: true });
+    expect(saved.fieldObservations).toEqual(records);
+  });
+
   it("persists T02 definitions and actual readings against an existing revision without changing predictions", async () => {
     const workflow = await open();
     const before = workflow.snapshot;

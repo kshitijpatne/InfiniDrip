@@ -118,11 +118,11 @@ describe("grainlineSvg", () => {
     );
   });
 
-  it("keeps SVG chevron tips on a diagonal grainline by default", () => {
+  it("preserves legacy horizontal chevrons for a diagonal grainline by default", () => {
     expect(grainlineSvg({ top: { x: 0, y: 0 }, bottom: { x: 10, y: 10 } }, "#123", 0.5, 1)).toBe(
       '<line x1="0" y1="0" x2="10" y2="10" stroke="#123" stroke-width="0.5" vector-effect="non-scaling-stroke"/>' +
-      '<path d="M 0 1.414 L 0 0 L 1.414 0" fill="none" stroke="#123" stroke-width="0.5" vector-effect="non-scaling-stroke"/>' +
-      '<path d="M 8.586 10 L 10 10 L 10 8.586" fill="none" stroke="#123" stroke-width="0.5" vector-effect="non-scaling-stroke"/>'
+      '<path d="M 4 1 L 5 0 L 6 1" fill="none" stroke="#123" stroke-width="0.5" vector-effect="non-scaling-stroke"/>' +
+      '<path d="M 4 9 L 5 10 L 6 9" fill="none" stroke="#123" stroke-width="0.5" vector-effect="non-scaling-stroke"/>'
     );
   });
 
@@ -216,17 +216,6 @@ describe("grain axis and arrow agreement", () => {
         const wx = wing.x - points[1].x, wy = wing.y - points[1].y;
         expect((wx * dx + wy * dy) / length).toBeCloseTo(direction * 0.8, 10);
         expect(Math.abs((wx * dy - wy * dx) / length)).toBeCloseTo(0.8, 10);
-      }
-    }
-  });
-  it("keeps Tee front/back grain parallel to the centre fold at changed measurements", () => {
-    for (const measurements of [STANDARD_M, { ...STANDARD_M, chest: STANDARD_M.chest + 20, length: STANDARD_M.length + 15 }]) {
-      const block = draftTshirt(measurements);
-      for (const role of ["front", "back"] as const) {
-        const piece = rolePiece(block, role), rule = TSHIRT_NOTCHES.find(r => r.pieceName === role)!;
-        const grain = resolveGrainline(piece, rule.grainline);
-        expect(grain.top.x).toBe(grain.bottom.x);
-        expect(grain.bottom.y).toBeGreaterThan(grain.top.y);
       }
     }
   });

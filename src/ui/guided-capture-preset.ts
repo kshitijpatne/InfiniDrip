@@ -22,18 +22,18 @@ export function guidedCapturePresetForEntry(
       throw new Error("F07 sleeve digital preset requires a finite registry default.");
     }
     return {
-      label: "F07 sleeve digital preset",
-      valueText: `${control.defaultValue} ${control.unit} below the modeled cap base`,
+      label: "Sleeve starting value",
+      valueText: `${control.defaultValue} ${control.unit} below the sleeve cap base`,
       value: control.defaultValue,
       sourceLabel: "F07 sleeve software preset; not measured wearer data",
-      announcement: `F07 sleeve digital preset selected: ${control.defaultValue} ${control.unit} below the modeled cap base. It remains a software choice.`,
+      announcement: `Starting value: ${control.defaultValue} ${control.unit}. Not your measurement.`,
     };
   }
   return {
-    label: "Standard M digital preset",
+    label: "Standard M starting value",
     valueText: `${definition.defaultValue} ${definition.unit}`,
     value: definition.defaultValue,
     sourceLabel: "Standard M digital preset; not measured wearer data",
-    announcement: "Standard M digital preset selected. It remains labeled as a preset.",
+    announcement: `Starting value: ${definition.defaultValue} ${definition.unit}. Not your measurement.`,
   };
 }

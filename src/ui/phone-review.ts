@@ -49,7 +49,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 }
 
 function filesSummary(files: readonly PhoneReviewFile[]): string {
-  if (files.length === 0) return "This backup lists no saved files. In Projects on desktop, freeze this design's digital outputs, export a new backup, then open it here.";
+  if (files.length === 0) return "This backup lists no saved files. In Projects on desktop, keep a copy of this design's files, export a new backup, then open it here.";
   const included = files.filter((file) => file.available).length;
   const missing = files.length - included;
   const includedText = `${included} ${included === 1 ? "file" : "files"} included`;

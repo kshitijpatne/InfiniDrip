@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   COACHED_STEPS, disclosureFor, stepView, journeyChecklist,
-  journeyBarMarkup, checklistMarkup, tutorialMarkup, celebrationMarkup,
+  journeyBarMarkup, checklistMarkup, tutorialMarkup,
   loadJourney, loadJourneyWithStatus, saveJourney, FRESH_JOURNEY, FRESH_TUTORIAL, JOURNEY_VERSION,
   StageReadiness, JourneyState, TutorialState,
   tutorialProgressLabel, tutorialAnnouncement,
@@ -31,7 +31,7 @@ describe("COACHED_STEPS", () => {
     expect(COACHED_STEPS.map((s) => s.id)).toEqual(
       ["start", "measure", "fit", "refine", "output"]);
     expect(COACHED_STEPS.map((s) => s.label)).toEqual(
-      ["1 Garment", "2 Measure", "3 Style", "4 Check", "5 Export"]);
+      ["Garment", "Measure", "Style", "Check", "Export"]);
   });
 
   it("coaches every stage with concise, honest guidance", () => {
@@ -39,8 +39,7 @@ describe("COACHED_STEPS", () => {
       expect(stage.hint.length).toBeGreaterThan(10);
       expect(stage.hint).not.toContain("Tour complete");
     }
-    expect(COACHED_STEPS[2].hint).toContain("physical fit");
-    expect(COACHED_STEPS[4].hint).toContain("Digital checks");
+    expect(COACHED_STEPS.map((stage) => stage.hint).join(" ")).not.toMatch(/physical|digital|validation/i);
   });
 });
 
@@ -88,8 +87,8 @@ describe("disclosureFor — progressive disclosure", () => {
 describe("stepView", () => {
   it("lands every stage on its contract view", () => {
     expect(stepView("start")).toBe("pattern");
-    expect(stepView("measure")).toBe("body");
-    expect(stepView("fit")).toBe("body");
+    expect(stepView("measure")).toBe("pattern");
+    expect(stepView("fit")).toBe("pattern");
     expect(stepView("refine")).toBe("check");
     expect(stepView("output")).toBe("pattern");
     expect(stepView("done")).toBe("pattern");
@@ -101,7 +100,7 @@ describe("journeyChecklist — readiness", () => {
     const items = journeyChecklist(readiness());
     expect(items.map((item) => item.label)).toEqual([
       "Garment chosen", "Measurements valid", "Style reviewed",
-      "Digital checks reviewed", "File confirmed",
+      "Checks reviewed", "File downloaded",
     ]);
     expect(items.map((item) => item.done)).toEqual([true, true, true, true, true]);
   });
@@ -115,10 +114,10 @@ describe("journeyChecklist — readiness", () => {
       exported: false,
     }));
     expect(items.map((item) => item.done)).toEqual([true, false, false, false, false]);
-    expect(items[1].next).toContain("Measure stage");
-    expect(items[2].next).toContain("Style stage");
-    expect(items[3].next).toContain("Check stage");
-    expect(items[4].next).toContain("Export stage");
+    expect(items[1].next).toContain("measurements");
+    expect(items[2].next).toContain("style");
+    expect(items[3].next).toContain("checks");
+    expect(items[4].next).toContain("Download");
     expect(items[2].next).not.toContain("gap");
     expect(items.map((item) => item.label).join(" ")).not.toContain("Target fit reached");
   });
@@ -133,7 +132,7 @@ describe("journeyChecklist — readiness", () => {
     expect(journeyChecklist(readiness({ checkReviewed: false })).map((item) => item.done)[3]).toBe(false);
     expect(journeyChecklist(readiness({ checksOk: true, checkReviewed: true })).map((item) => item.done)[3]).toBe(true);
     expect(journeyChecklist(readiness({ checksOk: false }))[3].next).toContain("Fix");
-    expect(journeyChecklist(readiness({ checksOk: true, checkReviewed: false }))[3].next).toContain("Review");
+    expect(journeyChecklist(readiness({ checksOk: true, checkReviewed: false }))[3].next).toContain("Look over");
   });
 });
 
@@ -149,9 +148,9 @@ describe("journeyBarMarkup", () => {
     expect(stages.every((button) => button.type === "button")).toBe(true);
     expect(stages.filter((button) => button.getAttribute("aria-current") === "step")).toHaveLength(1);
     expect(document.querySelector("#journey-step-measure")?.getAttribute("aria-current")).toBe("step");
-    expect(document.querySelector("#journey-step-start")?.textContent).toBe("1 Garment");
-    expect(document.querySelector("#journey-step-start")?.getAttribute("aria-label")).toBe("1 Garment — complete");
-    expect(document.querySelector("#journey-step-measure")?.getAttribute("aria-label")).toBe("2 Measure — current stage");
+    expect(document.querySelector("#journey-step-start")?.textContent).toBe("Garment");
+    expect(document.querySelector("#journey-step-start")?.getAttribute("aria-label")).toBe("Garment");
+    expect(document.querySelector("#journey-step-measure")?.getAttribute("aria-label")).toBe("Measure — current stage");
   });
 
   it("marks completion from readiness, not from the current index", () => {
@@ -163,14 +162,15 @@ describe("journeyBarMarkup", () => {
       exported: false,
     })));
     const state = (id: string): string | null => document.querySelector(`#journey-step-${id}`)?.getAttribute("data-stage-state") ?? null;
-    expect(state("start")).toBe("complete");
+    // Choosing a garment is not a review, so Garment is never marked.
+    expect(state("start")).toBe("pending");
     expect(state("measure")).toBe("pending");
     expect(state("fit")).toBe("pending");
     expect(state("refine")).toBe("active");
     expect(state("output")).toBe("pending");
     expect(document.querySelectorAll("[aria-current]")).toHaveLength(1);
-    expect(document.querySelector("#journey-step-start")?.getAttribute("aria-label")).toBe("1 Garment — complete");
-    expect(document.querySelector("#journey-step-measure")?.getAttribute("aria-label")).toBe("2 Measure");
+    expect(document.querySelector("#journey-step-start")?.getAttribute("aria-label")).toBe("Garment");
+    expect(document.querySelector("#journey-step-measure")?.getAttribute("aria-label")).toBe("Measure");
   });
 
   it("maps legacy done to the visible Export stage without tour-complete badges", () => {
@@ -208,7 +208,7 @@ describe("journeyBarMarkup", () => {
     const output = stageDocument(journeyBarMarkup("output", readiness()));
     expect(output.querySelector("#journey-back")).not.toBeNull();
     expect(output.querySelector("#journey-next")).toBeNull();
-    expect(output.querySelector(".journey-current-stage")?.textContent).toContain("5 Export");
+    expect(output.querySelector(".journey-current-stage")?.textContent).toContain("Export");
     expect(output.querySelector(".journey-current-hint")?.textContent).toContain("Choose a size");
   });
 
@@ -271,9 +271,9 @@ describe("checklistMarkup", () => {
       inputsOk: false, styleReviewed: false, checksOk: true, checkReviewed: false, exported: false,
     })));
     expect(html).toContain("1 of 5");
-    expect(html).toContain("Review flagged inputs in the Measure stage.");
-    expect(html).toContain("Review the current choices in the Style stage.");
-    expect(html).toContain("Confirm a file export in the Export stage.");
+    expect(html).toContain("Check your measurements.");
+    expect(html).toContain("Confirm your style.");
+    expect(html).toContain("Download a file.");
     expect(html).toContain("is-complete");
     expect(html).not.toContain("Target fit reached");
   });
@@ -290,28 +290,27 @@ describe("tutorialMarkup", () => {
     const document = stageDocument(tutorialMarkup(FRESH_TUTORIAL));
     expect(document.querySelector("#tutorial-panel")?.getAttribute("role")).toBe("region");
     expect(document.querySelector("#tutorial-title")?.textContent).toBe("Welcome");
-    expect(document.body.textContent).toContain("Create a digital sewing pattern that fits your design intent.");
+    expect(document.body.textContent).toContain("sewing pattern");
     expect(document.querySelector("#welcome-start")?.textContent).toBe("Start the tour");
     expect(document.querySelector("#welcome-skip")?.textContent).toBe("Skip for now");
     expect(document.querySelector("#tutorial-announcement")?.classList.contains("studio-visually-hidden")).toBe(true);
     expect(document.querySelector("#tutorial-announcement")?.getAttribute("role")).toBe("status");
     expect(document.querySelectorAll("button")).toHaveLength(2);
     expect([...document.querySelectorAll<HTMLButtonElement>("button")].every((button) => button.type === "button")).toBe(true);
-    expect(document.body.textContent).toContain("not confirm physical fit or production readiness");
+    expect(document.body.textContent).not.toMatch(/physical fit|production readiness|fit-tested/);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("keeps stage transitions in the journey bar and offers Finish without an export", () => {
     const measure = stageDocument(tutorialMarkup({ status: "in_progress", step: "measure" }));
     expect(measure.body.textContent).toContain("Step 2 of 5");
-    expect(measure.body.textContent).toContain("Values that need review stay visible");
     expect(measure.querySelectorAll("button")).toHaveLength(1);
     expect(measure.querySelector("#tutorial-skip")?.textContent).toBe("Skip tour");
 
     const output = stageDocument(tutorialMarkup({ status: "in_progress", step: "export" }));
     expect(output.body.textContent).toContain("Step 5 of 5");
     expect(output.querySelector("#tutorial-finish")?.textContent).toBe("Finish the tour");
-    expect(output.body.textContent).toContain("does not prove physical fit or production readiness");
+    expect(output.body.textContent).not.toMatch(/physical fit|production readiness/);
     expect(output.body.textContent).not.toContain("download started");
   });
 
@@ -320,23 +319,6 @@ describe("tutorialMarkup", () => {
     expect(replay.querySelector("#tutorial-replay")?.textContent).toBe("Take the tour");
     expect(replay.body.textContent).toContain("progress may not survive a reload");
     expect(replay.querySelector('[role="dialog"]')).toBeNull();
-  });
-});
-
-describe("celebrationMarkup — digital confirmation only", () => {
-  it("keeps the positive confirmation explicit about physical validation", () => {
-    const document = stageDocument(celebrationMarkup(true));
-    expect(document.querySelector("#journey-celebration")?.textContent).toContain("✓ Files exported");
-    expect(document.body.textContent).toContain("physical fit still needs validation");
-    expect(document.body.textContent).not.toContain("manufacturing ready");
-    expect(document.querySelector("#celebrate-dismiss")?.getAttribute("type")).toBe("button");
-  });
-
-  it("withholds the green tick while inputs need review", () => {
-    const html = celebrationMarkup(false);
-    expect(html).not.toContain("✓");
-    expect(html).toContain("flagged inputs still need review");
-    expect(html).toContain("physical fit still needs validation");
   });
 });
 

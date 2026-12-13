@@ -7,7 +7,7 @@
   margin: 9px 0 0;
   border-color: var(--ui-wine);
   background: var(--ui-wine);
-  color: #fff;
+  color: var(--ui-on-accent, #ffffff);
   font-weight: 700;
 }
 

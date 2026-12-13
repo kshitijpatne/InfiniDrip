@@ -214,7 +214,7 @@ describe("phone review sections", () => {
 
     handle.update({ ...baseModel, files: [] });
     expect(tab("files").getAttribute("aria-selected")).toBe("true");
-    expect(summary.textContent).toBe("This backup lists no saved files. In Projects on desktop, freeze this design's digital outputs, export a new backup, then open it here.");
+    expect(summary.textContent).toBe("This backup lists no saved files. In Projects on desktop, keep a copy of this design's files, export a new backup, then open it here.");
     expect(root.querySelectorAll(".phone-review__file").length).toBe(0);
 
     handle.update({ ...baseModel, files: [patternFile] });

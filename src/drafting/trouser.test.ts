@@ -60,9 +60,9 @@ describe("trouser leg block", () => {
   });
 
   it.each([
-    [{ cargoPocketWidthCm: 0 }, "option-cargoPocketWidthCm", "positive finished body width"],
-    [{ cargoPocketHeightCm: 20, cargoFlapDepthCm: 21 }, "option-cargoFlapDepthCm", "smaller than the pocket body height"],
-    [{ cargoPocketWidthCm: 100 }, "option-cargoPocketWidthCm", "leg-panel envelope"],
+    [{ cargoPocketWidthCm: 0 }, "option-cargoPocketWidthCm", "has no width"],
+    [{ cargoPocketHeightCm: 20, cargoFlapDepthCm: 21 }, "option-cargoFlapDepthCm", "as deep as the pocket"],
+    [{ cargoPocketWidthCm: 100 }, "option-cargoPocketWidthCm", "does not fit on the leg"],
   ])("retains unsafe R08 values and reports a correction for %o", (overrides, field, correction) => {
     const options = { [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 as const, ...overrides };
     const drafted = draftTrouserWithPockets(STANDARD_M, options);
@@ -82,11 +82,11 @@ describe("trouser leg block", () => {
     };
 
     expect(notesFor({ cargoPocketHeightCm: 100 })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "option-cargoPocketHeightCm", text: expect.stringContaining("reduce pocket height") }),
+      expect.objectContaining({ field: "option-cargoPocketHeightCm", text: expect.stringContaining("does not fit") }),
     ]));
     expect(notesFor({ cargoPocketVerticalOffsetCm: 200 })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "option-cargoPocketVerticalOffsetCm", text: expect.stringContaining("leg-panel envelope") }),
-      expect.objectContaining({ field: "option-cargoPocketVerticalOffsetCm", text: expect.stringContaining("knee or hem clearance") }),
+      expect.objectContaining({ field: "option-cargoPocketVerticalOffsetCm", text: expect.stringContaining("does not fit") }),
+      expect.objectContaining({ field: "option-cargoPocketVerticalOffsetCm", text: expect.stringContaining("knee or hem") }),
     ]));
 
     const boundaryPanel: Piece = {
@@ -100,16 +100,16 @@ describe("trouser leg block", () => {
     };
     const boundaryBlock: Block = { roles: { frontLeft: boundaryPanel, backLeft: boundaryPanel }, stitches: [] };
     expect(trouserCargoNotes(boundaryBlock, STANDARD_M, { ...cargoOptions, cargoFlapDepthCm: 50 })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "option-cargoFlapDepthCm", text: expect.stringContaining("reduce flap depth") }),
+      expect.objectContaining({ field: "option-cargoFlapDepthCm", text: expect.stringContaining("Cargo pocket flap depth") }),
     ]));
     expect(trouserCargoNotes(boundaryBlock, STANDARD_M, {
       ...cargoOptions, cargoFlapDepthCm: 50, cargoPocketVerticalOffsetCm: 1,
     })).toEqual(expect.arrayContaining([
       expect.objectContaining({ field: "option-cargoPocketVerticalOffsetCm",
-        text: expect.stringContaining("move the vertical offset toward the mid-thigh anchor") }),
+        text: expect.stringContaining("toward mid-thigh") }),
     ]));
     expect(notesFor({ cargoFlapDepthCm: 40 })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "option-cargoFlapDepthCm", text: expect.stringContaining("reduce flap depth") }),
+      expect.objectContaining({ field: "option-cargoFlapDepthCm", text: expect.stringContaining("Cargo pocket flap depth") }),
     ]));
     expect(notesFor({ cargoPocketVerticalOffsetCm: -100 })).toEqual(expect.arrayContaining([
       expect.objectContaining({ field: "option-cargoPocketVerticalOffsetCm", text: expect.stringContaining("too close to the waistband") }),
@@ -394,8 +394,8 @@ describe("trouser leg block", () => {
       draftTrouserWithPockets(STANDARD_M, invalidOptions), STANDARD_M, invalidOptions,
     );
     expect(notes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "option-barrelBowCm", text: expect.stringContaining("0.5–4 cm range") }),
-      expect.objectContaining({ field: "option-legOpening", text: expect.stringContaining("must be smaller than the finished knee") }),
+      expect.objectContaining({ field: "option-barrelBowCm", text: expect.stringContaining("from 0.5 to 4 cm") }),
+      expect.objectContaining({ field: "option-legOpening", text: expect.stringContaining("barrel leg") }),
     ]));
     const nonFiniteNotes = trouserGuidance(
       draftTrouserWithPockets(STANDARD_M, { ...invalidOptions, barrelBowCm: 2, legOpening: 38 }),
@@ -403,7 +403,7 @@ describe("trouser leg block", () => {
       { ...invalidOptions, barrelBowCm: Number.NaN, legOpening: 38 },
     );
     expect(nonFiniteNotes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: "option-barrelBowCm", text: expect.stringContaining("outside V1's 0.5–4 cm range") }),
+      expect.objectContaining({ field: "option-barrelBowCm", text: expect.stringContaining("from 0.5 to 4 cm") }),
     ]));
   });
 
@@ -419,9 +419,9 @@ describe("trouser leg block", () => {
     expect(resolveTrouserOptions(invalidOptions)[TROUSER_BOOTCUT_PROFILE_ROUTE_KEY]).toBe(1);
     expect(notes).toContainEqual(expect.objectContaining({
       field: "option-legOpening",
-      text: expect.stringContaining(`Bootcut opening (${legOpening} cm) must be wider than the finished knee (45.0 cm)`),
+      text: expect.stringContaining(`bootcut hem (${legOpening} cm)`),
     }));
-    expect(notes.some((note) => note.text.includes("knee-to-opening drop"))).toBe(false);
+    expect(notes.some((note) => note.text.includes("narrows sharply"))).toBe(false);
   });
 
   it("takes live measurements/options into the real drafted stations", () => {

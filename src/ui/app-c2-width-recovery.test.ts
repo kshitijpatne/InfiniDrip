@@ -16,12 +16,15 @@ it("keeps garment recovery usable while invalid width cannot be saved or copied 
     await vi.waitFor(async () => expect((await workflow.repository.readActiveProject())!.activeRecovery?.payload.measurements.chest).toBe(104));
     clickId(root, "journey-step-fit"); clickId(root, "journey-next"); clickId(root, "journey-next"); clickId(root, "view-fabric");
     const width = root.querySelector<HTMLInputElement>("#fabric-width")!;
+    const recovery = vi.spyOn(workflow, "saveRecovery");
     width.value = "0"; width.dispatchEvent(new Event("input"));
-    await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")!.textContent).toContain("style recovery saved"));
+    // S1347: the Tee's Export step keeps the header quiet, so the write itself is awaited.
+    await recovery.mock.results[recovery.mock.results.length - 1]!.value;
+    expect(root.querySelector("#project-persistence-state")!.textContent).toBe("Unsaved changes");
     const recovered = (await workflow.repository.readActiveProject())!;
     expect(recovered.activeRecovery!.payload).toMatchObject({ measurements: { chest: 104 }, workspace: { fabricWidth: 150 } });
     expect(width.value).toBe("0");
-    expect(root.querySelector("#error-fabric-width")!.textContent).toContain("Invalid width is not saved");
+    expect(root.querySelector("#error-fabric-width")!.textContent).toContain("enter a number above 0 cm");
     clickId(root, "save-pattern");
     await vi.waitFor(() => expect(root.querySelector("#persist-status")!.textContent).toContain("Save failed: Fabric width"));
     expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(100);

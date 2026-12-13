@@ -570,7 +570,11 @@ export class ProjectWorkflow {
    * The caller submits the exact style/revision snapshot from which the edit
    * began; stale tabs fail at that identity check or the repository CAS.
    */
-  async saveActiveTechPack(candidate: TechPackRecord): Promise<LoadedProject> {
+  async saveActiveTechPack(
+    candidate: TechPackRecord,
+    // A name-only save leaves the draft unsaved, so its version keeps the head's own field history.
+    options: { readonly keepHeadObservations?: boolean } = {},
+  ): Promise<LoadedProject> {
     return this.enqueue(async () => {
       const current = this.loaded;
       const active = current.activeStyle;
@@ -650,7 +654,7 @@ export class ProjectWorkflow {
         parentRevisionId: head.revisionId,
         revisionNumber: head.revisionNumber + 1,
         design: active.design,
-        fieldObservations: observations,
+        fieldObservations: options.keepHeadObservations ? head.payload.fieldObservations : observations,
         artwork: await revisionArtworkDigests(active.design, this.artworkStore, this.cryptoProvider),
         techPack,
         createdAt: time,
@@ -663,7 +667,9 @@ export class ProjectWorkflow {
       await this.repository.saveProjectBundle({
         project,
         styles: current.styles.map((styleRecord) => styleRecord.id === active.id ? style : styleRecord),
-        fieldObservations: [observations],
+        ...(options.keepHeadObservations
+          ? { keepHeadFieldObservationsStyleId: active.id }
+          : { fieldObservations: [observations] }),
         styleRevisions: [revision],
         expectedProjectRevision: current.project.revision,
       });

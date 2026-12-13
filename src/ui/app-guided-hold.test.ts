@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   mount, clickId, openProjectWorkflow, IDBFactory, webcrypto, NodeBlob,
   getCaptureFieldDefinitions, createMeasurementCaptureSession, addCaptureReadingForField, productionPackOutput,
@@ -7,9 +7,9 @@ import {
 } from "./app.test-support";
 
 type Workflow = Awaited<ReturnType<typeof openProjectWorkflow>>;
-const MISMATCH = "Your design does not use the recorded value";
-const REVIEW_HELD = "Review needs the design and saved style to hold the recorded value for Chest.";
-const OTHER_GARMENT = "Start guided capture for the selected garment before continuing.";
+const MISMATCH = "Your pattern is not using your reading";
+const REVIEW_HELD = "Before review, use your reading for Chest and save the style, or choose “Back to standard editor”.";
+const OTHER_GARMENT = "Choose “Guide my measurements” for this garment before continuing.";
 
 const fieldId = (inputKey: string): string =>
   getCaptureFieldDefinitions("tee").find((definition) => definition.inputKey === inputKey)!.id;
@@ -31,6 +31,10 @@ const undo = (): void => {
 const type = (input: HTMLInputElement, value: string): void => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+/** What a browser fires when the field is left: on the Tee this ends one Undo step. */
+const commit = (input: HTMLInputElement): void => {
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 };
 const add = (root: HTMLElement, id: string): void => {
   root.querySelector<HTMLButtonElement>(`button[data-action="capture-add-reading"][data-field-id="${id}"]`)!.click();
@@ -105,12 +109,59 @@ async function fillReviewForm(root: HTMLElement): Promise<void> {
   scope.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** Waits for this style's real Tee reading write, then reads it back. Call it in the same task
+ * as recordAll, before the debounced write starts. A write that is never made leaves the test
+ * to its own time limit. */
 const stored = async (workflow: Workflow): Promise<void> => {
-  await vi.waitFor(async () => {
-    const record = await workflow.loadMeasurementCapture("tee");
-    expect(record?.session.fields.every((field) => field.readings.length === 1)).toBe(true);
-  });
+  const styleId = workflow.snapshot.activeStyle.id;
+  const real = workflow.saveMeasurementCapture.bind(workflow);
+  const write = vi.spyOn(workflow, "saveMeasurementCapture");
+  onTestFinished(() => write.mockRestore());
+  try {
+    await new Promise<unknown>((resolve) => {
+      write.mockImplementation((...args) => {
+        const saved = real(...args);
+        // Identity only: an incomplete write must reach the assertions, not be waited past.
+        if (args[0].styleId === styleId && args[0].recipeId === "tee") resolve(saved);
+        return saved;
+      });
+    });
+  } finally {
+    write.mockRestore();
+  }
+  const record = await workflow.loadMeasurementCapture("tee");
+  expect(record?.session.fields.every((field) => field.readings.length === 1)).toBe(true);
+  expect(record?.session.fields.find((field) => field.fieldId === fieldId("chest"))?.readings[0]?.rawValue).toBe("111");
 };
+/** Watches for this style's next stored capture write of one garment, beneath the workflow, so a write
+ * a test rejects above it is never seen. Call it before that write can start. The returned wait ends
+ * with that write or rejects as it did; a write that is never made leaves the test to its time limit. */
+const nextCaptureWrite = (workflow: Workflow, recipeId: string, styleId = workflow.snapshot.activeStyle.id) => {
+  const real = workflow.repository.saveMeasurementCapture.bind(workflow.repository);
+  const write = vi.spyOn(workflow.repository, "saveMeasurementCapture");
+  onTestFinished(() => write.mockRestore());
+  const made = new Promise<unknown>((resolve) => {
+    write.mockImplementation((record, expectedRevision) => {
+      const saved = real(record, expectedRevision);
+      // Identity only: an incomplete write must reach the assertions, not be waited past.
+      if (record.styleId === styleId && record.recipeId === recipeId) resolve(saved);
+      return saved;
+    });
+  });
+  made.catch(() => undefined); // A write that fails before it is awaited is still reported by the wait.
+  return async (): Promise<void> => {
+    try {
+      await made;
+    } finally {
+      write.mockRestore();
+    }
+  };
+};
+/** One event-loop turn. What the app still has to do after an awaited capture write, before applying
+ * the garment change queued behind it, is promise continuations only, so it is done by then. */
+const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const chestReadings = (record: Awaited<ReturnType<Workflow["loadMeasurementCapture"]>>) =>
+  record?.session.fields.find((field) => field.fieldId === fieldId("chest"))?.readings;
 const save = async (root: HTMLElement, workflow: Workflow, chestValue: number): Promise<void> => {
   clickId(root, "save-pattern");
   await vi.waitFor(() => {
@@ -123,17 +174,22 @@ async function withApp(
   name: string,
   prepare: (workflow: Workflow) => Promise<void>,
   run: (root: HTMLDivElement, workflow: Workflow) => Promise<void>,
+  options: Parameters<typeof mount>[0] = {},
 ): Promise<void> {
   const workflow = await projectWorkflowFor(name);
   await prepare(workflow);
-  const root = mount({ projectWorkflow: workflow });
+  const root = mount({ projectWorkflow: workflow, ...options });
   document.body.append(root);
-  try {
-    await run(root, workflow);
-  } finally {
+  const release = (): void => {
     workflow.close();
     root.remove();
     localStorage.clear();
+  };
+  onTestFinished(release); // A test that times out never reaches the finally below.
+  try {
+    await run(root, workflow);
+  } finally {
+    release();
   }
 }
 const nothing = async (): Promise<void> => {};
@@ -219,12 +275,13 @@ describe("an unresolved guided route survives reloading its style", () => {
       await runProjectAction(root, "create", "Created Second style.");
       expect(write).toHaveBeenCalledTimes(1);
 
+      const retried = nextCaptureWrite(workflow, "tee", first); // Reopening the style schedules the retry.
       await runProjectAction(root, "switch", "Switched to", first);
       expect(panelText(root)).toContain("“111”");
-      await vi.waitFor(async () => {
-        const record = await workflow.loadMeasurementCapture("tee");
-        expect(record?.session.fields.find((field) => field.fieldId === fieldId("chest"))?.readings).toHaveLength(1);
-      });
+      await retried();
+      const readings = chestReadings(await workflow.loadMeasurementCapture("tee"));
+      expect(readings).toHaveLength(1);
+      expect(readings?.[0]?.rawValue).toBe("111");
       expect(write).toHaveBeenCalledTimes(2);
     });
   }, 120_000);
@@ -254,10 +311,10 @@ describe("review of a revision the guided readings do not match", () => {
       clickId(root, "journey-use-recorded");
       await save(root, workflow, 111);
       await fillReviewForm(root);
-      await runProjectAction(root, "begin-tech-pack-review", "Started local review");
+      await runProjectAction(root, "begin-tech-pack-review", "Review started for");
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW");
       expect(guidedActive(root)).toBe(true);
-      await runProjectAction(root, "approve-tech-pack-review", "Recorded scoped local approval");
+      await runProjectAction(root, "approve-tech-pack-review", "Approval recorded.");
       expect(guidedActive(root)).toBe(true);
     });
   }, 120_000);
@@ -273,7 +330,7 @@ describe("review of a revision the guided readings do not match", () => {
 
       // The standard editor is an explicit choice that releases the refusal.
       clickId(root, "journey-editor");
-      await runProjectAction(root, "approve-tech-pack-review", "Recorded scoped local approval");
+      await runProjectAction(root, "approve-tech-pack-review", "Approval recorded.");
     });
   }, 120_000);
 
@@ -288,10 +345,12 @@ describe("review of a revision the guided readings do not match", () => {
       await save(root, workflow, 111);
       if (state === "REVIEW") {
         await fillReviewForm(root);
-        await runProjectAction(root, "begin-tech-pack-review", "Started local review");
+        await runProjectAction(root, "begin-tech-pack-review", "Review started for");
         // Loading the reviewed record clears history, so make a step that Undo can take back.
         type(chest(root), "100");
+        commit(chest(root));
         type(chest(root), "111");
+        commit(chest(root));
         await save(root, workflow, 111);
       } else await fillReviewForm(root);
       const original = workflow[method].bind(workflow) as (...args: unknown[]) => Promise<never>;
@@ -314,10 +373,12 @@ describe("share freeze rechecks guided readings after generating", () => {
     await stored(workflow);
     await save(root, workflow, 111);
     await fillReviewForm(root);
-    await runProjectAction(root, "begin-tech-pack-review", "Started local review");
-    await runProjectAction(root, "approve-tech-pack-review", "Recorded scoped local approval");
+    await runProjectAction(root, "begin-tech-pack-review", "Review started for");
+    await runProjectAction(root, "approve-tech-pack-review", "Approval recorded.");
     type(chest(root), "100");
+    commit(chest(root));
     type(chest(root), "111");
+    commit(chest(root));
     await save(root, workflow, 111);
     expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED");
     await projectAction(root, "freeze-tech-pack-share");
@@ -336,7 +397,7 @@ describe("share freeze rechecks guided readings after generating", () => {
         undo();
         return original(input);
       });
-      await runProjectAction(root, "freeze-tech-pack-share", `Nothing was frozen. ${MISMATCH}`);
+      await runProjectAction(root, "freeze-tech-pack-share", `No copy was kept. ${MISMATCH}`);
       expect(outputs).toHaveBeenCalledTimes(1);
       expect(confirm).not.toHaveBeenCalled();
       unfrozen(workflow);
@@ -352,14 +413,14 @@ describe("share freeze rechecks guided readings after generating", () => {
         undo();
         return original(...args);
       });
-      await runProjectAction(root, "freeze-tech-pack-share", `Nothing was frozen. ${MISMATCH}`);
+      await runProjectAction(root, "freeze-tech-pack-share", `No copy was kept. ${MISMATCH}`);
       expect(confirm).toHaveBeenCalledTimes(1);
       unfrozen(workflow);
 
       // Matching again freezes, and the stored files stay downloadable while readings differ.
       clickId(root, "journey-use-recorded");
       await save(root, workflow, 111);
-      await runProjectAction(root, "freeze-tech-pack-share", "Frozen 2 Tech Pack share files");
+      await runProjectAction(root, "freeze-tech-pack-share", "Copy kept: 2 files.");
       const frozen = workflow.snapshot.exportManifests[0]!;
       expect(guidedActive(root)).toBe(true);
       type(chest(root), "100");
@@ -370,7 +431,7 @@ describe("share freeze rechecks guided readings after generating", () => {
       Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => "blob:frozen" });
       Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
       try {
-        await runProjectAction(root, "download-frozen", "Downloaded stored bytes");
+        await runProjectAction(root, "download-frozen", "Downloaded");
         expect(anchor).toHaveBeenCalledTimes(1);
         expect(workflow.snapshot.exportManifests).toEqual([frozen]);
       } finally {
@@ -403,6 +464,7 @@ describe("Continue from the Garment stage keeps guided readings", () => {
 
     continueFromGarment(root);
     clickId(root, "garment-skirt");
+    keepUnsaved(root);
     await chooseGuided(root);
     expect(panelText(root)).not.toContain("“111”");
     root.remove();
@@ -429,25 +491,35 @@ describe("Continue from the Garment stage keeps guided readings", () => {
       type(rawEntry(root, fieldId("length")), "7");
       continueFromGarment(root);
       await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")!.textContent).toBe("Synthetic storage failure."));
+      const retried = nextCaptureWrite(workflow, "tee"); // Reopening guided capture schedules the retry.
       await chooseGuided(root);
       expect(rawEntry(root, fieldId("length")).value).toBe("7");
-      await vi.waitFor(async () => {
-        expect((await workflow.loadMeasurementCapture("tee"))?.drafts[0]?.rawValue).toBe("7");
-      });
+      await retried();
+      expect((await workflow.loadMeasurementCapture("tee"))?.drafts[0]?.rawValue).toBe("7");
       expect(write).toHaveBeenCalledTimes(2);
     });
   }, 60_000);
 });
 
-const pick = (root: HTMLElement, id: string): void => clickId(root, `garment-${id}`);
+/** Choose, then keep the work if the switch asks about unsaved edits. */
+const keepUnsaved = (root: HTMLElement): void => {
+  root.querySelector<HTMLButtonElement>("#switch-confirm:not([hidden]) #switch-confirm-save")?.click();
+};
+const pick = (root: HTMLElement, id: string): void => {
+  clickId(root, `garment-${id}`);
+  keepUnsaved(root);
+};
 const starter = (root: HTMLElement, id: string): void => {
   root.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${id}"]`)!.click();
+  // While actions are held the card click is refused, so no preview or Apply appears.
+  root.querySelector<HTMLButtonElement>("#template-apply")?.click();
+  keepUnsaved(root);
 };
 const HELD_TEE = "The saved style is still Tee, whose guided readings are unresolved.";
 
-async function mountUnstored(): Promise<HTMLDivElement> {
+async function mountUnstored(options: Parameters<typeof mount>[0] = {}): Promise<HTMLDivElement> {
   localStorage.clear();
-  const root = mount();
+  const root = mount(options);
   document.body.append(root);
   return root;
 }
@@ -591,7 +663,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
         pick(root, "skirt");
         return original(...args);
       });
-      await runProjectAction(root, "begin-tech-pack-review", "Started local review");
+      await runProjectAction(root, "begin-tech-pack-review", "Review started for");
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW");
     });
   }, 120_000);
@@ -647,7 +719,9 @@ describe("choosing a garment keeps each garment's guided route", () => {
         type(rawEntry(root, option.id), String(option.defaultValue + option.step));
         add(root, option.id);
       }
-      pick(root, "tee");
+      // The saved style must stay as it was, so any unsaved value is discarded, not saved.
+      clickId(root, "garment-tee");
+      root.querySelector<HTMLButtonElement>("#switch-confirm:not([hidden]) #switch-confirm-discard")?.click();
       await vi.waitFor(() => expect(guidedActive(root)).toBe(false), { timeout: 20_000 });
       expect(packStatus(root).includes("whose guided readings are unresolved")).toBe(!entryId);
       expect(generate(root).disabled).toBe(!entryId);
@@ -693,17 +767,21 @@ describe("choosing a garment keeps each garment's guided route", () => {
   it("writes a pending entry before Undo swaps routes", async () => {
     await withApp("guided-garment-pending", nothing, async (root, workflow) => {
       await enterTee(root);
+      const flushed = nextCaptureWrite(workflow, "tee"); // Leaving the Tee writes its entries first.
       pick(root, "skirt");
-      await vi.waitFor(() => expect(guidedActive(root)).toBe(false));
+      await flushed();
+      await nextTurn();
+      await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"), { timeout: 20_000 });
+      expect(guidedActive(root)).toBe(false);
       await chooseGuided(root);
       const write = vi.spyOn(workflow, "saveMeasurementCapture");
+      const written = nextCaptureWrite(workflow, "skirt");
       type(rawEntry(root, skirtField()), "7");
       undo();
       expectTeeEntries(root);
       expect(write).toHaveBeenCalledTimes(0);
-      await vi.waitFor(async () => {
-        expect((await workflow.loadMeasurementCapture("skirt"))?.drafts[0]?.rawValue).toBe("7");
-      });
+      await written();
+      expect((await workflow.loadMeasurementCapture("skirt"))?.drafts[0]?.rawValue).toBe("7");
     });
   }, 120_000);
 });
@@ -711,31 +789,35 @@ describe("choosing a garment keeps each garment's guided route", () => {
 describe("a write that finishes after its route was set aside", () => {
   const failure = new Error("Synthetic storage failure.");
   const persistence = (root: HTMLElement): string => root.querySelector("#project-persistence-state")!.textContent!;
-  const storedSkirtEntry = async (workflow: Workflow): Promise<void> => {
-    await vi.waitFor(async () => {
-      expect((await workflow.loadMeasurementCapture("skirt"))?.drafts[0]?.rawValue).toBe("7");
-    });
+  const storedSkirtEntry = async (workflow: Workflow, written: () => Promise<void>): Promise<void> => {
+    await written();
+    expect((await workflow.loadMeasurementCapture("skirt"))?.drafts[0]?.rawValue).toBe("7");
   };
   /** Tee readings are set aside and an unwritten Skirt entry is open. */
-  async function pendingSkirtEntry(root: HTMLElement): Promise<void> {
+  async function pendingSkirtEntry(root: HTMLElement, workflow: Workflow): Promise<void> {
     await enterTee(root);
+    const flushed = nextCaptureWrite(workflow, "tee"); // Leaving the Tee writes its entries first.
     pick(root, "skirt");
-    await vi.waitFor(() => expect(guidedActive(root)).toBe(false));
+    await flushed();
+    await nextTurn();
+    await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"), { timeout: 20_000 });
+    expect(guidedActive(root)).toBe(false);
     await chooseGuided(root);
     type(rawEntry(root, skirtField()), "7");
   }
 
   it.each(["has failed", "is still running"])("keeps and retries the entry when its garment is chosen after the write %s", async (when) => {
     await withApp(`guided-late-failure-${when.length}`, nothing, async (root, workflow) => {
-      await pendingSkirtEntry(root);
+      await pendingSkirtEntry(root, workflow);
       const write = vi.spyOn(workflow, "saveMeasurementCapture").mockRejectedValueOnce(failure);
       undo();
       expectTeeEntries(root);
       if (when === "has failed") await vi.waitFor(() => expect(persistence(root)).toBe(failure.message));
 
+      const retried = nextCaptureWrite(workflow, "skirt"); // Choosing the Skirt again schedules the retry.
       pick(root, "skirt");
       await vi.waitFor(() => expect(rawEntry(root, skirtField())?.value).toBe("7"));
-      await storedSkirtEntry(workflow);
+      await storedSkirtEntry(workflow, retried);
       expect(write.mock.calls.map(([session]) => session.recipeId)).toEqual(["skirt", "skirt"]);
 
       clickId(root, "journey-step-start");
@@ -751,16 +833,17 @@ describe("a write that finishes after its route was set aside", () => {
       await chooseGuided(root);
       pick(root, "tee");
       await vi.waitFor(() => expect(guidedActive(root)).toBe(false));
-      await pendingSkirtEntry(root);
+      await pendingSkirtEntry(root, workflow);
       // A rejection that is not an Error still holds the entry, under the general message.
       const write = vi.spyOn(workflow, "saveMeasurementCapture").mockRejectedValueOnce("quota");
       undo();
       await vi.waitFor(() => expect(persistence(root)).toBe("Guided measurements could not be saved."));
+      const retried = nextCaptureWrite(workflow, "skirt");
       pick(root, "skirt");
       // Undo again before the retry's delay ends: it is written as the route is set aside.
       undo();
       expectTeeEntries(root);
-      await storedSkirtEntry(workflow);
+      await storedSkirtEntry(workflow, retried);
       await vi.waitFor(() => expect(persistence(root)).not.toBe("Saving guided measurements…"));
 
       pick(root, "skirt");
@@ -868,8 +951,8 @@ describe("a completed guided route resolves only the new style", () => {
 
 describe("continuing the tutorial from the Garment stage", () => {
   it("keeps the guided hold because the control does not choose the editor", async () => {
-    const root = await mountUnstored();
-    clickId(root, "welcome-start");
+    const root = await mountUnstored({ uiqCanvasTourEnabled: false });
+    root.querySelector<HTMLElement>("#welcome-start")?.click();
     await chooseGuided(root);
     clickId(root, "journey-step-start");
     const next = root.querySelector<HTMLButtonElement>("#journey-next")!;
@@ -897,14 +980,31 @@ function stall(workflow: Workflow, method: "loadMeasurementCapture" | "createCus
   let entered!: () => void;
   const started = new Promise<void>((resolve) => { entered = resolve; });
   const real = (workflow[method] as (...args: unknown[]) => Promise<unknown>).bind(workflow);
-  vi.spyOn(workflow, method as "switchStyle").mockImplementationOnce((async (...args: unknown[]) => {
+  const hold = async (...args: unknown[]): Promise<unknown> => {
     entered();
     const failure = await gate;
     if (failure) throw failure;
     return real(...args);
-  }) as never);
-  return { started, finish };
+  };
+  let held: Promise<unknown> | undefined; // The very promise the held call's caller received.
+  const spy = vi.spyOn(workflow, method as "switchStyle")
+    .mockImplementationOnce(((...args: unknown[]) => (held = hold(...args))) as never);
+  return { started, finish, held: () => held, restore: (): void => { spy.mockRestore(); } };
 }
+
+/** Releases a held guided-capture read and waits for that read itself, not for a time limit.
+ * The app awaited it first, so on resumption it has opened the route or reported why not.
+ * Call after load.started. */
+const finishGuidedLoad = async (root: HTMLElement, load: ReturnType<typeof stall>): Promise<void> => {
+  onTestFinished(load.restore);
+  try {
+    load.finish();
+    await load.held();
+  } finally {
+    load.restore();
+  }
+  expect(guidedActive(root)).toBe(true);
+};
 
 /** The wait is over once a choice is no longer refused. */
 const released = async (root: HTMLElement): Promise<void> => {
@@ -924,14 +1024,18 @@ describe("actions are refused while a capture operation is pending", () => {
   it("keeps a held route when Undo is pressed while another garment's readings load", async () => {
     await withApp("guided-pending-undo", nothing, async (root, workflow) => {
       await enterTee(root);
+      const written = nextCaptureWrite(workflow, "tee"); // Leaving the Tee writes its entries first.
       pick(root, "skirt");
-      await vi.waitFor(() => expect(guidedActive(root)).toBe(false));
+      await written();
+      await nextTurn();
+      await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"), { timeout: 20_000 });
+      expect(guidedActive(root)).toBe(false);
       await chooseGuided(root);
       pick(root, "tee");
       await vi.waitFor(() => expect(guidedActive(root)).toBe(true));
-      await vi.waitFor(async () => {
-        expect((await workflow.loadMeasurementCapture("tee"))?.drafts[0]?.rawValue).toBe("7");
-      });
+      const first = await workflow.loadMeasurementCapture("tee");
+      expect(first?.drafts[0]?.rawValue).toBe("7");
+      expect(chestReadings(first)?.[0]?.rawValue).toBe("111");
       vi.spyOn(workflow, "saveMeasurementCapture").mockRejectedValueOnce(new Error("Synthetic failure."));
       type(rawEntry(root, fieldId("length")), "8");
       undo();
@@ -943,16 +1047,16 @@ describe("actions are refused while a capture operation is pending", () => {
       undo();
       expect(pressed(root, "skirt")).toBe("true");
       expect(notice(root)).toContain(REFUSED);
-      load.finish();
-      await vi.waitFor(() => expect(guidedActive(root)).toBe(true));
+      await finishGuidedLoad(root, load);
       expect(rawEntry(root, skirtField())).not.toBeNull();
 
+      const retried = nextCaptureWrite(workflow, "tee"); // Choosing the Tee again schedules the retry.
       pick(root, "tee");
       await vi.waitFor(() => expect(rawEntry(root, fieldId("length"))?.value).toBe("8"));
-      await vi.waitFor(async () => {
-        expect((await workflow.loadMeasurementCapture("tee"))?.drafts
-          .find((draft) => draft.fieldId === fieldId("length"))?.rawValue).toBe("8");
-      });
+      await retried();
+      const record = await workflow.loadMeasurementCapture("tee");
+      expect(record?.drafts.find((draft) => draft.fieldId === fieldId("length"))?.rawValue).toBe("8");
+      expect(chestReadings(record)?.[0]?.rawValue).toBe("111");
     });
   }, 180_000);
 
@@ -962,6 +1066,7 @@ describe("actions are refused while a capture operation is pending", () => {
       saveFile: async () => ({ saved: true }),
       onExportRequested: (callback: (kind: string) => void) => { menuExport = callback; },
     } as unknown as NonNullable<Window["electronAPI"]>;
+    onTestFinished(() => { delete window.electronAPI; }); // A test that times out never reaches the finally below.
     try {
       await withApp("guided-pending-actions", nothing, async (root, workflow) => {
         await openManager(root);
@@ -1011,11 +1116,11 @@ describe("actions are refused while a capture operation is pending", () => {
         window.dispatchEvent(other);
         expect(other.defaultPrevented).toBe(false);
 
-        load.finish();
-        await vi.waitFor(() => expect(guidedActive(root)).toBe(true));
+        await finishGuidedLoad(root, load);
+        expect(rawEntry(root, skirtField())).not.toBeNull();
         pick(root, "tee");
         await vi.waitFor(() => expect(pressed(root, "tee")).toBe("true"));
-      });
+      }, { uiqCanvasTourEnabled: false });
     } finally {
       delete window.electronAPI;
     }
@@ -1039,14 +1144,14 @@ describe("actions are refused while a capture operation is pending", () => {
         dispatch(new Event(kind, { bubbles: true, cancelable: true }));
         expect(notice(root)).toBe("");
       }
-      load.finish();
-      await vi.waitFor(() => expect(guidedActive(root)).toBe(true));
+      await finishGuidedLoad(root, load);
+      expect(rawEntry(root, fieldId("length"))).not.toBeNull();
     });
   }, 120_000);
 
   it("refuses keys that act on the colour wheel and pattern pieces, leaving Tab and Escape alone", async () => {
     await withApp("guided-pending-keys", nothing, async (root, workflow) => {
-      clickId(root, "welcome-skip");
+      root.querySelector<HTMLElement>("#welcome-skip")?.click();
       const hex = (): string => root.querySelector<HTMLInputElement>("#appearance-hex")!.value;
       const wheel = root.querySelector<HTMLElement>("#appearance-wheel")!;
       const piece = (): SVGGElement =>
@@ -1084,8 +1189,8 @@ describe("actions are refused while a capture operation is pending", () => {
       press(menu, "Escape");
       expect(menu.open).toBe(false);
 
-      load.finish();
-      await vi.waitFor(() => expect(guidedActive(root)).toBe(true));
+      await finishGuidedLoad(root, load);
+      expect(rawEntry(root, fieldId("length"))).not.toBeNull();
       expect(press(wheel, "ArrowRight")).toBe(true);
       expect(hex()).not.toBe(before);
       clickId(root, "journey-editor");
@@ -1111,8 +1216,8 @@ describe("actions are refused while a capture operation is pending", () => {
       drag();
       expect(hex()).toBe(before);
 
-      load.finish();
-      await vi.waitFor(() => expect(guidedActive(root)).toBe(true));
+      await finishGuidedLoad(root, load);
+      expect(rawEntry(root, fieldId("length"))).not.toBeNull();
       drag();
       expect(hex()).not.toBe(before);
     });
@@ -1159,8 +1264,15 @@ describe("actions are refused while a capture operation is pending", () => {
         clickId(root, "journey-editor");
         expect(guidedActive(root)).toBe(false);
       } else {
-        write.finish();
-        await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"));
+        onTestFinished(write.restore);
+        try {
+          write.finish();
+          await write.held(); // The held call: it settles only after the real write.
+        } finally {
+          write.restore();
+        }
+        await nextTurn();
+        expect(pressed(root, "skirt")).toBe("true");
         expect(pressed(root, "tank")).toBe("false");
         pick(root, "tank");
         await vi.waitFor(() => expect(pressed(root, "tank")).toBe("true"));

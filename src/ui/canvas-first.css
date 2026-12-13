@@ -1,0 +1,666 @@
+/* Canvas-first Design layout: the pattern is the largest surface, with one
+   contextual panel beside it. Colours come from the shared theme tokens only.
+   The phone review shell (max-width: 760px) is not restyled here. */
+
+/* --- header ------------------------------------------------------------- */
+#infini-shell .history-button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+.help-menu { position: relative; }
+.help-menu > summary {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; box-sizing: border-box;
+  border: 1px solid var(--ui-rule-strong); border-radius: 8px; background: var(--ui-raised); color: var(--ui-ink);
+  cursor: pointer; list-style: none; font-weight: 700;
+}
+.help-menu > summary::-webkit-details-marker { display: none; }
+.help-popover {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; width: min(320px, calc(100vw - 32px));
+  box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-rule-strong); border-radius: 10px;
+  background: var(--ui-raised); color: var(--ui-ink); box-shadow: 0 8px 24px var(--ui-shadow);
+  text-align: left; font-size: 14px; line-height: 1.45;
+}
+.help-popover p { margin: 0 0 10px; }
+#infini-shell .help-popover button { width: 100%; }
+
+@media (min-width: 761px) {
+  #infini-shell { gap: 8px; padding: 10px 14px; }
+
+  /* --- the Design route keeps its height for the drawing ------------------ */
+  #infini-shell[data-studio-route="design"] { gap: 4px; padding-block: 6px; }
+  #infini-shell[data-studio-route="design"] .journey-bar { padding-block: 2px; }
+  #infini-shell[data-studio-route="design"] #studio-body { gap: 8px; }
+  #infini-shell[data-studio-route="design"] #infini-workspace { gap: 4px; }
+  #infini-shell[data-studio-route="design"] #canvas-inspection.pattern-inspection { padding: 2px 4px 0; }
+  #infini-shell[data-studio-route="design"] .pattern-inspection #inspection-viewport { padding: 0; }
+
+  /* --- steps: one row, hint kept for assistive tech and shown in Help --- */
+  #infini-shell .journey-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 8px; }
+  #infini-shell .journey-bar .journey-stage-rail { flex: 1 1 360px; margin: 0; }
+  #infini-shell .journey-bar .journey-navigation { flex: 0 0 auto; margin: 0 0 0 auto; }
+  #infini-shell .journey-bar .journey-current {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+  }
+  #infini-shell .journey-bar .journey-blocker { flex: 1 1 100%; margin: 0; }
+
+  /* --- canvas and one panel ---------------------------------------------- */
+  #infini-shell #studio-body { flex: 1 1 0; min-height: 0; }
+  .measurement-rail-root #infini-shell .measurement-rail { display: none; }
+  #infini-shell .g03-route-choice { margin: 0; padding: 0; border: 0; background: transparent; }
+  #infini-shell .g03-route-choice h2, #infini-shell .g03-route-choice p {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+  }
+  #infini-shell[data-stage="start"] .g03-route-choice { display: none; }
+  #infini-shell #journey-host:has(> .g03-route-choice) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: center;
+  }
+  #infini-shell #journey-host:has(> .g03-route-choice) > :not(.journey-bar):not(.g03-route-choice) { grid-column: 1 / -1; }
+  #infini-shell[data-stage="start"] #journey-host:has(> .g03-route-choice) { display: block; }
+  #infini-shell #current-garment { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  #infini-shell #view-toggle-host { margin: 0; }
+  #infini-shell #inspection-toolbar { padding-block: 2px; margin-bottom: 2px; }
+  #infini-shell #inspection-toolbar button { min-height: 32px; height: 32px; }
+  #infini-shell #assembled-preview-toggle { min-height: 36px; padding-block: 4px; }
+  #infini-shell #view-toggle-host button, #infini-shell #advanced-view-label { min-height: 32px; height: 36px; }
+}
+
+@media (min-width: 1200px) {
+  .measurement-rail-root #infini-shell #studio-body,
+  #infini-shell #studio-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr);
+  }
+  #infini-shell #studio-body > #infini-workspace { grid-column: 1; grid-row: 1; }
+  #infini-shell #studio-body > #studio-inspector { grid-column: 2; grid-row: 1; }
+}
+
+/* A short but wide window has room for the whole header on one row. */
+@media (min-width: 1200px) and (max-height: 760px) {
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; max-width: none;
+  }
+}
+
+/* Too narrow for the steps and every step's buttons on one row: the buttons always take
+   the second row, so the bar keeps one height on every step and the drawing never moves. */
+@media (min-width: 761px) and (max-width: 899px) {
+  #infini-shell .journey-bar .journey-navigation { flex: 1 1 100%; justify-content: flex-end; }
+}
+
+/* The compact header (narrow-workspace.css) has five columns; Help is a sixth. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions {
+    grid-template-columns: repeat(6, auto); max-width: none;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"] #workspace-actions .help-menu { grid-row: 1; }
+}
+
+@media (min-width: 761px) and (max-width: 1199px) {
+  /* The tools tuck away behind one button over the drawing, so it keeps the height. */
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #studio-body { position: relative; }
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle {
+    position: absolute; left: 14px; bottom: 14px; z-index: 6; box-shadow: 0 4px 14px var(--ui-shadow);
+  }
+}
+
+/* That button must not cover a drawn piece: it keeps its own strip below the
+   drawing, which costs nothing when the width limits the scale. A drawing area
+   that is wide for its height takes the strip beside the drawing instead. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] .pattern-inspection #inspection-viewport { margin-bottom: 48px; }
+}
+@media (min-width: 900px) and (max-width: 1199px) {
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #canvas-host:has(> .pattern-inspection) {
+    container: pattern-area / size;
+  }
+  @container pattern-area (min-aspect-ratio: 33/20) {
+    [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] .pattern-inspection #inspection-viewport { margin: 0 0 0 200px; }
+  }
+}
+
+/* --- drawing ------------------------------------------------------------- */
+#infini-shell #canvas-host { position: relative; }
+#infini-shell #inspection-toolbar { margin-bottom: 4px; }
+#pattern-annotation-key[data-collapsed="true"] {
+  position: absolute; bottom: 20px; right: 28px; width: auto !important; max-height: none !important;
+  overflow: visible !important; padding: 0; border: 0; background: transparent; z-index: 2;
+}
+/* Collapsed, the key is its toggle only: the selection is already named in the panel. */
+#pattern-annotation-key[data-collapsed="true"] > :not(#pattern-key-toggle) { display: none; }
+#infini-shell #pattern-key-toggle {
+  min-height: 36px; padding: 5px 10px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); cursor: pointer; font-size: 14px;
+}
+#infini-shell #pattern-key-toggle[aria-expanded="true"] { border-color: var(--ui-wine); color: var(--ui-wine); }
+.hem-handle { cursor: ns-resize; touch-action: none; outline: none; }
+.hem-handle-edge { stroke: var(--ui-wine); stroke-width: 4; }
+.hem-handle-hit { fill: transparent; }
+.hem-handle-grip { fill: var(--ui-wine); stroke: var(--ui-raised); stroke-width: 2; }
+.hem-handle-arrows { fill: none; stroke: var(--ui-on-accent); stroke-width: 2; }
+.hem-handle-ghost, .hem-handle-ghost-side { stroke: var(--ui-wine); stroke-width: 2; stroke-dasharray: 6 4; }
+.hem-handle-ghost-cap { stroke: var(--ui-wine); stroke-width: 3; visibility: hidden; }
+.hem-handle:focus-visible .hem-handle-grip { stroke: var(--ui-ink); stroke-width: 4; }
+/* At a limit the preview stops, solid, with a cap at each end. */
+.hem-handle[data-hem-limit] .hem-handle-ghost { stroke-dasharray: none; stroke-width: 3; }
+.hem-handle[data-hem-limit] .hem-handle-ghost-cap { visibility: inherit; }
+/* The live length, beside the moving edge; only while a drag is held. */
+#infini-shell .hem-drag-label {
+  position: absolute; z-index: 4; margin: 0; padding: 2px 6px; border: 1px solid var(--ui-wine); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); font: 700 14px/20px var(--ui-sans); white-space: nowrap;
+  pointer-events: none;
+}
+
+/* --- the one contextual panel ------------------------------------------- */
+#garment-panel { display: none; }
+#infini-shell[data-garment-view="garment"] #garment-panel { display: block; }
+#garment-panel h2 { margin: 0; font-size: 24px; }
+#garment-panel h3 { margin: 0 0 2px; font-size: 18px; text-transform: capitalize; }
+#garment-panel p { margin: 4px 0; font-size: 14px; line-height: 1.4; }
+.garment-panel-actions, #garment-panel-pieces, .template-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+#infini-shell #garment-panel button, #infini-shell #template-preview button, #infini-shell #templates-back {
+  min-height: 44px; padding: 6px 14px; border: 1px solid var(--ui-rule-strong); border-radius: 8px;
+  background: var(--ui-raised); color: var(--ui-ink); cursor: pointer;
+}
+#garment-panel-pieces button { text-transform: capitalize; }
+#infini-shell #garment-panel-pieces button[aria-pressed="true"] {
+  border: 2px solid var(--ui-wine); background: var(--ui-wine-tint); color: var(--ui-wine); font-weight: 700;
+}
+#garment-panel-pieces button[aria-pressed="true"]::before { content: "✓ "; }
+#garment-panel-piece { border-top: 1px solid var(--ui-rule); padding-top: 10px; }
+#hem-panel { display: grid; gap: 4px; margin: 10px 0; }
+#hem-panel label { font-weight: 700; font-size: 14px; }
+#hem-length {
+  min-height: 44px; box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--ui-rule-strong);
+  border-radius: 6px; background: var(--ui-field); color: var(--ui-ink);
+}
+#hem-length[aria-invalid="true"] { border-color: var(--ui-error); border-width: 2px; }
+/* The Length field's slot keeps its room, so the button below never moves. */
+#infini-shell #hem-length-error { min-height: 36px; margin: 0; line-height: 18px; color: var(--ui-error); }
+/* A refused hem press is said in the error colour, like any value not applied. */
+#infini-shell:not([data-stage="fit"]) #tee-construction-controls { display: none; }
+#infini-shell[data-stage="start"] #starter-origin-status,
+#infini-shell[data-stage="measure"] #starter-origin-status,
+#infini-shell[data-stage="fit"] #starter-origin-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+
+/* --- chooser and templates ---------------------------------------------- */
+/* Names and drawings choose; the longer starter facts appear in the preview. */
+#infini-shell .garment-card .garment-card-summary, #infini-shell .garment-card .garment-card-detail,
+#infini-shell .starter-entry-card > .starter-entry-limits { display: none; }
+#infini-shell .garment-card .catalog-preview__caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+#infini-shell .garment-card { align-items: center; justify-content: space-between; position: relative; }
+#infini-shell .garment-library-heading span:last-child:not(:first-child) { display: none; }
+.template-toolbar { display: none; }
+#infini-shell[data-garment-fresh] .garment-card .garment-card-title::after { content: none; }
+#infini-shell[data-garment-fresh] .garment-card-grid .garment-card {
+  background: var(--ui-raised) !important; border-color: var(--ui-rule);
+}
+#template-preview { border: 1px solid var(--ui-wine); border-radius: 10px; padding: 12px; background: var(--ui-field); color: var(--ui-ink); }
+#template-preview h3 { margin: 0 0 4px; font-size: 18px; }
+#template-preview p, #template-preview li, #template-preview summary { font-size: 14px; line-height: 1.4; }
+#template-preview .template-overlay { display: block; width: 100%; height: min(260px, 32vh); }
+.template-overlay-current { fill: none; stroke: var(--ui-ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.template-overlay-next { fill: none; stroke: var(--ui-wine); stroke-width: 2.5; }
+.template-status { color: var(--ui-ink-2); }
+#infini-shell #template-apply { border-color: var(--ui-wine); background: var(--ui-wine); color: var(--ui-on-accent); font-weight: 700; }
+[data-starter-entry-id][data-previewing] { outline: 3px solid var(--ui-wine); outline-offset: -3px; }
+
+@media (min-width: 761px) {
+  #infini-shell[data-garment-view="garment"] #garment-toggle-host { display: none !important; }
+
+  #infini-shell[data-garment-view="chooser"] #studio-body,
+  .measurement-rail-root #infini-shell[data-garment-view="chooser"] #studio-body { display: block !important; overflow: auto; }
+  #infini-shell[data-garment-view="chooser"] #infini-workspace { display: none !important; }
+  #infini-shell[data-garment-view="chooser"] #studio-inspector { display: block !important; height: 100%; box-sizing: border-box; }
+  #infini-shell[data-garment-view="chooser"] #studio-inspector > :not(#garment-toggle-host) { display: none !important; }
+  [data-narrow-pane] #infini-shell[data-garment-view="chooser"] #narrow-workspace-toggle,
+  #infini-shell[data-garment-view="chooser"] .journey-navigation { display: none !important; }
+  #infini-shell[data-garment-view="chooser"] #garment-toggle-host:not([data-searching="true"]) #starter-registry { display: none; }
+  #infini-shell[data-garment-view="chooser"] .garment-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); grid-auto-rows: max-content;
+    align-content: start; gap: 10px;
+  }
+  #infini-shell[data-garment-view="chooser"] #garment-toggle-host [data-catalog-section] { align-content: start; }
+  #infini-shell[data-garment-view="chooser"] .garment-card-grid .garment-card {
+    justify-content: flex-start; height: auto; min-height: 0; gap: 4px; padding: 8px;
+  }
+  #infini-shell[data-garment-view="chooser"] .garment-library { max-width: 1320px; margin-inline: auto !important; }
+  #infini-shell[data-garment-view="chooser"] .garment-library-heading:first-child span {
+    font: 26px/1.3 var(--ui-serif); text-transform: none; letter-spacing: 0; color: var(--ui-ink);
+  }
+  #infini-shell[data-garment-view="chooser"] .catalog-preview,
+  #infini-shell[data-garment-view="chooser"] .catalog-preview__graphic { width: 100%; }
+  #infini-shell[data-garment-view="chooser"] .catalog-preview__graphic { height: clamp(96px, 19vh, 180px); }
+  #infini-shell[data-garment-view="chooser"] .catalog-preview__graphic img { object-fit: contain; }
+  #infini-shell[data-garment-view="chooser"] .garment-card-title { font: 17px/1.3 var(--ui-sans); }
+
+  #infini-shell[data-garment-view="templates"] .template-toolbar { display: block; }
+  #infini-shell[data-garment-view="templates"] #starter-catalog-search-group,
+  #infini-shell[data-garment-view="templates"] #garment-toggle-host > .garment-library-heading,
+  #infini-shell[data-garment-view="templates"] #garment-toggle-host > section[data-catalog-section],
+  #infini-shell[data-garment-view="templates"] [data-starter-entry][data-other-recipe] { display: none !important; }
+  #infini-shell[data-garment-view="templates"] #starter-registry > section:not(:has([data-starter-entry]:not([data-other-recipe]))) { display: none; }
+}
+
+/* A narrow window gives templates the whole width, as it does the chooser. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  [data-narrow-pane] #infini-shell[data-garment-view="templates"] #studio-inspector { display: block !important; flex: 1 1 auto; }
+  [data-narrow-pane] #infini-shell[data-garment-view="templates"] #infini-workspace,
+  [data-narrow-pane] #infini-shell[data-garment-view="templates"] #narrow-workspace-toggle { display: none !important; }
+}
+
+/* --- switch guard -------------------------------------------------------- */
+.switch-confirm {
+  position: fixed; inset: 0; z-index: 8000; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--ui-scrim);
+}
+#infini-shell .switch-confirm .workspace-confirm-card {
+  box-sizing: border-box; width: min(480px, 100%); padding: 18px; border-radius: 10px;
+  border: 1px solid var(--ui-rule-strong); background: var(--ui-raised); color: var(--ui-ink);
+}
+#infini-shell .switch-confirm h2 { margin: 0 0 8px; font-size: 22px; }
+
+/* --- spotlight tour ------------------------------------------------------ */
+.spotlight-shade { position: fixed; z-index: 9000; background: var(--ui-scrim); }
+.spotlight-hole {
+  position: fixed; z-index: 9000; box-sizing: border-box; border: 3px solid var(--ui-wine); border-radius: 8px;
+  pointer-events: none;
+}
+.spotlight-card {
+  position: fixed; z-index: 9001; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); padding: 14px;
+  border: 1px solid var(--ui-rule-strong); border-radius: 10px; background: var(--ui-raised); color: var(--ui-ink);
+  box-shadow: 0 8px 28px var(--ui-shadow); font: 14px/1.45 var(--ui-sans);
+}
+.spotlight-card h2 { margin: 2px 0 6px; font: 20px/1.3 var(--ui-serif); }
+.spotlight-card p { margin: 0 0 10px; }
+.spotlight-progress { color: var(--ui-ink-2); }
+.spotlight-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+#infini-shell .spotlight-actions button, .spotlight-actions button {
+  min-height: 44px; padding: 6px 12px; border: 1px solid var(--ui-rule-strong); border-radius: 8px;
+  background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
+}
+.spotlight-actions button[hidden] { display: none; }
+.spotlight-actions button:focus-visible, .spotlight-card h2:focus-visible, .help-menu > summary:focus-visible {
+  outline: 3px solid var(--ui-wine); outline-offset: 3px;
+}
+
+/* A narrow window keeps every Marker setting and the estimate, in less height, so
+   the marker drawing stays in view. The range bar stays available to assistive tech. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  #infini-shell #infini-workspace > #fabric-width-host,
+  #infini-shell #infini-workspace > #nest-intel-host { margin: 0; row-gap: 2px; }
+  #infini-shell #fabric-width-host [data-range-rail], #infini-shell #nest-intel-host [data-range-rail] {
+    position: absolute; width: 1px !important; height: 1px !important; overflow: hidden; clip: rect(0, 0, 0, 0);
+  }
+  #infini-shell #fabric-width-host #nest-scope-help, #infini-shell #nest-intel-host p:empty { display: none !important; }
+  #infini-shell #nest-intel-host #nest-readout { margin: 0; padding: 4px 8px; font-size: 14px; line-height: 1.3; }
+  #infini-shell #nest-intel-host #nest-readout :is(p, .nest-readout-heading, .nest-readout-facts) { margin: 0; padding-block: 1px; }
+}
+
+/* --- Tee measurement panel ---------------------------------------------- */
+/* Every field of the step shows at once; the pager stays for other garments. */
+#infini-shell #controls-panel[data-controls-layout="tee"] .control-pages { display: none; }
+#infini-shell #controls-panel[data-controls-layout="tee"] fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+#infini-shell #controls-panel[data-controls-layout="tee"] legend {
+  padding: 0; margin: 6px 0 4px; font-size: 14px; font-weight: 700; color: var(--ui-wine);
+}
+#infini-shell #controls-panel[data-controls-layout="tee"] #measurements-title { margin-bottom: 4px !important; }
+.tee-field { margin: 0 0 4px; font-size: 14px; }
+.tee-field > label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tee-field > label > span:first-child { color: var(--ui-ink); min-width: 0; }
+.tee-field-tag { display: block; color: var(--ui-ink-2); }
+/* The whole value stays readable: the stepper buttons replace the native spinner. */
+#infini-shell .tee-field input[type="number"] { flex: 0 0 62px; width: 62px !important; appearance: textfield; }
+#infini-shell .tee-field input[type="number"]::-webkit-inner-spin-button,
+#infini-shell .tee-field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#infini-shell .tee-field input[aria-invalid="true"]:not([data-entry-pending]) { border: 2px solid var(--ui-error) !important; }
+#infini-shell .tee-field input:focus-visible, #infini-shell .tee-field button:focus-visible,
+#infini-shell .field-about > summary:focus-visible { outline: 3px solid var(--ui-wine) !important; outline-offset: 2px; }
+/* The allowed range reads as text beside the name; the rail stays for assistive tech. */
+#infini-shell .tee-field .numeric-control { flex: 0 0 150px !important; min-width: 150px !important; gap: 0 !important; }
+#infini-shell .tee-field .numeric-stepper button { flex: 0 0 44px !important; width: 44px !important; }
+#infini-shell .tee-field [data-range-rail] {
+  position: absolute; width: 1px !important; height: 1px !important; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+.tee-field [data-input-error]:not(:empty) { color: var(--ui-error); font-weight: 700; margin-top: 2px; }
+.tee-field [data-input-error]:not(:empty)::before { content: "! "; }
+#infini-shell .tee-field .field-restore {
+  min-height: 32px; margin-top: 4px; padding: 4px 10px; border: 1px solid var(--ui-error); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
+}
+#infini-shell .tee-field .field-restore[hidden] { display: none; }
+/* One line: a "?" marks the help, followed by where the number came from. */
+.field-about > summary {
+  display: flex; align-items: center; gap: 6px; min-height: 24px; box-sizing: border-box; padding: 2px 0;
+  color: var(--ui-ink-2); cursor: pointer; line-height: 1.4; list-style: none;
+}
+.field-about > summary::-webkit-details-marker { display: none; }
+.field-about-more { order: -1; flex: none; font-size: 0; }
+.field-about-more::before {
+  content: "?"; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  box-sizing: border-box; border: 1px solid var(--ui-rule-strong); border-radius: 50%; color: var(--ui-ink);
+  font-size: 13px; font-weight: 700;
+}
+.field-about[open] .field-about-more::before { background: var(--ui-wine-tint); border-color: var(--ui-wine); color: var(--ui-wine); }
+.field-about p { margin: 4px 0; line-height: 1.4; color: var(--ui-ink); }
+#infini-shell .field-about button {
+  min-height: 32px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-ink); font: inherit;
+  text-decoration: underline; cursor: pointer;
+}
+
+/* --- Tee style panel ----------------------------------------------------- */
+/* On Style the same panel holds neckline and ease, each under its own heading. */
+#infini-shell[data-tee-panel][data-stage="fit"] #controls-panel #measurements-title {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+#infini-shell[data-tee-panel] #tee-construction-controls { margin: 0; padding: 0; border: 0; min-width: 0; }
+#infini-shell[data-tee-panel] #tee-construction-controls legend {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+#infini-shell[data-tee-panel] #tee-construction-controls label { display: block; font-size: 14px; font-weight: 700; color: var(--ui-wine); }
+#infini-shell[data-tee-panel] #tee-construction { width: 100%; min-height: 36px; margin-top: 4px; }
+#infini-shell #tee-construction-help { margin: 6px 0 0; font-size: 14px; line-height: 1.4; color: var(--ui-ink); }
+#infini-shell #tee-construction-help[hidden] { display: none; }
+#controls-panel [data-neckline-now] { margin: 0 0 6px; font-size: 14px; line-height: 1.4; color: var(--ui-ink); }
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-option-group="Neckline"] > div:has(> [data-set-option]) {
+  display: inline-flex !important; margin: 0 8px 6px 0 !important;
+}
+/* The one ease field names itself. */
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-control-label="Fit allowance"]:not([data-option-group]) legend {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-control-label="Fit allowance"]:not([data-option-group]) { margin-top: 10px; }
+/* An unused neckline shows only its button; the status line above says what is drawn. */
+#infini-shell #controls-panel[data-controls-layout="tee"] .tee-field:has(input[data-option]:disabled) { display: none; }
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-option-group="Neckline"] [data-option-mode] { display: none; }
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-set-option],
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-reset-option] {
+  min-height: 36px; padding: 4px 12px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
+}
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-set-option][hidden],
+#infini-shell #controls-panel[data-controls-layout="tee"] [data-reset-option][hidden] { display: none; }
+/* Names choose; each description stays on the card's on-demand tooltip. */
+#infini-shell[data-tee-panel] #style-fit-host > [role="region"] { flex: none !important; padding: 10px !important; }
+#infini-shell[data-tee-panel] #style-fit-host h2 { margin-bottom: 6px !important; }
+#infini-shell[data-tee-panel] .fit-intent-card-description,
+#infini-shell[data-tee-panel] #appearance-readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+#infini-shell[data-tee-panel] .fit-intent-card { position: relative; min-height: 36px; justify-content: center; padding: 6px 8px; }
+#style-artwork > summary { min-height: 32px; padding: 6px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+#infini-shell[data-tee-panel] .appearance-editor input[type="range"] { min-height: 24px; }
+/* Colour swatches: a 24 px target, and a focus ring their inline "no outline" would hide. */
+#infini-shell[data-tee-panel] #swatch-host [data-fabric] { width: 24px !important; height: 24px !important; }
+#infini-shell[data-tee-panel] #swatch-host [data-fabric]:focus-visible { outline: 3px solid var(--ui-wine) !important; outline-offset: 3px !important; }
+/* "No highlight in this view" has nothing to act on, so it no longer pushes the drawing down. */
+#infini-shell[data-tee-panel] #spatial-cue:has(> #spatial-cue-action[hidden]) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+
+/* At 900-1199 px a landscape window keeps the drawing and the Tee panel side by side. */
+@media (min-width: 900px) and (max-width: 1199px) and (min-aspect-ratio: 6/5) {
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #studio-body { flex-direction: row; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #narrow-workspace-toggle,
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #studio-body .measurement-rail { display: none; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #studio-inspector {
+    display: block; order: 2; box-sizing: border-box; flex: 0 0 300px; width: 300px; max-width: 300px;
+    min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #infini-workspace {
+    display: flex; flex-direction: column; order: 1; flex: 1 1 0; min-width: 0; min-height: 0;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #infini-workspace > * { flex: none; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #canvas-tools { flex-wrap: wrap; }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] #infini-workspace > #canvas-host {
+    flex: 1 1 auto; min-height: 0;
+  }
+  [data-narrow-pane] #infini-shell[data-studio-route="design"][data-tee-dock] .pattern-inspection #inspection-viewport { margin: 0; }
+  /* The side panel is 300 px: slimmer steppers (still 36 x 44) and one-column appearance tools. */
+  #infini-shell[data-tee-dock] .tee-field .numeric-control { flex-basis: 134px !important; min-width: 134px !important; }
+  #infini-shell[data-tee-dock] .tee-field .numeric-stepper button { flex-basis: 36px !important; width: 36px !important; min-width: 36px; }
+  #infini-shell[data-tee-dock] .appearance-color-grid { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  #infini-shell[data-tee-dock] .appearance-color-values { width: 100%; }
+  #infini-shell[data-tee-dock] .appearance-texture-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* --- Tee drafting surface ------------------------------------------------ */
+/* One repeating grid across the whole viewport, the same in Pattern and Body. It is
+   screen decoration: it scrolls with a pan, grows with zoom and states no measured
+   scale. Exports never see it. */
+#infini-shell #canvas-inspection[data-drafting-surface] { position: relative; }
+#infini-shell #canvas-inspection[data-drafting-surface] #inspection-viewport {
+  /* Faint on purpose: pattern lines, and figure lines dimmed by a spotlight, stay above it. */
+  --grid-minor: color-mix(in srgb, var(--ui-rule) 36%, transparent);
+  --grid-major: color-mix(in srgb, var(--ui-rule) 68%, transparent);
+  --grid-step: var(--drafting-grid, 24px);
+  padding: 0;
+  background-color: var(--ui-raised);
+  background-image:
+    linear-gradient(to right, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-minor) 1px, transparent 1px);
+  background-size:
+    calc(var(--grid-step) * 5) calc(var(--grid-step) * 5), calc(var(--grid-step) * 5) calc(var(--grid-step) * 5),
+    var(--grid-step) var(--grid-step), var(--grid-step) var(--grid-step);
+  /* A zoom moves the grid with the drawing; otherwise it starts at the scroll origin. */
+  background-position: var(--drafting-grid-x, 0px) var(--drafting-grid-y, 0px);
+  background-attachment: local;
+}
+/* Sits in the free middle of the drawing's own toolbar: out of flow, so showing it
+   moves nothing and covers no pattern line. */
+#infini-shell #held-drawing-note {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; margin: 0; padding: 2px 8px;
+  border: 1px solid var(--ui-rule-strong); border-radius: 6px; background: var(--ui-raised);
+  color: var(--ui-ink-2); font-size: 14px; white-space: nowrap;
+}
+#infini-shell #canvas-inspection[data-held] #inspection-toolbar { position: relative; }
+
+/* --- Tee quiet header ----------------------------------------------------- */
+.save-state-slot, .save-state-notice { display: contents; }
+#workspace-actions #save-retry { display: none; }
+
+@media (min-width: 761px) {
+  /* A slot of fixed size: the words change inside it and nothing else moves. */
+  #infini-shell[data-tee-quiet] .save-state-slot {
+    display: block; position: relative; flex: none; width: 140px; height: 20px;
+  }
+  #infini-shell[data-tee-quiet] .save-state-slot:has(#project-persistence-state[hidden]) { display: none; }
+  [data-narrow-pane] #infini-shell[data-tee-quiet][data-studio-route="design"] #workspace-actions .save-state-slot {
+    grid-column: 1 / -1; justify-self: end;
+  }
+  #infini-shell[data-tee-quiet] #project-persistence-state:not([hidden]) {
+    position: absolute; right: 0; top: 0; width: max-content; max-width: 320px; line-height: 20px; text-align: right;
+  }
+  /* The Tee's Garment step keeps the same header height, so the drawing does not move on
+     Continue. A failure there keeps its own words in the flow, as before. */
+  #infini-shell[data-tee-panel][data-stage="start"] .save-state-slot:not(:has(#project-persistence-state:is([hidden], [data-state="failed"], [data-state="stale"]))) {
+    display: block; position: relative; flex: none; width: 140px; height: 20px;
+  }
+  [data-narrow-pane] #infini-shell[data-tee-panel][data-stage="start"][data-studio-route="design"] #workspace-actions .save-state-slot {
+    grid-column: 1 / -1; justify-self: end;
+  }
+  #infini-shell[data-tee-panel][data-stage="start"] .save-state-slot:not(:has(#project-persistence-state:is([data-state="failed"], [data-state="stale"]))) #project-persistence-state:not([hidden]) {
+    position: absolute; right: 0; top: 0; width: max-content; max-width: 320px; line-height: 20px; text-align: right;
+  }
+  #infini-shell[data-tee-panel][data-stage="start"] #workspace-actions #persist-status:empty { display: none; }
+}
+
+/* --- Tee status band ------------------------------------------------------ */
+/* One reserved band below the drawing and the panel holds every status message and action.
+   It keeps its height whether or not anything is in it, so nothing that appears, goes or
+   wraps can move the drawing, the grid, the fields or the toolbar, or cover them. Each
+   message has its own place in it, so no two can meet. A message longer than its place
+   scrolls there; it is never cut off. The "Last valid drawing" note keeps its own place in
+   the drawing's toolbar. */
+@media (min-width: 761px) {
+  #infini-shell[data-tee-quiet]:not([data-studio-route="projects"], [data-studio-route="catalog"]) {
+    --band-height: 50px; --band-edge: 14px; --band-foot: 2px; --band-gap: 8px; --band-fix: 116px; --band-cue: 144px;
+    --band-free: calc(100vw - 2 * var(--band-edge) - var(--band-fix) - var(--band-cue) - 3 * var(--band-gap));
+    --band-save-width: calc(var(--band-free) * 0.62);
+    --band-save-height: var(--band-height);
+    --band-save-bottom: var(--band-foot);
+    --band-blocker-left: calc(var(--band-edge) + var(--band-save-width) + var(--band-gap));
+    --band-blocker-width: calc(var(--band-free) - var(--band-save-width));
+  }
+  /* The shell already leaves 6px below; the band starts 2px from the window's foot. */
+  #infini-shell[data-tee-quiet] #studio-route-design { padding-bottom: calc(var(--band-height) - 2px); }
+
+  #infini-shell[data-tee-quiet] .save-state-notice:has(> :is([data-state="failed"], [data-state="stale"])) {
+    display: flex; align-items: safe center; gap: 8px; position: fixed; z-index: 30; box-sizing: border-box;
+    left: var(--band-edge); bottom: var(--band-save-bottom); width: var(--band-save-width); height: var(--band-save-height);
+    overflow: auto; padding: 0 4px 0 8px; border: 1px solid var(--ui-error); border-radius: 8px; background: var(--ui-raised);
+  }
+  #infini-shell[data-tee-quiet] .save-state-notice > #project-persistence-state:is([data-state="failed"], [data-state="stale"]) {
+    position: static; flex: 1; min-width: 0; width: auto; max-width: none; text-align: left; line-height: 16px;
+  }
+  #infini-shell[data-tee-quiet] #workspace-actions #project-persistence-state[data-state="failed"] + #save-retry {
+    display: inline-block; flex: none; min-height: 32px; height: 32px; padding: 4px 8px;
+  }
+  /* The short Save confirmation takes the same place, out of the header's flow. */
+  #infini-shell[data-tee-quiet] #workspace-actions #persist-status {
+    display: flex; flex-direction: column; justify-content: safe center; position: fixed; z-index: 30;
+    box-sizing: border-box; left: var(--band-edge); bottom: var(--band-save-bottom); width: var(--band-save-width);
+    max-width: none; height: var(--band-save-height); overflow: auto; line-height: 16px;
+  }
+  #infini-shell[data-tee-quiet] #workspace-actions #persist-status:not(:empty) {
+    padding: 0 8px; border: 1px solid var(--ui-rule-strong); border-radius: 8px; background: var(--ui-raised);
+  }
+  /* A failure already shown with its action is not repeated by the passing confirmation. */
+  #infini-shell[data-tee-quiet] #workspace-actions:has(#project-persistence-state:is([data-state="failed"], [data-state="stale"])) #persist-status {
+    width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); padding: 0; border: 0;
+  }
+
+  #infini-shell[data-tee-quiet] #journey-host .journey-blocker {
+    display: flex; flex-direction: column; justify-content: safe center; position: fixed; z-index: 30;
+    box-sizing: border-box; left: var(--band-blocker-left); bottom: var(--band-foot); width: var(--band-blocker-width);
+    max-width: none; height: var(--band-height); margin: 0; padding: 0 8px; overflow: auto; line-height: 16px;
+  }
+  #infini-shell[data-tee-quiet] #journey-host :is(.journey-blocker-action, .journey-correction) {
+    position: fixed; z-index: 30; box-sizing: border-box; bottom: var(--band-foot);
+    left: calc(var(--band-blocker-left) + var(--band-blocker-width) + var(--band-gap));
+    width: var(--band-fix); max-width: none; height: var(--band-height); min-height: 0; margin: 0; padding: 2px 6px;
+    line-height: 16px;
+  }
+  #infini-shell[data-tee-quiet] #journey-host .journey-correction:not(.tutorial-primary-action) { background: var(--ui-raised); }
+  /* The longest blocker brings a second action: both need a wider place, and while no
+     highlight button is up the words take that place too. */
+  #infini-shell[data-tee-quiet]:has(.journey-blocker-action) #journey-host {
+    --band-fix: 164px;
+    --band-blocker-width: calc(var(--band-free) - var(--band-save-width) - 48px);
+  }
+  #infini-shell[data-tee-quiet]:has(.journey-blocker-action):has(#spatial-cue[hidden]) #journey-host {
+    --band-blocker-width: calc(var(--band-free) - var(--band-save-width) - 48px + var(--band-cue) + var(--band-gap));
+  }
+  /* Two actions share the place, one above the other. */
+  #infini-shell[data-tee-quiet] #journey-host .journey-blocker-action { bottom: calc(var(--band-foot) + 26px); height: 24px; padding-block: 0; }
+  #infini-shell[data-tee-quiet] #journey-host .journey-blocker-action + .journey-correction { height: 24px; padding-block: 0; }
+  [data-narrow-pane] #infini-shell[data-tee-quiet][data-studio-route="design"] #journey-area:has(.tutorial-replay):has(.journey-blocker) .journey-bar { grid-column: 1 / -1; }
+  [data-narrow-pane] #infini-shell[data-tee-quiet][data-studio-route="design"] #journey-area:has(.tutorial-replay):has(.journey-blocker) #tutorial-host { grid-row: auto; }
+
+  /* Only the highlight button shows; its sentence stays for assistive tech. */
+  #infini-shell[data-tee-quiet] #spatial-cue-text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+  }
+  #infini-shell[data-tee-quiet] #spatial-cue {
+    position: fixed; z-index: 30; box-sizing: border-box; right: var(--band-edge); bottom: var(--band-foot);
+    width: var(--band-cue); height: var(--band-height); margin: 0; padding: 0; border: 0; background: transparent;
+  }
+  #infini-shell[data-tee-quiet] #spatial-cue-action { flex: 1; align-self: stretch; padding: 0 2px; line-height: 16px; white-space: normal; }
+
+  /* A refused value is explained at its field; the bar keeps the words unseen. */
+  #infini-shell[data-tee-quiet] #journey-host[data-blocker-at-field] .journey-blocker {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: 0; padding: 0; border: 0;
+  }
+  #infini-shell[data-tee-quiet] #journey-host[data-blocker-at-field] .journey-correction { display: none; }
+}
+/* Too narrow for one row: the save message takes a row of its own above the others. */
+@media (min-width: 761px) and (max-width: 899px) {
+  #infini-shell[data-tee-quiet]:not([data-studio-route="projects"], [data-studio-route="catalog"]) {
+    --band-save-width: calc(100vw - 2 * var(--band-edge));
+    --band-save-height: 36px;
+    --band-save-bottom: calc(var(--band-foot) + var(--band-height) + 4px);
+    --band-blocker-left: var(--band-edge);
+    --band-blocker-width: calc(100vw - 2 * var(--band-edge) - var(--band-fix) - var(--band-cue) - 2 * var(--band-gap));
+  }
+  #infini-shell[data-tee-quiet] #studio-route-design { padding-bottom: calc(var(--band-height) + 38px); }
+  /* The save message has its own row here, so two actions only widen their own place. */
+  #infini-shell[data-tee-quiet]:has(.journey-blocker-action) #journey-host {
+    --band-blocker-width: calc(100vw - 2 * var(--band-edge) - var(--band-fix) - var(--band-cue) - 2 * var(--band-gap));
+  }
+  #infini-shell[data-tee-quiet]:has(.journey-blocker-action):has(#spatial-cue[hidden]) #journey-host {
+    --band-blocker-width: calc(100vw - 2 * var(--band-edge) - var(--band-fix) - var(--band-gap));
+  }
+}
+/* Where only the drawing is on screen, the field cannot be seen, so the band says it. */
+@media (min-width: 761px) and (max-width: 899px), (min-width: 900px) and (max-width: 1199px) and (max-aspect-ratio: 6/5) {
+  [data-narrow-pane="pattern"] #infini-shell[data-tee-quiet] #journey-host[data-blocker-at-field] .journey-blocker {
+    position: fixed; width: var(--band-blocker-width); height: var(--band-height); overflow: auto; clip: auto;
+    padding: 0 8px; border-left: 3px solid var(--ui-warn);
+  }
+  [data-narrow-pane="pattern"] #infini-shell[data-tee-quiet] #journey-host[data-blocker-at-field] .journey-correction { display: inline-block; }
+}
+
+/* --- Tee field feedback --------------------------------------------------- */
+/* A refusal shares the help row, so the fields below stay under the pointer. */
+/* One height for the row in both states. */
+#infini-shell .tee-field > .field-about { min-height: 36px; }
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 6px;
+}
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > label { grid-column: 1 / -1; grid-row: 1; }
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > .field-about { grid-column: 1; grid-row: 2; }
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > .field-about[open] { grid-column: 1 / -1; grid-row: 3; }
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > .field-about > summary { min-width: 24px; }
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > .field-about:not([open]) [data-field-source-current] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > [data-input-error] {
+  grid-column: 2; grid-row: 2; margin: 0; line-height: 18px;
+}
+#infini-shell .tee-field:has([data-input-error]:not(:empty)) > .field-restore {
+  grid-column: 3; grid-row: 2; margin: 0; min-height: 24px; padding: 2px 8px; line-height: 18px; white-space: nowrap;
+}
+.field-error-shown { display: inline-block; }
+.field-error-shown::first-letter { text-transform: uppercase; }
+.field-updates > summary { min-height: 24px; color: var(--ui-ink-2); cursor: pointer; }
+
+/* On Style the "?" is enough: where a value came from is inside its help. */
+#infini-shell[data-tee-panel][data-stage="fit"] .field-about > summary [data-field-source-current] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+/* A chest ease of its own is named by its field, so the group heading is not repeated. */
+#infini-shell[data-tee-panel] #controls-panel [data-option-group="Fit allowance"]:has(input[data-option]:not(:disabled)) > legend {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+}
+
+/* --- Tee message slots ------------------------------------------------------ */
+/* Each message has one reserved place. A field's help row holds its validation (or an
+   unusual value); the Ease slot under the Ease row holds what that number does to the
+   tee. The Ease slot keeps its room whether or not it speaks, so nothing below moves. */
+#infini-shell .tee-field > [data-input-error][data-level="warn"],
+#infini-shell .tee-field > [data-input-error][data-level="info"] { color: var(--ui-ink); }
+#infini-shell .ease-slot {
+  box-sizing: border-box; min-height: 120px; margin: 0 0 8px; padding: 0 0 0 10px;
+  border-left: 3px solid transparent; font-size: 14px; line-height: 20px; color: var(--ui-ink);
+}
+#infini-shell .ease-slot[data-level="validation"] { border-left-color: var(--ui-error); color: var(--ui-error); }
+#infini-shell .ease-slot[data-level="warn"] { border-left-color: var(--ui-warn); }
+#infini-shell .ease-slot[data-level="info"] { border-left-color: var(--ui-rule-strong); }
+#band-field-note[hidden] { display: none; }
+@media (min-width: 761px) {
+  /* A hem message whose own field is not on screen takes the band's message place. */
+  #infini-shell[data-tee-quiet] #band-field-note:not([hidden]) {
+    display: flex; flex-direction: column; justify-content: safe center; position: fixed; z-index: 30;
+    box-sizing: border-box; left: var(--band-blocker-left); bottom: var(--band-foot); width: var(--band-blocker-width);
+    height: var(--band-height); margin: 0; padding: 0 8px; overflow: auto; line-height: 16px;
+    border-left: 3px solid var(--ui-warn); background: var(--ui-raised); color: var(--ui-ink); font-size: 14px;
+  }
+}
+/* The row the active message is about: marked apart from rows merely linked to the selected
+   piece, without moving anything (shadow and tint, no border or padding change). */
+#infini-shell .tee-field[data-message-source] {
+  border-radius: 6px; background: var(--ui-warn-tint);
+  box-shadow: inset 4px 0 0 var(--ui-warn), 0 0 0 2px var(--ui-warn);
+}
+@media (min-width: 761px) {
+  /* A refused hem press takes the band's message place from the Length note it outranks;
+     the band's "Go to Length" stays beside it. */
+  #infini-shell[data-tee-quiet] #journey-host[data-band-note] .journey-blocker {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: 0; padding: 0; border: 0;
+  }
+}

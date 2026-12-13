@@ -35,7 +35,7 @@ describe("C2 flat capability routing", () => {
       expect(flat.disabled, name).toBe(!supported);
       expect(note.hidden, name).toBe(supported);
       if (supported) { expect(flat.title, name).toBe(""); continue; }
-      expect(flat.title, name).toMatch(/^Technical flat is not available for .+\. Use Pattern or Body\.$/);
+      expect(flat.title, name).toMatch(/^There is no technical drawing for .+ yet\. Use Pattern or Body\.$/);
       expect(note.textContent, name).toBe(flat.title);
       flat.click();
       expect(flat.getAttribute("aria-pressed"), name).toBe("false");

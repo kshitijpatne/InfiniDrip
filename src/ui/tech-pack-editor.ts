@@ -32,6 +32,7 @@ import type {
   TechPackMaterial,
   TechPackRecord,
 } from "./tech-pack-records";
+import { coverActionText, coverFieldText, coverReasonText, EMPTY_COVER_ACTION, EMPTY_COVER_REASON, SOURCE_DETAILS_BY_SOURCE } from "./tech-pack-screen-text";
 
 export interface TechPackEditorModel {
   readonly record: TechPackRecord;
@@ -78,6 +79,10 @@ const OPTION_LABELS: Readonly<Record<string, string>> = {
   CONFLICT: "Sources disagree",
   VALID: "Valid",
   INVALID: "Needs correction",
+  DRAFT: "Draft",
+  REVIEW: "In review",
+  APPROVED: "Approved",
+  FROZEN_FOR_SHARE: "Fixed copy for sharing",
 };
 
 function optionLabel(value: string): string {
@@ -99,17 +104,9 @@ const METADATA_LABELS: Readonly<Record<MetadataKey, string>> = {
   inheritedFrom: "inherited revision",
 };
 
-/** Metadata each provenance needs before the strict record parser accepts a value. */
-const REQUIRED_METADATA: Readonly<Record<string, readonly MetadataKey[]>> = {
-  USER_CAPTURED: ["capturedBy", "capturedAt", "method"],
-  USER_SELECTED: ["capturedBy", "capturedAt", "method"],
-  PRESET: ["sourceRef", "ruleId", "ruleVersion"],
-  CALCULATED: ["inputRefs", "ruleId", "ruleVersion", "unit"],
-  INHERITED: ["inheritedFrom"],
-  SUPPLIER: ["sourceRef", "evidenceRefs", "capturedBy", "capturedAt"],
-  SAMPLE_ACTUAL: ["sourceRef", "method", "evidenceRefs", "capturedBy", "capturedAt"],
-  IMAGE_OBSERVED: ["sourceRef", "method", "evidenceRefs", "capturedBy", "capturedAt"],
-};
+/** Metadata each provenance needs before the strict record parser accepts a value (one list,
+ *  shared with the cover-field note in tech-pack-screen-text.ts). */
+const REQUIRED_METADATA: Readonly<Record<string, readonly MetadataKey[]>> = SOURCE_DETAILS_BY_SOURCE;
 
 const TECH_PACK_INHERITED_PROVENANCE_OPTIONS: readonly string[] = [
   "USER_CAPTURED",
@@ -171,7 +168,7 @@ function inheritedMeta(inherited: NonNullable<TechPackField<TechPackFieldValue>[
   const source = inherited.sourceRef ?? "";
   const visibleSource = inherited.sourceRef === null ? "" : ` source ${escapeHtml(inherited.sourceRef)}`;
   return `<span data-t01-inherited-revision="${escapeHtml(inherited.revisionId)}" data-t01-inherited-provenance="${escapeHtml(inherited.provenance)}" data-t01-inherited-source="${escapeHtml(source)}">` +
-    `Inherited from revision ${escapeHtml(inherited.revisionId)} (${escapeHtml(inherited.provenance)}${visibleSource})</span>`;
+    `Carried over from an earlier version (${escapeHtml(optionLabel(inherited.provenance))}${visibleSource})</span>`;
 }
 
 function fieldMeta(field: TechPackField<TechPackFieldValue>): string {
@@ -207,12 +204,10 @@ function fieldMeta(field: TechPackField<TechPackFieldValue>): string {
     ` <span data-t01-provenance-text="${escapeHtml(field.provenance)}">${escapeHtml(optionLabel(field.provenance))}</span>` +
     ` <span data-t01-evidence-text="${escapeHtml(field.evidenceStatus)}">${escapeHtml(optionLabel(field.evidenceStatus))}</span>` +
     ` <span data-t01-validation-text="${escapeHtml(field.validationStatus)}">${escapeHtml(optionLabel(field.validationStatus))}</span>` +
-    ` <span data-t01-confidence="NOT_ASSESSED">Confidence not assessed</span>` +
+
     `${unit}${source}${method}${capturedBy}${capturedAt}${inputs}${rule}${evidence}${inherited}</p>`;
 }
 
-const EMPTY_COVER_REASON = "No sourced T01 cover value exists in the source style record.";
-const EMPTY_COVER_ACTION = "Review and enter this cover value in the tech-pack editor.";
 const EMPTY_COVER_NOTE = "No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.";
 
 function emptyCoverValue(value: unknown): boolean {
@@ -228,11 +223,26 @@ function isDefaultEmptyCoverField(field: TechPackField<TechPackFieldValue>): boo
     field.nextAction === EMPTY_COVER_ACTION;
 }
 
+/** A touched field that still carries the stored default reason and action gets one note in
+ *  plain words naming every remaining step (COVER-STATES.md); null for any other field. */
+function guidedCoverNote(field: TechPackField<TechPackFieldValue>): { readonly reason: string; readonly action: string } | null {
+  if (field.unresolvedReason !== EMPTY_COVER_REASON || field.nextAction !== EMPTY_COVER_ACTION || isDefaultEmptyCoverField(field)) return null;
+  return coverFieldText(field, "cover");
+}
+
 function unknownBlock(field: TechPackField<TechPackFieldValue>): string {
   const emptyStatus = field.fieldId.startsWith("cover.") && emptyCoverValue(field.value)
     ? '<p class="t01-meta" data-t01-cover-value-status="not-set">Not set</p>'
     : "";
   if (isDefaultEmptyCoverField(field)) return emptyStatus;
+  if (field.unresolvedReason === EMPTY_COVER_REASON && field.nextAction === EMPTY_COVER_ACTION) {
+    const guide = guidedCoverNote(field);
+    if (!guide) return emptyStatus;
+    return emptyStatus +
+      '<p class="t01-unknown" role="note" data-t01-unknown="true" data-t01-guided="true" data-t01-unresolved-reason="' +
+      escapeHtml(EMPTY_COVER_REASON) + '" data-t01-next-action="' + escapeHtml(EMPTY_COVER_ACTION) + '">' +
+      escapeHtml(guide.reason) + " " + escapeHtml(guide.action) + "</p>";
+  }
   if (
     field.value !== null &&
     field.validationStatus !== "INVALID" &&
@@ -241,14 +251,17 @@ function unknownBlock(field: TechPackField<TechPackFieldValue>): string {
   ) {
     return emptyStatus;
   }
-  const reason = field.unresolvedReason ?? "No reason recorded.";
-  const action = field.nextAction ?? "No next action recorded.";
+  // The stored reason stays as saved; the screen says it in plain words.
+  const reason = field.unresolvedReason === null ? "No reason recorded." : coverReasonText(field.unresolvedReason, field);
+  const action = field.nextAction === null ? "No next action recorded." : coverActionText(field.nextAction, field, "cover");
+  // "Unknown value" is true only while nothing is entered; beside a typed value the note says it needs a check.
+  const lead = emptyCoverValue(field.value) ? "Unknown value." : "Needs a check.";
   const reasonAttr = field.unresolvedReason ?? "";
   const actionAttr = field.nextAction ?? "";
   return emptyStatus +
     '<p class="t01-unknown" role="note" data-t01-unknown="true" data-t01-unresolved-reason="' +
     escapeHtml(reasonAttr) + '" data-t01-next-action="' + escapeHtml(actionAttr) + '">' +
-    "Unknown value. Reason: " + escapeHtml(reason) + " Next action: " + escapeHtml(action) + "</p>";
+    lead + " Reason: " + escapeHtml(reason) + " Next action: " + escapeHtml(action) + "</p>";
 }
 
 function textPropertyRow(
@@ -313,7 +326,7 @@ function inheritedControls(field: TechPackField<TechPackFieldValue>, disabledSuf
   const revision = inherited === null ? "" : inherited.revisionId;
   const provenance = inherited === null ? "" : inherited.provenance;
   const source: string | null = inherited === null ? null : inherited.sourceRef;
-  return textPropertyRow("Inherited revision ID", field, "inheritedRevisionId", revision, disabledSuffix) +
+  return textPropertyRow("Inherited version ID", field, "inheritedRevisionId", revision, disabledSuffix) +
     inheritedProvenanceRow(field, provenance, disabledSuffix) +
     textPropertyRow("Inherited source reference", field, "inheritedSourceRef", source, disabledSuffix);
 }
@@ -334,6 +347,8 @@ export function missingSourceDetails(field: TechPackField<TechPackFieldValue>): 
 
 /** Blocking source requirements stay beside the value so they are visible before Save. */
 function requirementNote(field: TechPackField<TechPackFieldValue>, missing: readonly MetadataKey[], numeric: boolean): string {
+  // The guided cover note already names these steps in order; one note, not two.
+  if (guidedCoverNote(field) !== null) return "";
   if (field.provenance === "UNRESOLVED" && field.value !== null) {
     return `<p class="t01-needs" role="note" data-t01-needs="source">This value needs a source. Choose how it was obtained, or clear the value.</p>`;
   }
@@ -494,7 +509,7 @@ function materialsSection(record: TechPackRecord, disabledSuffix: string): strin
     `<h3>Materials</h3><div class="t01-actions" aria-label="Add material">` +
     `${actionButton("add-fabric", "Add fabric", "", disabledSuffix)}` +
     `${actionButton("add-trim", "Add trim", "", disabledSuffix)}</div>` +
-    `${record.materials.length === 0 ? `<p data-t01-empty="materials">No materials recorded yet. Add a fabric or trim record when you have an explicit value or need to record an unknown.</p>` : ""}` +
+    `${record.materials.length === 0 ? `<p data-t01-empty="materials">No materials yet. Add a fabric or trim, even if some details are still unknown.</p>` : ""}` +
     `${record.materials.map((material, index) => materialBlock(material, index, disabledSuffix)).join("")}</section>`;
 }
 
@@ -528,7 +543,7 @@ function bomSection(record: TechPackRecord, materialIds: readonly string[], disa
     `${actionButton("add-bom-row", "Add BOM row", "", addRowDisabled)}</div>` +
     `<div class="t01-field"><label><span class="t01-label">Material for new BOM row</span>` +
     `<select data-t01-new-bom-material${addRowDisabled}>${newLinkOptions(materialIds, "a material")}</select></label></div>` +
-    `${record.bomRows.length === 0 ? `<p data-t01-empty="bomRows">No BOM rows recorded yet. Choose a material, then add a row; the row starts with explicitly unknown values.</p>` : ""}` +
+    `${record.bomRows.length === 0 ? `<p data-t01-empty="bomRows">No BOM rows yet. Choose a material, then add a row. New rows start as unknown.</p>` : ""}` +
     `${record.bomRows.map((row, index) => bomRowBlock(row, materialIds, index, disabledSuffix)).join("")}</section>`;
 }
 
@@ -573,7 +588,7 @@ function colorwayBlock(
     `${textFieldRow("Colorway name", colorway.name, `colorway:${colorway.id}`, disabledSuffix)}`;
   if (colorway.assignments.length === 0) {
     return `<article class="t01-colorway" data-t01-colorway="${escapeHtml(colorway.id)}">${heading}` +
-      `<p data-t01-empty="assignments">No assignments recorded for this colorway yet. Choose an existing BOM row and material to add one.</p></article>`;
+      `<p data-t01-empty="assignments">No entries for this colorway yet. Choose a BOM row and a material to add one.</p></article>`;
   }
   return `<article class="t01-colorway" data-t01-colorway="${escapeHtml(colorway.id)}">${heading}` +
     `${colorway.assignments.map((assignment) => assignmentBlock(assignment, colorway.id, rowIds, materialIds, disabledSuffix)).join("")}</article>`;
@@ -588,13 +603,13 @@ function colorwaysSection(
   return `<section class="t01-colorways" data-t01-colorways="true" aria-label="Colorways">` +
     `<h3>Colorways</h3><div class="t01-actions" aria-label="Add colorway">` +
     `${actionButton("add-colorway", "Add colorway", "", disabledSuffix)}</div>` +
-    `${record.colorways.length === 0 ? `<p data-t01-empty="colorways">No colorways recorded yet. Add one when you have an explicit colorway to record.</p>` : ""}` +
+    `${record.colorways.length === 0 ? `<p data-t01-empty="colorways">No colorways yet.</p>` : ""}` +
     `${record.colorways.map((colorway) => colorwayBlock(colorway, rowIds, materialIds, disabledSuffix)).join("")}</section>`;
 }
 
 function approvalScopeList(scopeFieldIds: readonly string[]): string {
   if (scopeFieldIds.length === 0) {
-    return `<p data-t01-approval-scope="empty">No approval scope recorded.</p>`;
+    return `<p data-t01-approval-scope="empty">No fields approved yet.</p>`;
   }
   return `<ul data-t01-approval-scope="listed">` +
     `${scopeFieldIds.map((fieldId) => `<li data-t01-approval-scope-field="${escapeHtml(fieldId)}">${escapeHtml(fieldId)}</li>`).join("")}</ul>`;
@@ -602,8 +617,8 @@ function approvalScopeList(scopeFieldIds: readonly string[]): string {
 
 function metadataSection(record: TechPackRecord): string {
   const revision = record.revisionId === null
-    ? `<p data-t01-revision="none">No immutable revision yet. These are editable draft values.</p>`
-    : `<p>Revision <span data-t01-revision="${escapeHtml(record.revisionId)}">number ${record.revisionNumber}, id ${escapeHtml(record.revisionId)}</span></p>`;
+    ? `<p data-t01-revision="none">Not saved as a version yet.</p>`
+    : `<p>Version <span data-t01-revision="${escapeHtml(record.revisionId)}">number ${record.revisionNumber}, id ${escapeHtml(record.revisionId)}</span></p>`;
   const changedBy = record.approval.changedBy === null
     ? ""
     : ` <span data-t01-approval-changed-by="${escapeHtml(record.approval.changedBy)}">Changed by ${escapeHtml(record.approval.changedBy)}</span>`;
@@ -612,16 +627,16 @@ function metadataSection(record: TechPackRecord): string {
     : ` <span data-t01-approval-changed-at="${escapeHtml(record.approval.changedAt)}">Changed at ${escapeHtml(record.approval.changedAt)}</span>`;
   const manifest = record.approval.manifestId === null
     ? ""
-    : ` <span data-t01-approval-manifest="${escapeHtml(record.approval.manifestId)}">Manifest ${escapeHtml(record.approval.manifestId)}</span>`;
+    : ` <span data-t01-approval-manifest="${escapeHtml(record.approval.manifestId)}">Kept copy ${escapeHtml(record.approval.manifestId)}</span>`;
   return `<details class="t01-record-details" data-t01-metadata="true"><summary>Record details</summary>` +
     `<section class="t01-metadata" aria-label="Style and revision metadata">` +
-    `<h3>Style and revision</h3>` +
+    `<h3>Style and version</h3>` +
     `<p><span data-t01-style-id="${escapeHtml(record.styleId)}">Style ${escapeHtml(record.styleId)}</span>` +
     ` <span data-t01-recipe="${escapeHtml(record.recipeId)}">Recipe ${escapeHtml(record.recipeId)} version ${escapeHtml(record.recipeVersion)}</span></p>` +
     `${revision}` +
     `<p>Created ${escapeHtml(record.createdAt)}; updated ${escapeHtml(record.updatedAt)}.</p>` +
-    `<div data-t01-approval="true" data-t01-approval-state="${escapeHtml(record.approval.state)}"><h4>Scoped approval</h4>` +
-    `<p>State ${escapeHtml(record.approval.state)}.${changedBy}${changedAt}${manifest}</p>` +
+    `<div data-t01-approval="true" data-t01-approval-state="${escapeHtml(record.approval.state)}"><h4>Approval</h4>` +
+    `<p>Status: ${escapeHtml(optionLabel(record.approval.state))}.${changedBy}${changedAt}${manifest}</p>` +
     `${approvalScopeList(record.approval.scopeFieldIds)}</div></section></details>`;
 }
 
@@ -632,7 +647,7 @@ export function renderTechPackEditor(model: TechPackEditorModel): string {
   const rowIds = record.bomRows.map((row) => row.id);
   return `<section class="t01-editor" data-t01-editor="true" data-t01-style-id="${escapeHtml(record.styleId)}" data-t01-recipe-id="${escapeHtml(record.recipeId)}" data-t01-recipe-version="${escapeHtml(record.recipeVersion)}" data-t01-revision-number="${record.revisionNumber}" data-t01-approval-state="${escapeHtml(record.approval.state)}" aria-labelledby="t01-editor-title">` +
     `<h2 id="t01-editor-title">Tech pack editor — ${escapeHtml(model.recipeLabel)}</h2>` +
-    `<p class="t01-boundary">Editable draft values only. Save the tech-pack revision to keep them.</p>` +
+    `<p class="t01-boundary">Save the specification to keep your changes.</p>` +
     `${metadataSection(record)}${coverSection(record, disabledSuffix)}` +
     `${materialsSection(record, disabledSuffix)}${bomSection(record, materialIds, disabledSuffix)}` +
     `${colorwaysSection(record, rowIds, materialIds, disabledSuffix)}</section>`;

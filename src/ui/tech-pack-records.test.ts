@@ -582,3 +582,35 @@ describe("locating the record and field behind a rejected tech pack", () => {
     expect(locateTechPackRecordProblem({ ...validRecord(), revisionId: null, revisionNumber: 0 })).toBeNull();
   });
 });
+
+describe("name-only Style name save (owner decision DZ-Q1 = A)", () => {
+  const withCover = (key: "styleName" | "styleCode" | "ownerLabel", value: string) => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    return { ...record, cover: { ...record.cover, [key]: { ...record.cover[key], value } } };
+  };
+
+  it("saves the Style name alone and keeps its honest unsourced status", () => {
+    const parsed = parseTechPackRecord(withCover("styleName", "Weekend Tee"));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const field = parsed.value.cover.styleName;
+    expect(field.value).toBe("Weekend Tee");
+    expect([field.provenance, field.evidenceStatus, field.validationStatus]).toEqual(["UNRESOLVED", "UNCONFIRMED", "INVALID"]);
+    expect([field.sourceRef, field.method, field.capturedBy]).toEqual([null, null, null]);
+  });
+
+  it("still refuses a value on every other unresolved field", () => {
+    for (const key of ["styleCode", "ownerLabel"] as const) {
+      const parsed = parseTechPackRecord(withCover(key, "TEE-01"));
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.error).toBe("Unresolved fields cannot carry a value or confirmed evidence.");
+    }
+  });
+
+  it("refuses a blank name and a name that claims confirmed evidence", () => {
+    expect(parseTechPackRecord(withCover("styleName", "   ")).ok).toBe(false);
+    const record = withCover("styleName", "Weekend Tee");
+    const confirmed = { ...record, cover: { ...record.cover, styleName: { ...record.cover.styleName, evidenceStatus: "SOURCE_CONFIRMED" as const } } };
+    expect(parseTechPackRecord(confirmed).ok).toBe(false);
+  });
+});

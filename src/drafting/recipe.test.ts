@@ -314,8 +314,8 @@ describe("T08 Raglan Tee construction variant", () => {
     const shortSleeve = { ...STANDARD_M, sleeveLength: 2, armholeDepth: 40 };
     const block = TEE_RAGLAN.draft(shortSleeve);
     const guidance = raglanTeeGuidance(block, shortSleeve, { teeVNeckDropCm: 5 });
-    expect(guidance.some((note) => note.field === "sleeveLength" && note.text.includes("Increase sleeve length"))).toBe(true);
-    expect(guidance.some((note) => note.field === "teeConstruction" && note.text.includes("inactive"))).toBe(true);
+    expect(guidance.some((note) => note.field === "sleeveLength" && note.text.includes("Increase Sleeve length"))).toBe(true);
+    expect(guidance.some((note) => note.field === "teeConstruction")).toBe(false);
     expect(guidance.every((note) => !note.text.includes("input was changed"))).toBe(true);
   });
 });
@@ -1293,23 +1293,24 @@ describe("internal crewneck recipe contract (S1110)", () => {
     const good = CREWNECK.guidance(goodBlock, STANDARD_M, CREWNECK_DEFAULT_OPTIONS);
     const ratioNote = good.find((note) => note.field === "neckbandLength");
     expect(ratioNote?.level).toBe("info");
-    expect(ratioNote?.text).toContain("opening/band");
-    expect(ratioNote?.text).toContain("implied required stretch");
-    expect(ratioNote?.text).toContain("not a material");
-    expect(good.some((note) => note.text.includes("Stable sweatshirt knit (10% width seed)"))).toBe(true);
+    expect(ratioNote?.text).toContain("cm opening");
+    expect(ratioNote?.text).toContain("stretch");
+    expect(ratioNote?.level).toBe("info");
+    // The internal fabric seed is never shown.
+    expect(good.some((note) => note.text.includes("width seed"))).toBe(false);
 
     const invalidOptions = { ...CREWNECK_DEFAULT_OPTIONS, neckbandLength: 0, cuffDepth: Number.NaN };
     const invalidBlock = CREWNECK.draft(STANDARD_M, invalidOptions);
     const invalid = CREWNECK.guidance(invalidBlock, STANDARD_M, invalidOptions);
-    expect(invalid.some((note) => note.level === "warn" && note.field === "neckbandLength" && note.text.includes("greater than zero"))).toBe(true);
-    expect(invalid.some((note) => note.level === "warn" && note.field === "cuffDepth" && note.text.includes("finite"))).toBe(true);
+    expect(invalid.some((note) => note.level === "warn" && note.field === "neckbandLength" && note.text.includes("more than 0 cm"))).toBe(true);
+    expect(invalid.some((note) => note.level === "warn" && note.field === "cuffDepth" && note.text.includes("from"))).toBe(true);
     expect(invalidOptions.neckbandLength).toBe(0);
     expect(Number.isNaN(invalidOptions.cuffDepth)).toBe(true);
 
     const outOfRangeOptions = { ...CREWNECK_DEFAULT_OPTIONS, hemBandLength: 201 };
     const outOfRangeBlock = CREWNECK.draft(STANDARD_M, outOfRangeOptions);
     const outOfRange = CREWNECK.guidance(outOfRangeBlock, STANDARD_M, outOfRangeOptions);
-    expect(outOfRange.some((note) => note.level === "warn" && note.field === "hemBandLength" && note.text.includes("1–200"))).toBe(true);
+    expect(outOfRange.some((note) => note.level === "warn" && note.field === "hemBandLength" && note.text.includes("1 to 200"))).toBe(true);
     expect(outOfRangeOptions.hemBandLength).toBe(201);
 
     const invalidMeasurements = { ...STANDARD_M, chest: Number.NaN };
@@ -1318,11 +1319,11 @@ describe("internal crewneck recipe contract (S1110)", () => {
       invalidMeasurements,
       CREWNECK_DEFAULT_OPTIONS,
     );
-    expect(invalidGeometry.some((note) => note.level === "warn" && note.text.includes("actual walked opening"))).toBe(true);
+    expect(invalidGeometry.some((note) => note.level === "warn" && note.text.includes("opening cannot be measured"))).toBe(true);
 
     const tinyOptions = { ...CREWNECK_DEFAULT_OPTIONS, neckbandLength: Number.MIN_VALUE };
     const tiny = CREWNECK.guidance(CREWNECK.draft(STANDARD_M, tinyOptions), STANDARD_M, tinyOptions);
-    expect(tiny.some((note) => note.level === "warn" && note.text.includes("cannot be represented"))).toBe(true);
+    expect(tiny.some((note) => note.level === "warn" && note.text.includes("cannot be worked out"))).toBe(true);
   });
 });
 
@@ -1377,7 +1378,7 @@ describe("Jogger recipe activation (S1119)", () => {
 
     const invalidOptions = { ...JOGGER_DEFAULT_OPTIONS, waistbandDepth: 2 };
     const invalid = JOGGER.guidance(JOGGER.draft(STANDARD_M, invalidOptions), STANDARD_M, invalidOptions);
-    expect(invalid.some((note) => note.field === "option-waistbandDepth" && note.text.includes("increase casing depth"))).toBe(true);
+    expect(invalid.some((note) => note.field === "option-waistbandDepth" && note.text.includes("Increase Casing depth"))).toBe(true);
   });
 });
 
@@ -1524,9 +1525,9 @@ describe("K04 box-pleat guide skirt recipe", () => {
     const review = draftRecipeReviewAtSize(SKIRT, STANDARD_M, 0, overlap);
     expect(review.block).toBeNull();
     expect(review.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_BOX_PLEAT_SPACING_OPTION_ID}` });
-    expect(review.notes[0]!.text).toContain("Reduce guide spacing");
+    expect(review.notes[0]!.text).toContain("closer spacing");
     expect(overlap).toEqual({ [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12, [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3 });
-    expect(() => draftRecipeAtSize(SKIRT, STANDARD_M, 0, overlap)).toThrow(/Reduce guide spacing/);
+    expect(() => draftRecipeAtSize(SKIRT, STANDARD_M, 0, overlap)).toThrow(/overlap or cross the fold/);
     expect(garmentReport(SKIRT, STANDARD_M, overlap).ok).toBe(false);
 
     const narrowWaist = { ...STANDARD_M, ease: 0 };
@@ -1584,7 +1585,7 @@ describe("K05 tiered gathered skirt recipe", () => {
     const review = SKIRT.draftReview!(STANDARD_M, invalid);
     expect(review.block).toBeNull();
     expect(review.notes[0]).toMatchObject({ level: "warn", field: `option-${SKIRT_TIER_GATHER_RATIO_OPTION_ID}` });
-    expect(review.notes[0]?.text).toContain("must be 1.25 or 1.50");
+    expect(review.notes[0]?.text).toContain("1.25 or 1.5");
     expect(SKIRT.pomsForOptions!({ [SKIRT_GATHER_RATIO_OPTION_ID]: 1.5 })).toBeDefined();
     expect(SKIRT.notchesForOptions!({})).toEqual(SKIRT.notches);
     expect(SKIRT.techPackForOptions!({}).constructionNotice).toBe(SKIRT.techPack.constructionNotice);
@@ -1594,7 +1595,7 @@ describe("K05 tiered gathered skirt recipe", () => {
     const invalidLength = SKIRT.draftReview!({ ...STANDARD_M, length: STANDARD_M.hipDepth }, options);
     expect(invalidLength.block).toBeNull();
     expect(invalidLength.notes[0]).toMatchObject({ level: "warn", field: "length" });
-    expect(invalidLength.notes[0]?.text).toContain("total skirt length must exceed hip depth");
+    expect(invalidLength.notes[0]?.text).toContain("Lengthen the skirt");
 
     const invalidHipDepth = SKIRT.draftReview!({ ...STANDARD_M, hipDepth: 0 }, options);
     expect(invalidHipDepth.block).toBeNull();

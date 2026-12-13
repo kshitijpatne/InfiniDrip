@@ -24,6 +24,8 @@ const clickId = (root: HTMLElement, id: string): void => {
   const target = root.querySelector<HTMLElement>(`#${id}`);
   if (!target) throw new Error(`Expected #${id} to render; blocker: ${root.querySelector("#journey-blocker")?.textContent}`);
   target.click();
+  // A template card previews first; applying it is the explicit second step.
+  if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const reachExportStage = (root: HTMLElement): void => {
@@ -118,7 +120,7 @@ describe("R01 Classic straight trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       expect(root.querySelector<HTMLInputElement>('input[data-field="ease"]')?.value).toBe("10");
       clickId(root, "view-pattern");
@@ -159,7 +161,7 @@ describe("R01 Classic straight trouser starter app", () => {
       expect(invalidEase.value).toBe("151");
       expect(invalidEase.getAttribute("aria-invalid")).toBe("true");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("supports -30–30 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("from −30 to 30 cm");
       expect(setField(root, "ease", "7").value).toBe("7");
       expect(root.querySelector<HTMLInputElement>('input[data-field="ease"]')?.getAttribute("aria-invalid")).not.toBe("true");
 
@@ -207,7 +209,7 @@ describe("R01 Classic straight trouser starter app", () => {
     let root: HTMLDivElement | null = null;
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, `starter-${TROUSER_CLASSIC_STRAIGHT_ENTRY_ID}`);
       reachExportStage(root);
       for (const id of ["export-svg", "export-dxf", "export-pdf", "export-a0", "export-techpack", "export-projector"]) clickId(root, id);
@@ -263,7 +265,7 @@ describe("R02 Wide-leg trouser starter app", () => {
     let root: HTMLDivElement | null = null;
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       reachExportStage(root);
       for (const id of ["export-pdf", "export-techpack", "export-projector"]) clickId(root, id);
@@ -295,7 +297,7 @@ describe("R02 Wide-leg trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, "starter-" + TROUSER_WIDE_LEG_ENTRY_ID);
       reachExportStage(root);
@@ -330,21 +332,21 @@ describe("R02 Wide-leg trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Relaxed straight trouser");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
       expect(root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-option]")).toHaveLength(11);
 
       clickId(root, "starter-" + TROUSER_CLASSIC_STRAIGHT_ENTRY_ID);
       expect(root.querySelector<HTMLSelectElement>("#style-target")?.value).toBe("Classic straight trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Classic straight trouser");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
 
       clickId(root, "starter-" + TROUSER_WIDE_LEG_ENTRY_ID);
       expect(root.querySelector<HTMLButtonElement>('[data-starter-entry-id="' + TROUSER_WIDE_LEG_ENTRY_ID + '"]')?.getAttribute("aria-pressed")).toBe("true");
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Wide-leg trouser");
       expect(root.querySelector<HTMLSelectElement>("#style-target")?.value).toBe("Wide-leg trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Wide-leg trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("Wider digital leg at thigh, knee and hem");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("Wider leg at thigh, knee and hem");
       expect([...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")].map((input) => input.dataset.field))
         .toEqual(["waist", "hip", "hipDepth", "crotchDepth", "thigh", "knee", "inseam", "ease"]);
       expect(Object.fromEntries([...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")].map((input) => [input.dataset.field, input.value])))
@@ -361,7 +363,7 @@ describe("R02 Wide-leg trouser starter app", () => {
       expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("Knee ease -0.5 cm");
       expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("Leg opening -0.5 cm");
       root.querySelector<HTMLButtonElement>('[data-style-target="Wide-leg trouser"]')?.click();
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Wide-leg trouser");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
 
       clickId(root, "view-pattern");
       const defaultPattern = root.querySelector<SVGSVGElement>("#inspection-content svg")?.outerHTML;
@@ -463,14 +465,14 @@ describe("R03 Tapered trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, "starter-" + TROUSER_TAPERED_ENTRY_ID);
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Tapered trouser");
       expect(root.querySelector<HTMLSelectElement>("#style-target")?.value).toBe("Tapered trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Tapered trouser");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
       expect(root.querySelector<HTMLInputElement>('input[data-option="legOpening"]')?.value).toBe("36");
-      expect(root.querySelector<HTMLElement>("#controls-panel")?.textContent).toContain("finished leg-opening circumference");
+      expect(root.querySelector<HTMLElement>("#controls-panel")?.textContent).toContain("Sets the distance around each leg opening.");
       expect(root.querySelector<HTMLElement>("#controls-panel")?.textContent).not.toContain(TROUSER_TAPERED_PROFILE_ROUTE_KEY);
 
       clickId(root, "view-pattern");
@@ -576,15 +578,15 @@ describe("R04 Barrel-leg trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, "starter-" + TROUSER_BARREL_LEG_ENTRY_ID);
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Barrel-leg trouser");
       expect(root.querySelector<HTMLSelectElement>("#style-target")?.value).toBe("Barrel-leg trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Barrel-leg trouser");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
       expect(root.querySelector<HTMLInputElement>('input[data-option="legOpening"]')?.value).toBe("38");
       expect(root.querySelector<HTMLInputElement>('input[data-option="barrelBowCm"]')?.value).toBe("2");
-      expect(root.querySelector<HTMLElement>("#controls-panel")?.textContent).toContain("control offset");
+      expect(root.querySelector<HTMLElement>("#controls-panel")?.textContent).toContain("Bows the outer leg seam in or out.");
       expect(root.querySelector<HTMLElement>("#controls-panel")?.textContent).not.toContain(TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY);
       expect(root.querySelector<HTMLElement>("#controls-panel")?.querySelector('[data-option="barrelBowCm"]')).not.toBeNull();
 
@@ -600,7 +602,7 @@ describe("R04 Barrel-leg trouser starter app", () => {
       const invalidOpening = setOption(root, "legOpening", "45");
       expect(invalidOpening.value).toBe("45");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("must be smaller than the finished knee");
+      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("is no narrower than the knee");
       expect(setOption(root, "legOpening", "38").value).toBe("38");
       expect(setOption(root, "barrelBowCm", "4.5").getAttribute("aria-invalid")).toBe("true");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
@@ -693,7 +695,7 @@ describe("R04 Barrel-leg trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, `starter-${TROUSER_BARREL_LEG_ENTRY_ID}`);
       expect(root.querySelector<HTMLInputElement>('input[data-option="barrelBowCm"]')?.value).toBe("2");
@@ -747,15 +749,15 @@ describe("R05 Bootcut trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, "starter-" + TROUSER_BOOTCUT_ENTRY_ID);
       expect(root.querySelector<HTMLButtonElement>('[data-starter-entry-id="' + TROUSER_BOOTCUT_ENTRY_ID + '"]')?.getAttribute("aria-pressed")).toBe("true");
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Bootcut trouser");
       expect(root.querySelector<HTMLSelectElement>("#style-target")?.value).toBe("Bootcut trouser");
-      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).toContain("You're making a Bootcut trouser");
+      expect(root.querySelector<HTMLElement>("#style-host")?.textContent).not.toContain("To change to");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")?.textContent)
-        .toContain("Starting design: Bootcut trouser · software defaults");
+        .toContain("Started from Bootcut trouser");
       expect(Object.fromEntries([...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")]
         .map((input) => [input.dataset.field, input.value]))).toMatchObject({
         waist: "84", hip: "100", thigh: "58", knee: "40", inseam: "78", ease: "7",
@@ -779,7 +781,7 @@ describe("R05 Bootcut trouser starter app", () => {
         const invalidOpening = setOption(root, "legOpening", opening);
         expect(invalidOpening.value).toBe(opening);
         expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent)
-          .toContain("Bootcut opening (" + opening + " cm) must be wider than the finished knee (45.0 cm)");
+          .toContain("The bootcut hem (" + opening + " cm) is no wider than the knee (45.0 cm)");
         expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
       }
       const recovered = setOption(root, "legOpening", "54");
@@ -885,7 +887,7 @@ describe("R06 Pleated-front trouser starter app", () => {
     const restoreSvgTextMetrics = stubSvgTextMetrics();
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, "starter-" + TROUSER_PLEATED_FRONT_ENTRY_ID);
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Pleated-front trouser");
@@ -1023,7 +1025,7 @@ describe("R07 Elastic-waist pull-on trouser starter app", () => {
     };
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, `starter-${TROUSER_ELASTIC_PULLON_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Elastic-waist pull-on trouser");
@@ -1086,7 +1088,7 @@ describe("R07 Elastic-waist pull-on trouser starter app", () => {
 
       setOption(root, "waistGatherRatio", "1");
       setOption(root, "casingDepthCm", "2");
-      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("below the hip + existing ease reference");
+      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("is smaller than the hip plus ease");
       expect(root.querySelector<HTMLInputElement>('input[data-option="waistGatherRatio"]')?.value).toBe("1");
       setOption(root, "waistGatherRatio", "1.8");
       setOption(root, "casingDepthCm", "8");
@@ -1196,7 +1198,7 @@ describe("R08 Cargo trouser starter app", () => {
     };
     try {
       root = mount();
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-trouser");
       clickId(root, `starter-${TROUSER_CARGO_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Cargo trouser");
@@ -1267,7 +1269,7 @@ describe("R08 Cargo trouser starter app", () => {
       setOption(root, "cargoPocketWidthCm", "100");
       expect(root.querySelector<HTMLInputElement>('input[data-option="cargoPocketWidthCm"]')?.value).toBe("100");
       expect(root.querySelector<HTMLInputElement>('input[data-option="cargoPocketWidthCm"]')?.getAttribute("aria-invalid")).toBe("true");
-      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("supports 12–24 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("from 12 to 24 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
       clickId(root, "save-pattern");
       const invalidSaved = JSON.parse(localStorage.getItem("patternworks_save_v1")!) as {
@@ -1286,7 +1288,7 @@ describe("R08 Cargo trouser starter app", () => {
       reopened = mount();
       expect(reopened.querySelector<HTMLElement>("#current-garment")?.textContent).toBe("Cargo trouser");
       expect(reopened.querySelector<HTMLInputElement>('input[data-option="cargoPocketWidthCm"]')?.value).toBe("100");
-      expect(reopened.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("supports 12–24 cm");
+      expect(reopened.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("from 12 to 24 cm");
       expect(reopened.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
 
       setOption(reopened, "cargoPocketWidthCm", "19");

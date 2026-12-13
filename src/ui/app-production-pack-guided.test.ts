@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mount, clickId, openProjectWorkflow, IDBFactory, webcrypto, productionPackOutput } from "./app.test-support";
 
 type Workflow = Awaited<ReturnType<typeof openProjectWorkflow>>;
-const HOLD = "needs an explicit value or a selected digital preset.";
+const HOLD = "or use the starting value.";
 
 async function withProject(
   name: string,

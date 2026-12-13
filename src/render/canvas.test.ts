@@ -65,6 +65,26 @@ describe("renderBlueprint with non-tshirt pieces", () => {
     expect(Number(svg.match(/viewBox="0 0 ([^ ]+)/)?.[1])).toBeGreaterThan(100);
   });
 
+  it("can frame the screen drawing without the unused label band, keeping every drawn line", () => {
+    const allowances = { default: 1, byEdge: { hem: 3 } };
+    const plain = renderBlueprint(pieces, { allowances, annotationMode: "external" });
+    const framed = renderBlueprint(pieces, { allowances, annotationMode: "external", trimTop: true });
+    const box = (svg: string): number[] => svg.match(/viewBox="([^"]+)"/)![1].split(" ").map(Number);
+    const [, , width, height] = box(plain);
+    const [x, top, framedWidth, framedHeight] = box(framed);
+    expect([x, framedWidth]).toEqual([0, width]);
+    expect(top).toBeGreaterThan(5);
+    expect(top + framedHeight).toBeCloseTo(height, 2);
+    // Only the frame differs, and no outline or cutting-line point falls above it.
+    expect(framed.slice(framed.indexOf(">"))).toBe(plain.slice(plain.indexOf(">")));
+    const groups = [...framed.matchAll(/<g transform="translate\([^ ]+ ([^)]+)\)"><path d="([^"]+)"/g)];
+    expect(groups).toHaveLength(3);
+    for (const [, ty, cut] of groups) {
+      const ys = [...cut.matchAll(/[ML] [^ ]+ ([^ ]+)/g)].map((point) => Number(ty) + Number(point[1]));
+      expect(Math.min(...ys)).toBeGreaterThan(top);
+    }
+  });
+
   it("renders a piece with no notch recipe without crashing or drawing notches", () => {
     const unknown = { ...rolePiece(block, "front"), name: "unknown-piece" };
     const svg = renderBlueprint([unknown]);

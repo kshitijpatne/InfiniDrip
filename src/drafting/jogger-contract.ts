@@ -35,21 +35,21 @@ export interface JoggerOptions extends GarmentOptions {
 /** Digital starting values from the G03S packet, not sourced construction
  * standards. Guardrails remain visible to consumers; they do not clamp drafts. */
 export const JOGGER_OPTION_DEFINITIONS: readonly GarmentOption[] = [
-  { id: "frontRiseEase", label: "Front rise ease", unit: "cm", group: "Rise & waistband", help: "Digital starting value for the finished front rise; adjust it to change front rise length.", defaultValue: 1, min: -2, max: 8, step: 0.5 },
-  { id: "backRiseEase", label: "Back rise ease", unit: "cm", group: "Rise & waistband", help: "Digital starting value for the finished back rise; keep it greater than the front rise for seat room.", defaultValue: 9, min: 2, max: 14, step: 0.5 },
-  { id: "waistbandDepth", label: "Casing depth", unit: "cm", group: "Rise & waistband", help: "Digital starting value for the separate self-fabric casing; guidance checks its elastic and drawcord channel.", defaultValue: 5.5, min: 2, max: 8, step: 0.5 },
-  { id: "thighEase", label: "Thigh ease", unit: "cm", group: "Leg fit", help: "Adds finished room at the upper thigh; adjust it if the jogger feels too close or too loose.", defaultValue: 8, min: 0, max: 20, step: 0.5 },
-  { id: "kneeEase", label: "Knee ease", unit: "cm", group: "Leg fit", help: "Adds finished room at the knee; guidance checks the knee-to-hem taper.", defaultValue: 5, min: 0, max: 15, step: 0.5 },
-  { id: "legOpening", label: "Leg opening", unit: "cm", group: "Leg fit", help: "Sets the finished plain-hem opening circumference; guidance compares it with the knee.", defaultValue: 40, min: 25, max: 65, step: 0.5 },
-  { id: "elasticWidth", label: "Elastic width", unit: "cm", group: "Rise & waistband", help: "User-adjustable elastic width; measure and test-fit the elastic cut length.", defaultValue: 3.8, min: 1, max: 5, step: 0.1 },
-  { id: "pocketOpening", label: "Pocket opening", unit: "cm", group: "Pocket", help: "Sets each angled front pocket opening; shorten it if it leaves the front panel.", defaultValue: 16, min: 8, max: 25, step: 0.5 },
-  { id: "pocketAngle", label: "Pocket angle", unit: "°", group: "Pocket", help: "Sets the opening angle down from the side waist; adjust it if the opening approaches centre front or the rise.", defaultValue: 58, min: 35, max: 70, step: 1 },
-  { id: "pocketBagDepth", label: "Pocket bag depth", unit: "cm", group: "Pocket", help: "Sets the pocket bag depth; reduce it if the bag reaches the knee or hem.", defaultValue: 23, min: 12, max: 35, step: 0.5 },
-  { id: "pocketDrop", label: "Pocket drop", unit: "cm", group: "Pocket", help: "Moves the opening down from the jogger waist seam; adjust it to keep the opening inside the front panel.", defaultValue: 2, min: 0, max: 15, step: 0.5 },
-  { id: "drawcordLength", label: "Drawcord length", unit: "cm", group: "Drawcord", help: "Digital product seed; measure and test-fit the finished cord length.", defaultValue: 120, min: 80, max: 180, step: 1 },
-  { id: "drawcordCutWidth", label: "Drawcord cut width", unit: "cm", group: "Drawcord", help: "Digital product seed for the raw strip before folding; guidance checks the casing channel.", defaultValue: 3, min: 1.5, max: 5, step: 0.1 },
-  { id: "drawcordExitSpacing", label: "Drawcord exit spacing", unit: "cm", group: "Drawcord", help: "Centre-to-centre spacing for the front buttonhole pair; reduce it if the pair leaves the casing channel.", defaultValue: 4, min: 2, max: 8, step: 0.5 },
-  { id: "drawcordExit", label: "Drawcord exits", group: "Drawcord", help: "Choose whether the centre-front buttonhole pair is drafted.", defaultValue: 1, min: 0, max: 1, step: 1 },
+  { id: "frontRiseEase", label: "Front rise ease", unit: "cm", group: "Rise & waistband", help: "Adds length to the front rise.", defaultValue: 1, min: -2, max: 8, step: 0.5 },
+  { id: "backRiseEase", label: "Back rise ease", unit: "cm", group: "Rise & waistband", help: "Adds length to the back rise, for seat room.", defaultValue: 9, min: 2, max: 14, step: 0.5 },
+  { id: "waistbandDepth", label: "Casing depth", unit: "cm", group: "Rise & waistband", help: "Sets the finished depth of the waist casing. It must hold the elastic and drawcord.", defaultValue: 5.5, min: 2, max: 8, step: 0.5 },
+  { id: "thighEase", label: "Thigh ease", unit: "cm", group: "Leg fit", help: "Adds room at the upper thigh.", defaultValue: 8, min: 0, max: 20, step: 0.5 },
+  { id: "kneeEase", label: "Knee ease", unit: "cm", group: "Leg fit", help: "Adds room at the knee.", defaultValue: 5, min: 0, max: 15, step: 0.5 },
+  { id: "legOpening", label: "Leg opening", unit: "cm", group: "Leg fit", help: "Sets the distance around each leg opening.", defaultValue: 40, min: 25, max: 65, step: 0.5 },
+  { id: "elasticWidth", label: "Elastic width", unit: "cm", group: "Rise & waistband", help: "Sets your elastic's width. Test the cut length on the wearer.", defaultValue: 3.8, min: 1, max: 5, step: 0.1 },
+  { id: "pocketOpening", label: "Pocket opening", unit: "cm", group: "Pocket", help: "Sets the length of each angled front pocket opening.", defaultValue: 16, min: 8, max: 25, step: 0.5 },
+  { id: "pocketAngle", label: "Pocket angle", unit: "°", group: "Pocket", help: "Sets the slant of the pocket opening.", defaultValue: 58, min: 35, max: 70, step: 1 },
+  { id: "pocketBagDepth", label: "Pocket bag depth", unit: "cm", group: "Pocket", help: "Sets how deep the pocket bag is.", defaultValue: 23, min: 12, max: 35, step: 0.5 },
+  { id: "pocketDrop", label: "Pocket drop", unit: "cm", group: "Pocket", help: "Moves the pocket opening down from the waist seam.", defaultValue: 2, min: 0, max: 15, step: 0.5 },
+  { id: "drawcordLength", label: "Drawcord length", unit: "cm", group: "Drawcord", help: "A starting drawcord length. Measure your own cord before cutting.", defaultValue: 120, min: 80, max: 180, step: 1 },
+  { id: "drawcordCutWidth", label: "Drawcord cut width", unit: "cm", group: "Drawcord", help: "Sets the width of the drawcord strip before folding.", defaultValue: 3, min: 1.5, max: 5, step: 0.1 },
+  { id: "drawcordExitSpacing", label: "Drawcord exit spacing", unit: "cm", group: "Drawcord", help: "Sets the distance between the two front drawcord holes.", defaultValue: 4, min: 2, max: 8, step: 0.5 },
+  { id: "drawcordExit", label: "Drawcord exits", group: "Drawcord", help: "Choose whether to add the two front drawcord holes.", defaultValue: 1, min: 0, max: 1, step: 1 },
 ];
 
 export const JOGGER_DEFAULT_OPTIONS: JoggerOptions = {

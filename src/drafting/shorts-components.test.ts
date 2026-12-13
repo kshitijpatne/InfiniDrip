@@ -175,7 +175,7 @@ describe("shorts component contract", () => {
     const drafted = draftShortsWithComponents(SHORTS_M, options);
     const notes = shortsComponentGuidance(drafted, SHORTS_M, options);
     expect(notes.map((note) => note.field)).toContain("option-pocketBagDepth");
-    expect(notes.find((note) => note.field === "option-pocketBagDepth")?.text).toMatch(/computed maximum is \d+(\.\d+)? cm/);
+    expect(notes.find((note) => note.field === "option-pocketBagDepth")?.text).toMatch(/at most \d+(\.\d+)? cm would/);
     expect(notes.every((note) => note.level === "warn")).toBe(true);
     expect(resolveShortsOptions(options).pocketBagDepth).toBe(25);
   });
@@ -201,7 +201,7 @@ describe("shorts component contract", () => {
     };
     const drafted = draftShortsWithComponents(SHORTS_M, options);
     const notes = shortsComponentGuidance(drafted, SHORTS_M, options);
-    expect(notes.some((note) => note.field === "option-pocketBagDepth" && /front panel/.test(note.text))).toBe(true);
+    expect(notes.some((note) => note.field === "option-pocketBagDepth" && /leaves the front/.test(note.text))).toBe(true);
     expect(resolveShortsOptions(options).pocketBagDepth).toBe(25);
   });
 
@@ -303,7 +303,7 @@ describe("shorts component contract", () => {
       SHORTS_M,
       options,
     );
-    expect(notes.some((note) => note.field === "option-pocketOpening" && /reduce it to at most|computed maximum/.test(note.text))).toBe(true);
+    expect(notes.some((note) => note.field === "option-pocketOpening" && /or less|at most/.test(note.text))).toBe(true);
   });
 
   it("handles a horizontal side segment and a missing front role without repairing either block", () => {

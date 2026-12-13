@@ -161,15 +161,15 @@ describe("Jogger production contract", () => {
     const drafted = draftJogger(STANDARD_M);
     expect(joggerGuidance(drafted, STANDARD_M)).toEqual([]);
     const invalidOptions = joggerGuidance(draftJogger(STANDARD_M, { elasticWidth: Number.NaN }), STANDARD_M, { elasticWidth: Number.NaN });
-    expect(invalidOptions.some(({ field, text }) => field === "option-elasticWidth" && /finite/.test(text))).toBe(true);
+    expect(invalidOptions.some(({ field, text }) => field === "option-elasticWidth" && /enter a number/.test(text))).toBe(true);
     const invalidExit = { ...JOGGER_DEFAULT_OPTIONS, drawcordExit: 2 };
     expect(joggerGuidance(draftJogger(STANDARD_M, invalidExit), STANDARD_M, invalidExit)
-      .some(({ field, text }) => field === "option-drawcordExit" && /outside the 0–1 range/.test(text))).toBe(true);
+      .some(({ field, text }) => field === "option-drawcordExit" && /from 0 to 1/.test(text))).toBe(true);
     const invalidBody = { ...STANDARD_M, hipDepth: Number.POSITIVE_INFINITY };
     const invalidBodyNotes = joggerGuidance(draftJogger(STANDARD_M), invalidBody);
-    expect(invalidBodyNotes.some(({ field, text }) => field === "hipDepth" && /finite body measurement/.test(text))).toBe(true);
+    expect(invalidBodyNotes.some(({ field, text }) => field === "hipDepth" && /enter a number/.test(text))).toBe(true);
     const zeroBody = { ...STANDARD_M, thigh: 0 };
-    expect(joggerGuidance(draftJogger(STANDARD_M), zeroBody).some(({ field, text }) => field === "thigh" && /must be positive/.test(text))).toBe(true);
+    expect(joggerGuidance(draftJogger(STANDARD_M), zeroBody).some(({ field, text }) => field === "thigh" && /above 0/.test(text))).toBe(true);
   });
 
   it("names actionable corrections for casing, rise, and drawcord conflicts", () => {
@@ -183,13 +183,13 @@ describe("Jogger production contract", () => {
       drawcordExitSpacing: 100,
     };
     const notes = joggerGuidance(draftJogger(STANDARD_M, options), STANDARD_M, options);
-    expect(notes.some(({ text }) => /Back rise .* not greater/.test(text))).toBe(true);
-    expect(notes.some(({ text }) => /Casing depth reaches the front rise/.test(text))).toBe(true);
-    expect(notes.some(({ text }) => /Casing depth reaches the back rise/.test(text))).toBe(true);
-    expect(notes.some(({ field, text }) => field === "option-drawcordExitSpacing" && /does not fit the finished waist/.test(text))).toBe(true);
+    expect(notes.some(({ text }) => /back rise .* no longer than/i.test(text))).toBe(true);
+    expect(notes.some(({ text }) => /bottom of the front rise/.test(text))).toBe(true);
+    expect(notes.some(({ text }) => /bottom of the back rise/.test(text))).toBe(true);
+    expect(notes.some(({ field, text }) => field === "option-drawcordExitSpacing" && /do not fit the waist/.test(text))).toBe(true);
     const channelOptions = { ...JOGGER_DEFAULT_OPTIONS, waistbandDepth: 5, elasticWidth: 5, drawcordCutWidth: 5 };
     expect(joggerGuidance(draftJogger(STANDARD_M, channelOptions), STANDARD_M, channelOptions)
-      .some(({ text }) => /below the declared elastic\/drawcord channel need/.test(text))).toBe(true);
+      .some(({ text }) => /too shallow for the elastic and drawcord/.test(text))).toBe(true);
   });
 
   it("reports body ordering, nonpositive girths, and incoherent leg progression", () => {
@@ -199,34 +199,34 @@ describe("Jogger production contract", () => {
     expect(notes.some(({ field }) => field === "waist")).toBe(true);
     expect(notes.some(({ field }) => field === "hipDepth")).toBe(true);
     expect(notes.some(({ field }) => field === "ease")).toBe(true);
-    expect(notes.some(({ field, text }) => field === "thigh" && /not wider than the knee/.test(text))).toBe(true);
+    expect(notes.some(({ field, text }) => field === "thigh" && /no wider than the knee/.test(text))).toBe(true);
     const tapered = { ...STANDARD_M, thigh: 100, knee: 40 };
     const taperOptions = { ...JOGGER_DEFAULT_OPTIONS, thighEase: 0, kneeEase: 0, legOpening: 25 };
     const taperNotes = joggerGuidance(draftJogger(tapered, taperOptions), tapered, taperOptions);
-    expect(taperNotes.some(({ text }) => /knee-to-opening drop/.test(text))).toBe(true);
+    expect(taperNotes.some(({ text }) => /from knee to hem/.test(text))).toBe(true);
     const tooWide = { ...JOGGER_DEFAULT_OPTIONS, legOpening: 65 };
-    expect(joggerGuidance(draftJogger(STANDARD_M, tooWide), STANDARD_M, tooWide).some(({ text }) => /wider than the finished knee/.test(text))).toBe(true);
+    expect(joggerGuidance(draftJogger(STANDARD_M, tooWide), STANDARD_M, tooWide).some(({ text }) => /wider than the knee/.test(text))).toBe(true);
     const zeroOpening = { ...JOGGER_DEFAULT_OPTIONS, legOpening: 0 };
-    expect(joggerGuidance(draftJogger(STANDARD_M, zeroOpening), STANDARD_M, zeroOpening).some(({ field, text }) => field === "option-thighEase" && /must stay positive/.test(text))).toBe(true);
+    expect(joggerGuidance(draftJogger(STANDARD_M, zeroOpening), STANDARD_M, zeroOpening).some(({ field, text }) => field === "option-thighEase" && /leg closes up/.test(text))).toBe(true);
   });
 
   it("reports pocket opening escape, front-rise collision, bag depth, and missing marks", () => {
     const escapeOptions = { ...JOGGER_DEFAULT_OPTIONS, pocketOpening: 25, pocketAngle: 0 };
     const escaped = joggerGuidance(draftJogger(STANDARD_M, escapeOptions), STANDARD_M, escapeOptions);
-    expect(escaped.some(({ field, text }) => field === "option-pocketOpening" && /leaves the Jogger front panel/.test(text))).toBe(true);
-    expect(escaped.some(({ field, text }) => field === "option-pocketBagDepth" && /extends past the Jogger front-panel boundary/.test(text))).toBe(true);
+    expect(escaped.some(({ field, text }) => field === "option-pocketOpening" && /leaves the front panel/.test(text))).toBe(true);
+    expect(escaped.some(({ field, text }) => field === "option-pocketBagDepth" && /passes the side seam/.test(text))).toBe(true);
     const farOptions = { ...JOGGER_DEFAULT_OPTIONS, pocketDrop: 200 };
     expect(joggerGuidance(draftJogger(STANDARD_M, farOptions), STANDARD_M, farOptions)
-      .some(({ field, text }) => field === "option-pocketOpening" && /leaves the Jogger front panel/.test(text))).toBe(true);
+      .some(({ field, text }) => field === "option-pocketOpening" && /leaves the front panel/.test(text))).toBe(true);
     const deepOptions = { ...JOGGER_DEFAULT_OPTIONS, pocketAngle: 70, pocketOpening: 25, pocketDrop: 15, pocketBagDepth: 100 };
     const deep = joggerGuidance(draftJogger(STANDARD_M, deepOptions), STANDARD_M, deepOptions);
     expect(deep.some(({ field, text }) => field === "option-pocketDrop" && /reaches the front rise/.test(text))).toBe(true);
-    expect(deep.some(({ text }) => /reaches the knee region/.test(text))).toBe(true);
+    expect(deep.some(({ text }) => /reaches the knee/.test(text))).toBe(true);
     expect(deep.some(({ text }) => /reaches the hem/.test(text))).toBe(true);
     const drafted = draftJogger(STANDARD_M);
     const front = rolePiece(drafted, "frontLeft");
     const missing: Block = { ...drafted, roles: { ...drafted.roles, frontLeft: { ...front, marks: front.marks?.filter(({ name }) => name !== "pocketOpening") } } };
-    expect(joggerGuidance(missing, STANDARD_M).some(({ text }) => /no line pocket-opening mark/.test(text))).toBe(true);
+    expect(joggerGuidance(missing, STANDARD_M).some(({ text }) => /pocket is missing/.test(text))).toBe(true);
     const wrongMark: Block = {
       ...drafted,
       roles: {
@@ -237,14 +237,14 @@ describe("Jogger production contract", () => {
         },
       },
     };
-    expect(joggerGuidance(wrongMark, STANDARD_M).some(({ text }) => /no line pocket-opening mark/.test(text))).toBe(true);
+    expect(joggerGuidance(wrongMark, STANDARD_M).some(({ text }) => /pocket is missing/.test(text))).toBe(true);
   });
 
   it("does not hide a nonpositive inseam or a horizontal casing mark", () => {
     const short = { ...STANDARD_M, inseam: 0, hipDepth: 0 };
     const shortDraft = draftJogger(short, { pocketDrop: 0 });
     const notes = joggerGuidance(shortDraft, short, { pocketDrop: 0 });
-    expect(notes.some(({ field, text }) => field === "inseam" && /must be positive/.test(text))).toBe(true);
+    expect(notes.some(({ field, text }) => field === "inseam" && /no length/.test(text))).toBe(true);
     const badChannel = { ...STANDARD_M, inseam: 0 };
     const casing = rolePiece(draftJogger(badChannel), "waistband");
     expect(casing.marks?.some((mark) => mark.kind === "placementLine")).toBe(true);

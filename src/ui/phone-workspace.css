@@ -23,7 +23,6 @@
     display: block;
     box-sizing: border-box;
     min-block-size: 100dvh;
-    background: var(--phone-review-paper, #f5efe6);
-    color-scheme: light;
+    background: var(--phone-review-paper, var(--ui-paper, #f5efe6));
   }
 }

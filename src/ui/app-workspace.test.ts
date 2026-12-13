@@ -134,8 +134,10 @@ describe("body-view measurement linking", () => {
   });
 
   it("keeps crowded guidance readable through a reachable overflow action", () => {
+    // The Tee and the sleeved tops place no notes over the drawing (S1347 DZ-16); the skirt still does.
     const root = mount();
     document.body.append(root);
+    clickId(root, "garment-skirt");
     clickId(root, "view-body");
     const box = (left: number, top: number, width: number, height: number): DOMRect =>
       ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) } as DOMRect);
@@ -146,9 +148,9 @@ describe("body-view measurement linking", () => {
       return box(0, 0, 0, 0);
     });
     vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue(box(140, 80, 40, 40));
-    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    chest.value = "150";
-    chest.dispatchEvent(new Event("input"));
+    const waist = root.querySelector<HTMLInputElement>('input[data-field="waist"]')!;
+    waist.value = "130";
+    waist.dispatchEvent(new Event("input"));
     expect(root.querySelectorAll(".spatial-guidance-note")).toHaveLength(0);
     const more = root.querySelector<HTMLButtonElement>("button.spatial-guidance-more")!;
     expect(more.textContent).toContain("more in Guidance");
@@ -173,21 +175,49 @@ describe("guided journey", () => {
   };
   const walkToOutput = (root: HTMLElement): void => reachExportStage(root);
 
-  it("labels guidance actions by the field for passing notes", () => {
-    const root = mount();
+  it("never shows the Tee fabric stretch note at any Ease, with or without Classic chest ease", () => {
+    const root = mount({ uiqGuidanceEnabled: true });
     walkToOutput(root);
-    const easeNote = [...root.querySelectorAll<HTMLElement>(".uiq-guidance-note")]
-      .find((note) => note.textContent?.includes("Draft allowance estimate:"))!;
-    expect(easeNote.dataset.level).toBe("info");
-    expect(easeNote.querySelector<HTMLButtonElement>(".uiq-guidance-note-action")?.textContent).toBe("Review Ease");
+    const noStretchNote = (): void => {
+      expect(root.textContent).not.toMatch(/is assumed to stretch|stretches at least that much/);
+    };
+    // Export, then Style at the default ease.
+    noStretchNote();
+    root.querySelector<HTMLButtonElement>("#journey-step-fit")!.click();
+    noStretchNote();
+    const ease = root.querySelector<HTMLInputElement>("#input-ease")!;
+    const setEase = (value: string): void => {
+      ease.value = value;
+      ease.dispatchEvent(new Event("input", { bubbles: true }));
+      ease.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    for (const value of ["-8", "0", "3", "10", "17"]) {
+      setEase(value);
+      noStretchNote();
+    }
+    // −8 with Classic chest ease 10 (the override's own control).
+    const target = root.querySelector<HTMLSelectElement>("#style-target")!;
+    target.value = "Classic tee";
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+    setEase("-8");
+    noStretchNote();
+    root.querySelector<HTMLButtonElement>('[data-set-option="chestEase"]')!.click();
+    const chest = root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!;
+    chest.value = "10";
+    chest.dispatchEvent(new Event("input", { bubbles: true }));
+    chest.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(chest.value).toBe("10");
+    noStretchNote();
+    root.querySelector<HTMLButtonElement>("#journey-step-refine")?.click();
+    noStretchNote();
     root.remove();
   });
 
   it("keeps the guided tour on Measure until required capture fields are ready", () => {
     localStorage.clear();
-    const root = mount();
+    const root = mount({ uiqCanvasTourEnabled: false });
     document.body.append(root);
-    jclick(root, "welcome-start");
+    root.querySelector<HTMLElement>("#welcome-start")?.click();
     jclick(root, "journey-next");
     clickId(root, "journey-guided");
 
@@ -199,7 +229,7 @@ describe("guided journey", () => {
       `[data-action="capture-edit-raw"][data-field-id="${firstField.id}"]`,
     )!;
     expect(loadJourney().tutorial.status).toBe("in_progress");
-    expect(blocker.textContent).toBe(`${firstField.label} needs an explicit value or a selected digital preset.`);
+    expect(blocker.textContent).toBe(`Add a reading for ${firstField.label}, or use the starting value.`);
     expect(next.disabled).toBe(true);
     expect(correction.textContent).toBe("Review first incomplete field");
     expect(root.querySelector("#project-persistence-state")?.textContent).not.toContain("needs an explicit value");

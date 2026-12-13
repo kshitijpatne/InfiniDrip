@@ -176,7 +176,7 @@ describe("renderProductionPackPanel", () => {
       controlsDisabled: true,
     }));
     expect(generating).toContain('aria-busy="true"');
-    expect(generating).toContain("Generating the revision-bound PDF and editable ZIP preview");
+    expect(generating).toContain("Making the PDF and ZIP preview");
     expect(generating).toContain('data-production-pack-action="generate" disabled');
   });
 
@@ -251,8 +251,8 @@ describe("renderProductionPackPanel", () => {
     (actualRecord.cover as unknown as Record<string, unknown>).cycle = actualRecord;
     const outputs = outputsFor(actualRecord);
     const markup = renderProductionPackPanel(panel({ state: { kind: "ready", outputs } }));
-    expect(markup).toContain("Generated snapshot for saved revision r4.");
-    expect(markup).toContain("Save a new revision and regenerate the preview");
+    expect(markup).toContain("Preview of saved version r4.");
+    expect(markup).toContain("save and make the preview again");
     expect(markup).toContain("PDF SHA-256:");
     expect(markup).toContain("Editable ZIP size: 4 bytes");
     expect(markup).toContain("Style and revision identity");
@@ -298,12 +298,12 @@ describe("renderProductionPackPanel", () => {
     expect(markup).toContain("No materials are recorded.");
     expect(markup).toContain("No bill of materials are recorded.");
     expect(markup).toContain("No colorways are recorded.");
-    expect(markup).toContain("No T02 measurement or sample-QA record is present.");
-    expect(markup).toContain("No T03 construction operation record is present.");
+    expect(markup).toContain("No measurements or sample checks are recorded in this version.");
+    expect(markup).toContain("No construction steps are recorded in this version.");
     expect(markup).toContain("No local artwork attachment is included in this output.");
-    expect(markup).toContain("No review state is linked to this saved revision.");
-    expect(markup).toContain("Any review state from another revision is not shown.");
-    expect(markup).toContain("No unresolved or conflicting field state is recorded in this revision.");
+    expect(markup).toContain("No review is recorded for this saved version.");
+
+    expect(markup).toContain("Nothing is open or conflicting in this version.");
   });
 
   it("shows exact matching review scope and artwork manifest provenance, and omits empty review scope", () => {
@@ -327,7 +327,7 @@ describe("renderProductionPackPanel", () => {
     } } }));
     expect(markup).toContain("Review state for this revision");
     expect(markup).toContain("APPROVED");
-    expect(markup).toContain("No field IDs are included in this review scope.");
+    expect(markup).toContain("No fields were included in this review.");
     expect(markup).toContain("Revision-bound local artwork attachments");
     expect(markup).toContain("local &amp; art.png");
     expect(markup).toContain("Source label not recorded");
@@ -435,5 +435,34 @@ describe("renderProductionPackPanel", () => {
     expect(markup).toContain('class="tech-pack-table-wrap tech-pack-open-table-wrap" role="region" tabindex="0" id="tech-pack-open-items-scroll"');
     expect(markup).toContain('aria-describedby="tech-pack-open-table-hint"');
     expect(markup).toContain('<table class="tech-pack-table tech-pack-open-table">');
+  });
+
+  it("words the default record's empty cover items for the reader, not the stored record (S1347 FIX4)", () => {
+    const markup = renderProductionPackPanel(panel({
+      state: { kind: "ready", outputs: outputsFor(record(), ["identity", "sources-open-items", "approval-disclaimer"]) },
+    }));
+    expect(markup).toContain("No base size has been entered for this style yet.");
+    expect(markup).toContain("No style code has been entered for this style yet.");
+    expect(markup).toContain("Under Cover and materials, enter it, choose where it came from in Source, add the details it asks for, then set its Validation status to Valid.");
+    expect(markup).not.toContain("No sourced T01 cover value");
+    expect(markup).not.toContain("Review and enter this cover value in the tech-pack editor.");
+  });
+
+  it("says an entered cover value that keeps the stored reason is not marked valid yet (S1347 FIX5)", () => {
+    const base = record();
+    const entered = { ...base.cover.baseSizeId, value: "M", provenance: "USER_CAPTURED" as const, capturedBy: "Local user", capturedAt: NOW, method: "Typed" };
+    const markup = renderProductionPackPanel(panel({
+      state: { kind: "ready", outputs: outputsFor(record({ cover: { ...base.cover, baseSizeId: entered } }), ["identity", "sources-open-items", "approval-disclaimer"]) },
+    }));
+    expect(markup).toContain("This base size is entered but not marked valid yet.");
+    expect(markup).toContain("Under Cover and materials, set its Validation status to Valid.");
+    expect(markup).not.toContain("No base size has been entered for this style yet.");
+    expect(markup).toContain("No style code has been entered for this style yet.");
+
+    const valid = renderProductionPackPanel(panel({
+      state: { kind: "ready", outputs: outputsFor(record({ cover: { ...base.cover, baseSizeId: { ...entered, validationStatus: "VALID" } } }), ["identity", "sources-open-items", "approval-disclaimer"]) },
+    }));
+    expect(valid).not.toContain("This base size is entered but not marked valid yet.");
+    expect(valid).not.toContain("record.cover.baseSizeId");
   });
 });

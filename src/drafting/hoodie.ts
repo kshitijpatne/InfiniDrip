@@ -2,6 +2,7 @@ import { cubicPoint, point, type CubicBezier, type Point } from "../geometry";
 import { lineMark, pointMark, type PatternMark } from "./pattern-mark";
 import type { HoodiePouchOptions, HoodieShapeOptions } from "./hoodie-contract";
 import type { Note } from "../guidance/note";
+import { rangeCorrection } from "../guidance/wording";
 import { bodice } from "./bodice";
 import { block, type Block } from "./block";
 import { derive, type Measurements } from "./measurements";
@@ -857,6 +858,9 @@ export function hoodieNecklineNotes(
   const notes: Note[] = [...front.notes, ...back.notes].map((note) => ({
     ...note,
     field: note.field === "neckWidthEase" ? "hoodNecklineWidthEase" : "hoodNecklineFrontDrop",
+    text: note.field === "neckWidthEase"
+      ? "The neck opening reaches the shoulder seam, leaving no shoulder to sew. Reduce Neckline width ease per side."
+      : "The front neckline reaches or drops below the underarm. Reduce Front neckline drop or increase Target underarm drop.",
   }));
   const seamResult = adjustHoodieNeckSeams(
     front.edge as Extract<Edge, { readonly kind: "curve" }>,
@@ -864,29 +868,25 @@ export function hoodieNecklineNotes(
     options.hoodNeckEase,
   );
   if (seamResult.issue === "range") {
-    const value = Number.isFinite(options.hoodNeckEase) ? `${options.hoodNeckEase} cm` : String(options.hoodNeckEase);
     notes.push({
       field: "hoodNeckEase",
       level: "warn",
-      text: `Hood-to-neckline ease (${value}) is outside the supported ${HOOD_NECK_EASE_MIN}–${HOOD_NECK_EASE_MAX} cm range — adjust it into that range.`,
+      text: rangeCorrection("Hood-to-neckline ease", HOOD_NECK_EASE_MIN, HOOD_NECK_EASE_MAX, "cm"),
     });
   } else if (seamResult.issue === "unrepresentable") {
     notes.push({
       field: "hoodNeckEase",
       level: "warn",
-      text: `Hood-to-neckline ease of ${options.hoodNeckEase} cm cannot be represented by a finite neck seam — reduce it within ${HOOD_NECK_EASE_MIN}–${HOOD_NECK_EASE_MAX} cm.`,
+      text: `The hood will not meet the neckline with ${options.hoodNeckEase} cm of ease. Reduce Hood-to-neckline ease.`,
     });
   }
   if (!Number.isFinite(options.hoodFrontOverlap) ||
       options.hoodFrontOverlap < HOOD_FRONT_OVERLAP_MIN ||
       options.hoodFrontOverlap > HOOD_FRONT_OVERLAP_MAX) {
-    const value = Number.isFinite(options.hoodFrontOverlap)
-      ? `${options.hoodFrontOverlap} cm`
-      : String(options.hoodFrontOverlap);
     notes.push({
       field: "hoodFrontOverlap",
       level: "warn",
-      text: `Hood front overlap (${value}) is outside the supported ${HOOD_FRONT_OVERLAP_MIN}–${HOOD_FRONT_OVERLAP_MAX} cm range — adjust it into that range.`,
+      text: rangeCorrection("Hood front overlap", HOOD_FRONT_OVERLAP_MIN, HOOD_FRONT_OVERLAP_MAX, "cm"),
     });
   }
   return notes;
@@ -909,33 +909,24 @@ export function hoodieCasingNotes(
     options.hoodDrawcordLength <= HOOD_DRAWCORD_LENGTH_MAX;
 
   if (!casingValid) {
-    const value = Number.isFinite(options.hoodCasingWidth)
-      ? `${options.hoodCasingWidth} cm`
-      : String(options.hoodCasingWidth);
     notes.push({
       field: "hoodCasingWidth",
       level: "warn",
-      text: `Hood casing width (${value}) is outside the supported ${HOOD_CASING_WIDTH_MIN}–${HOOD_CASING_WIDTH_MAX} cm range — adjust it into that range.`,
+      text: rangeCorrection("Hood casing width", HOOD_CASING_WIDTH_MIN, HOOD_CASING_WIDTH_MAX, "cm"),
     });
   }
   if (!drawcordValid) {
-    const value = Number.isFinite(options.hoodDrawcordLength)
-      ? `${options.hoodDrawcordLength} cm`
-      : String(options.hoodDrawcordLength);
     notes.push({
       field: "hoodDrawcordLength",
       level: "warn",
-      text: `Drawcord length (${value}) is outside the supported ${HOOD_DRAWCORD_LENGTH_MIN}–${HOOD_DRAWCORD_LENGTH_MAX} cm digital range — adjust it into that range; this is not a cut length.`,
+      text: rangeCorrection("Drawcord length", HOOD_DRAWCORD_LENGTH_MIN, HOOD_DRAWCORD_LENGTH_MAX, "cm"),
     });
   }
   if (!spacingValid) {
-    const value = Number.isFinite(options.hoodExitSpacing)
-      ? `${options.hoodExitSpacing} cm`
-      : String(options.hoodExitSpacing);
     notes.push({
       field: "hoodExitSpacing",
       level: "warn",
-      text: `Hood drawcord exit spacing (${value}) is outside the supported ${HOOD_EXIT_SPACING_MIN}–${HOOD_EXIT_SPACING_MAX} cm range — adjust it into that range.`,
+      text: rangeCorrection("Drawcord exit spacing", HOOD_EXIT_SPACING_MIN, HOOD_EXIT_SPACING_MAX, "cm"),
     });
   }
 
@@ -944,7 +935,7 @@ export function hoodieCasingNotes(
       notes.push({
         field: "hoodDrawcordLength",
         level: "warn",
-        text: `Drawcord length (${options.hoodDrawcordLength} cm) is unused while hood casing width is zero — increase casing width to add the casing and exits.`,
+        text: `The drawcord length (${options.hoodDrawcordLength} cm) does nothing without a casing. Increase Hood casing width to add one.`,
       });
     }
     return notes;
@@ -960,13 +951,13 @@ export function hoodieCasingNotes(
       notes.push({
         field: "hoodCasingWidth",
         level: "warn",
-        text: `Hood casing width of ${options.hoodCasingWidth} cm cannot be represented inside this hood face — reduce the width or adjust the hood shape.`,
+        text: `A ${options.hoodCasingWidth} cm casing does not fit this hood. Reduce Hood casing width or change the hood shape.`,
       });
     } else if (spacingValid && !hasExit) {
       notes.push({
         field: "hoodExitSpacing",
         level: "warn",
-        text: `Hood drawcord exits ${options.hoodExitSpacing} cm apart do not fit on this casing — reduce exit spacing or adjust casing width and hood shape.`,
+        text: `Drawcord holes ${options.hoodExitSpacing} cm apart do not fit on this casing. Reduce Drawcord exit spacing, or adjust the casing width and hood shape.`,
       });
     }
   }

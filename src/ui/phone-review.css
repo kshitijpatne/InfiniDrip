@@ -10,8 +10,8 @@
   min-inline-size: 0;
   margin-inline: auto;
   padding: 16px;
-  background: var(--phone-review-paper, #f5efe6);
-  color: var(--phone-review-text, #221b18);
+  background: var(--phone-review-paper, var(--ui-paper, #f5efe6));
+  color: var(--phone-review-text, var(--ui-ink, #221b18));
   font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
   font-size: 16px;
   line-height: 1.5;
@@ -39,7 +39,7 @@
   justify-content: space-between;
   gap: 12px;
   padding-block-end: 16px;
-  border-block-end: 1px solid var(--phone-review-rule, #d8ccbd);
+  border-block-end: 1px solid var(--phone-review-rule, var(--ui-rule, #d8ccbd));
 }
 
 .phone-review__identity {
@@ -62,7 +62,7 @@
 .phone-review__missing-reason,
 .phone-review__about-text,
 .phone-review__steps {
-  color: var(--phone-review-text-secondary, #4f4540);
+  color: var(--phone-review-text-secondary, var(--ui-ink-2, #4f4540));
   font-size: 14px;
   line-height: 1.4;
 }
@@ -84,34 +84,34 @@
 }
 
 .phone-review__import {
-  border: 1px solid var(--phone-review-action, #7b1e2c);
-  background: var(--phone-review-action, #7b1e2c);
-  color: var(--phone-review-on-action, #fbf8f3);
+  border: 1px solid var(--phone-review-action, var(--ui-wine, #7b1e2c));
+  background: var(--phone-review-action, var(--ui-wine, #7b1e2c));
+  color: var(--phone-review-on-action, var(--ui-on-accent, #fbf8f3));
   font-weight: 700;
 }
 
 .phone-review__import:active {
-  background: var(--phone-review-action-pressed, #5f1621);
+  background: var(--phone-review-action-pressed, var(--ui-wine-pressed, #5f1621));
 }
 
 .phone-review__download {
   position: relative;
-  border: 1px solid var(--phone-review-control-rule, #92816d);
-  background: var(--phone-review-surface, #fbf8f3);
-  color: var(--phone-review-text, #221b18);
+  border: 1px solid var(--phone-review-control-rule, var(--ui-rule-strong, #92816d));
+  background: var(--phone-review-surface, var(--ui-raised, #fbf8f3));
+  color: var(--phone-review-text, var(--ui-ink, #221b18));
 }
 
 .phone-review button:disabled {
-  border-color: var(--phone-review-control-rule, #92816d);
-  background: var(--phone-review-recessed, #eee6da);
-  color: var(--phone-review-text-secondary, #4f4540);
+  border-color: var(--phone-review-control-rule, var(--ui-rule-strong, #92816d));
+  background: var(--phone-review-recessed, var(--ui-sunk, #eee6da));
+  color: var(--phone-review-text-secondary, var(--ui-ink-2, #4f4540));
   cursor: not-allowed;
 }
 
 .phone-review button:focus-visible,
 .phone-review__about-summary:focus-visible,
 .phone-review__panel:focus-visible {
-  outline: 3px solid var(--phone-review-action, #7b1e2c);
+  outline: 3px solid var(--phone-review-action, var(--ui-wine, #7b1e2c));
   outline-offset: 2px;
 }
 
@@ -123,13 +123,13 @@
 }
 
 .phone-review__status {
-  background: var(--phone-review-recessed, #eee6da);
+  background: var(--phone-review-recessed, var(--ui-sunk, #eee6da));
 }
 
 .phone-review__error {
   border: 1px solid currentColor;
-  background: var(--phone-review-error-bg, #f8e2da);
-  color: var(--phone-review-error-text, #8c2a12);
+  background: var(--phone-review-error-bg, var(--ui-error-tint, #f8e2da));
+  color: var(--phone-review-error-text, var(--ui-error, #8c2a12));
 }
 
 .phone-review__status:empty,
@@ -142,7 +142,7 @@
 .phone-review__tabs {
   display: flex;
   margin-block-start: 12px;
-  border-block-end: 1px solid var(--phone-review-control-rule, #92816d);
+  border-block-end: 1px solid var(--phone-review-control-rule, var(--ui-rule-strong, #92816d));
 }
 
 .phone-review__tab {
@@ -152,13 +152,13 @@
   border: 0;
   border-block-end: 3px solid transparent;
   background: transparent;
-  color: var(--phone-review-text-secondary, #4f4540);
+  color: var(--phone-review-text-secondary, var(--ui-ink-2, #4f4540));
 }
 
 /* Selection uses weight and the underline together with aria-selected, not colour alone. */
 .phone-review__tab[aria-selected="true"] {
-  border-block-end-color: var(--phone-review-action, #7b1e2c);
-  color: var(--phone-review-action, #7b1e2c);
+  border-block-end-color: var(--phone-review-action, var(--ui-wine, #7b1e2c));
+  color: var(--phone-review-action, var(--ui-wine, #7b1e2c));
   font-weight: 700;
 }
 
@@ -193,8 +193,8 @@
 }
 
 .phone-review__preview > img {
-  border: 1px solid var(--phone-review-rule, #d8ccbd);
-  background: var(--phone-review-surface, #fbf8f3);
+  border: 1px solid var(--phone-review-rule, var(--ui-rule, #d8ccbd));
+  background: var(--phone-review-surface, var(--ui-raised, #fbf8f3));
 }
 
 .phone-review__facts {
@@ -204,18 +204,18 @@
 }
 
 .phone-review__fact-label {
-  color: var(--phone-review-text-secondary, #4f4540);
+  color: var(--phone-review-text-secondary, var(--ui-ink-2, #4f4540));
 }
 
 .phone-review__about {
-  border-block: 1px solid var(--phone-review-rule, #d8ccbd);
+  border-block: 1px solid var(--phone-review-rule, var(--ui-rule, #d8ccbd));
 }
 
 .phone-review__about-summary {
   display: flex;
   align-items: center;
   padding-block: 8px;
-  color: var(--phone-review-action, #7b1e2c);
+  color: var(--phone-review-action, var(--ui-wine, #7b1e2c));
   text-decoration: underline;
 }
 
@@ -241,7 +241,7 @@
   justify-content: space-between;
   gap: 8px 12px;
   padding-block: 12px;
-  border-block-end: 1px solid var(--phone-review-rule, #d8ccbd);
+  border-block-end: 1px solid var(--phone-review-rule, var(--ui-rule, #d8ccbd));
 }
 
 .phone-review__file-text {
@@ -257,10 +257,10 @@
   display: inline-block;
   margin-block-start: 4px;
   padding: 2px 8px;
-  border: 1px solid var(--phone-review-warning-text, #6e4300);
+  border: 1px solid var(--phone-review-warning-text, var(--ui-warn, #6e4300));
   border-radius: 3px;
-  background: var(--phone-review-warning-bg, #f5e8cf);
-  color: var(--phone-review-warning-text, #6e4300);
+  background: var(--phone-review-warning-bg, var(--ui-warn-tint, #f5e8cf));
+  color: var(--phone-review-warning-text, var(--ui-warn, #6e4300));
   font-size: 14px;
   font-weight: 700;
 }

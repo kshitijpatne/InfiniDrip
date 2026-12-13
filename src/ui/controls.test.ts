@@ -19,8 +19,8 @@ describe("FIELDS", () => {
 describe("inputError", () => {
   it("diagnoses nonfinite and out-of-range input without modifying it", () => {
     const field = { label: "Chest", min: 60, max: 160 };
-    for (const value of [NaN, Infinity, -Infinity]) expect(inputError(value, field)).toContain("finite number");
-    for (const value of [20, 999]) expect(inputError(value, field)).toContain("60–160");
+    for (const value of [NaN, Infinity, -Infinity]) expect(inputError(value, field)).toContain("enter a number from");
+    for (const value of [20, 999]) expect(inputError(value, field)).toContain("from 60 to 160");
     for (const value of [60, 100, 160]) expect(inputError(value, field)).toBeNull();
   });
 });

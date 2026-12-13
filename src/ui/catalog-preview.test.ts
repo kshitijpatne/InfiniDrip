@@ -21,6 +21,7 @@ import {
   catalogPreviewMarkup,
   type CatalogPreviewRequest,
 } from "./catalog-preview";
+import { UI_CANVAS_DARK, UI_CANVAS_LIGHT } from "./ui-theme";
 
 // Ink and wine on paper, the catalog's approved screen roles.
 const PAPER: CanvasPalette = {
@@ -76,6 +77,7 @@ describe("catalog pattern preview", () => {
     expect(root.dataset.catalogPreviewState).toBe("ready");
     expect(root.dataset.catalogPreviewRecipe).toBe("tee");
     expect(root.querySelector(".catalog-preview__caption")!.textContent).toBe(CATALOG_PREVIEW_CAPTION);
+    expect(CATALOG_PREVIEW_CAPTION).toBe("Pattern preview");
     const image = root.querySelector(".catalog-preview__graphic img")!;
     expect(image.getAttribute("loading")).toBe("lazy");
     expect(image.getAttribute("decoding")).toBe("async");
@@ -210,5 +212,17 @@ describe("catalog pattern preview", () => {
     preview({ recipeId: "hoodie" });
     expect(STANDARD_M).toEqual(before);
     expect(starter.configuration).toEqual(configuration);
+  });
+});
+
+describe("catalog preview screen themes", () => {
+  it("draws the same pattern on the Light and Warm Dark canvases", () => {
+    const light = svgOf(catalogPreviewMarkup({ recipeId: "tee", palette: UI_CANVAS_LIGHT }));
+    const dark = svgOf(catalogPreviewMarkup({ recipeId: "tee", palette: UI_CANVAS_DARK }));
+    expect(light).toContain(UI_CANVAS_LIGHT.background);
+    expect(dark).toContain(UI_CANVAS_DARK.background);
+    expect(dark).not.toContain(UI_CANVAS_LIGHT.background);
+    const geometry = (svg: string): string => svg.replace(/#[0-9a-f]{6}/gi, "COLOR");
+    expect(geometry(dark)).toBe(geometry(light));
   });
 });

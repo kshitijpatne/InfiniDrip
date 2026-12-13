@@ -13,7 +13,7 @@ import { blockPieces } from "../drafting/block";
 
 import { pieceBounds, pieceToPath } from "../render/shape";
 
-import { exportPrintPdf, exportA0Pdf, exportDxf, exportSvg } from "../export";
+import { exportA0Pdf, exportDxf, exportPdf, exportSvg } from "../export";
 
 import { POLO_BAND_COLLAR_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID, POLO_CROPPED_ENTRY_ID, POLO_LOW_EASE_ENTRY_ID, POLO_LONGLINE_ENTRY_ID, POLO_RELAXED_ENTRY_ID, POLO_ZIP_PLACKET_ENTRY_ID, STARTER_REGISTRY } from "./starter-registry";
 
@@ -49,6 +49,8 @@ const removeNativeWindowListener = window.removeEventListener.bind(window);
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -86,12 +88,12 @@ afterEach(() => {
 
 
 
-function expectStarterCard(card: HTMLButtonElement, title: string, review = "pending"): void {
+function expectStarterCard(card: HTMLButtonElement, title: string, _review = "pending"): void {
   expect(card.querySelector(".garment-card-title")!.textContent).toBe(title);
-  expect(card.querySelector(".starter-entry-status")!.textContent).toBe("Digital draft · physical fit unvalidated");
+  expect(card.querySelector(".starter-entry-status")).toBeNull();
   const details = card.parentElement!.querySelector<HTMLDetailsElement>(".starter-entry-limits")!;
   expect(details.open).toBe(false);
-  expect(details.textContent).toContain(`B1 technical review ${review} · physical validation not-validated`);
+  expect(details.textContent).not.toContain("B1 technical review");
 }
 
 describe("P01 Classic two-button Polo Starter Blank", () => {
@@ -116,7 +118,7 @@ describe("P01 Classic two-button Polo Starter Blank", () => {
         .toContain("2–3 buttons");
       clickId(root, `starter-${entryId}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Classic two-button · software defaults");
+        .toContain("Started from Polo Classic two-button");
 
       const buttonCountInput = () => root!.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!;
       expect(buttonCountInput().value).toBe("2");
@@ -130,9 +132,9 @@ describe("P01 Classic two-button Polo Starter Blank", () => {
       buttonCountInput().value = "2.5";
       buttonCountInput().dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')!.textContent)
-        .toBe("Front button count: choose 2 or 3 whole buttons.");
+        .toBe("Front button count: choose 2 or 3 buttons.");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
       buttonCountInput().value = "2";
       buttonCountInput().dispatchEvent(new Event("input", { bubbles: true }));
@@ -228,7 +230,7 @@ describe("P02 Classic long-sleeve Polo Starter Blank", () => {
       expectStarterCard(card, "Polo Classic long-sleeve");
       clickId(root, `starter-${entryId}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Classic long-sleeve · software defaults");
+        .toContain("Started from Polo Classic long-sleeve");
 
       const sleeveInput = () => root!.querySelector<HTMLInputElement>('[data-field="sleeveLength"]')!;
       expect(sleeveInput().value).toBe("55");
@@ -246,13 +248,15 @@ describe("P02 Classic long-sleeve Polo Starter Blank", () => {
       reachExportStage(root);
       sleeveInput().value = "44";
       sleeveInput().dispatchEvent(new Event("input", { bubbles: true }));
+      sleeveInput().dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent)
-        .toContain("45–70 cm");
+        .toContain("from 45 to 70 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
       sleeveInput().value = "55";
       sleeveInput().dispatchEvent(new Event("input", { bubbles: true }));
+      sleeveInput().dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -347,7 +351,7 @@ describe("P03 Relaxed Polo Starter Blank", () => {
       expect(`${audience!.textContent} ${fit!.textContent}`).not.toContain("boxy");
       clickId(root, `starter-${entryId}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Relaxed · software defaults");
+        .toContain("Started from Polo Relaxed");
 
       clickId(root, "journey-step-measure");
       root.querySelector<HTMLButtonElement>('[data-control-page-step="1"]')!.click();
@@ -369,12 +373,14 @@ describe("P03 Relaxed Polo Starter Blank", () => {
       reachExportStage(root);
       easeInput().value = "12";
       easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-      expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("13–18 cm");
+      easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+      expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 13 to 18 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
       easeInput().value = "15";
       easeInput().dispatchEvent(new Event("input", { bubbles: true }));
+      easeInput().dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -465,7 +471,7 @@ describe("P04 Cropped Polo Starter Blank", () => {
       expectStarterCard(card, "Polo Cropped");
       clickId(root, `starter-${entryId}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Cropped · software defaults");
+        .toContain("Started from Polo Cropped");
 
       clickId(root, "journey-step-measure");
       root.querySelector<HTMLButtonElement>('[data-control-page-step="1"]')!.click();
@@ -494,13 +500,15 @@ describe("P04 Cropped Polo Starter Blank", () => {
       for (const invalidLength of [43, 58]) {
         lengthInput.value = String(invalidLength);
         lengthInput.dispatchEvent(new Event("input", { bubbles: true }));
+        lengthInput.dispatchEvent(new Event("change", { bubbles: true }));
         expect(lengthInput.value).toBe(String(invalidLength));
-        expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toContain("44–57 cm");
+        expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toContain("from 44 to 57 cm");
         expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-        expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+        expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
       }
       lengthInput.value = "53";
       lengthInput.dispatchEvent(new Event("input", { bubbles: true }));
+      lengthInput.dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -590,7 +598,7 @@ describe("P05 Low-ease Polo Starter Blank", () => {
       expectStarterCard(card, "Polo Low-ease");
       clickId(root, `starter-${entryId}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Low-ease · software defaults");
+        .toContain("Started from Polo Low-ease");
 
       clickId(root, "journey-step-measure");
       clickId(root, "journey-step-fit");
@@ -618,10 +626,12 @@ describe("P05 Low-ease Polo Starter Blank", () => {
       for (const supportedEase of [3, 4, 5, 6]) {
         easeInput().value = String(supportedEase);
         easeInput().dispatchEvent(new Event("input", { bubbles: true }));
+        easeInput().dispatchEvent(new Event("change", { bubbles: true }));
         clickId(root, "journey-step-fit");
         clickId(root, "journey-next"); // P05 Style → Check remains available across the declared range.
         const guidanceText = root.querySelector<HTMLElement>("#guidance-host")!.textContent ?? "";
-        expect(guidanceText).toContain(`P05 Low-ease: ${supportedEase} cm is within the declared 3–6 cm software range.`);
+        // Inside 3–6 cm the polo says nothing, and the generic Tee range note must not appear for it.
+        expect(guidanceText).not.toContain("5–16 cm of ease");
         expect(guidanceText).not.toContain("tee check");
         expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(false);
         clickId(root, "journey-next"); // reviewed Check → Export
@@ -630,13 +640,15 @@ describe("P05 Low-ease Polo Starter Blank", () => {
       for (const invalidEase of [2, 7]) {
         easeInput().value = String(invalidEase);
         easeInput().dispatchEvent(new Event("input", { bubbles: true }));
+        easeInput().dispatchEvent(new Event("change", { bubbles: true }));
         expect(easeInput().value).toBe(String(invalidEase));
-        expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("3–6 cm");
+        expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 3 to 6 cm");
         expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-        expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+        expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
       }
       easeInput().value = "5";
       easeInput().dispatchEvent(new Event("input", { bubbles: true }));
+      easeInput().dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -726,7 +738,7 @@ describe("P06 Longline Polo Starter Blank", () => {
       expectStarterCard(card, "Polo Longline");
       clickId(root, "starter-" + entryId);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Longline · software defaults");
+        .toContain("Started from Polo Longline");
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Longline polo");
 
       clickId(root, "journey-step-measure");
@@ -740,14 +752,21 @@ describe("P06 Longline Polo Starter Blank", () => {
       for (const ease of [7, 10, 18]) {
         easeInput().value = String(ease);
         easeInput().dispatchEvent(new Event("input", { bubbles: true }));
+        easeInput().dispatchEvent(new Event("change", { bubbles: true }));
         expect(easeInput().value).toBe(String(ease));
-        expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
+        // Accepted values: the slot now also carries the field's own advice (S1347 DZ-16, DZ-W3).
+        expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe(ease === 18
+          ? "The polo is 18 cm bigger than your chest, for a loose shape. For a closer shape, set Ease to 16 cm or less." : "");
+        expect(easeInput().getAttribute("aria-invalid")).toBe("false");
       }
       for (const length of [78, 89, 100]) {
         lengthInput().value = String(length);
         lengthInput().dispatchEvent(new Event("input", { bubbles: true }));
+        lengthInput().dispatchEvent(new Event("change", { bubbles: true }));
         expect(lengthInput().value).toBe(String(length));
-        expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toBe("");
+        expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toBe(length === 100
+          ? "Length is 100 cm, outside the usual adult range of 45 to 95 cm. Check the number and unit." : "");
+        expect(lengthInput().getAttribute("aria-invalid")).toBe("false");
       }
       for (const ease of [7, 10, 18]) {
         for (const length of [78, 89, 100]) {
@@ -766,6 +785,7 @@ describe("P06 Longline Polo Starter Blank", () => {
         const input = root!.querySelector<HTMLInputElement>(selector)!;
         input.value = String(value);
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
         return input;
       };
       setValue('[data-field="chest"]', 160);
@@ -779,18 +799,18 @@ describe("P06 Longline Polo Starter Blank", () => {
       expect(boundaryGuidance).not.toContain("Placket reaches the hem allowance");
       setValue('[data-field="ease"]', 6);
       expect(easeInput().value).toBe("6");
-      expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("7–18 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 7 to 18 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
       setValue('[data-field="ease"]', 19);
       expect(easeInput().value).toBe("19");
-      expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("7–18 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 7 to 18 cm");
       setValue('[data-field="length"]', 77);
       expect(lengthInput().value).toBe("77");
-      expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toContain("78–100 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toContain("from 78 to 100 cm");
       setValue('[data-field="length"]', 101);
       expect(lengthInput().value).toBe("101");
-      expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toContain("78–100 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toContain("from 78 to 100 cm");
 
       setValue('[data-field="ease"]', 10);
       setValue('[data-field="length"]', 89);
@@ -899,9 +919,9 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       setOption("placketLength", 14.25);
       setOption("placketWidth", 3.25);
       expect(root.querySelector<HTMLElement>('[data-input-error="option-placketLength"]')?.textContent)
-        .toContain("0.5 cm increments");
+        .toContain("in steps of 0.5");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-placketWidth"]')?.textContent)
-        .toContain("0.5 cm increments");
+        .toContain("in steps of 0.5");
 
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -916,10 +936,10 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       expect(reopened.querySelector<HTMLInputElement>('[data-option="placketLength"]')?.value).toBe("14.25");
       expect(reopened.querySelector<HTMLInputElement>('[data-option="placketWidth"]')?.value).toBe("3.25");
       expect(reopened.querySelector<HTMLElement>('[data-input-error="option-placketLength"]')?.textContent)
-        .toContain("0.5 cm increments");
+        .toContain("in steps of 0.5");
       expect(reopened.querySelector<HTMLElement>('[data-input-error="option-placketWidth"]')?.textContent)
-        .toContain("0.5 cm increments");
-      expect(reopened.querySelector<HTMLElement>("#canvas-host")?.textContent).toContain("Draft paused");
+        .toContain("in steps of 0.5");
+      expect(reopened.querySelector<HTMLElement>("#canvas-host")?.textContent).toContain("Fix the highlighted values");
       expect(reopened.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
     } finally {
       unmountApp();
@@ -949,7 +969,7 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       expectStarterCard(card, "Polo Zip-placket");
       clickId(root, "starter-" + entryId);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Zip-placket · software defaults");
+        .toContain("Started from Polo Zip-placket");
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Classic polo");
 
       clickId(root, "journey-step-measure");
@@ -973,13 +993,13 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       setOption("placketLength", 13.5);
       expect(openingInput().value).toBe("13.5");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-placketLength"]')?.textContent ?? "")
-        .toContain("14–30 cm");
+        .toContain("from 14 to 30 cm");
       setOption("placketLength", 14.25);
       expect(openingInput().value).toBe("14.25");
       setOption("placketWidth", 4.5);
       expect(widthInput().value).toBe("4.5");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Draft paused");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
       setOption("placketLength", 20);
       setOption("placketWidth", 3.5);
@@ -1028,8 +1048,7 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       };
       expect(svg).toBe(exportSvg(pieces, POLO.allowances!, notchesForRecipeOptions(POLO, profileOptions)));
       expect(dxf).toBe(exportDxf(pieces, POLO.allowances!));
-      expect(tiledPdf).toBe(exportPrintPdf(pieces, POLO.allowances!, undefined, 1.0,
-        notchesForRecipeOptions(POLO, profileOptions)));
+      expect(tiledPdf).toBe(exportPdf(pieces, POLO.allowances!, undefined, 1.0, true));
       expect(packageJson.manifest.options.placketLength).toBe(20);
       expect(packageJson.manifest.options.placketWidth).toBe(3.5);
       expect(packageJson.manifest.options).not.toHaveProperty(POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID);
@@ -1091,7 +1110,7 @@ describe("P08 band-collar half-placket Polo Starter Blank", () => {
       expectStarterCard(card, "Polo Band-collar half-placket");
       clickId(root, `starter-${entryId}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Polo Band-collar half-placket · software defaults");
+        .toContain("Started from Polo Band-collar half-placket");
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Classic polo");
 
       clickId(root, "journey-step-measure");
@@ -1119,7 +1138,7 @@ describe("P08 band-collar half-placket Polo Starter Blank", () => {
       invalidButtonCount.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!.value).toBe("1000000000");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')?.textContent)
-        .toContain("supports 2–3 buttons");
+        .toContain("from 2 to 3 buttons");
       const correctedButtonCount = root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!;
       correctedButtonCount.value = "2";
       correctedButtonCount.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1133,8 +1152,8 @@ describe("P08 band-collar half-placket Polo Starter Blank", () => {
       };
       setOption("standHeight", 3.5);
       setOption("placketWidth", 4.5);
-      expect(root.querySelector<HTMLElement>('[data-input-error="option-standHeight"]')?.textContent).toContain("1–3 cm");
-      expect(root.querySelector<HTMLElement>('[data-input-error="option-placketWidth"]')?.textContent).toContain("2–4 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="option-standHeight"]')?.textContent).toContain("from 1 to 3 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="option-placketWidth"]')?.textContent).toContain("from 2 to 4 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       setOption("standHeight", 2.5);
@@ -1214,4 +1233,29 @@ describe("P08 band-collar half-placket Polo Starter Blank", () => {
       localStorage.clear();
     }
   }, 30000);
+});
+
+describe("Polo sleeve cap on screen (S1347 FIX3)", () => {
+  it("says a cap longer than the armhole once, with the Bicep action, and never blames the placket", () => {
+    localStorage.clear();
+    const root = mount();
+    try {
+      root.querySelector<HTMLButtonElement>("#garment-polo")!.click();
+      const bicep = root.querySelector<HTMLInputElement>('input[data-field="bicep"]')!;
+      bicep.value = "50";
+      bicep.dispatchEvent(new Event("input", { bubbles: true }));
+      bicep.dispatchEvent(new Event("change", { bubbles: true }));
+      const rows = [...root.querySelectorAll<HTMLElement>("#guidance-host [data-guidance-row]")].map((row) => row.textContent ?? "");
+      // The note sits in the Bicep field's own slot, and the list does not repeat it (S1347 DZ-16).
+      const slot = root.querySelector<HTMLElement>("#error-bicep")!.textContent ?? "";
+      expect(slot).toContain("longer than the armhole");
+      expect(slot).toContain("Reduce Bicep or increase Target underarm drop");
+      const said = [slot, ...rows];
+      expect(said.filter((text) => /cap/i.test(text))).toHaveLength(1);
+      expect(said.some((text) => /placket/i.test(text) && /cap/i.test(text))).toBe(false);
+    } finally {
+      root.remove();
+      localStorage.clear();
+    }
+  });
 });

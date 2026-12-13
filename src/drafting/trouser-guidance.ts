@@ -6,6 +6,8 @@
 // component and are appended here so the recipe gets one guidance stream.
 
 import { Note } from "../guidance/note";
+import { rangeCorrection } from "../guidance/wording";
+import { lowerBodyText } from "./lower-body-wording";
 import { Block } from "./block";
 import { Measurements } from "./measurements";
 import {
@@ -57,9 +59,8 @@ function optionRangeNotes(options: TrouserOptions): Note[] {
       notes.push({
         field: `option-${definition.id}`,
         level: "warn",
-        text: offStep && !outsideRange
-          ? `${definition.label} (${value}) does not follow the ${definition.step} ${definition.unit} step — adjust it to an allowed increment; the saved value is retained.`
-          : `${definition.label} (${value} ${definition.unit}) is outside V1's ${definition.min}–${definition.max} ${definition.unit} range — adjust it into that range; the saved value is retained.`,
+        text: rangeCorrection(definition.label, definition.min, definition.max,
+          definition.unit === "ratio" ? "" : definition.unit, offStep && !outsideRange ? definition.step : undefined),
       });
     }
   }
@@ -78,28 +79,28 @@ export function trouserGuidance(
     notes.push({
       field: "waist",
       level: "warn",
-      text: `Waist (${m.waist} cm) is not smaller than the hip (${m.hip} cm) — increase the hip or reduce the waist for a trouser block.`,
+      text: lowerBodyText.waistHip(m.waist, m.hip),
     });
   }
   if (m.hipDepth >= m.crotchDepth) {
     notes.push({
       field: "hipDepth",
       level: "warn",
-      text: `Hip depth (${m.hipDepth} cm) reaches the sitting crotch depth (${m.crotchDepth} cm) — reduce hip depth or increase crotch depth so the seat station comes first.`,
+      text: lowerBodyText.hipCrotch(m.hipDepth, m.crotchDepth),
     });
   }
   if (!(m.inseam > 0)) {
     notes.push({
       field: "inseam",
       level: "warn",
-      text: `Inseam (${m.inseam} cm) must be positive — enter the finished crotch-to-hem length.`,
+      text: lowerBodyText.inseam,
     });
   }
   if (metrics.finishedWaist <= 0 || metrics.finishedSeat <= 0) {
     notes.push({
       field: "ease",
       level: "warn",
-      text: "Finished waist and seat must stay positive — increase the body measurement or ease instead of drafting a reversed panel.",
+      text: lowerBodyText.waistSeatClosed,
     });
   }
   if (options[TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY] === 1) {
@@ -112,7 +113,7 @@ export function trouserGuidance(
       notes.push({
         field: "option-frontPleatOffsetCm",
         level: "warn",
-        text: `Pleat placement plus intake (${(offset + intake).toFixed(1)} cm) reaches the side waist (${waistQuarter.toFixed(1)} cm) — move the pleat toward centre front or reduce its intake.`,
+        text: `The pleat (${(offset + intake).toFixed(1)} cm from center) reaches the side of the waist (${waistQuarter.toFixed(1)} cm). Move it toward center front or reduce Front pleat intake.`,
       });
     }
     const opening = trouserPocketOpening(m, options);
@@ -129,7 +130,7 @@ export function trouserGuidance(
       notes.push({
         field: "option-frontPleatOffsetCm",
         level: "warn",
-        text: "The pleat fold, roll, or placement guide crosses the pocket opening — move the pleat toward centre front or shorten its stitch-down depth.",
+        text: "The pleat crosses the pocket opening. Move it toward center front or reduce Front pleat stitch-down depth.",
       });
     }
   }
@@ -139,7 +140,7 @@ export function trouserGuidance(
       notes.push({
         field: "option-waistGatherRatio",
         level: "warn",
-        text: `Digital waist opening before gathering (${digitalOpening.toFixed(1)} cm) is below the hip + existing ease reference (${metrics.finishedSeat.toFixed(1)} cm) — increase the digital opening ratio or adjust the waist/hip ease inputs; values are retained. This is a digital consistency check, not a physical pull-on test.`,
+        text: `The waist opening (${digitalOpening.toFixed(1)} cm) is smaller than the hip plus ease (${metrics.finishedSeat.toFixed(1)} cm), so these trousers may not pull on. Increase Waist opening ratio, or adjust Waist and Ease.`,
       });
     }
   }
@@ -147,7 +148,7 @@ export function trouserGuidance(
     notes.push({
       field: "option-backRiseEase",
       level: "warn",
-      text: `Back rise (${metrics.backRise.toFixed(1)} cm) is not greater than the front rise (${metrics.frontRise.toFixed(1)} cm) — increase back rise ease or reduce front rise ease for seat room.`,
+      text: lowerBodyText.backRise(metrics.backRise, metrics.frontRise),
     });
   }
   const hasSeparateWaistband = options[TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY] !== 1;
@@ -155,28 +156,28 @@ export function trouserGuidance(
     notes.push({
       field: "option-waistbandDepth",
       level: "warn",
-      text: "Waistband depth reaches the front or back crotch station — reduce waistband depth or increase the corresponding rise ease.",
+      text: "The waistband reaches the crotch. Reduce Waistband depth or increase the rise ease.",
     });
   }
   if (hasSeparateWaistband && options.flyLength >= metrics.frontCrotchY) {
     notes.push({
       field: "option-flyLength",
       level: "warn",
-      text: `Fly length (${options.flyLength} cm) reaches the front rise after the waistband (${metrics.frontCrotchY.toFixed(1)} cm) — shorten the fly or increase front rise ease.`,
+      text: `The fly (${options.flyLength} cm) reaches the bottom of the front rise (${metrics.frontCrotchY.toFixed(1)} cm). Reduce Fly length or increase Front rise ease.`,
     });
   }
   if (metrics.finishedThigh <= 0 || metrics.finishedKnee <= 0 || options.legOpening <= 0) {
     notes.push({
       field: "option-thighEase",
       level: "warn",
-      text: "Finished thigh, knee, and leg opening must be positive — increase the body girth/ease values before drafting.",
+      text: lowerBodyText.legClosed,
     });
   }
   if (metrics.finishedThigh <= metrics.finishedKnee) {
     notes.push({
       field: "thigh",
       level: "warn",
-      text: `Finished thigh (${metrics.finishedThigh.toFixed(1)} cm) is not wider than the knee (${metrics.finishedKnee.toFixed(1)} cm) — increase thigh room or reduce knee ease.`,
+      text: lowerBodyText.thighKnee(metrics.finishedThigh, metrics.finishedKnee),
     });
   }
   const isBarrelLeg = options[TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY] === 1;
@@ -190,19 +191,17 @@ export function trouserGuidance(
       field: "option-legOpening",
       level: "warn",
       text: isBootcut
-        ? `Bootcut opening (${options.legOpening} cm) must be wider than the finished knee (${metrics.finishedKnee.toFixed(1)} cm) — increase the opening or reduce knee ease to restore the flare.`
+        ? `The bootcut hem (${options.legOpening} cm) is no wider than the knee (${metrics.finishedKnee.toFixed(1)} cm), so there is no flare. Increase Leg opening or reduce Knee ease.`
         : isBarrelLeg
-        ? "Barrel-leg opening (" + options.legOpening + " cm) must be smaller than the finished knee (" + metrics.finishedKnee.toFixed(1) + " cm) — reduce the opening or increase knee girth/ease to retain the ankle taper."
-        : "Leg opening (" + options.legOpening + " cm) is wider than the finished knee (" + metrics.finishedKnee.toFixed(1) + " cm) — reduce the opening or increase knee girth/ease for a straight leg.",
+        ? "The hem (" + options.legOpening + " cm) is no narrower than the knee (" + metrics.finishedKnee.toFixed(1) + " cm), so the barrel leg does not close at the ankle. Reduce Leg opening or increase Knee ease."
+        : lowerBodyText.openingWiderThanKnee(options.legOpening, metrics.finishedKnee),
     });
   }
   if (!isBootcut && metrics.finishedKnee - options.legOpening > 12) {
     notes.push({
       field: "option-legOpening",
       level: "warn",
-      text: `The knee-to-opening drop is ${(
-        metrics.finishedKnee - options.legOpening
-      ).toFixed(1)} cm — increase the opening or reduce knee ease so the leg does not taper sharply.`,
+      text: lowerBodyText.sharpTaper(metrics.finishedKnee - options.legOpening),
     });
   }
 

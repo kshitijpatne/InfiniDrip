@@ -74,7 +74,7 @@ describe("leaving guided capture", () => {
     expect(root.querySelector(".measurement-capture-panel")).toBeNull();
     expect(controls(root).style.display).toBe("");
     expect(chestControl(root).value).toBe("111");
-    expect(notice(root)).toBe("The standard editor values are now the ones used; your guided readings are kept.");
+    expect(notice(root)).toBe("Using the values in the editor. Your guided readings are kept.");
     expect(blocker(root)).toBe("");
     expect(document.activeElement!.id).toBe("journey-guided");
 
@@ -176,16 +176,17 @@ describe("recorded values the current design does not use", () => {
     document.body.append(root);
     const entryId = "fitted-princess-tee-digital-v1";
     root.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${entryId}"]`)!.click();
+    root.querySelector<HTMLButtonElement>("#template-apply")!.click();
     await chooseGuided(root);
     acceptAll(root, "fitted");
-    expect(blocker(root)).not.toContain("Your design does not use");
+    expect(blocker(root)).not.toContain("Your pattern is not using");
     expect(root.querySelector("#journey-use-recorded")).toBeNull();
 
     // The saved revision is still the Tee: only values this design uses are named.
     const excluded = getCaptureFieldDefinitions("fitted")
       .filter((definition) => ["dartIntake", "bustApexHorizontal", "bustApexVertical"].includes(definition.inputKey));
     expect(excluded).toHaveLength(3);
-    expect(packStatus(root)).toContain("The saved style does not hold the recorded values for Chest");
+    expect(packStatus(root)).toContain("Save the style so it holds your readings for Chest");
     for (const definition of excluded) expect(packStatus(root)).not.toContain(definition.label);
 
     clickId(root, "save-pattern");
@@ -206,7 +207,7 @@ describe("recorded values the current design does not use", () => {
     enter(root, option.id, String(option.defaultValue + option.step));
     add(root, option.id);
     // The saved revision is still the Tee, so none of the shirt readings are in it.
-    expect(packStatus(root)).toContain("The saved style does not hold the recorded values for");
+    expect(packStatus(root)).toContain("Save the style so it holds your readings for");
     expect(packStatus(root)).toContain(option.label);
     expect(generate(root).disabled).toBe(true);
 
@@ -217,7 +218,7 @@ describe("recorded values the current design does not use", () => {
     enter(root, option.id, String(option.defaultValue + 2 * option.step));
     add(root, option.id);
     root.querySelectorAll<HTMLButtonElement>(`[data-action="capture-select-reading"][data-field-id="${option.id}"]`)[1]!.click();
-    expect(packStatus(root)).toContain(`The saved style does not hold the recorded value for ${option.label}.`);
+    expect(packStatus(root)).toContain(`Save the style so it holds your reading for ${option.label}.`);
     expect(generate(root).disabled).toBe(true);
     workflow.close();
     localStorage.clear();

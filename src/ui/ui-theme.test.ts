@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BLUEPRINT } from "../render";
-import { UI_CANVAS, UI_INLINE, UI_THEME } from "./ui-theme";
+import { activeCanvasPalette, UI_CANVAS, UI_CANVAS_DARK, UI_CANVAS_LIGHT, UI_INLINE, UI_THEME, UI_THEME_DARK } from "./ui-theme";
 
 function channel(value: number): number {
   const unit = value / 255;
@@ -47,61 +47,130 @@ describe("interface theme", () => {
     expect(() => contrastRatio("wine", "#000000")).toThrow("six-digit hex");
   });
 
-  it.each([
-    ["body text on paper", UI_THEME.ink, UI_THEME.paper],
-    ["body text on raised panels", UI_THEME.ink, UI_THEME.raised],
-    ["secondary text on recessed groups", UI_THEME.inkSecondary, UI_THEME.sunk],
-    ["secondary text on a selected card", UI_THEME.inkSecondary, UI_THEME.wineTint],
-    ["wine links and selected labels", UI_THEME.wine, UI_THEME.raised],
-    ["wine labels on recessed key rows", UI_THEME.wine, UI_THEME.sunk],
-    ["text on a wine primary action", UI_INLINE.onActive, UI_THEME.wine],
-    ["paper text on a wine action", UI_THEME.paper, UI_THEME.wine],
-    ["selected wine tint rows", UI_THEME.ink, UI_THEME.wineTint],
-    ["pattern key heading", UI_INLINE.patternHeading, UI_INLINE.background],
-    ["pattern key label", UI_INLINE.patternLabel, UI_INLINE.background],
-    ["pattern key instruction", UI_INLINE.patternInstruction, UI_INLINE.background],
-    ["pattern canvas outline", UI_CANVAS.line, UI_CANVAS.background],
-    ["selected pattern outline", UI_CANVAS.lineActive, UI_CANVAS.fillActive],
-    ["pattern canvas construction marks", UI_CANVAS.marker, UI_CANVAS.background],
-    ["success status", UI_THEME.ok, UI_THEME.okTint],
-    ["warning status", UI_THEME.warn, UI_THEME.warnTint],
-    ["error correction", UI_THEME.error, UI_THEME.errorTint],
-  ])("keeps %s at or above 4.5:1", (_label, foreground, background) => {
-    expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+  describe.each([["Light", UI_THEME], ["Warm Dark", UI_THEME_DARK]] as const)("%s", (_theme, theme) => {
+    it.each([
+      ["body text on paper", "ink", "paper"],
+      ["body text on raised panels", "ink", "raised"],
+      ["body text on recessed groups", "ink", "sunk"],
+      ["typed text in fields", "ink", "field"],
+      ["secondary text on paper", "inkSecondary", "paper"],
+      ["secondary text on raised panels", "inkSecondary", "raised"],
+      ["secondary text on recessed groups", "inkSecondary", "sunk"],
+      ["secondary text in fields", "inkSecondary", "field"],
+      ["secondary text on a selected card", "inkSecondary", "wineTint"],
+      ["wine labels on paper", "wine", "paper"],
+      ["wine links and selected labels", "wine", "raised"],
+      ["wine labels on recessed key rows", "wine", "sunk"],
+      ["wine labels on a selected tint", "wine", "wineTint"],
+      ["text on a wine action", "onAccent", "wine"],
+      ["text on a pressed wine action", "onAccent", "winePressed"],
+      ["text on a success fill", "onAccent", "ok"],
+      ["selected wine tint rows", "ink", "wineTint"],
+      ["success status on paper", "ok", "paper"],
+      ["success status on panels", "ok", "raised"],
+      ["success status", "ok", "okTint"],
+      ["warning status on paper", "warn", "paper"],
+      ["warning status on panels", "warn", "raised"],
+      ["warning status", "warn", "warnTint"],
+      ["error status on paper", "error", "paper"],
+      ["error status on panels", "error", "raised"],
+      ["error correction", "error", "errorTint"],
+    ] as const)("keeps %s at or above 4.5:1", (_label, foreground, background) => {
+      expect(contrastRatio(theme[foreground], theme[background])).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(["paper", "raised", "field", "sunk"] as const)("keeps a control boundary at or above 3:1 on %s", (surface) => {
+      expect(contrastRatio(theme.ruleStrong, theme[surface])).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(theme.wine, theme[surface])).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(["wineTint", "okTint", "warnTint", "errorTint"] as const)("keeps the accent outline at or above 3:1 on %s", (surface) => {
+      expect(contrastRatio(theme.wine, theme[surface])).toBeGreaterThanOrEqual(3);
+    });
+
+    it("keeps the decorative rule light and the boundary rule distinct from it", () => {
+      expect(contrastRatio(theme.rule, theme.raised)).toBeLessThan(3);
+    });
   });
 
-  it.each([
-    ["paper", UI_THEME.paper],
-    ["raised panels", UI_THEME.raised],
-    ["white fields", UI_THEME.field],
-    ["recessed groups", UI_THEME.sunk],
-    ["selected wine tint rows", UI_THEME.wineTint],
-    ["success tint", UI_THEME.okTint],
-    ["warning tint", UI_THEME.warnTint],
-    ["error tint", UI_THEME.errorTint],
-  ])("keeps a control boundary at or above 3:1 on %s", (_label, surface) => {
-    expect(contrastRatio(UI_THEME.ruleStrong, surface)).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(UI_THEME.wine, surface)).toBeGreaterThanOrEqual(3);
+  it.each(["wineTint", "okTint", "warnTint", "errorTint"] as const)("keeps a Light control boundary at or above 3:1 on %s", (surface) => {
+    expect(contrastRatio(UI_THEME.ruleStrong, UI_THEME[surface])).toBeGreaterThanOrEqual(3);
   });
 
-  it("keeps the decorative rule light and the boundary rule distinct from it", () => {
-    expect(UI_THEME.rule).toBe("#d8ccbd");
-    expect(contrastRatio(UI_THEME.rule, UI_THEME.raised)).toBeLessThan(3);
+  it("keeps Warm Dark off pure black with the same roles as Light", () => {
+    expect(Object.isFrozen(UI_THEME_DARK)).toBe(true);
+    expect(Object.keys(UI_THEME_DARK)).toEqual(Object.keys(UI_THEME));
+    expect(Object.values(UI_THEME_DARK)).not.toContain("#000000");
+    expect(UI_THEME_DARK.winePressed).toBe("#cf6978");
+    expect(contrastRatio(UI_THEME_DARK.onAccent, UI_THEME_DARK.winePressed)).toBeCloseTo(5.04, 2);
+    const dark = readFileSync(new URL("./studio.css", import.meta.url), "utf8").split(':root[data-theme="dark"] {')[1]!.split("}")[0]!;
+    expect(dark).not.toContain("#000000");
   });
 
-  it("keeps the shell CSS custom properties equal to the exported roles", () => {
+  it("points every inline role at a custom property declared for both themes", () => {
     const css = readFileSync(new URL("./studio.css", import.meta.url), "utf8");
-    const pairs: [string, string][] = [
-      ["--ui-paper", UI_THEME.paper], ["--ui-raised", UI_THEME.raised], ["--ui-sunk", UI_THEME.sunk],
-      ["--ui-field", UI_THEME.field], ["--ui-ink", UI_THEME.ink], ["--ui-ink-2", UI_THEME.inkSecondary],
-      ["--ui-rule", UI_THEME.rule], ["--ui-rule-strong", UI_THEME.ruleStrong], ["--ui-wine", UI_THEME.wine],
-      ["--ui-wine-pressed", UI_THEME.winePressed], ["--ui-wine-tint", UI_THEME.wineTint],
-      ["--ui-ok", UI_THEME.ok], ["--ui-ok-tint", UI_THEME.okTint], ["--ui-warn", UI_THEME.warn],
-      ["--ui-warn-tint", UI_THEME.warnTint], ["--ui-error", UI_THEME.error], ["--ui-error-tint", UI_THEME.errorTint],
-    ];
-    for (const [name, value] of pairs) expect(css).toContain(`${name}: ${value};`);
-    // Each custom property is declared once, so no scoped block can quietly repaint the shell.
-    for (const [name] of pairs) expect(css.match(new RegExp(`${name}:\\s`, "g"))).toHaveLength(1);
+    expect(UI_INLINE).toEqual({
+      background: "var(--ui-raised)", panel: "var(--ui-raised)", border: "var(--ui-rule-strong)",
+      line: "var(--ui-ink)", label: "var(--ui-ink-2)", lineActive: "var(--ui-wine)",
+      activeTint: "var(--ui-wine-tint)", onActive: "var(--ui-on-accent)", marker: "var(--ui-wine)",
+      gridStrong: "var(--ui-sunk)", patternHeading: "var(--ui-ink)", patternLabel: "var(--ui-wine)",
+      patternInstruction: "var(--ui-warn)", ok: "var(--ui-ok)", warn: "var(--ui-warn)", error: "var(--ui-error)",
+    });
+    for (const value of Object.values(UI_INLINE)) {
+      expect(css.split(`${value.slice(4, -1)}:`)).toHaveLength(3);
+    }
+  });
+
+  it("keeps each theme's custom properties equal to its exported roles", () => {
+    const css = readFileSync(new URL("./studio.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const names = {
+      paper: "--ui-paper", raised: "--ui-raised", sunk: "--ui-sunk", field: "--ui-field", ink: "--ui-ink",
+      inkSecondary: "--ui-ink-2", rule: "--ui-rule", ruleStrong: "--ui-rule-strong", wine: "--ui-wine",
+      winePressed: "--ui-wine-pressed", wineTint: "--ui-wine-tint", ok: "--ui-ok", okTint: "--ui-ok-tint",
+      warn: "--ui-warn", warnTint: "--ui-warn-tint", error: "--ui-error", errorTint: "--ui-error-tint",
+      onAccent: "--ui-on-accent",
+    } as const;
+    const block = (selector: string): string => css.split(`\n${selector} {`)[1]!.split("}")[0]!;
+    const light = block(":root");
+    const dark = block(':root[data-theme="dark"]');
+    for (const [role, name] of Object.entries(names) as [keyof typeof names, string][]) {
+      expect(light).toContain(`${name}: ${UI_THEME[role]};`);
+      expect(dark).toContain(`${name}: ${UI_THEME_DARK[role]};`);
+      // Declared once per theme, so no scoped block can quietly repaint the shell.
+      expect(css.match(new RegExp(`${name}:\\s`, "g"))).toHaveLength(2);
+    }
+    expect(light).toContain("color-scheme: light;");
+    expect(dark).toContain("color-scheme: dark;");
+    expect(dark).toContain("--ui-shadow: rgba(0, 0, 0, .42);");
+    expect(dark).toContain("--ui-scrim: rgba(10, 8, 7, .68);");
+  });
+
+  describe.each([["Light", UI_CANVAS_LIGHT, UI_THEME], ["Warm Dark", UI_CANVAS_DARK, UI_THEME_DARK]] as const)(
+    "%s drawing palette", (_theme, canvas, theme) => {
+      it("is frozen, complete and drawn only from its theme", () => {
+        expect(Object.isFrozen(canvas)).toBe(true);
+        expect(Object.keys(canvas).sort()).toEqual(Object.keys(BLUEPRINT).sort());
+        for (const value of Object.values(canvas)) expect(Object.values(theme)).toContain(value);
+      });
+
+      // grid, gridStrong, fill, fillActive and cloth are surfaces and guides, not marks to read.
+      it.each(["line", "lineActive", "marker", "label", "patternHeading", "patternLabel", "patternInstruction"] as const)(
+        "keeps %s at or above 4.5:1 on the canvas", (role) => {
+          expect(contrastRatio(canvas[role], canvas.background)).toBeGreaterThanOrEqual(4.5);
+        });
+
+      it("keeps outlines readable on its own fills", () => {
+        for (const surface of [canvas.fill, canvas.cloth, canvas.fillActive]) {
+          expect(contrastRatio(canvas.line, surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(canvas.lineActive, surface)).toBeGreaterThanOrEqual(3);
+        }
+      });
+    });
+
+  it("selects the drawing palette for the resolved theme", () => {
+    expect(activeCanvasPalette("light")).toBe(UI_CANVAS_LIGHT);
+    expect(activeCanvasPalette("dark")).toBe(UI_CANVAS_DARK);
+    expect(UI_CANVAS).toBe(UI_CANVAS_LIGHT);
   });
 
   it("keeps enhancement stylesheets on the same boundary tone", () => {
@@ -113,6 +182,36 @@ describe("interface theme", () => {
       const css = readFileSync(new URL(path, import.meta.url), "utf8");
       expect(css, path).toContain(UI_THEME.ruleStrong);
       expect(css, path).not.toContain("#9e8f7d");
+    }
+  });
+
+  const styleSheets = readdirSync(new URL(".", import.meta.url), { recursive: true, encoding: "utf8" })
+    .map((name) => name.split("\\").join("/")).filter((name) => name.endsWith(".css")).sort();
+  const source = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("sets no interface text below 12px in any stylesheet or the CAD exchange panel", () => {
+    expect(styleSheets).toHaveLength(24);
+    for (const name of [...styleSheets, "dxf-interchange-panel.ts"]) {
+      const sizes = [...source(name).matchAll(/(?<![-\w])font(?:-size)?\s*:\s*[^;{}"]*?(\d*\.?\d+)(px|rem|em)\b/g)];
+      for (const [declaration, size, unit] of sizes) {
+        expect(Number(size) * (unit === "px" ? 1 : 16), `${name}: ${declaration}`).toBeGreaterThanOrEqual(12);
+      }
+    }
+  });
+
+  // Colours drawn over a fabric swatch or on the white technical-flat sheet do not follow the theme.
+  const themeIndependent: Readonly<Record<string, RegExp>> = {
+    "enhancements/material/material-panel.css": /rgba\((?:255, 255, 255|0, 0, 0), [\d.]+\)/g,
+    "flat-reading.css": /(?:stroke|fill): #7b1e2c;/g,
+  };
+
+  it("takes every other stylesheet colour from a theme property", () => {
+    for (const name of styleSheets.filter((sheet) => sheet !== "studio.css")) {
+      const literal = source(name)
+        .replace(/var\(--ui-[a-z0-9-]+,\s*(?:#[0-9a-fA-F]{3,6}|rgba?\([^)]*\))\s*\)/g, "")
+        .replace(themeIndependent[name] ?? /(?!)/g, "");
+      expect(literal.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g), name).toBeNull();
     }
   });
 });

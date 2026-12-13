@@ -249,11 +249,11 @@ export async function auditDxfInterchangeRoundTrip(
 ): Promise<DxfInterchangeRoundTripReport> {
   try {
     if (!sourcePackage || sourcePackage.manifest?.schemaVersion !== CURRENT_PACKAGE_SCHEMA) {
-      return fail("Round-trip audit requires a current schema-v5 source package");
+      return fail("This reference file is from another version of InfiniDrip. Export both files again");
     }
     if (typeof returnedDxf !== "string" || !returnedDxf.trim()) return fail("Returned DXF is empty");
-    if (!await verifyDxfInterchangePackage(sourcePackage)) return fail("Source package failed its integrity check");
-    if (!hasCentimeterHeader(returnedDxf)) return fail("Returned DXF does not declare centimeters");
+    if (!await verifyDxfInterchangePackage(sourcePackage)) return fail("This reference file is damaged or was changed. Export both files again");
+    if (!hasCentimeterHeader(returnedDxf)) return fail("The returned DXF does not say it is in centimeters");
     const sourceDrawing = readNamedDxfDrawing(sourcePackage.dxf);
     const returnedDrawing = readNamedDxfDrawing(returnedDxf);
     const manifest = sourcePackage.manifest;
@@ -274,7 +274,7 @@ export async function auditDxfInterchangeRoundTrip(
         expectedNames.join("\n") !== sourceNames.join("\n") ||
         expectedNames.join("\n") !== returnedNames.join("\n") ||
         !hasIdentityPlanarInserts(returnedDrawing.inserts) ||
-        expectedNames.join("\n") !== normalizedInsertNames.join("\n")) return fail("Returned piece names or INSERT identities do not match the source manifest");
+        expectedNames.join("\n") !== normalizedInsertNames.join("\n")) return fail("The returned piece names differ from what you sent");
 
     const sourceByName = new Map(sourceDrawing.blocks.map((block) => [block.name, block.entities]));
     const returnedByName = new Map(returnedDrawing.blocks.map((block, index) => [returnedNamePairs[index]!.sourceName!, block.entities]));
@@ -284,11 +284,11 @@ export async function auditDxfInterchangeRoundTrip(
     for (const piece of manifest.pieces) {
       const sourceBlock = sourceByName.get(piece.blockName);
       const returnedBlock = returnedByName.get(piece.blockName);
-      if (!sourceBlock || !returnedBlock || sourceBlock.length !== returnedBlock.length) return fail("Returned block is missing or has extra entities");
+      if (!sourceBlock || !returnedBlock || sourceBlock.length !== returnedBlock.length) return fail("A returned piece has lines missing or added");
       for (const layer of ["CUT", "SEW"] as const) {
         const sourceOutline = outline(sourceBlock, layer);
         const returnedOutline = outline(returnedBlock, layer);
-        if (!sourceOutline || !returnedOutline) return fail(`Piece ${piece.role} must contain exactly one ${layer} outline`);
+        if (!sourceOutline || !returnedOutline) return fail(`Piece ${piece.role} needs exactly one ${layer} outline`);
         const sourcePoints = coordinates(sourceOutline);
         const returnedPoints = coordinates(returnedOutline);
         const sourceClosed = closedFlag(sourceOutline);
@@ -302,13 +302,13 @@ export async function auditDxfInterchangeRoundTrip(
               const isDirectionOrBulge = index === 3 || index === 4 || index === 5 ||
                 (index >= 9 && (index - 9) % 4 === 0);
               return isDirectionOrBulge ? value !== other : Math.abs(value - other) > GEOMETRY_TOLERANCE_CM;
-            })) return fail(`Piece ${piece.role} has malformed or changed ${layer} geometry`);
+            })) return fail(`The ${layer} shape of piece ${piece.role} changed`);
         const a = normalizePath(sourcePoints);
         const b = normalizePath(returnedPoints);
         for (let index = 0; index < a.length; index += 1) {
           const delta = Math.hypot(a[index]![0] - b[index]![0], a[index]![1] - b[index]![1]);
           maxGeometryDeltaCm = Math.max(maxGeometryDeltaCm, delta);
-          if (delta > GEOMETRY_TOLERANCE_CM) return fail(`Piece ${piece.role} ${layer} geometry exceeds 0.001 cm`);
+          if (delta > GEOMETRY_TOLERANCE_CM) return fail(`The ${layer} line of piece ${piece.role} moved more than 0.001 cm`);
         }
         outlineCount += 1;
       }
@@ -318,10 +318,10 @@ export async function auditDxfInterchangeRoundTrip(
       }).length;
     }
     if (!marksMatch(sourceByName, returnedByName, manifest)) {
-      return fail("Returned marks, layers, or mark identities differ from the source manifest");
+      return fail("The returned marks or layers differ from what you sent");
     }
     return { passed: true, pieceCount: manifest.pieces.length, outlineCount, markEntityCount, maxGeometryDeltaCm };
   } catch {
-    return fail("DXF return could not be safely parsed or compared");
+    return fail("The returned DXF could not be read");
   }
 }

@@ -9,7 +9,8 @@
 
 import { GradedSize, rolePiece } from "../drafting";
 import { pieceToPath, pieceBounds } from "./shape";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 
@@ -19,16 +20,26 @@ const TOP = 12;
 const LEGEND_H = 8;
 
 
-/** A cool→warm ramp across the size index, so size reads as colour. */
-function sizeColor(i: number, n: number): string {
+const hexChannels = (hex: string): number[] => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+/** A ramp across the size index, so size reads as colour. */
+function sizeColor(T: CanvasPalette, i: number, n: number): string {
   const t = n <= 1 ? 0 : i / (n - 1);
-  const lerp = (a: number, b: number): number => Math.round(a + (b - a) * t);
-  // small = cool blue (90,165,235) → large = theme amber (232,178,58)
-  return `rgb(${lerp(90, 232)},${lerp(165, 178)},${lerp(235, 58)})`;
+  // Blueprint: cool blue (90,165,235) → theme amber (232,178,58). Screen
+  // palettes ramp ink → amber → accent (or teal → ochre → accent on Light):
+  // every stop stays readable on its canvas and keeps adjacent sizes distinct.
+  const stops = T === BLUEPRINT
+    ? [[90, 165, 235], [232, 178, 58]]
+    : (hexChannels(T.background)[0]! > 128 ? ["#1f5668", "#8a5200", T.lineActive] : [T.line, T.patternInstruction, T.lineActive]).map(hexChannels);
+  const position = t * (stops.length - 1);
+  const from = Math.min(Math.floor(position), stops.length - 2);
+  const mix = position - from;
+  return `rgb(${stops[from]!.map((a, channel) => Math.round(a + (stops[from + 1]![channel]! - a) * mix)).join(",")})`;
 }
 
 /** Render a graded size run as overlaid tree-ring outlines, one column per piece. */
-export function renderNest(graded: readonly GradedSize[]): string {
+export function renderNest(graded: readonly GradedSize[], palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   let cursor = MARGIN;
   let maxH = 0;
 
@@ -55,7 +66,7 @@ export function renderNest(graded: readonly GradedSize[]): string {
       .map(({ g, i }) => {
         const base = g.step === 0;
         return `<path d="${pieceToPath(rolePiece(g.block, type))}" fill="none" ` +
-          `stroke="${sizeColor(i, graded.length)}" stroke-width="${base ? 2.2 : 1.2}" ` +
+          `stroke="${sizeColor(T, i, graded.length)}" stroke-width="${base ? 2.2 : 1.2}" ` +
           `stroke-linejoin="round" vector-effect="non-scaling-stroke"` +
           `${base ? "" : ` opacity="0.8"`}/>`;
       })
@@ -74,7 +85,7 @@ export function renderNest(graded: readonly GradedSize[]): string {
       const lx = MARGIN + i * 16;
       const ly = height - 4;
       return `<rect x="${round(lx)}" y="${round(ly - 3)}" width="3" height="3" ` +
-        `fill="${sizeColor(i, graded.length)}"/>` +
+        `fill="${sizeColor(T, i, graded.length)}"/>` +
         `<text x="${round(lx + 4.5)}" y="${round(ly - 0.3)}" fill="${T.line}" font-size="2.6" ` +
         `font-family="system-ui,sans-serif">${g.label}${g.step === 0 ? " (base)" : ""}</text>`;
     })

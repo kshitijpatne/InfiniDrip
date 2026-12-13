@@ -1786,6 +1786,49 @@ and `docs/research/uiq07-integration/evidence/S755-verification.json`; Slice
 `docs/release/UIQ-07-INTEGRATION-S756-CLOSEOUT.md` and
 `docs/research/uiq07-integration/evidence/S756-public-verification.json`.
 
+## Canvas-first Garment entry (S1345)
+
+The Design area shows the pattern as its largest surface beside one contextual
+panel. On the Garment step the shell's `data-garment-view` is `chooser`,
+`templates` or `garment`; this is presentation only and nothing about it is
+saved. Choosing a garment or applying a template never advances the step.
+
+- **Tee hem edit** (`ui/hem-edit.ts`): the only canvas edit. Drag, arrow keys and
+  the panel field all write through the canonical Length input, so they share its
+  validation, history and persistence. A gesture the field would reject is
+  refused with the field's message; nothing is clamped. `blueprintFrames` places
+  the handle; the handle is a screen overlay and never enters an export.
+- **Templates** (`ui/template-preview.ts`): a card previews; only Apply changes
+  the design.
+- **Switch guard**: changing garment or template with unsaved person-made changes
+  (or with saved pattern edits that a garment change would drop) asks to cancel,
+  discard back to the saved design, or save first.
+- **Review marks** are in memory only. Style is reviewed by its named Continue
+  action and Check by "Mark checks reviewed"; arriving at a step earns nothing.
+  Export gating is otherwise unchanged and no saved schema changed.
+- **Tour** (`ui/spotlight-tour.ts`): optional, opened from Help. The earlier card
+  tour remains behind `uiq_canvas_tour`; `uiq_material` and `uiq_guidance` are
+  off by default.
+
+## Tee Check and Export (S1347)
+
+On the Tee's Check and Export steps (761 px and wider) the pattern stays drawn on
+the held drafting surface and one panel beside it reports the files. Other
+garments and the phone review are unchanged.
+
+- **One list** (`ui/app.ts`, `outputProblems`): blockers are read from the same
+  conditions the export guards use; the verdict, the panel and the Freeze reason
+  come from it. It adds no guard. Warnings that never gate (artwork, nesting
+  planning, fabric estimate) are listed as advice. When adding an export guard,
+  add its reason here; a refusal with no named reason still shows as a block.
+- **Wording and print facts** (`ui/check-export.ts`) are pure. Print facts are
+  read from the PDF the PDF button would write.
+- **Per-control results**: a Tee download is confirmed beside its button, with
+  no header flash or celebration card.
+- **Not covered by the digital checks**: the production pack and the Tech Pack
+  share are made from the saved revision and are gated only by guided-reading
+  and review-scope rules.
+
 ## Where to find product information
 
 Start with the [README](README.md) for the product overview and local setup.

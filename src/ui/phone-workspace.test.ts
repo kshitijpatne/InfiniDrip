@@ -121,9 +121,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("phone workspace saved model", () => {
   it.each([
-    "Unsaved tech-pack edits. Save the tech pack to keep them.",
-    "Unsaved measurement edits. Save the tech pack to create one immutable revision.",
-    "Unsaved construction edits. Save the tech pack to create one immutable revision.",
+    "Unsaved changes. Save the technical specification to keep them.",
   ])("keeps unsaved technical edits actionable on the read-only phone: %s", (desktopStatus) => {
     status = desktopStatus;
     const { q } = setup();

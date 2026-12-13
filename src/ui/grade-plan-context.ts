@@ -32,16 +32,16 @@ export async function createGradePlanContext(
   crypto?: Crypto,
   baseBlockOverride?: Block,
 ): Promise<GradePlanResult<GradePlanContext>> {
-  if (!isCustomOneSizeStyle(style)) return invalid("Grade plans are available only for a custom one-size style.");
+  if (!isCustomOneSizeStyle(style)) return invalid("Size plans are for custom one-size styles.");
   if (style.projectId !== projectId || capture.projectId !== projectId || capture.styleId !== style.id
     || capture.recipeId !== style.recipeId || capture.revision < 1) {
-    return invalid("The grade plan needs the matching saved capture for this project, style and recipe.");
+    return invalid("A size plan needs this style's saved measurements.");
   }
-  if (!style.revisionHeadId) return invalid("Save the style revision before creating a grade plan.");
+  if (!style.revisionHeadId) return invalid("Save the style first.");
   const recipe = style.recipeId === "tee"
     ? garmentForConstruction(style.recipeId, style.design.workspace.teeConstruction ?? "set-in")
     : requireRecipe(style.recipeId);
-  if (!recipe) return invalid("The style recipe is not supported by this application version.");
+  if (!recipe) return invalid("This version of InfiniDrip does not support that garment.");
   const baseOptions = garmentOptionsForStyle(
     recipe.options ?? [], style.design.garmentOptions[recipe.name] ?? {}, style.design.workspace.targetStyle, false,
     style.design.workspace.starterOrigin?.entryId,
@@ -64,7 +64,7 @@ export async function createGradePlanContext(
     }];
   });
   if (optionTargets.some((target) => target === null)) {
-    return invalid("Save an explicit value for every recipe control before creating a grade plan.");
+    return invalid("Save a value for every setting before creating a size plan.");
   }
   const measurementTargets = recipe.fields.map((field) => {
     const baseValue = style.design.measurements[field];
@@ -78,7 +78,7 @@ export async function createGradePlanContext(
     };
   });
   if (measurementTargets.some((target) => target === null)) {
-    return invalid("The saved base measurements are incomplete. Correct and save the style before creating a grade plan.");
+    return invalid("Some saved measurements are missing. Correct them and save the style.");
   }
   const resolvedMeasurementTargets = measurementTargets.filter((target) => target !== null);
   const resolvedOptionTargets = optionTargets.filter((target) => target !== null);
@@ -95,12 +95,12 @@ export async function createGradePlanContext(
     }));
   } catch (error) {
     return invalid(error instanceof Error
-      ? `The saved base cannot produce its current ${recipe.label} POM targets: ${error.message}`
-      : `The saved base cannot produce its current ${recipe.label} POM targets.`);
+      ? `The saved ${recipe.label} measurements cannot be calculated: ${error.message}`
+      : `The saved ${recipe.label} measurements cannot be calculated.`);
   }
   const targets = [...resolvedMeasurementTargets, ...resolvedOptionTargets, ...pomTargets];
   if (targets.some((target) => !Number.isFinite(target.baseValue))) {
-    return invalid("The saved base contains a non-finite measurement, control or POM value.");
+    return invalid("A saved value is not a number. Correct it and save the style.");
   }
   try {
     const fingerprint = await sha256Hex(new TextEncoder().encode(canonicalizeJcs({
@@ -123,6 +123,6 @@ export async function createGradePlanContext(
       },
     };
   } catch (error) {
-    return invalid(error instanceof Error ? error.message : "The grade-plan base digest could not be calculated.");
+    return invalid(error instanceof Error ? error.message : "The size plan could not be started. Try again.");
   }
 }

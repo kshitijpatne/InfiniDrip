@@ -4,7 +4,7 @@
 import { activateModalFocus } from "./modal-focus";
 import { G04_TECHNICAL_FLAT_MAPPINGS } from "../render/technical-flat-mapping";
 
-import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, fabricEaseNote, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipStationY, wovenShirtBodyHalfWidths, wovenShirtHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, recipeA0OverflowEnabled, optionalOptionStatusMessage, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance, dartOf, lineMark } from "../drafting";
+import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipBelowHem, wovenHipBelowHemNote, usesFittedPrincessSeam, fittedArmholeLengthRefusal, wovenShirtBodyHalfWidths, wovenShirtHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, recipeA0OverflowEnabled, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance, dartOf, lineMark } from "../drafting";
 import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, draftRecipeReviewAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
 import { block, blockPieces } from "../drafting";
 import { grainlineMarkSegments, resolveGrainline } from "../render/notch";
@@ -20,11 +20,13 @@ import {
   fittedScoopNeckbandTemplateSvg,
   teeNeckbandTemplateSvg,
   teeVNeckbandTemplateSvg,
+  neckbandErrorText,
   type TeeConstruction,
 } from "../drafting/tshirt";
+import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/wording";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
-import { exportSvg, exportDxf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -49,14 +51,15 @@ import {
   type SemanticEditSourceInputs,
 } from "../edit/semantic-edit";
 import type { Block } from "../drafting/block";
-import { UI_CANVAS, UI_INLINE, UI_THEME } from "./ui-theme";
+import { activeCanvasPalette, UI_INLINE } from "./ui-theme";
+import { createThemeController, mountThemeSettings, type ThemeController } from "./theme-controller";
 import { guide, Note } from "../guidance";
-import { garmentReport, implausibleFields } from "../guidance";
+import { garmentReport, implausibleFields, MEASUREMENT_BOUNDS, plausibilityChecks, RATIO_BOUNDS } from "../guidance";
 import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
-import { appShellMarkup, controlsMarkup, fieldHistoryDialogContent, fieldObservationSummary, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
+import { appShellMarkup, controlsMarkup, teeRangeText, fieldHistoryDialogContent, fieldObservationSummary, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
 import { mountPhoneWorkspace, type PhoneWorkspaceHandle } from "./phone-workspace";
 import { mountReviewNotesWorkspace, type ReviewNotesWorkspace } from "./review-notes-workspace";
 import { buildReviewNotesContext } from "./review-notes-context";
@@ -64,6 +67,23 @@ import type { ReviewNotesStoreOptions } from "./review-notes-store";
 import { mountMeasurementRail, type MeasurementRail } from "./measurement-rail";
 import { mountNarrowWorkspace, type NarrowWorkspaceController } from "./narrow-workspace";
 import "./narrow-workspace.css";
+import "./canvas-first.css";
+import "./check-export.css";
+import {
+  NECKLINE_CONFLICT_NOTE, SIZE_REMOVED_NOTE, primaryExportProblem, selectedSizeExceptionNote, teeExportLayout, checkDetailText, outputPanelMarkup, outputTargetName, outputVerdict, outputVerdictText,
+  printAtHomeFacts, type OutputItem, type OutputPanelModel,
+} from "./check-export";
+import type { CheckResult } from "../guidance/check";
+import { mountHemHandle, type HemHandle } from "./hem-edit";
+import { fieldSlotMessage, topMessage } from "./message-slots";
+import {
+  frameAt, frameDrawing, placeDrawing, reachableShift, viewBoxOf, zoomAbout,
+  type DrawingAnchor, type DrawingFrame, type Point,
+} from "./drafting-surface";
+import { openSpotlightTour, type SpotlightTour, type TourStop } from "./spotlight-tour";
+import { templateDifferences, templateOverlayMarkup } from "./template-preview";
+import { blueprintFrames } from "../render/canvas";
+import { pieceBounds } from "../render/shape";
 import "./tech-pack-reader.css";
 import { mountStudioNavigation } from "./studio-navigation";
 import { mountFlatReading } from "./flat-reading";
@@ -71,18 +91,21 @@ import { mountViewMenu } from "./view-menu";
 import "./enhancements/inspection/inspection-toolbar.css";
 import { applyInspectionToolbarCandidate } from "./enhancements/inspection/inspection-toolbar";
 import { a0ExportStatus } from "./a0-export-status";
-import { saveToStorage, loadFromStorage, readFromStorage, serialize, deserialize, DEFAULT_WORKSPACE, defaultStretchFabricForGarment, Workspace, SaveFile, RecoveryFile, readRecoveryFromStorage, saveRecoveryToStorage, clearRecoveryFromStorage } from "./persist";
-import { starterOptionDefinitions, FITTED_CAP_SLEEVE_LENGTH_LABEL, FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL, POLO_BAND_COLLAR_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_LENGTH_LABEL, POLO_CLASSIC_TWO_BUTTON_ENTRY_ID, POLO_CROPPED_ENTRY_ID, POLO_LONGLINE_ENTRY_ID, POLO_LOW_EASE_ENTRY_ID, POLO_RELAXED_ENTRY_ID, POLO_ZIP_PLACKET_ENTRY_ID, TROUSER_BARREL_LEG_ENTRY_ID, TROUSER_BOOTCUT_ENTRY_ID, TROUSER_CARGO_ENTRY_ID, TROUSER_CLASSIC_STRAIGHT_ENTRY_ID, TROUSER_PLEATED_FRONT_ENTRY_ID, TROUSER_ELASTIC_PULLON_ENTRY_ID, TROUSER_TAPERED_ENTRY_ID, TROUSER_WIDE_LEG_ENTRY_ID, WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID, WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID, WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID, WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID, WOVEN_SHIRT_OVERSIZED_LOOSE_DROP_ENTRY_ID, WOVEN_SHIRT_TUNIC_LONGLINE_ENTRY_ID, starterControlError, starterEntryById, starterMeasurementFields, starterOriginForEntry, type StarterOrigin, starterRouteOptions } from "./starter-registry";
+import { projectErrorText } from "./screen-errors";
+import { saveToStorage, loadFromStorage, readFromStorage, loadErrorText, serialize, deserialize, DEFAULT_WORKSPACE, defaultStretchFabricForGarment, Workspace, SaveFile, RecoveryFile, readRecoveryFromStorage, saveRecoveryToStorage, clearRecoveryFromStorage } from "./persist";
+import { screenGarmentName, starterScreenText } from "./starter-screen-text";
+import { starterOptionDefinitions, FITTED_CAP_SLEEVE_LENGTH_LABEL, FITTED_SLEEVE_LENGTH_BELOW_CAP_BASE_LABEL, POLO_BAND_COLLAR_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID, POLO_CLASSIC_LONG_SLEEVE_LENGTH_LABEL, POLO_CLASSIC_TWO_BUTTON_ENTRY_ID, POLO_CROPPED_ENTRY_ID, POLO_LONGLINE_ENTRY_ID, POLO_LOW_EASE_ENTRY_ID, POLO_RELAXED_ENTRY_ID, POLO_ZIP_PLACKET_ENTRY_ID, TROUSER_BARREL_LEG_ENTRY_ID, TROUSER_BOOTCUT_ENTRY_ID, TROUSER_CARGO_ENTRY_ID, TROUSER_CLASSIC_STRAIGHT_ENTRY_ID, TROUSER_PLEATED_FRONT_ENTRY_ID, TROUSER_ELASTIC_PULLON_ENTRY_ID, TROUSER_TAPERED_ENTRY_ID, TROUSER_WIDE_LEG_ENTRY_ID, WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID, WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID, WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID, WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID, WOVEN_SHIRT_OVERSIZED_LOOSE_DROP_ENTRY_ID, WOVEN_SHIRT_TUNIC_LONGLINE_ENTRY_ID, starterControlError, STARTER_REGISTRY, starterEntryById, starterMeasurementFields, starterOriginForEntry, type StarterOrigin, starterRouteOptions } from "./starter-registry";
 import { TROUSER_BARREL_BOW_OPTION, TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY, TROUSER_BOOTCUT_PROFILE_ROUTE_KEY, TROUSER_CARGO_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY, TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY, TROUSER_TAPERED_PROFILE_ROUTE_KEY, TROUSER_OPTION_DEFINITIONS } from "../drafting/trouser-contract";
 import { poloBandCollarRecipeForOutput, poloClassicLongSleeveRecipeForOutput, poloCroppedRecipeForOutput, poloLonglineRecipeForOutput, poloLowEaseRecipeForOutput, poloRelaxedRecipeForOutput, poloZipPlacketRecipeForOutput } from "./polo-starter-output";
 import { DEFAULT_POLO_OPTIONS, POLO_BAND_COLLAR_PROFILE_OPTION_ID, POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID } from "../drafting/polo";
 import { FITTED_CAP_SLEEVE_ENTRY_ID, FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID } from "../drafting/fitted";
+import { teeArmholeLengthNote } from "../drafting/tshirt-guidance";
 import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY_ID, TANK_N08_ENTRY_ID, TANK_N08_PROFILE_ROUTE_KEY, TANK_N08_SHELF_DROP_OPTION_ID, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, tankN06ArmholeLengthNote, tankNotchesForOptions, tankRacerbackControlOffsetCm } from "../drafting/tank";
 import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_ENTRY_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
-import { EMPTY_TRANSFORM, placementError, type ArtworkPlacement } from "../surface/placement";
+import { EMPTY_TRANSFORM, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
 import {
   ARTWORK_CATALOG,
   artworkSourceReferenceText,
@@ -101,8 +124,12 @@ import {
 } from "../surface/store";
 import { pieceFrames } from "../surface/piece-frames";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
-import { describeFieldArtifactImpact, getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
+import { describeFieldEffect, getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
+import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
+import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
+import { LogoController } from "./logo-controller";
+import { frontRecordKind } from "../surface/tee-logo";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
 import {
   createElectronArtworkStore, createIndexedDbArtworkStore, createUnavailableArtworkStore,
@@ -113,7 +140,7 @@ import {
 import {
   JourneyStep, ViewName, StageReadiness, StageBlocker, TutorialStep, COACHED_STEPS, disclosureFor, stepView, journeyChecklist,
   journeyBarMarkup, checklistMarkup, tutorialMarkup, tutorialAnnouncement,
-  tutorialStepForJourneyStep, celebrationMarkup, loadJourneyWithStatus, saveJourney,
+  tutorialStepForJourneyStep, loadJourneyWithStatus, saveJourney,
 } from "./journey";
 import { ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
 import {
@@ -129,6 +156,9 @@ import {
 } from "./tech-pack-output";
 import {
   productionPackOutputMatchesCurrentRevision,
+  PRODUCTION_PACK_NOT_GENERATED,
+  productionPackPresetLabel,
+  renderProductionPackFooter,
   renderProductionPackPanel,
   type ProductionPackPanelState,
   type ProductionPackRevisionBinding,
@@ -202,6 +232,23 @@ import { createBrowserTechnicalFlatTextMeasurer, type TechnicalFlatMeasureText }
 import type { TechnicalFlatViewKind } from "../render/technical-flat";
 import { technicalFlatPanelMarkup } from "./technical-flat-panel";
 
+// Upstream's tiled writer is the default. The home-print writer is opt-in only: older
+// routes upstream already prints completely without a literal pin, and (alternative B)
+// the routes upstream prints with blank pages.
+const HOME_PRINT_STARTER_IDS: ReadonlySet<string> = new Set([
+  "tee-classic-digital-v1", "tee-relaxed-digital-v1", "tee-boxy-crop-digital-v1", "tee-cropped-digital-v1",
+  "tee-longline-digital-v1", "tee-vneck-digital-v1", "tee-scoop-digital-v1", "tee-raglan-digital-v1",
+  "fitted-tee-digital-v1", "fitted-waist-dart-tee-digital-v1", "fitted-princess-tee-digital-v1",
+  "fitted-vneck-tee-digital-v1", "fitted-scoop-tee-digital-v1", "fitted-cap-sleeve-tee-digital-v1",
+  "fitted-three-quarter-sleeve-tee-digital-v1", "fitted-cropped-tee-digital-v1",
+  "tank-classic-scoop-digital-v1", "tank-high-neck-digital-v1", "tank-racerback-digital-v1",
+  "tank-square-neck-digital-v1", "tank-v-neck-digital-v1", "tank-cropped-digital-v1",
+  "tank-longline-digital-v1", "tank-shelf-lined-digital-v1",
+  "tee-classic-custom-v1",
+]);
+const HOME_PRINT_CARD_RECIPES: ReadonlySet<string> = new Set(["woven-shirt", "jeans", "shorts", "jogger", "hoodie",
+  "tee", "fitted", "tank", "polo", "skirt", "crewneck"]);
+
 function escapeUiText(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
@@ -245,6 +292,8 @@ interface DraftSnapshot {
   readonly fabricWidth: number;
   readonly nestScope: "single" | "marker";
   readonly starterOrigin: StarterOrigin | null;
+  /** Artwork placements; held by reference (the book is replaced, never mutated) so Undo restores the same object. */
+  readonly surfaceBook: SurfaceBook;
 }
 
 interface PatternMeasurementDestination {
@@ -294,7 +343,7 @@ export function materialSnapshotFromExistingState(input: {
     easeGuidance: input.notes.find((note) => note.field === "ease")?.text ?? null,
     compatibility: {
       state: "unknown",
-      detail: "The app has no separate fabric/material compatibility assessment.",
+      detail: "",
     },
     color: input.color,
     appearance: input.appearance,
@@ -347,8 +396,32 @@ function starterFieldLabelOverrides(entryId: string | null | undefined): Readonl
   return {};
 }
 
+const SKIRT_HEM_NOTE = "The hem sits at or above the fullest part of the hip. Lengthen the skirt or reduce the hip depth.";
+const STYLE_CONFIRM_NOTE = "Confirm your style choices. This is asked again after a change or when a project is reopened.";
+const JEANS_PAUSE_NOTE = "This view cannot be drawn until the flagged jeans values are fixed.";
+const EDITS_PAUSE_CHECKS_NOTE = "Your saved pattern edits need review before checks can run.";
+/** What a thrown storage or file error says on screen: the screen sentence when one is
+ * written for it, otherwise the error's own message. */
+const shownError = (error: unknown, fallback: string): string =>
+  projectErrorText(error) ?? (error instanceof Error ? error.message : fallback);
+
+/** The CAD package refuses with the names of its own checks; the person gets the next step. */
+const cadFailureText = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : "";
+  return /option|identity|metadata|does not match|block does not match/.test(message)
+    ? "This pattern cannot be packaged for CAD as it stands. Review Measure and Style, then export again."
+    : message || "Try again.";
+};
+
+const BAND_GEOMETRY_NOTE = "This neckline cannot make a band with these settings. Change the band settings or the neckline.";
+const PACK_SAVE_FIRST_NOTE = "Save your style first.";
+const CAD_STANDARD_SIZES_NOTE = "CAD exchange works with standard sizes only, not a custom size.";
+class ArtworkProblem extends Error {}
+const artworkProblem = (what: "is missing" | "could not be read", name: string): ArtworkProblem =>
+  new ArtworkProblem(`An artwork file ${what}: ${name}. Add it again, then retry.`);
+
 export function stageBlockerFromNote(note: Note | undefined): StageBlocker {
-  if (!note) return { message: "Review the flagged digital checks.", step: "refine" };
+  if (!note) return { message: "Something on this garment needs a change before you can continue.", step: "refine" };
   if (!note.field) return { message: note.text, step: "refine" };
   return { message: note.text, step: correctionStepForField(note.field), field: note.field };
 }
@@ -361,6 +434,8 @@ export function guidedCaptureFieldId(recipeId: string, field: string): string {
 }
 
 export interface MountAppOptions {
+  /** The page's theme controller; omitted means this mount creates and disposes its own. */
+  readonly themeController?: ThemeController;
   /** Local-only override for deterministic UIQ-02 fallback verification. */
   readonly uiqFoundationEnabled?: boolean;
   /** Local-only override for deterministic UIQ-03 fallback verification. */
@@ -373,11 +448,16 @@ export interface MountAppOptions {
   readonly uiqOperationalClarityEnabled?: boolean;
   /** Local-only override for deterministic UIQ-07 welcome presentation fallback verification. */
   readonly uiqWelcomeEnabled?: boolean;
+  /** Local-only override for the canvas-first tour; false keeps the earlier tour cards. */
+  readonly uiqCanvasTourEnabled?: boolean;
   /** Local-only override for deterministic UIQ-08 inspection-toolbar fallback verification. */
   readonly uiqInspectionToolbarEnabled?: boolean;
   /** Injectable only to verify local asset behavior without a real browser DB. */
   readonly artworkAssetStore?: ArtworkAssetStore;
   readonly inspectArtworkFile?: (file: File) => Promise<InspectedArtworkFile>;
+  /** Visible-mark measurement and rasterisation for Tee logos (browser canvas). */
+  readonly measureArtwork?: (blob: Blob, mimeType: string) => Promise<MeasuredArtwork>;
+  readonly readArtworkPixels?: ReadPixels;
   /** The browser entry opens/migrates this local project before mount. */
   readonly projectWorkflow?: ProjectWorkflow;
   /** Separate local review-note storage, independent of garment/history data. */
@@ -414,12 +494,12 @@ export function guidedCaptureStageBlocker(
   starterEntryId?: string | null,
 ): StageBlocker | null {
   if (!session || session.recipeId !== recipeId) {
-    return { message: "Start guided capture for the selected garment before continuing.", step: "measure" };
+    return { message: "Choose “Guide my measurements” for this garment before continuing.", step: "measure" };
   }
   const firstUnresolved = measurementCaptureReadiness(session).unresolvedFieldIds[0];
   if (firstUnresolved) {
     return {
-      message: `${captureFieldLabel(recipeId, firstUnresolved, starterEntryId)} needs an explicit value or a selected digital preset.`,
+      message: `Add a reading for ${captureFieldLabel(recipeId, firstUnresolved, starterEntryId)}, or use the starting value.`,
       field: firstUnresolved,
       step: "measure",
     };
@@ -428,10 +508,10 @@ export function guidedCaptureStageBlocker(
     // Readiness above guarantees each recipe field has one valid selection.
     const values = selectedCaptureValues(session)!;
     const length = values.length;
-    const hipStationY = wovenHipStationY(length, values.armholeDepth, values.hipDepth);
-    if (hipStationY > length && starterEntryId !== WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID) {
+    if (wovenHipBelowHem(length, values.armholeDepth, values.hipDepth,
+      starterEntryId === WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID)) {
       return {
-        message: `Current Woven shirt geometry puts the hip station at y=${hipStationY.toFixed(2)} cm, below the hem at y=${length} cm. Increase top length or reduce underarm drop or hip depth; recorded values stay unchanged.`,
+        message: "The hip line falls below the hem. Lengthen the shirt, or reduce the underarm drop or hip depth.",
         field: session.fields.find((candidate) => candidate.inputKey === "hipDepth")!.fieldId,
         step: "measure",
       };
@@ -507,7 +587,7 @@ export function applySelectedCaptureValue(
 /** Fail closed if an export action somehow bypasses its rendered readiness gate. */
 export function exportablePieces(blockAtSize: Block | null, ready: boolean): Piece[] {
   if (!ready || blockAtSize === null) {
-    throw new Error("This size's pattern export is paused until its semantic edits pass review.");
+    throw new Error("Review your pattern edits first.");
   }
   return [...blockPieces(blockAtSize)];
 }
@@ -877,7 +957,7 @@ export function defaultArtworkAssetStore(): ArtworkAssetStore {
   const desktop = window.electronAPI;
   if (!desktop) return createIndexedDbArtworkStore(globalThis.indexedDB);
   if (!desktop.putArtworkAsset || !desktop.getArtworkAsset || !desktop.removeArtworkAsset) {
-    return createUnavailableArtworkStore("Desktop artwork storage is unavailable. Restart or update the app, then try again.");
+    return createUnavailableArtworkStore("Artwork storage is unavailable. Restart the app.");
   }
   const bridge: ArtworkAssetBridge = {
     putArtworkAsset: desktop.putArtworkAsset!,
@@ -917,6 +997,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   ).enabled;
   const uiqInspectionToolbarEnabled = evaluateFeatureFlag(
     "uiq_inspection_toolbar", new Date(), options.uiqInspectionToolbarEnabled,
+  ).enabled;
+  const canvasTourEnabled = evaluateFeatureFlag(
+    "uiq_canvas_tour", new Date(), options.uiqCanvasTourEnabled,
   ).enabled;
   const isCurrentMount = (): boolean => activeMountRoot === root && activeMountGeneration === mountGeneration;
   const projectWorkflow = options.projectWorkflow;
@@ -960,27 +1043,33 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let pendingArtwork: InspectedArtworkFile | null = null;
   let pendingBuiltInArtwork: ArtworkCatalogRecord | null = null;
   let pendingArtworkRejected = false;
-  let pendingArtworkMessage = "Image optional — you can add a placement without a file.";
+  let pendingArtworkMessage = "Image optional.";
   const artworkAssetStore = options.artworkAssetStore ?? defaultArtworkAssetStore();
   const artworkInspector = options.inspectArtworkFile ?? inspectArtworkFile;
   let appearanceOpen = false;
+  const themeController = options.themeController ?? createThemeController();
+  if (!options.themeController) registerMountCleanup(() => themeController.dispose());
+  let screenTheme = themeController.state().theme;
   root.innerHTML = appShellMarkup(measurements, fabric, recipe.sizes, activeMeasurementFields(),
     initialWorkspace.stretchFabric, recipe.name, appearance, activeFieldObservations(), uiqMaterialEnabled,
     uiqOperationalClarityEnabled, initialTeeNeckbandOptions, starterOrigin?.entryId ?? null, teeConstruction,
-    starterFieldLabelOverrides(starterOrigin?.entryId));
+    starterFieldLabelOverrides(starterOrigin?.entryId), screenTheme);
+  registerMountCleanup(mountThemeSettings(root, themeController));
   const syncGarmentCards = (): void => {
     GARMENTS.forEach((garment) => {
       const button = root.querySelector<HTMLButtonElement>(`#garment-${garment.name}`);
       if (!button) return;
       const selected = garment.name === recipe.name;
-      button.style.background = selected ? UI_THEME.wineTint : UI_INLINE.background;
+      button.style.background = selected ? UI_INLINE.activeTint : UI_INLINE.background;
       button.style.color = UI_INLINE.line;
       button.setAttribute("aria-pressed", String(selected));
     });
   };
+  /** Set once Export exists: a saved record's name shows as soon as Design is back. */
+  let refreshPackRecord = (): void => undefined;
   const studioNavigation = mountStudioNavigation(root, {
-    onCatalog: () => setStep("start"),
-    onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); },
+    onCatalog: () => { setStep("start"); showGarmentSurface("chooser"); },
+    onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); refreshPackRecord(); },
   });
   registerMountCleanup(() => studioNavigation.dispose());
   const flatReading = mountFlatReading(root);
@@ -996,12 +1085,152 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const teeNeckbandControls = root.querySelector<HTMLFieldSetElement>('[data-tee-neckband-controls]')!;
   const teeNeckbandVLimitation = root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!;
   let teeVBandOutputError = "";
-  const teeNeckbandHelp = root.querySelector<HTMLElement>("#tee-neckband-control-help")!;
   const teeNeckbandDescription = root.querySelector<HTMLElement>("#export-tee-neckband-description")!;
   const a0Description = root.querySelector<HTMLElement>("#export-a0-description")!;
   let technicalFlatTextMeasurer: TechnicalFlatMeasureText | null = null;
   const guidanceHost = root.querySelector<HTMLDivElement>("#guidance-host")!;
   const styleHost = root.querySelector<HTMLDivElement>("#style-host")!;
+  // The Tee's fit direction sits above fabric and colour; artwork stays in styleHost below them.
+  const styleFitHost = root.querySelector<HTMLDivElement>("#style-fit-host")!;
+  /** Whether the person opened or closed the artwork section; unset, it is open
+   * until there is a logo, so "Add logo" is on screen on arrival. */
+  let artworkSectionChoice: boolean | null = null;
+  let artworkSectionShown = false;
+  /** The person chose the pattern drawing over the garment with its logo, until the step changes. */
+  let logoPreviewDismissed = false;
+  const teeAllowances = (): AllowanceSpec => garmentForConstruction("tee", teeConstruction).allowances;
+  const teeBlockAt = (step: number): Block | null => {
+    try {
+      if (recipe.name === "tee") return semanticSizeReady(step) ? semanticSizeBlock(step) : null;
+      const tee = garmentForConstruction("tee", teeConstruction);
+      return tee.draft(measurements, garmentOptions.tee ?? {});
+    } catch {
+      return null;
+    }
+  };
+  const logo = new LogoController({
+    root,
+    assetStore: artworkAssetStore,
+    inspect: options.inspectArtworkFile ?? ((file) => inspectArtworkFile(file, { keepOriginal: true })),
+    measure: options.measureArtwork ?? measureArtwork,
+    readPixels: options.readArtworkPixels ?? readPixels,
+    isTee: () => recipe.name === "tee",
+    key: () => surfaceKeyNow(),
+    styleName: () => targetStyle,
+    book: () => surfaceBook,
+    setBook: (book) => { surfaceBook = book; },
+    body: (styleName) => {
+      // The saved choices themselves: switching style or garment is not a change to the Tee.
+      const tee = garmentOptions.tee ?? {};
+      return {
+        chest: measurements.chest, ease: measurements.ease, shoulderWidth: measurements.shoulderWidth,
+        length: measurements.length, armholeDepth: measurements.armholeDepth,
+        options: Object.fromEntries(Object.entries(tee).filter(([id]) => id !== "chestEase" || styleName === "Classic tee")),
+        raglan: teeConstruction === "raglan",
+      };
+    },
+    bodyValid: () => [measurements.chest, measurements.ease, measurements.shoulderWidth, measurements.length,
+      measurements.armholeDepth].every(Number.isFinite) && (recipe.name !== "tee" || inputErrors().size === 0),
+    sampleFront: () => teeBlockAt(0)?.roles.front ?? null,
+    outputFront: () => {
+      const planSize = customOneSizeStyle() ? selectedGradePlanSize() : null;
+      const step = selectedOutputStep();
+      return { label: exportSizeLabel(), front: (planSize?.block ?? teeBlockAt(step))?.roles.front ?? null };
+    },
+    sizeFronts: () => customOneSizeStyle()
+      ? (currentGradePlanRun().sizes ?? []).map((size) => ({ label: size.label, front: size.block?.roles.front ?? null }))
+      : recipe.sizes.map((size) => ({ label: size.label, front: teeBlockAt(size.step)?.roles.front ?? null })),
+    liveFrame: () => {
+      const block = teeBlockAt(0);
+      if (!block) return null;
+      const frame = pieceFrames(block, teeAllowances()).frames.get("front")!;
+      const fold = block.roles.front!.edges.find((edge) => edge.name === "centerFront");
+      if (!fold || fold.kind !== "line") return null;
+      return {
+        centreX: (frame.minX + frame.maxX) / 2, centreY: (frame.minY + frame.maxY) / 2,
+        neckY: Math.min(fold.start.y, fold.end.y),
+      };
+    },
+    catalogAsset: (assetId) => {
+      const record = ARTWORK_CATALOG.find((item) => item.assetId === assetId);
+      return record ? { url: record.image.localImageUrl, name: record.title, mimeType: record.image.mimeType } : null;
+    },
+    commit: (gesture) => {
+      historyGesture = gesture;
+      markOutputDirty(false, true);
+      draw();
+    },
+    endGesture: () => closeHistoryGesture(),
+    redraw: () => { if (isCurrentMount()) draw(); },
+    promptOnGarment: () => journey.step === "fit",
+    revealControls: () => {
+      artworkSectionChoice = true;
+      logo.element.open = true;
+      // Only where one pane hides the other.
+      if (logo.element.getClientRects().length === 0) narrowWorkspace?.showControls();
+    },
+    revealDrawing: () => {
+      // A person who has just placed a logo is working in that section.
+      artworkSectionChoice = true;
+      logoPreviewDismissed = stylePatternChosen = false;
+      if (view !== "pattern") setView("pattern");
+      else draw();
+      // Only where one pane hides the other.
+      if (canvasHost.getClientRects().length > 0) return;
+      narrowWorkspace?.showPattern();
+      draftingCamera = null;
+      draw();
+    },
+  });
+  registerMountCleanup(() => logo.dispose());
+  const logoArtworkText = (placement: ArtworkPlacement): string | null => logo.artworkText(placement);
+  const placementPdf = async (): Promise<string> => {
+    const planSize = customOneSizeStyle() ? selectedGradePlanSize() : null;
+    const sized = planSize?.measurements ?? gradeMeasurements(measurements, recipe.grade, selectedOutputStep());
+    return exportPlacementPdf(await logo.reference(`${garmentScreenName()} front`,
+      `chest ${sized.chest}, ease ${sized.ease}, length ${sized.length}, shoulder ${sized.shoulderWidth} cm`));
+  };
+  /** A freeze is not held back by artwork: it records why no placement was drawn. */
+  const frozenPlacementPdf = async (): Promise<string> => {
+    await logo.imagesReady();
+    const problem = logo.referenceProblem();
+    return problem === null ? placementPdf() : placementNotReadyPdf(`${garmentScreenName()} front`, problem);
+  };
+  /** With a logo, the Tee's artwork file is the placement PDF, beside the original image. */
+  const syncLogoExports = (): void => {
+    const sheet = root.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
+    const placed = logo.hasImageLogo();
+    const label = placed ? "Placement PDF" : "Print sheet";
+    if (sheet.textContent !== label) sheet.textContent = label;
+    const description = root.querySelector<HTMLElement>("#export-surface-sheet-description")!;
+    const words = placed ? "Where the logo goes, with a true-size page" : "Artwork at true size";
+    if (description.textContent !== words) description.textContent = words;
+    if (placed) sheet.title = sheet.disabled ? sheet.title : words;
+    let original = root.querySelector<HTMLButtonElement>("#logo-original-download");
+    if (!placed || logo.original() === null) {
+      original?.remove();
+      return;
+    }
+    if (original) return;
+    original = document.createElement("button");
+    original.type = "button";
+    original.id = "logo-original-download";
+    original.className = "export-format-button";
+    original.textContent = "Original image";
+    sheet.closest(".export-format")!.append(original);
+  };
+  logo.element.addEventListener("toggle", () => {
+    if (logo.element.open !== artworkSectionShown) artworkSectionChoice = artworkSectionShown = logo.element.open;
+  });
+  /** On Measure and Style the one reason sits with the drawing. Check lists it
+   * as advice and Export says it beside its own button. */
+  const syncLogoProblem = (): void => logo.syncProblem(canvasHost, teeEditStep() && inputErrors().size === 0);
+  /** On Measure and Style a Tee with a logo shows the garment that carries it. */
+  const showLogoOnGarment = (): void => {
+    if (previewActive || logoPreviewDismissed || view !== "pattern" || !teeEditStep()
+      || !(logo.hasLogo() || journey.step === "fit")) return;
+    previewActive = true;
+  };
   const materialClarityHost = uiqMaterialEnabled
     ? root.querySelector<HTMLDivElement>("#material-clarity-host")
     : null;
@@ -1013,12 +1242,46 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const projectPersistenceState = root.querySelector<HTMLSpanElement>("#project-persistence-state")!;
   const productionPackHost = root.querySelector<HTMLDivElement>("#production-pack-host")!;
   const productionPackImportHost = root.querySelector<HTMLDivElement>("#production-pack-import-review-host")!;
+  /** The project's first-run starter: its built-in values, with no save yet. A style the person
+   * made in Projects, or one migrated from older storage, is already kept on this device. */
+  const styleNeverSaved = (loaded: LoadedProject): boolean => {
+    const { project, activeStyle, styleRevisions, fieldObservations } = loaded;
+    return project.importedFrom === null && activeStyle.id === project.styleIds[0]
+      && styleRevisions.find((item) => item.revisionId === activeStyle.revisionHeadId)?.revisionNumber === 1
+      && fieldObservations.some((record) => record.styleId === activeStyle.id
+        && record.observations.some((item) => item.provenance === "PRESET"))
+      && loadFromStorage() === null;
+  };
+  /** False until this style has really been saved, here or in an earlier session. */
+  let styleSavedOnce = projectWorkflow !== undefined && !styleNeverSaved(projectWorkflow.snapshot);
+  const savedWording = (): string => styleSavedOnce ? "Saved in this style" : "Unsaved changes";
+  const savedState = (): string => styleSavedOnce ? "saved" : "unsaved";
   projectManagerHost.hidden = !projectWorkflow;
   projectPersistenceState.hidden = !projectWorkflow;
   if (projectWorkflow) {
-    projectPersistenceState.textContent = "Saved in this style";
-    projectPersistenceState.dataset.state = "saved";
+    projectPersistenceState.textContent = savedWording();
+    projectPersistenceState.dataset.state = savedState();
   }
+  // On the Tee's Measure and Style steps the header says only whether the style is
+  // saved, or what failed. Background writes carry on without narrating themselves.
+  const quietSaveStatus = (): boolean => teeSurfaceStep() && window.innerWidth > 760;
+  /** The background failure now shown, if one is; only the same write withdraws it. */
+  let backgroundFailure: { readonly source: "recovery" | "history"; readonly message: string } | null = null;
+  const ownFailureShown = (source: "recovery" | "history"): boolean => saveFailureShown()
+    && backgroundFailure?.source === source && projectPersistenceState.textContent === backgroundFailure.message;
+  const saveFailureShown = (): boolean => projectPersistenceState.dataset.state === "failed"
+    || projectPersistenceState.dataset.state === "stale";
+  /** Writes only a change: rewriting a live region would announce it again. */
+  const setSaveStatus = (message: string, state: string): void => {
+    if (projectPersistenceState.textContent !== message) projectPersistenceState.textContent = message;
+    if (projectPersistenceState.dataset.state !== state) projectPersistenceState.dataset.state = state;
+  };
+  const showBackgroundFailure = (source: "recovery" | "history", message: string, state: string): void => {
+    // On the quiet steps two failing writes must not take turns in one live region.
+    if (quietSaveStatus() && saveFailureShown() && state !== "stale" && !ownFailureShown(source)) return;
+    backgroundFailure = { source, message };
+    setSaveStatus(message, state);
+  };
 
   type ProductionPackContext = {
     readonly loaded: LoadedProject;
@@ -1030,20 +1293,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     | { readonly ok: true; readonly value: ProductionPackContext }
     | { readonly ok: false; readonly message: string };
   const productionPackContext = (loaded: LoadedProject | null | undefined): ProductionPackContextResult => {
-    if (!loaded) return { ok: false, message: "Open a saved local style to generate a revision-bound production pack." };
+    if (!loaded) return { ok: false, message: PACK_SAVE_FIRST_NOTE };
     const style = loaded.activeStyle;
     if (!style.revisionHeadId) {
-      return { ok: false, message: "This style has no saved revision head. Save the style, then generate the production-pack preview." };
+      return { ok: false, message: PACK_SAVE_FIRST_NOTE };
     }
     const revision = loaded.styleRevisions.find((item) => item.revisionId === style.revisionHeadId);
     if (!revision || revision.payload.payloadVersion !== 2) {
-      return { ok: false, message: "This style has no verified current tech-pack snapshot. Save a current style revision before generating the production pack." };
+      return { ok: false, message: PACK_SAVE_FIRST_NOTE };
     }
     const record = style.techPack;
     if (revision.styleId !== style.id || revision.revisionId !== style.revisionHeadId
       || revision.revisionNumber !== record.revisionNumber || record.styleId !== style.id
       || record.recipeId !== style.recipeId || record.revisionId !== revision.revisionId) {
-      return { ok: false, message: "The saved style and tech-pack revision identities do not match. Reload the project and review its current saved revision." };
+      return { ok: false, message: "The saved version could not be matched. Reload the project, then try again." };
     }
     return {
       ok: true,
@@ -1080,7 +1343,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const initialPackContext = productionPackContext(projectWorkflow?.snapshot);
   let productionPackPreset: ProductionPackPreset = "complete-pack";
   let productionPackSections: ProductionPackSection[] = [...PRODUCTION_PACK_PRESETS[productionPackPreset]];
-  const productionPackNotGenerated = "No preview has been generated for this saved revision yet. Choose sections, then generate the preview.";
+  const productionPackNotGenerated = PRODUCTION_PACK_NOT_GENERATED;
   let productionPackState: ProductionPackPanelState = initialPackContext.ok
     ? { kind: "unavailable", message: productionPackNotGenerated }
     : { kind: "unavailable", message: initialPackContext.message };
@@ -1137,6 +1400,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       onCancel: closeProductionPackReader,
     });
   };
+  /** Set while the Tee's Tech Pack reader holds the production pack: the saved version number. */
+  let packFooterVersion: number | null = null;
+  let afterProductionPackRender = (): void => undefined;
   const renderProductionPack = (): void => {
     // A rerender always replaces the reader with the panel's new state, so an
     // open reader closes first and the new status message takes focus.
@@ -1147,15 +1413,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const focusSection = active?.dataset.packSectionToggle || null;
     const focusAction = active?.dataset.productionPackAction || null;
     const context = productionPackContext(projectWorkflow?.snapshot);
-    productionPackHost.innerHTML = renderProductionPackPanel({
+    const panelInput = {
       preset: productionPackPreset,
       selectedSections: productionPackSections,
       controlsDisabled: !projectWorkflow || !context.ok || productionPackBlockedByFreshness
         || productionPackState.kind === "generating",
       canGenerate: Boolean(projectWorkflow && context.ok && !productionPackBlockedByFreshness && !productionPackCaptureMessage),
       state: productionPackCaptureMessage
-        ? { kind: "unavailable", message: productionPackCaptureMessage } : productionPackState,
-    });
+        ? { kind: "unavailable" as const, message: productionPackCaptureMessage } : productionPackState,
+    };
+    // The Tee's reader footer names the saved version each file comes from (DZ-18).
+    productionPackHost.innerHTML = packFooterVersion === null
+      ? renderProductionPackPanel(panelInput) : renderProductionPackFooter(panelInput, packFooterVersion);
+    afterProductionPackRender();
     const selector = focusId ? `#${focusId}`
       : focusSection ? `[data-pack-section-toggle="${focusSection}"]`
         : focusAction ? `[data-production-pack-action="${focusAction}"]` : null;
@@ -1184,13 +1454,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       productionPackImportBindingKey = null;
       productionPackImportState = {
         kind: "invalidated",
-        message: "The saved style revision or scoped approval changed after preview. Select the package again to review the current head.",
+        message: "The saved version changed. Choose the file again.",
       };
       renderProductionPackImport();
     }
     const context = productionPackContext(projectWorkflow?.snapshot);
     productionPackState = context.ok
-      ? { kind: "stale", message: "The saved style revision or its review scope changed. Generate a new preview for the current revision." }
+      ? { kind: "stale", message: "The saved version changed. Make a new preview." }
       : { kind: "unavailable", message: context.message };
     renderProductionPack();
   };
@@ -1214,23 +1484,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       let bytes: Uint8Array;
       if (isLocalArtworkAssetId(reference.assetId)) {
         const stored = await loadArtworkAsset(reference.assetId, artworkAssetStore);
-        if (!stored) throw new Error(`Local artwork ${reference.assetId} is missing. Choose or restore the local file, then retry.`);
+        if (!stored) throw artworkProblem("is missing", sourceLabel);
         name = stored.name;
         mediaType = stored.mimeType;
         bytes = new Uint8Array(await stored.blob.arrayBuffer());
       } else {
         const bundled = ARTWORK_CATALOG.find((item) => item.assetId === reference.assetId);
-        if (!bundled) throw new Error(`Artwork ${reference.assetId} is not available as a bundled or local asset. Re-add it through the artwork flow.`);
+        if (!bundled) throw artworkProblem("is missing", sourceLabel);
         const localUrl = new URL(bundled.image.localImageUrl, window.location.href);
         if (localUrl.origin !== window.location.origin || localUrl.protocol !== window.location.protocol
           || !["http:", "https:", "file:"].includes(localUrl.protocol)) {
-          throw new Error(`Bundled artwork ${reference.assetId} is not available from this app's local origin. Open the local artwork preview in this app and retry.`);
+          throw artworkProblem("could not be read", bundled.title);
         }
         const response = await fetch(localUrl.href, { credentials: "same-origin" });
-        if (!response.ok) throw new Error(`Bundled local artwork ${reference.assetId} could not be read (HTTP ${response.status}). Retry in the app with its local artwork available.`);
+        if (!response.ok) throw artworkProblem("could not be read", bundled.title);
         const responseUrl = new URL(response.url || localUrl.href, window.location.href);
         if (responseUrl.origin !== window.location.origin || responseUrl.protocol !== window.location.protocol) {
-          throw new Error(`Bundled artwork ${reference.assetId} redirected outside the local app origin. The remote response was not used.`);
+          throw artworkProblem("could not be read", bundled.title);
         }
         name = bundled.image.filename;
         mediaType = bundled.image.mimeType;
@@ -1262,7 +1532,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return [{
         status: "INVALID",
         path: "pomData.sampleQaRounds",
-        message: "A sample/QA round must target an existing revision in this style's immutable history.",
+        message: "Choose a saved version of this style for this sample.",
       }];
     }
     return [];
@@ -1273,12 +1543,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const request = ++productionPackImportRequest;
     productionPackImportBindingKey = null;
     if (file.size > PRODUCTION_PACK_ARCHIVE_LIMIT) {
-      productionPackImportState = { kind: "error", message: "The .techpack.zip file exceeds the 256 MiB compressed archive limit." };
+      productionPackImportState = { kind: "error", message: "This file is too large (over 256 MB)." };
       renderProductionPackImport();
       return;
     }
     if (!projectWorkflow) {
-      productionPackImportState = { kind: "error", message: "Open a saved local style before reviewing a production-pack package." };
+      productionPackImportState = { kind: "error", message: "Open a saved style first." };
       renderProductionPackImport();
       return;
     }
@@ -1338,7 +1608,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       productionPackImportBindingKey = null;
       productionPackImportState = {
         kind: "error",
-        message: error instanceof Error ? error.message : "The package could not be checked against local revision history.",
+        message: shownError(error, "The package could not be checked against local revision history."),
       };
     }
     renderProductionPackImport();
@@ -1382,7 +1652,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       productionPackBlockedByFreshness = false;
       const savedContext = productionPackContext(saved);
       productionPackState = savedContext.ok
-        ? { kind: "stale", message: "The reviewed record was saved as a new revision. Generate a fresh production-pack preview for this revision." }
+        ? { kind: "stale", message: "Saved as a new version. Make a new preview." }
         : { kind: "unavailable", message: savedContext.message };
       productionPackImportBindingKey = productionPackSnapshotStamp(saved);
       productionPackImportState = {
@@ -1398,7 +1668,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       productionPackImportBindingKey = null;
       productionPackImportState = {
         kind: "invalidated",
-        message: `Apply could not be confirmed. Reopen or reload the local style and inspect its current revision before retrying. ${error instanceof Error ? error.message : "The save path returned an unknown error."}`,
+        message: "We could not confirm the save. Reload and check the version before trying again.",
       };
       renderProductionPackImport();
     }
@@ -1420,7 +1690,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (request !== productionPackRequest || !isCurrentMount()) return;
       if (!fresh.ok || productionPackBindingKey(fresh.value.binding) !== productionPackBindingKey(expected.value.binding)) {
         markProductionPackStale(fresh.ok
-          ? "The saved revision or review scope changed in another window. Reload the project before generating a preview."
+          ? "The saved version changed in another window. Reload the project, then make a new preview."
           : fresh.message);
         return;
       }
@@ -1439,7 +1709,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (request !== productionPackRequest || !isCurrentMount()) return;
       if (!after.ok || !productionPackOutputMatchesCurrentRevision(outputs, after.value.binding)
         || productionPackBindingKey(expected.value.binding) !== productionPackBindingKey(after.value.binding)) {
-        markProductionPackStale("The saved revision or review scope changed while the preview was generating. Reload the project, then generate again.");
+        markProductionPackStale("The saved version changed. Reload the project, then make a new preview.");
         return;
       }
       productionPackBlockedByFreshness = false;
@@ -1448,7 +1718,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (request !== productionPackRequest || !isCurrentMount()) return;
       productionPackState = {
         kind: "unavailable",
-        message: `The production-pack preview could not be generated. ${error instanceof Error ? error.message : "Check the saved revision and local artwork, then retry."}`,
+        message: error instanceof ArtworkProblem ? error.message
+          : "The preview could not be made. Check the saved version and artwork, then retry.",
       };
     }
     renderProductionPack();
@@ -1461,7 +1732,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const fresh = await readFreshProductionPackContext();
       if (request !== productionPackRequest || !isCurrentMount()) return;
       if (!fresh.ok || !productionPackOutputMatchesCurrentRevision(outputs, fresh.value.binding)) {
-        markProductionPackStale("This preview no longer matches the saved revision or review scope. Reload the project and generate a new preview before downloading.");
+        markProductionPackStale("The saved version changed. Reload the project, then make a new preview.");
         return;
       }
       const bytes = kind === "pdf" ? outputs.pdfBytes : outputs.archiveBytes;
@@ -1474,10 +1745,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       anchor.download = filename;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (journey.step === "output") showExportResult(`pack-${kind}`, `Download started: ${filename}`);
     } catch (error) {
       productionPackState = {
         kind: "unavailable",
-        message: `The ${kind === "pdf" ? "PDF" : "editable ZIP"} download could not start. ${error instanceof Error ? error.message : "Check browser download support, then retry."}`,
+        message: "The download did not start. Make a new preview and try again.",
       };
       renderProductionPack();
     }
@@ -1502,7 +1774,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     productionPackBlockedByFreshness = false;
     const context = productionPackContext(projectWorkflow?.snapshot);
     productionPackState = context.ok
-      ? { kind: "stale", message: "Section selection changed. Generate a new preview to show the selected sections." }
+      ? { kind: "stale", message: "Make a new preview to show your new sections." }
       : { kind: "unavailable", message: context.message };
     renderProductionPack();
   });
@@ -1576,11 +1848,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (request !== productionPackRequest || !isCurrentMount() || productionPackState.kind !== "ready"
         || productionPackState.outputs !== outputs) return;
       if (!fresh.ok || !productionPackOutputMatchesCurrentRevision(outputs, fresh.value.binding)) {
-        markProductionPackStale("The saved revision or review scope changed while this tab was inactive. Reload the project, then generate a new preview.");
+        markProductionPackStale("The saved version changed. Reload the project, then make a new preview.");
       }
     } catch {
       if (request === productionPackRequest && isCurrentMount()) {
-        markProductionPackStale("The current saved revision could not be checked. Reopen the project before downloading this preview.");
+        markProductionPackStale("The saved version could not be checked. Reopen the project before downloading this preview.");
       }
     }
   };
@@ -1612,9 +1884,108 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // Its state is presentation-only and persisted separately from the pattern.
   // The first-run repository creates a starter design so the editor has valid
   // data, but that starter is not evidence that the person has left Garment.
-  const journeyLoad = loadJourneyWithStatus(Boolean(saved && !projectWorkflow?.initializedFirstRun));
+  // It stays unsaved while it is the project's first style, made from built-in
+  // values, with no design revision after the first and no single-style save.
+  // Record write counters are not evidence: a rename moves them too.
+  const untouchedStarter = projectWorkflow !== undefined && styleNeverSaved(projectWorkflow.snapshot);
+  const journeyLoad = loadJourneyWithStatus(Boolean(saved) && !untouchedStarter);
   let tutorialStorageUnavailable = !journeyLoad.storageAvailable;
   let journey = journeyLoad.state;
+  // The spotlight tour replaces the tour cards, so a stored card position is set aside.
+  if (canvasTourEnabled && (journey.tutorial.status === "unseen" || journey.tutorial.status === "in_progress")) {
+    journey = { ...journey, tutorial: { status: "suppressed", step: tutorialStepForJourneyStep(journey.step) } };
+  }
+  // Presentation only: which Garment-stage surface is open and what is selected.
+  // A design the person saved or made reopens as chosen.
+  let chooserOpen = journey.step === "start" && journey.hasAdvancedFromGarment !== true
+    && (!saved || untouchedStarter);
+  // Until a first choice, no card claims to be the selected one.
+  let garmentChosen = !chooserOpen;
+  let templatesOpen = false;
+  let previewEntry: ReturnType<typeof starterEntryById> | null = null;
+  let selectedPieceName: string | null = null;
+  let drawnBlock: Block | null = null;
+  let patternKeyOpen = false;
+  let hemHandle: HemHandle | null = null;
+  /** The one hem message: a length not applied (validation), or a step or drag refused past
+   * the end of the range (limit), which is said as plainly as a refusal. */
+  let hemRefusal: {
+    readonly message: string; readonly length: number; readonly typed: string | null;
+    readonly level: "validation" | "limit";
+  } | null = null;
+  /** The one polite announcer for every message slot. Slots are not live regions;
+   * each new message is said here once, and again only after it has cleared. */
+  /** True when the element is shown and wholly inside the window and every scrolling or
+   * clipping box around it, so a person can read it without scrolling. Without a layout
+   * engine (no checkVisibility) only the hidden attribute can be judged. */
+  const onScreen = (element: Element | null): boolean => {
+    if (!element) return false;
+    if (typeof (element as HTMLElement).checkVisibility !== "function") return element.closest("[hidden]") === null;
+    if (!(element as HTMLElement).checkVisibility()) return false;
+    const box = element.getBoundingClientRect();
+    let [left, top, right, bottom] = [0, 0, window.innerWidth, window.innerHeight];
+    for (let around = element.parentElement; around; around = around.parentElement) {
+      const style = getComputedStyle(around);
+      if (/(auto|scroll|hidden|clip)/.test(style.overflowX + style.overflowY)) {
+        const clip = around.getBoundingClientRect();
+        left = Math.max(left, clip.left + around.clientLeft);
+        top = Math.max(top, clip.top + around.clientTop);
+        right = Math.min(right, clip.left + around.clientLeft + around.clientWidth);
+        bottom = Math.min(bottom, clip.top + around.clientTop + around.clientHeight);
+      }
+      if (style.position === "fixed") break;
+    }
+    return box.left >= left - 1 && box.top >= top - 1 && box.right <= right + 1 && box.bottom <= bottom + 1;
+  };
+  /** A Tee field's slot (its row with the help line) is readable where it stands. */
+  const fieldSlotOnScreen = (field: string): boolean => {
+    const input = root.querySelector<HTMLElement>(
+      `#controls-panel input[data-field="${field}"], #controls-panel input[data-option="${field}"]`);
+    return onScreen(input?.closest(".tee-field") ?? input);
+  };
+  /** The field whose slot hides the band's blocker while that slot can be read. */
+  let blockerSlotField: string | null = null;
+  /** The Tee field being typed in: every slot waits for its commit (blur, Enter, a step). */
+  let typingKey: string | null = null;
+  /** Measurement fields whose typed text is not a usable number yet (blank, "-", "9." or outside the
+   * declared range while the field has focus). Their text never reaches `measurements`, history or recovery. */
+  const pendingTokens = new Map<string, string>();
+  /** Fields whose blank or non-numeric entry was committed on blur: refused, with the last number kept. */
+  const committedInvalid = new Set<string>();
+  /** Recipes whose messages wait for a typed value to be committed (the Tee, and the garments with a proportion rule). */
+  const TYPING_HELD_RECIPES: ReadonlySet<string> = new Set(["tee", "tank", "fitted", "woven-shirt"]);
+  /** The field whose commit made a proportion rule true; the refusal stays on it while the rule holds. */
+  let relationTrigger: string | null = null;
+  const announcedSlots = new Map<string, string>();
+  let announcer: HTMLElement | null = null;
+  const announce = (slot: string, text: string): void => {
+    if ((announcedSlots.get(slot) ?? "") === text) return;
+    announcedSlots.set(slot, text);
+    if (text === "") return;
+    if (!announcer?.isConnected) {
+      announcer = document.createElement("p");
+      announcer.id = "message-announcer";
+      announcer.className = "studio-visually-hidden";
+      announcer.setAttribute("aria-live", "polite");
+      root.append(announcer);
+    }
+    announcer.textContent = text;
+    // Said once, then gone: the words stay only in their slot, never as a second copy to browse.
+    const said = announcer;
+    window.setTimeout(() => { if (said.textContent === text) said.textContent = ""; }, 3000);
+  };
+  let spotlightTour: SpotlightTour | null = null;
+  registerMountCleanup(() => { hemHandle?.dispose(); spotlightTour?.close(); });
+  // A real measurement edit on Measure, never navigation, earns that stage's mark.
+  let measurementsReviewed = false;
+  // True only for changes a person made; choosing a garment or template is not work to lose.
+  let editedSinceSave = false;
+  let savedBaseline: SavedDesign | null = null;
+  /** M2-5: a refused Save's words, kept until the reason it names no longer holds (or the draft is discarded). */
+  let saveFailure: { readonly message: string } | null = null;
+  // Keystrokes in one entry of the Tee length share a single Undo step.
+  let historyGesture: string | null = null;
+  let openHistoryGesture: string | null = null;
   let measurementRoute: "guided" | "editor" = "editor";
   let measurementCapture: MeasurementCaptureSession | null = null;
   // Shown after leaving guided capture, until the next stage or style change.
@@ -1744,11 +2115,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
     };
     const write = captureWrite.then(async () => {
-      projectPersistenceState.textContent = "Saving guided measurements…";
-      projectPersistenceState.dataset.state = "saving";
+      if (!quietSaveStatus()) {
+        projectPersistenceState.textContent = "Saving guided measurements…";
+        projectPersistenceState.dataset.state = "saving";
+      }
       await workflow.saveMeasurementCapture(session, drafts);
       recordSaveResult(null);
-      if (measurementCapture?.id === session.id) {
+      if (measurementCapture?.id === session.id && quietSaveStatus()) showDesignSaveState();
+      else if (measurementCapture?.id === session.id) {
         projectPersistenceState.textContent = "Guided measurements saved in this style";
         projectPersistenceState.dataset.state = "saved";
       }
@@ -1864,7 +2238,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       flash(message, UI_INLINE.lineActive);
     }
   };
-  let celebrating = false; // the light, dismissible export confirmation
   let styleReviewed = false;
   let checkReviewed = false;
   let outputRevision = 0;
@@ -1875,6 +2248,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let savedPersistentOutputRevision = 0;
   let history: HistoryState<DraftSnapshot> = emptyHistory();
   let historyPresent: DraftSnapshot | null = null;
+  /** The Tee edit that left the current entry refused, if one did. */
+  let refusedGesture: string | null = null;
+  // Review marks belong to the design state they were given to, so Undo and Redo restore them.
+  // Pattern edits are outside that history; Style and Check apply only while they match.
+  const reviewMarks = new WeakMap<DraftSnapshot, {
+    readonly measurementsReviewed: boolean;
+    readonly styleReviewed: boolean;
+    readonly checkReviewed: boolean;
+    readonly semanticEdits: typeof semanticEdits;
+    readonly surfaceBook: SurfaceBook;
+  }>();
+  const rememberReviewMarks = (): void => {
+    if (historyPresent) reviewMarks.set(historyPresent,
+      { measurementsReviewed, styleReviewed, checkReviewed, semanticEdits, surfaceBook });
+  };
   let recoveryTrackingEnabled = false;
   let pendingRecovery: Omit<RecoveryFile, "v"> | null = projectWorkflow?.snapshot.activeRecovery?.payload ?? null;
   if (!projectWorkflow) {
@@ -1884,6 +2272,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let pendingLoad: Omit<SaveFile, "v"> | null = null;
   let pendingLoadFocus: HTMLElement | null = null;
   let currentNotes: readonly Note[] = [];
+  let currentBlockingNotes: ReadonlySet<Note> = new Set();
   const ignoredGuidance = new Set<string>();
   const selectedControlPages = new Map<JourneyStep, number>();
   let patternMeasurementNavigation: PatternMeasurementNavigation | null = null;
@@ -1941,7 +2330,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     nestBufferRaw.trim() === "" ? NaN : Number(nestBufferRaw);
   const parseFabricWidth = (): number => fabricWidthRaw.trim() === "" ? NaN : Number(fabricWidthRaw);
   const fabricWidthError = (): string | null => Number.isFinite(parseFabricWidth()) && parseFabricWidth() > 0
-    ? null : "Fabric width: enter a finite number above 0 cm. Invalid width is not saved.";
+    ? null : "Fabric width: enter a number above 0 cm.";
   const nestIntelErrors = (): Map<string, string> => {
     const errors = new Map<string, string>();
     const widthProblem = fabricWidthError();
@@ -1966,7 +2355,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     set("nest-planned", readout.planned);
     set("nest-waste", readout.waste);
     set("nest-available-state", readout.available);
-    set("nest-verdict", readout.verdict);
+    // "Fit" names the garment's fit elsewhere, so the Tee says what the fabric does.
+    // With the clarity flag off the readout keeps its earlier words exactly.
+    set("nest-verdict", recipe.name !== "tee" || !uiqOperationalClarityEnabled ? readout.verdict : readout.verdict
+      .replace("Fit: fits the fabric on hand.", "Enough fabric on hand.")
+      .replace("Fit: short by", "Short by")
+      .replace("Fit: unknown", "Fabric: unknown"));
     set("nest-nap-notice", readout.nap);
     set("error-nest-buffer", readout.bufferError);
     set("error-nest-available", readout.availableError);
@@ -1982,6 +2376,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let activeDim: string | null = null; // the measurement field spotlighted on the body view
   let hoveredDim: string | null = null;
   let focusedDim: string | null = null;
+  // Tee Measure/Style: the field the last edit changed, until the next design or step change.
+  let editedDim: { readonly field: string; readonly revision: number; readonly step: string } | null = null;
   let inspectionZoom = 1;
   let previewActive = false;
   const previewLabel = (): string => ["trouser", "jeans", "shorts", "jogger", "hoodie"].includes(recipe.name)
@@ -2035,7 +2431,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const gradePlanDesignIsSaved = (): boolean => designRevision === savedDesignRevision;
   const gradePlanOutputBaseIsSaved = (): boolean => gradePlanDesignIsSaved()
     && persistentOutputRevision === savedPersistentOutputRevision;
-  const gradePlanOutputSaveMessage = "Save the style, then refresh, review, and approve its grade plan before exporting graded sizes or whole-run files.";
   const blankSavedDesignForGarment = (
     blankRecipe: GarmentRecipe = garmentByName(DEFAULT_WORKSPACE.garment),
   ): SavedDesign => {
@@ -2050,16 +2445,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const result = deserialize(serialize(STANDARD_M, DEFAULT_FABRIC,
       { [blankRecipe.name]: defaultGarmentOptions(blankRecipe.options ?? [], undefined, workspace.targetStyle) },
       workspace, DEFAULT_APPEARANCE));
-    if (!result.ok) throw new Error(`Default style is invalid: ${result.error}`);
+    if (!result.ok) throw new Error("This garment could not be opened. Choose it again from the garment catalog.");
     const { ok: _ok, ...design } = result;
     return design;
   };
   const blankSavedDesign = (): SavedDesign => blankSavedDesignForGarment();
   const copyOptions = (options: GarmentOptionsByRecipe): GarmentOptionsByRecipe =>
     Object.fromEntries(Object.entries(options).map(([name, values]) => [name, { ...values }])) as GarmentOptionsByRecipe;
+  /** What each field shows, except a field holding unapplied or refused-blank text: that one is
+   * saved as its last committed number, never as the half-typed text. */
   const currentRawMeasurements = (): Partial<Record<keyof Measurements, string>> =>
     Object.fromEntries([...root.querySelectorAll<HTMLInputElement>("input[data-field]")]
-      .map((input) => [input.dataset.field, input.value])) as Partial<Record<keyof Measurements, string>>;
+      .map((input) => {
+        const id = input.dataset.field as keyof Measurements;
+        const held = (pendingTokens.has(id) || committedInvalid.has(id)) && Number.isFinite(measurements[id]);
+        return [id, held ? String(measurements[id]) : input.value];
+      })) as Partial<Record<keyof Measurements, string>>;
   const optionDefinitionsForRecipe = (
     forRecipe: GarmentRecipe = recipe, origin: Pick<StarterOrigin, "entryId"> | null = starterOrigin,
   ) => starterOptionDefinitions(forRecipe, origin?.entryId);
@@ -2090,6 +2491,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     fabricWidth,
     nestScope,
     starterOrigin,
+    surfaceBook,
   });
   const captureRecoveryFile = (): Omit<RecoveryFile, "v"> => ({
     savedAt: Date.now(),
@@ -2109,6 +2511,48 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   const sameSnapshot = (left: DraftSnapshot, right: DraftSnapshot): boolean =>
     JSON.stringify(left) === JSON.stringify(right);
+  /** True only when the draft is the stored record: nothing typed-but-unapplied, and what Save would write
+   * is what was last saved or loaded (M2-5, Aegis 3). */
+  const draftEqualsStoredRecord = (): boolean => {
+    if (!styleSavedOnce || pendingTokens.size > 0 || committedInvalid.size > 0 || savedBaseline === null) return false;
+    if (outputRevision === savedRevision) return true;
+    const now = currentSavedDesign();
+    return now !== null && JSON.stringify(now) === JSON.stringify(savedBaseline);
+  };
+  /** The header once a failure has been cleared: "Saved in this style" only on equality, else unsaved. */
+  const showRecomputedSaveHeader = (): void => {
+    if (!projectWorkflow || saveFailureShown() || saveFailure !== null) return;
+    if (draftEqualsStoredRecord()) setSaveStatus(savedWording(), savedState());
+    else setSaveStatus("Unsaved changes", "unsaved");
+  };
+  /** The refused Save's words go away, and the header is worked out again from the draft. */
+  const withdrawSaveFailure = (): void => {
+    if (saveFailure === null) return;
+    const { message } = saveFailure;
+    saveFailure = null;
+    delete statusEl.dataset.saveFailure;
+    if (statusEl.textContent === message) {
+      statusEl.textContent = "";
+      window.clearTimeout(statusTimer);
+    }
+    showRecomputedSaveHeader();
+  };
+  /** Called after each redraw: a failure stands only while the reason it names still holds. */
+  const syncSaveFailure = (): void => {
+    if (saveFailure === null) return;
+    const attempt = saveAttempt();
+    if (attempt.failure === null) { withdrawSaveFailure(); return; }
+    if (attempt.failure !== saveFailure.message) {
+      if (statusEl.textContent === saveFailure.message) statusEl.textContent = attempt.failure;
+      saveFailure = { message: attempt.failure };
+    }
+  };
+  const showDesignSaveState = (): void => {
+    backgroundFailure = null;
+    // The header follows the stored record itself: saved only when the draft is that record (D-1).
+    if (saveFailure === null && draftEqualsStoredRecord()) setSaveStatus(savedWording(), savedState());
+    else setSaveStatus("Unsaved changes", "unsaved");
+  };
   const syncHistoryControls = (): void => {
     undoButton.disabled = history.past.length === 0;
     redoButton.disabled = history.future.length === 0;
@@ -2130,6 +2574,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       pendingRecovery = null;
       clearStoredRecovery();
       renderRecoveryPrompt();
+      withdrawSaveFailure();
     });
     recoveryHost.querySelector<HTMLButtonElement>("#recovery-accept")!.addEventListener("click", () => {
       if (pendingRecovery) acceptRecovery(pendingRecovery);
@@ -2142,8 +2587,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const recoveryStyleId = styleId ?? projectWorkflow.snapshot.activeStyle.id;
       void projectWorkflow.clearRecovery(recoveryStyleId).then(() => {
         if (projectWorkflow.snapshot.activeStyle.id === recoveryStyleId && outputRevision === savedRevision) {
-          projectPersistenceState.textContent = "Saved in this style";
-          projectPersistenceState.dataset.state = "saved";
+          showRecomputedSaveHeader();
         }
       }).catch((error: unknown) => {
         if (projectWorkflow.snapshot.activeStyle.id !== recoveryStyleId) return;
@@ -2164,23 +2608,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && optionAppliesToStarterEntry(option, origin?.entryId))
       .map((option) => {
         if (origin?.entryId === WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt" && option.id === "buttonCount") {
-          return { ...option, help: "Use 6 or 7 whole front-placket buttons. This standless W06 collar has no additional stand button." };
+          return { ...option, help: "Use 6 or 7 front buttons." };
         }
         if (origin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt" && option.id === "buttonCount") {
-          return { ...option, help: "Use 6 or 7 whole front-placket buttons. W07 has no additional collar-band button or buttonhole." };
+          return { ...option, help: "Use 6 or 7 front buttons." };
         }
         if (origin?.entryId === WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID && forRecipe.name === "woven-shirt" && option.id === "bandCollarHeight") {
-          return { ...option, label: "Finished collar-band height", help: "Sets the finished digital height of both band layers; this is an editable software choice, not a physical standard." };
+          return { ...option, label: "Finished collar-band height", help: "Sets the height of the collar band." };
         }
         if (origin?.entryId === POLO_BAND_COLLAR_ENTRY_ID && forRecipe.name === "polo" && option.id === "standHeight") {
-          return { ...option, label: "Finished band height", help: "Sets the modeled height of the two-layer collar band; this is an editable software choice, not a physical standard." };
+          return { ...option, label: "Finished band height", help: "Sets the height of the collar band." };
         }
         if (origin?.entryId !== POLO_ZIP_PLACKET_ENTRY_ID || forRecipe.name !== "polo") return option;
         if (option.id === "placketLength") {
-          return { ...option, label: "Modeled zipper opening length", help: "Sets the modeled centered zipper opening length; this is a software choice, not a physical zipper specification." };
+          return { ...option, label: "Modeled zipper opening length", help: "Sets the zip opening length." };
         }
         if (option.id === "placketWidth") {
-          return { ...option, label: "Finished zipper-placket width", help: "Sets the visible finished digital placket area; it does not specify a physical zipper-tape width." };
+          return { ...option, label: "Finished zipper-placket width", help: "Sets the width of the placket (not the zip tape)." };
         }
         return option;
       });
@@ -2212,6 +2656,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   ): boolean => forRecipe.name === "tee"
     || (forRecipe.name === "fitted" && (hasActiveVBand(forRecipe, options)
       || hasActiveFittedScoopNeckband(forRecipe, options)));
+  /** The garment name on screen. File labels keep recipeDisplayLabel(). */
+  const garmentScreenName = (): string => screenGarmentName(recipeDisplayLabel());
   const recipeDisplayLabel = (forRecipe: GarmentRecipe = recipe,
     options: GarmentOptions = recipeOptions(forRecipe)): string =>
     starterOrigin?.entryId === TROUSER_BOOTCUT_ENTRY_ID && forRecipe.name === "trouser"
@@ -2498,7 +2944,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (semanticSourceCache?.key !== key) {
         semanticSourceCache = {
           key, sourceInputs, baseBlock: null, status: "failed",
-          error: error instanceof Error ? error.message : "The current recipe draft could not be generated.",
+          error: error instanceof Error ? error.message : "This garment could not be opened. Choose it again from the garment catalog.",
         };
       }
       return semanticSourceCache;
@@ -2514,7 +2960,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       draw();
     }).catch((error: unknown) => {
       if (semanticSourceCache !== runtime) return;
-      runtime.error = error instanceof Error ? error.message : "SHA-256 source verification is unavailable.";
+      runtime.error = error instanceof Error ? error.message : "Your edits could not be checked on this device.";
       runtime.status = "failed";
       draw();
     });
@@ -2724,6 +3170,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : outputRecipe.name === "skirt" && starterOrigin?.entryId === SKIRT_BOX_PLEAT_ENTRY_ID
       ? "line-aligned-box-pleat-guides"
       : "inline";
+  const tiledPdfOptionsFor = (outputRecipe: GarmentRecipe) => ({
+    labelAllPieces: outputRecipe.name === "skirt" && starterOrigin?.entryId === SKIRT_CIRCLE_ENTRY_ID,
+  });
+  const usesHomePrintWriter = (outputRecipe: GarmentRecipe): boolean => starterOrigin
+    ? starterOrigin.recipeId === outputRecipe.name && HOME_PRINT_STARTER_IDS.has(starterOrigin.entryId)
+    : HOME_PRINT_CARD_RECIPES.has(outputRecipe.name);
   const guideCurrentRecipe = (value: Measurements, options: GarmentOptions = recipeOptions()): Note[] => {
     const guidanceRecipe = starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && recipe.name === "polo"
       ? poloLowEaseRecipeForOutput(recipe, options)
@@ -2784,7 +3236,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const errors = new Map<number, string>();
     surfacePlacementsNow().forEach((p, index) => {
       const error = placementError(p);
-      if (error) errors.set(index, error);
+      if (error) errors.set(index, placementErrorText(error));
     });
     return errors;
   };
@@ -2876,7 +3328,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const assetId = image.dataset.assetId!;
       const status = image.closest<HTMLElement>("[data-surface-asset-row]")!.querySelector<HTMLElement>("[data-surface-asset-status]")!;
       if (assetId === "") {
-        status.textContent = "No image attached to this placement.";
+        status.textContent = "No image yet.";
         image.hidden = true;
         return;
       }
@@ -2885,18 +3337,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         if (!record) {
           image.hidden = true;
           image.removeAttribute("src");
-          status.textContent = "This bundled artwork reference is no longer available in the app. Choose another reference or a local image.";
+          status.textContent = "This built-in image is no longer available. Choose another.";
           return;
         }
         image.onerror = () => {
           if (!styleHost.contains(image) || !styleHost.contains(status)) return;
           image.hidden = true;
-          status.textContent = `Bundled preview unavailable for ${record.image.filename}. The saved reference is unchanged.`;
+          status.textContent = "This built-in image could not be shown. Your placement is unchanged.";
         };
         image.src = record.image.localImageUrl;
         image.alt = `Bundled artwork reference: ${record.title}`;
         image.hidden = false;
-        status.textContent = `Bundled reference: ${record.title} · ${record.image.filename} · ${record.source.rightsLabel}. Stored in the app, not the imported-artwork store.`;
+        status.textContent = `${record.title} · built-in image · ${record.source.rightsLabel}`;
         return;
       }
       let state = assetPreviewCache.get(assetId);
@@ -2909,22 +3361,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         if (!styleHost.contains(image) || !styleHost.contains(status)) return;
         if (!asset) {
           image.hidden = true;
-          status.textContent = "Local image is missing. Choose or drop a replacement to restore it.";
+          status.textContent = "Image missing: add it again.";
           return;
         }
         if (typeof URL.createObjectURL !== "function") {
-          status.textContent = `Stored locally: ${asset.name}. Image preview is unavailable in this browser.`;
+          status.textContent = `${asset.name}: this browser cannot show a preview.`;
           return;
         }
         if (!currentState.objectUrl) currentState.objectUrl = URL.createObjectURL(asset.blob);
         image.src = currentState.objectUrl;
         image.alt = `Artwork image preview: ${asset.name}`;
         image.hidden = false;
-        status.textContent = `Stored locally: ${asset.name} (${Math.ceil(asset.blob.size / 1024)} KB).`;
-      }).catch((error: unknown) => {
+        status.textContent = `${asset.name} (${Math.ceil(asset.blob.size / 1024)} KB)`;
+      }).catch(() => {
         if (!styleHost.contains(image) || !styleHost.contains(status)) return;
         image.hidden = true;
-        status.textContent = `Could not access local artwork storage: ${error instanceof Error ? error.message : "unknown error"} Choose a replacement or retry.`;
+        status.textContent = "Artwork storage is unavailable. Restart the app, or choose the image again.";
       });
     });
   };
@@ -2935,27 +3387,70 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && (entry.teeConstruction ?? "set-in") === teeConstruction
       ? entry : null;
   };
-  const inputErrors = (): Map<string, string> => {
+  /** "Chest: enter a number from 60 to 160." for a field, as its own refusal would word it. */
+  const rangeLine = (field: (typeof FIELDS)[number]): string =>
+    inputError(NaN, recipe.name === "tee" && field.id === "shoulderWidth"
+      ? { ...field, label: measurementHelp.TEE_SHOULDER_LABEL } : field)!;
+  /** The range line for text still being typed: the starter's own range where it has one. */
+  const pendingLine = (field: (typeof FIELDS)[number], raw: string): string =>
+    starterControlError(activeStarterEntry()?.entryId ?? null, field.id, raw.trim() === "" ? NaN : Number(raw))
+      ?? rangeLine(field);
+  /** Each active field's own range refusal. A blank or non-numeric entry committed on blur
+   * counts as not a number, while `measurements` keeps the last committed one. */
+  const measurementRangeErrors = (activeStarterId: string | null): Map<string, string> => {
     const errors = new Map<string, string>();
-    const activeStarterId = activeStarterEntry()?.entryId ?? null;
     const activeFields = new Set<string>(activeMeasurementFields());
     for (const field of FIELDS.filter((candidate) => activeFields.has(candidate.id))) {
-      const error = starterControlError(activeStarterId, field.id, measurements[field.id])
-        ?? inputError(measurements[field.id], field);
+      const value = committedInvalid.has(field.id) ? NaN : measurements[field.id];
+      const error = starterControlError(activeStarterId, field.id, value)
+        ?? inputError(value, recipe.name === "tee" && field.id === "shoulderWidth"
+          ? { ...field, label: measurementHelp.TEE_SHOULDER_LABEL } : field);
       if (error) errors.set(field.id, error);
     }
-    if (activeStarterId === TANK_N06_ENTRY_ID && !errors.has("armholeDepth") && !errors.has("length")) {
-      const relation = tankN06ArmholeLengthNote(measurements);
-      if (relation) errors.set("armholeDepth", relation.text);
-    }
+    return errors;
+  };
+  /** The two proportion rules (R1 armhole reaches the hem, R2 Woven hip line below the hem).
+   * Each is one comparison in the drafting layer; this only chooses the rule and its words.
+   * A rule is weighed only while neither field it compares has its own range refusal. */
+  const proportionRefusal = (rangeErrors: ReadonlyMap<string, string>):
+    { text: string; participants: readonly string[]; repair: string } | null => {
+    const armhole = (text: string | null | undefined) => text
+      ? { text, participants: ["length", "armholeDepth"], repair: "armholeDepth" } : null;
+    const relation = recipe.name === "tee" ? armhole(teeArmholeLengthNote(measurements)?.text)
+      : recipe.name === "tank" ? armhole(tankN06ArmholeLengthNote(measurements)?.text)
+      : recipe.name === "fitted" && !usesFittedPrincessSeam(recipeOptions())
+        ? armhole(fittedArmholeLengthRefusal(measurements))
+      : recipe.name === "woven-shirt"
+        ? (() => {
+          const note = wovenHipBelowHemNote(measurements,
+            Object.prototype.hasOwnProperty.call(recipeOptions(), "boxySideProfile"));
+          return note ? { text: note.text, participants: ["length", "armholeDepth", "hipDepth"], repair: "hipDepth" } : null;
+        })()
+      : null;
+    return relation && relation.participants.every((id) => !rangeErrors.has(id)) ? relation : null;
+  };
+  const currentProportionRefusal = () =>
+    proportionRefusal(measurementRangeErrors(activeStarterEntry()?.entryId ?? null));
+  const proportionRefused = (): boolean => currentProportionRefusal() !== null;
+  const inputErrors = (): Map<string, string> => {
+    const activeStarterId = activeStarterEntry()?.entryId ?? null;
+    const activeFields = new Set<string>(activeMeasurementFields());
+    const errors = measurementRangeErrors(activeStarterId);
+    const relation = proportionRefusal(errors);
+    if (relation) {
+      // The refusal sits at the field whose commit tipped the rule, else at the field the rule
+      // names for repair (restored, reopened or undone data has no live trigger).
+      const key = [relationTrigger, relation.repair, ...relation.participants]
+        .find((id) => id !== null && relation.participants.includes(id) && activeFields.has(id));
+      if (key) errors.set(key, relation.text);
+    } else relationTrigger = null;
     if (activeStarterId === SKIRT_A_LINE_ENTRY_ID && recipe.name === "skirt"
         && !errors.has("length") && !errors.has("hipDepth") && measurements.length <= measurements.hipDepth) {
-      errors.set("length", `Length (${measurements.length} cm) does not clear the hip depth (${measurements.hipDepth} cm). Lengthen the skirt or reduce the hip depth; the K01 preview and exports stay paused.`);
+      errors.set("length", SKIRT_HEM_NOTE);
     }
     if (activeStarterId === SKIRT_PENCIL_ENTRY_ID && recipe.name === "skirt"
         && !errors.has("length") && !errors.has("hipDepth") && measurements.length <= measurements.hipDepth) {
-      errors.set("length", "Length (" + measurements.length + " cm) does not clear the hip depth (" +
-        measurements.hipDepth + " cm). Lengthen the skirt or reduce the hip depth; the K02 preview and exports stay paused.");
+      errors.set("length", SKIRT_HEM_NOTE);
     }
     for (const option of activeOptionDefinitions()) {
       const value = recipeOptions()[option.id];
@@ -2979,23 +3474,25 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         input.value = String(option.fallbackMeasurement ? measurements[option.fallbackMeasurement] : option.defaultValue);
       }
       input.disabled = !explicit;
-      status.textContent = optionalOptionStatusMessage(option, explicit, input.value || "enter a number");
+      const mode = optionStatusText(recipe.name, option, explicit, input.value || "enter a number");
+      if (status.textContent !== mode) status.textContent = mode;
       setButton.textContent = optionalOptionActionLabel(option, false);
-      resetButton.textContent = optionalOptionActionLabel(option, true);
+      resetButton.textContent = optionResetText(recipe.name, option);
       setButton.hidden = explicit;
       resetButton.hidden = !explicit;
     }
   };
   const materialCompatibilityNote = (): Note | null => {
     if (recipe.name === "jeans" && (stretchFabric.family === "knit" || stretchFabric.stretchPercent > 0)) {
-      return { level: "warn", field: "stretchFabric", text: "The Jeans digital seed is rigid woven with 0% stretch. Choose Cotton woven to match that unqualified category seed, or retain the current fabric while compatibility remains unassessed; no fiber, weight, stretch/recovery, or physical fit is verified." };
+      return { level: "warn", field: "stretchFabric", text: "These jeans are drafted for a fabric that does not stretch. Choose Cotton woven." };
     }
     if (recipe.name === "jogger" && stretchFabric.family === "woven") {
-      return { level: "warn", field: "stretchFabric", text: "Jogger P0 is drafted for knit material; choose Cotton jersey or Stable sweatshirt knit, or review the construction before using a woven fabric." };
+      return { level: "warn", field: "stretchFabric", text: "These joggers are drafted for knit fabric. Choose Cotton jersey or Stable sweatshirt knit." };
     }
     if ((recipe.name === "woven-shirt" || recipe.name === "trouser" || recipe.name === "shorts")
       && stretchFabric.family === "knit") {
-      return { level: "warn", field: "stretchFabric", text: `${recipe.label} is drafted for stable woven material; choose Cotton woven or Linen, or review the construction before using a knit.` };
+      const garment = recipe.name === "woven-shirt" ? "This shirt is" : recipe.name === "trouser" ? "These trousers are" : "These shorts are";
+      return { level: "warn", field: "stretchFabric", text: `${garment} drafted for fabric that does not stretch. Choose Cotton woven or Linen.` };
     }
     return null;
   };
@@ -3133,10 +3630,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // outline segments, plus the silhouette itself tagged "figure" — never a field
   // name, so it always dims). `null` restores the whole figure.
   const spotlight = (field: string | null): void => {
-    const analysisHost = root.querySelector<HTMLElement>("#analysis-host");
-    const assembledHost = root.querySelector<HTMLElement>("#garment-host");
-    const hasTarget = (host: HTMLElement | null): boolean => host !== null && [...host.querySelectorAll<SVGElement>("[data-dim], [data-edge]")]
-      .some((element) => (element.dataset.dim ?? element.dataset.edge) === field);
     root.querySelectorAll<HTMLElement>("#analysis-host, #garment-host").forEach((host) => {
       const elements = [...host.querySelectorAll<SVGElement>("[data-dim], [data-edge]")];
       const hostHasTarget = field !== null && elements.some((element) => (element.dataset.dim ?? element.dataset.edge) === field);
@@ -3145,6 +3638,37 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         element.style.opacity = !hostHasTarget || owns === field ? "1" : "0.15";
       });
     });
+    syncSpatialCue(field);
+  };
+  const teeEditStep = (): boolean => recipe.name === "tee" && (journey.step === "measure" || journey.step === "fit");
+  /** The tops that share the Tee's notes (polo, fitted tee, tank, and since M2 the Woven shirt): each note
+   * sits in the slot of its own field, not on the canvas (S1347 DZ-16; M2-2c). */
+  const slottedTop = (): boolean => recipe.name === "polo" || recipe.name === "fitted" || recipe.name === "tank"
+    || recipe.name === "woven-shirt";
+  /** The Tee's Check and Export steps keep the garment drawn beside one panel.
+   * Phone widths keep their own read-only review. */
+  const teeOutputStep = (): boolean => recipe.name === "tee"
+    && (journey.step === "refine" || journey.step === "output") && window.innerWidth > 760;
+  /** Steps that hold the drawing still and keep status quiet. */
+  const teeSurfaceStep = (): boolean => teeEditStep() || teeOutputStep();
+  /** The highlight words. On the Tee's Measure and Style steps they name only the field
+   * just edited, never one that merely has hover or focus. */
+  const syncSpatialCue = (pointed: string | null): void => {
+    const cue = root.querySelector<HTMLElement>("#spatial-cue");
+    const before = cue ? `${cue.hidden} ${cue.textContent}` : "";
+    if (editedDim && (editedDim.revision !== designRevision || editedDim.step !== journey.step)) editedDim = null;
+    writeSpatialCue(teeSurfaceStep() ? editedDim?.field ?? null : pointed);
+    // On the held steps the cue lies over the drawing, so nothing needs refitting.
+    if (recipe.name === "tee" && !teeSurfaceStep() && cue && before !== `${cue.hidden} ${cue.textContent}`) {
+      applyInspectionPresentation();
+      renderSpatialGuidance();
+    }
+  };
+  const writeSpatialCue = (field: string | null): void => {
+    const analysisHost = root.querySelector<HTMLElement>("#analysis-host");
+    const assembledHost = root.querySelector<HTMLElement>("#garment-host");
+    const hasTarget = (host: HTMLElement | null): boolean => host !== null && [...host.querySelectorAll<SVGElement>("[data-dim], [data-edge]")]
+      .some((element) => (element.dataset.dim ?? element.dataset.edge) === field);
     const cue = root.querySelector<HTMLElement>("#spatial-cue");
     const action = root.querySelector<HTMLButtonElement>("#spatial-cue-action");
     const text = root.querySelector<HTMLElement>("#spatial-cue-text");
@@ -3157,14 +3681,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const optionLabel = field.startsWith("option-")
       ? activeOptionDefinitions().find((option) => option.id === field.slice("option-".length))?.label
       : undefined;
-    const label = optionLabel ?? (field.startsWith("option-")
+    // COPY-QUARANTINE (owner content review pending): cue names the row's own label instead of the internal name
+    // M2-8: the field is named as its own row names it ("Target underarm drop"), never by its internal name.
+    const rowName = field.startsWith("option-") ? null
+      : root.querySelector(`#controls-panel input[data-field="${field}"]`)?.getAttribute("aria-label") ?? null;
+    const label = (M2_COPY_CANDIDATE ? rowName : null) ?? screenLabel(optionLabel ?? (field.startsWith("option-")
       ? field.slice("option-".length).replace(/([A-Z])/g, " $1").toLowerCase()
-      : FIELDS.find((candidate) => candidate.id === field)?.label ?? field);
-    cue.hidden = visibleTarget;
-    text.textContent = assembledTarget
+      : FIELDS.find((candidate) => candidate.id === field)?.label ?? field));
+    // On the edit steps a cue with nothing to open is noise while typing.
+    cue.hidden = visibleTarget || (teeEditStep() && !assembledTarget);
+    const wording = assembledTarget
       ? `${label} is highlighted in ${previewLabel()}.`
       : `No direct highlight for ${label} in this view.`;
-    action.textContent = `Show in ${previewLabel()}`;
+    if (text.textContent !== wording) text.textContent = wording;
+    if (action.textContent !== `Show in ${previewLabel()}`) action.textContent = `Show in ${previewLabel()}`;
     action.hidden = !assembledTarget;
   };
 
@@ -3175,8 +3705,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const definitions = getFieldDefinitions(recipe.name);
       const panelModel: MeasurementCapturePanelModel = {
         panelId: "g03-measurement-capture",
-        heading: `${recipeDisplayLabel()} guided measurements and targets`,
-        intro: "Add your readings or choose a digital starting value. Body measurements, pattern targets and design controls are labeled separately.",
+        heading: `${garmentScreenName()} guided measurements and targets`,
+        intro: "Add your own readings, or use a starting value. Body measurements and garment choices are labelled.",
         emptyMessage: "No input fields are available for this garment.",
         announcement: captureAnnouncement,
         fields: session.fields.map((captureField) => {
@@ -3185,19 +3715,25 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           const help = measurementHelp.measurementHelpFor(recipe.name, captureField.fieldId, starterOrigin?.entryId);
           const assessment = assessCaptureField(captureField, recipe.name);
           const draft = captureDrafts.get(captureField.fieldId);
+          // The Tee leads with the plain cue; the sourced wording stays under About.
+          const cue = recipe.name === "tee" && definition.inputKind === "measurement"
+            ? measurementHelp.TEE_PLAIN_CUES[definition.inputKey] : undefined;
           return {
             fieldId: captureField.fieldId,
-            label: help?.label ?? definition.label,
+            label: recipe.name === "tee" && definition.inputKey === "shoulderWidth"
+              ? measurementHelp.TEE_SHOULDER_LABEL : help?.label ?? definition.label,
             semanticKind: captureField.semanticKind,
             referenceFrame: definition.referenceFrame,
             unit: definition.unit,
             unitOptions: definition.unit === "cm" ? ["cm", "in"] : [definition.unit],
-            meaning: help?.meaning ?? definition.meaning,
-            currentUse: help?.draftUse ?? "Current draft use is not described.",
+            meaning: cue ?? help?.meaning ?? definition.meaning,
+            currentUse: help?.draftUse ?? "",
             sourceCaveat: help
-              ? `${help.qualificationNote} ${help.limits}`
+              ? recipe.name === "tee"
+                ? measurementHelp.plainSourceNote(`${cue ? `${help.meaning} ` : ""}${help.qualificationNote} ${help.limits}`)
+                : `${help.qualificationNote} ${help.limits}`
               : definition.captureBoundary,
-            guardrail: help?.guardrailNote ?? `Existing software guardrail ${definition.min}–${definition.max} ${definition.unit}; not an industry standard.`,
+            guardrail: help?.guardrailNote ?? `Allowed: ${definition.min}–${definition.max} ${definition.unit}.`,
             range: { min: definition.min, max: definition.max },
             draftRawValue: draft?.rawValue ?? "",
             draftUnit: draft?.unit ?? definition.unit,
@@ -3245,6 +3781,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
 
   const captureValueForField = (fieldId: string): void => {
+    measurementsReviewed = true;
     // Every caller has just updated a field in this same session.
     const session = measurementCapture!;
     applySelectedCaptureValue(session, recipe.name, fieldId, (definition, canonicalValue) => {
@@ -3262,6 +3799,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   /** One explicit action, recorded as a single history step. */
   const useRecordedValues = (): void => {
+    measurementsReviewed = true;
     // Offered only beside the mismatch blocker, which requires a matching session.
     const session = measurementCapture!;
     for (const fieldId of recordedValuesNotInDesign(session, recipe.name, designHolds)) {
@@ -3291,11 +3829,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         && measurementCaptureReadiness(measurementCapture).ready))
       && unappliedRecordedValues() === null
       && inputErrors().size === 0
+      && pendingTokens.size === 0
       && implausibleFields(measurements, activeMeasurementFields()).length === 0,
     styleReviewed,
     checksOk: designValid(),
     checkReviewed,
     exported: journey.exported,
+    inputsReviewed: measurementsReviewed,
   });
   const customOneSizeStyle = (): boolean => !!projectWorkflow && isCustomOneSizeStyle(projectWorkflow.snapshot.activeStyle);
   const gradePlanApproved = (): boolean => !!projectWorkflow && !!gradePlanState?.plan && !!gradePlanState.context
@@ -3322,7 +3862,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       blockValue: Block,
     ) => {
       if (semantic?.source.status !== "ready" || !semantic.source.fingerprint) {
-        return { block: blockValue, issues: [semantic?.source.error ?? "Saved semantic edits need review before the graded run can be generated."] };
+        return { block: blockValue, issues: [semantic?.source.error ?? "Review your pattern edits first."] };
       }
       const [replayed] = replaySemanticEditsForDrafts(recipe, semanticEdits!, semantic.source.fingerprint, [{
         label: size.label, measurements: sizeMeasurements, block: blockValue, options: _sizeOptions,
@@ -3368,7 +3908,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const context = capture
           ? semanticUnavailable
             ? { ok: false as const, errors: [semanticState?.source.error
-              ?? "Review or rebase the saved pattern before creating grade-plan targets."] }
+              ?? "Review your pattern edits before creating a size plan."] }
             : await createGradePlanContext(workflow.snapshot.project.id, workflow.snapshot.activeStyle, capture,
               undefined, semanticEdits ? semanticBlock! : undefined)
           : null;
@@ -3389,7 +3929,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         if (!isCurrentMount() || sequence !== gradePlanLoadSequence || workflow.snapshot.activeStyle.id !== styleId) return;
         gradePlanState = {
           styleId, loading: false, plan: null, captureAvailable: false, context: null,
-          message: error instanceof Error ? error.message : "The grade plan could not be loaded.", dirty: false,
+          message: shownError(error, "The size plan could not be loaded."), dirty: false,
         };
         draw();
       }
@@ -3420,12 +3960,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const semanticPending = state.semanticPending || (!!semanticEdits
       && currentSemanticState()?.source.status === "checking");
     const stale = !!state.plan && !state.semanticPending && (!context || gradePlanIsStale(state.plan, context.binding));
-    const blocker = semanticPending ? "Verifying the saved pattern before creating grade-plan targets…"
-      : state.loading ? "Loading the saved measurement capture and grade plan…"
-      : !state.captureAvailable ? "Save a measurement capture for this style before creating a grade plan."
+    const blocker = semanticPending ? "Checking your pattern edits before creating a size plan…"
+      : state.loading ? "Loading your saved measurements and size plan…"
+      : !state.captureAvailable ? "Save your guided measurements in this style before creating a size plan."
         : !context ? state.message! : null;
     return gradePlanPanelMarkup({
-      recipeLabel: recipeDisplayLabel(),
+      recipeLabel: garmentScreenName(),
       plan: state.plan,
       stale,
       canCreate: !state.loading && !state.plan && !!context,
@@ -3440,7 +3980,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const requiredGradePlanControl = <T extends Element>(selector: string): T => {
     const control = styleHost.querySelector<T>(selector);
-    if (!control) throw new Error("The grade-plan form changed before it could be saved. Reopen the panel and try again.");
+    if (!control) throw new Error("The size plan form changed before it could be saved. Reopen the panel and try again.");
     return control;
   };
   const collectGradePlanDraft = (plan: GradePlanRecord):
@@ -3462,7 +4002,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         decision: requiredGradePlanControl<HTMLInputElement>("[data-grade-plan-decision]").value.trim(),
         digitalRange: requiredGradePlanControl<HTMLInputElement>("[data-grade-plan-digital-range]").value.trim(),
       };
-    } else if (basisKind !== "") return { plan: null, error: "Choose a supported grade-plan basis." };
+    } else if (basisKind !== "") return { plan: null, error: "Choose a size plan basis from the list." };
     const labels = requiredGradePlanControl<HTMLTextAreaElement>("[data-grade-plan-sizes]").value
       .split(/\r?\n/).map((label) => label.trim()).filter(Boolean);
     const baseSizeLabel = requiredGradePlanControl<HTMLInputElement>("[data-grade-plan-base-size]").value.trim() || null;
@@ -3488,7 +4028,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         // The panel renders one control from this same target/size pair for every cell.
         const raw = input!.value.trim();
         const value = raw === "" ? null : Number(raw);
-        if (value !== null && !Number.isFinite(value)) throw new Error("Each size change must be a finite number.");
+        if (value !== null && !Number.isFinite(value)) throw new Error("Each size change must be a number.");
         return { sizeLabel: size.label, deltaFromBase: value };
       }),
     }));
@@ -3509,7 +4049,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     try {
       if (action === "cancel-refresh") { closeGradeRefresh(); return; }
       if (action === "refresh") {
-        if (!state.plan) throw new Error("There is no grade plan to refresh.");
+        if (!state.plan) throw new Error("There is no size plan to refresh.");
         if (state.dirty) {
           styleHost.querySelector<HTMLElement>("[data-grade-plan-message]")!.textContent = "Save your rule edits before refreshing the base. Your current entries are unchanged.";
           return;
@@ -3525,30 +4065,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         return;
       }
       if (action === "create") {
-        if (state.plan) throw new Error("A grade plan already exists for this style.");
+        if (state.plan) throw new Error("A size plan already exists for this style.");
         const created = createGradePlanDraft(context.binding, context.targets, gradePlanTimestamp());
         if (!created.ok) throw new Error(created.errors.join(" "));
         state.plan = await projectWorkflow.saveGradePlan(created.value);
-        state.message = "Draft saved. Add the basis, size range and explicit changes before review.";
+        state.message = "Draft saved. Add the basis, size range and each change before review.";
       } else if (action === "confirm-refresh") {
         const request = pendingGradeRefresh;
         closeGradeRefresh();
         if (!request || request.head !== projectWorkflow.snapshot.activeStyle.revisionHeadId) {
-          throw new Error("The style or grade plan changed. Reopen refresh and review the current base.");
+          throw new Error("The style or size plan changed. Reopen refresh and check the current base.");
         }
         const refreshed = refreshGradePlanDraft(request.plan, context.binding, context.targets, gradePlanTimestamp(request.plan.updatedAt));
         if (!refreshed.ok) throw new Error(refreshed.errors.join(" "));
         state.plan = await projectWorkflow.saveGradePlan(refreshed.value);
-        state.message = "Base refreshed. Compatible saved rules were kept as a draft. Review every size and approve again before graded output.";
+        state.message = "Base refreshed. Rules that still apply were kept as a draft. Review every size and approve again before exporting all sizes.";
       } else if (action === "approve") {
         if (!state.plan || state.dirty) throw new Error("Save and review your current edits before approval.");
         const approved = approveGradePlan(state.plan, context.targets.map((target) => target.targetId), context.binding,
           gradePlanTimestamp(state.plan.updatedAt));
         if (!approved.ok) throw new Error(approved.errors.join(" "));
         state.plan = await projectWorkflow.saveGradePlan(approved.value);
-        state.message = "Grade plan approved and recorded. Generating each declared size and reconciling its exact POM targets…";
+        state.message = "Size plan approved. Checking each size…";
       } else if (action === "save-draft" || action === "review") {
-        if (!state.plan) throw new Error("Create a grade plan first.");
+        if (!state.plan) throw new Error("Create a size plan first.");
         const collected = collectGradePlanDraft(state.plan);
         if (!collected.plan) throw new Error(collected.error);
         state.plan = await projectWorkflow.saveGradePlan(collected.plan);
@@ -3562,7 +4102,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       state.dirty = false;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "The grade-plan action could not be completed.";
+      const message = shownError(error, "That size plan step did not finish. Try again.");
       if (context.binding.revisionHeadId !== projectWorkflow.snapshot.activeStyle.revisionHeadId) {
         loadGradePlanPanel(projectWorkflow.snapshot.activeStyle.id, message);
       } else state.message = message;
@@ -3601,6 +4141,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     ).map((note) => ({ ...note, text: `${size.label}: ${note.text}` })));
   const fittedRunClearanceValid = (): boolean => fittedRunClearanceNotes().length === 0;
   const guidanceReviewLabel = (note: Note, field: string): string => {
+    if (field === "ease") return "Adjust ease";
     if (note.level === "warn") return "Review correction";
     const fieldLabel = activeOptionDefinitions().find((option) => option.id === field)?.label
       ?? FIELDS.find((candidate) => candidate.id === field)?.label;
@@ -3609,7 +4150,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // A deliberately chosen guided route exports only from recorded readings or
   // explicitly accepted presets; direct stage navigation must not bypass it.
   const recordedValuePhrase = (fieldIds: readonly string[]): string =>
-    `recorded value${fieldIds.length > 1 ? "s" : ""} for ${fieldIds
+    `reading${fieldIds.length > 1 ? "s" : ""} for ${fieldIds
       .map((fieldId) => captureFieldLabel(recipe.name, fieldId, starterOrigin?.entryId)).join(", ")}`;
   const routeBlocker = (): StageBlocker | null =>
     guidedCaptureStageBlocker(measurementCapture, recipe.name, starterOrigin?.entryId);
@@ -3618,7 +4159,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (measurementRoute !== "guided" || routeBlocker() !== null) return null;
     const fieldIds = recordedValuesNotInDesign(measurementCapture!, recipe.name, designHolds);
     return fieldIds.length === 0 ? null : {
-      message: `Your design does not use the ${recordedValuePhrase(fieldIds)}. Choose “Use recorded values” before exporting.`,
+      message: `Your pattern is not using your ${recordedValuePhrase(fieldIds)}. Choose “Use recorded values”.`,
       field: fieldIds[0],
       step: "measure",
     };
@@ -3673,7 +4214,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (measurementRoute === "guided" && projectWorkflow) {
       const fieldIds = recordedValuesNotSaved();
       if (fieldIds.length > 0) {
-        return `The saved style does not hold the ${recordedValuePhrase(fieldIds)}. Save the style, then generate its files.`;
+        return `Save the style so it holds your ${recordedValuePhrase(fieldIds)}.`;
       }
     }
     return heldSavedBlocker("files");
@@ -3688,8 +4229,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ...recordedValuesNotSaved(),
     ])];
     return fieldIds.length === 0 ? heldSavedBlocker("review")
-      : `Review needs the design and saved style to hold the ${recordedValuePhrase(fieldIds)}. ` +
-        "Use the recorded values and save the style, or choose “Back to standard editor”.";
+      : `Before review, use your ${recordedValuePhrase(fieldIds)} and save the style, ` +
+        "or choose “Back to standard editor”.";
   };
   /** Holds production-pack files under the same blocker as every other export; true while held. */
   const syncProductionPackCapture = (): boolean => {
@@ -3705,7 +4246,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     return message !== null;
   };
-  const canExport =(): boolean => styleReviewed && checkReviewed && baseDesignValid()
+  /** The single-size files could be made, review marks aside. */
+  const selectedSizeFilesReady = (): boolean => baseDesignValid()
     && guidedCaptureBlocker() === null
     && fittedSelectedSizeClearanceValid()
     && (customOneSizeStyle()
@@ -3713,12 +4255,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         && selectedGradePlanSize()?.ready === true
         && selectedGradePlanSize()?.poms.every((pom) => pom.exceptionReason === null) === true
       : semanticSizeReady(selectedOutputStep()));
-  const canExportRun = (): boolean => styleReviewed && checkReviewed && baseDesignValid()
+  const canExport = (): boolean => styleReviewed && checkReviewed && selectedSizeFilesReady();
+  /** The all-size files could be made, review marks aside. */
+  const runFilesReady = (): boolean => baseDesignValid()
     && guidedCaptureBlocker() === null
     && fittedRunClearanceValid()
     && (customOneSizeStyle()
       ? gradePlanOutputBaseIsSaved() && gradePlanApproved() && currentGradePlanRun().wholeRunReady
       : semanticRunReady());
+  const canExportRun = (): boolean => styleReviewed && checkReviewed && runFilesReady();
+  /** Entering Export never depends on the size picked there, so its tab and Next
+   * always lead somewhere. Each file keeps `canExport()` or `canExportRun()`. */
+  const canEnterExport = (): boolean => canExport()
+    || (styleReviewed && checkReviewed && designValid() && guidedCaptureBlocker() === null);
   const markerSelectionBlocked = (): boolean => customOneSizeStyle()
     ? !canExportRun()
     : recipe.name === "fitted" && !fittedRunClearanceValid();
@@ -3728,11 +4277,74 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     : !customOneSizeStyle()
       ? gradedMarkerAvailabilityTitle(false)
     : canExportRun()
-      ? "Estimate one garment in each approved declared size; this is a digital fabric-layout estimate."
-      : !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? gradePlanOutputSaveMessage
+      ? "Fabric estimate for one garment in each size."
+      : !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? SIZE_PLAN_SAVE_NOTE
       : gradePlanApproved()
-        ? "The approved run must pass geometry and exact POM checks at every size before marker estimation."
+        ? "Every size must be ready first."
         : gradedMarkerAvailabilityTitle(true, false);
+  /** A refused Tee value, as the band says it when it stands in for the field: Length out of
+   * its range names the range end and the way back; every other refusal keeps its words. */
+  const teeBandRefusal = (field: string, message: string): string => {
+    if (field !== "length" || !Number.isFinite(measurements.length)) return message;
+    const { min, max } = lengthRange();
+    if (measurements.length > max) return `Length can't go past ${max} cm. Drag the hem up or type a shorter length.`;
+    if (measurements.length < min) return `Length can't go below ${min} cm. Drag the hem down or type a longer length.`;
+    return message;
+  };
+  /** An unusual Tee value, named with its number and the usual adult range it is outside. */
+  const teeBandUnusual = (field: keyof Measurements): string => {
+    const note = plausibilityChecks(measurements, activeMeasurementFields()).find((candidate) => candidate.field === field)!;
+    const bound = MEASUREMENT_BOUNDS[field];
+    if (field !== "length" || !bound) return note.text;
+    const longer = measurements.length > bound.max;
+    return `Length is ${measurements.length} cm, ${longer ? "longer" : "shorter"} than the usual ${bound.min}–${bound.max} cm. ` +
+      `Check the number, or drag the hem ${longer ? "up" : "down"}.`;
+  };
+  /** The field's own name, as its row shows it. */
+  const fieldScreenName = (field: string): string =>
+    root.querySelector(`#controls-panel input[data-field="${field}"], #controls-panel input[data-option="${field}"]`)
+      ?.getAttribute("aria-label")
+    ?? measurementHelp.measurementHelpFor(recipe.name, field)?.label
+    ?? outputName(field);
+  /** COPY-QUARANTINE (owner content review pending): the M2 candidate sentences are off by default; base wording
+   * is shown. Flip only in a scratch candidate. See m2implCOPY-QUARANTINE.md. */
+  const M2_COPY_CANDIDATE = false;
+  /** The fields in the order the measurement panel shows them (M2-1: "panel order"). */
+  const inPanelOrder = (ids: readonly string[]): string[] => {
+    const shown = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")]
+      .map((input) => input.dataset.field!);
+    const rank = (id: string): number => { const at = shown.indexOf(id); return at < 0 ? shown.length : at; };
+    return [...ids].sort((left, right) => rank(left) - rank(right));
+  };
+  /** The range Continue currently requires for a field: the plausible range narrowed by the
+   * field's own range and by a starter's cap (M2-1; plausibility.ts stays the single source). */
+  const continueRange = (field: string): { readonly lo: number; readonly hi: number } => {
+    const bound = MEASUREMENT_BOUNDS[field as keyof Measurements]!;
+    const own = FIELDS.find((candidate) => candidate.id === field)!;
+    const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === field);
+    return { lo: Math.max(bound.min, rule?.min ?? own.min), hi: Math.min(bound.max, rule?.max ?? own.max) };
+  };
+  /** "Continue requires Length between 45 and 95 cm." One clause per outside field, panel order. */
+  // COPY-QUARANTINE (owner content review pending): "Continue requires {Field} between {lo} and {hi} cm." (see m2implCOPY-QUARANTINE.md)
+  const continueRangeSentence = (fields: readonly string[]): string => {
+    const clauses = inPanelOrder(fields).map((field) => {
+      const { lo, hi } = continueRange(field);
+      return `${fieldScreenName(field)} between ${lo} and ${hi} cm`;
+    });
+    const joined = clauses.length < 2 ? clauses.join("")
+      : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
+    return `Continue requires ${joined}.`;
+  };
+  /** M2-3: the placeholder names what to fix, in panel order: one, two, three, or three and "n more". */
+  // COPY-QUARANTINE (owner content review pending): "To see your pattern, fix {names}." placeholder
+  const pausedPatternMessage = (keys: readonly string[]): string => {
+    const names = inPanelOrder(keys).map((key) => fieldScreenName(key.startsWith("option-") ? key.slice("option-".length) : key));
+    const shown = names.slice(0, 3);
+    const more = names.length - 3;
+    const list = more > 0 ? `${shown.join(", ")} and ${more} more`
+      : shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+    return M2_COPY_CANDIDATE ? `To see your pattern, fix ${list}.` : "Fix the highlighted values to see your pattern.";
+  };
   const stageBlocker = (): StageBlocker | undefined => {
     if (journey.step === "start") return undefined;
     if (journey.step === "measure" || journey.step === "refine" || journey.step === "output") {
@@ -3741,12 +4353,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     const error = inputErrors().entries().next().value;
     const implausible = implausibleFields(measurements, activeMeasurementFields())[0];
-    if (error) return { message: error[1], field: error[0], step: correctionStepForField(error[0]) };
-    if (implausible) return {
-      message: "Review the highlighted measurement before continuing.", field: implausible, step: "measure",
-    };
+    const pendingField = FIELDS.find((candidate) => pendingTokens.has(candidate.id));
+    if (!error && pendingField) {
+      return { message: pendingLine(pendingField, pendingTokens.get(pendingField.id)!), field: pendingField.id, step: "measure" };
+    }
+    if (error) {
+      return { message: recipe.name === "tee" ? teeBandRefusal(error[0], error[1]) : error[1],
+        field: error[0], step: correctionStepForField(error[0]) };
+    }
+    if (implausible) {
+      // The Tee's band names the field and its numbers; it stands in for that field's slot.
+      // Everywhere else the bar names every field that blocks Continue and the range it needs;
+      // its action goes to the first of them in panel order.
+      const outside = inPanelOrder(implausibleFields(measurements, activeMeasurementFields()));
+      return {
+        message: recipe.name === "tee" ? teeBandUnusual(implausible)
+          : M2_COPY_CANDIDATE ? continueRangeSentence(outside) : "One measurement looks unusual. Check the highlighted field.",
+        field: recipe.name === "tee" ? implausible : outside[0], step: "measure",
+      };
+    }
     if (journey.step === "refine" || journey.step === "output") {
-      if (!styleReviewed) return { message: "Review your current fit and construction choices in Style.", step: "fit" };
+      if (!styleReviewed) return { message: STYLE_CONFIRM_NOTE, step: "fit" };
       if (!designValid()) {
         return stageBlockerFromNote(currentNotes.find((candidate) => candidate.level === "warn"));
       }
@@ -3768,12 +4395,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     );
     const validityState = validityUnknown ? "unknown" : validity ? "valid" : "invalid";
     const validityDetail = validityState === "valid"
-      ? "Current digital design checks report no blocking issues."
+      ? ""
       : validityState === "unknown"
-        ? "Digital validity is not available while saved semantic edits are being checked."
-        : "Current digital checks need review. Use the correction actions here or the existing Guidance & corrections section.";
+        ? "Checking your pattern edits…"
+        : "Something needs a change. Use the Fix buttons here.";
     return {
-      revisionLabel: `Local draft · ${recipeDisplayLabel()} · change ${designRevision}`,
+      revisionLabel: `Local draft · ${garmentScreenName()} · change ${designRevision}`,
       step: journey.step,
       readiness: status,
       blocker,
@@ -3818,9 +4445,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     welcome: [],
     garment: ["#garment-toggle-host"],
     measure: ["#controls-panel"],
-    style: ["#style-host", "#stretch-host", "#swatch-host", "#controls-panel"],
-    check: ["#canvas-inspection", "#guidance-details", "#readiness-details", "#guidance-host", "#readiness-host"],
-    export: ["#export-host", "#readiness-details", "#readiness-host"],
+    style: ["#style-fit-host", "#style-host", "#stretch-host", "#swatch-host", "#controls-panel"],
+    check: ["#output-panel", "#canvas-inspection", "#guidance-details", "#readiness-details", "#guidance-host", "#readiness-host"],
+    export: ["#output-panel", "#export-host", "#readiness-details", "#readiness-host"],
   };
   let renderedTutorialMarkup = "";
   let renderedTutorialWelcomeVisual = false;
@@ -3833,6 +4460,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   };
   const renderTutorial = (announce = false): void => {
+    if (canvasTourEnabled) return;
     const previousFocusId = tutorialHost.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).id
       : "";
@@ -3881,30 +4509,46 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return savedJourney;
   };
 
+  let announcedBlocker = "";
+  let bandAlertSaid = "";
+  /** The band's blocker as last committed: while a Tee field is typed in, the band waits too. */
+  let committedBlocker: StageBlocker | undefined;
+  let journeyMarkup = "";
   const renderJourney = (): void => {
     const status = readiness();
     const parts: string[] = [];
     const tutorialActive = journey.tutorial.status === "in_progress";
-    const blocker = tutorialMaySkipStageBlocker() ? undefined : stageBlocker();
+    const liveBlocker = tutorialMaySkipStageBlocker() ? undefined : stageBlocker();
+    // Nobody is typing while focus is in the band, so a value changed then is already final.
+    const holdBand = typingKey !== null && teeSurfaceStep() && !journeyHost.contains(document.activeElement);
+    const blocker = holdBand ? committedBlocker : liveBlocker;
+    if (!holdBand) committedBlocker = liveBlocker;
     const previousFocusId = journeyHost.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).id
       : "";
+    // Style and Check are reviewed by these named actions, never by arriving.
     const nextLabel: Partial<Record<JourneyStep, string>> = {
       start: "Continue to Measure",
       measure: "Continue to Style",
-      fit: "Continue to Check",
-      refine: "Continue to Export",
+      fit: "Confirm style and continue",
+      refine: "Mark checks reviewed and continue",
     };
     parts.push(journeyBarMarkup(journey.step, status, blocker, {
       tutorialActive,
-      nextLabel: journey.step === "start" && !tutorialActive
-        ? `Use ${recipeDisplayLabel()} in the full editor →`
-        : tutorialActive ? nextLabel[journey.step] : undefined,
+      nextLabel: nextLabel[journey.step],
       correctionLabel: tutorialActive && journey.step === "measure" && measurementRoute === "guided" && blocker?.field
         ? "Review first incomplete field"
         : tutorialActive && journey.step === "refine" && blocker
           ? "Review the first flagged item"
-          : undefined,
+          // On the Tee a band that points at one field names it, on every step.
+          : recipe.name === "tee" && blocker?.field !== undefined
+            ? `Go to ${fieldScreenName(blocker.field)}`
+            : slottedTop() && blocker?.field === "ease" ? "Adjust ease"
+              // M2-9: on Measure the correction action names the field it goes to.
+              // COPY-QUARANTINE (owner content review pending): "Go to {Field}" on non-Tee Measure
+              : M2_COPY_CANDIDATE && journey.step === "measure" && blocker?.field !== undefined && blocker.step === "measure"
+                ? `Go to ${fieldScreenName(blocker.field)}`
+                : undefined,
       hideNextWhenBlocked: tutorialActive && journey.step === "refine",
       blockerAction: blocker && blocker.message === unappliedRecordedValues()?.message
         ? { id: "journey-use-recorded", label: "Use recorded values" } : undefined,
@@ -3914,13 +4558,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         `<button class="journey-secondary-action" id="journey-editor" type="button">Back to standard editor</button></div>`);
     } else if (editorReturnNotice) {
       parts.push(`<div class="g03-route-return">` +
-        `<p role="status">The standard editor values are now the ones used; your guided readings are kept.</p></div>`);
+        `<p role="status">Using the values in the editor. Your guided readings are kept.</p></div>`);
     }
     if (journey.step === "start" || (journey.step === "measure" && measurementRoute === "editor")) {
       parts.push(
         `<section class="g03-route-choice" aria-labelledby="g03-route-title">` +
-        `<h2 id="g03-route-title">${journey.step === "start" ? `Choose how to begin with ${recipeDisplayLabel()}` : `Review ${recipeDisplayLabel()} measurements`}</h2>` +
-        `<p>Use the familiar measurement editor, or review each input with source and draft-use explanations first.</p>` +
+        `<h2 id="g03-route-title">${journey.step === "start" ? `Choose how to begin with ${garmentScreenName()}` : `Review ${garmentScreenName()} measurements`}</h2>` +
+        `<p>Type your measurements, or answer them one at a time.</p>` +
         `<button class="journey-secondary-action" id="journey-guided" type="button">Guide my measurements</button>` +
         `</section>`,
       );
@@ -3928,7 +4572,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (journey.step === "measure" && measurementRoute === "guided") {
       parts.push(measurementCapturePanel());
     }
-    if (celebrating) parts.push(celebrationMarkup(status.checksOk));
     const readinessHost = root.querySelector<HTMLElement>("#readiness-host")!;
     if (uiqGuidanceEnabled) {
       const snapshot = guidanceSnapshot(status, blocker);
@@ -3951,7 +4594,57 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     } else {
       readinessHost.innerHTML = checklistMarkup(journeyChecklist(status));
     }
-    journeyHost.innerHTML = parts.join("");
+    // Unchanged words are not rewritten, so nothing in the band moves or is said again.
+    const markup = parts.join("");
+    const rewritten = !teeSurfaceStep() || markup !== journeyMarkup || !journeyHost.firstElementChild;
+    if (rewritten) journeyHost.innerHTML = markup;
+    journeyMarkup = markup;
+    // A bar sentence that is only the pending hint is styled as one (neutral, no error colour).
+    journeyHost.querySelector("#journey-blocker")?.toggleAttribute("data-pending", blocker?.field !== undefined
+      && inputErrors().size === 0 && pendingTokens.has(blocker.field));
+    // Outside the Tee the bar is an alert: it speaks once, when the typed value is committed, not
+    // while it is typed, not again for the same words on a later redraw, and not at all when the
+    // same words already stand in the on-screen field slot (the slot is then the one voice).
+    if (!teeSurfaceStep()) {
+      const words = blocker?.message ?? "";
+      const alert = journeyHost.querySelector("#journey-blocker");
+      const atField = words !== "" && blocker?.field !== undefined && fieldSlotOnScreen(blocker.field)
+        && root.querySelector<HTMLElement>(`#error-${blocker.field}`)?.textContent === words;
+      if (words !== "" && (typingKey !== null || atField || words === bandAlertSaid)) alert?.removeAttribute("role");
+      if (typingKey === null) bandAlertSaid = words;
+    }
+    // The Tee's field already says it. The bar keeps the words for the disabled button
+    // without moving the drawing or announcing them again on every keystroke.
+    // An unusual value is flagged in its own field's slot too, so the bar does not repeat it.
+    // While typing, the band keeps where it was too; it moves on the commit.
+    if (!holdBand) {
+      blockerSlotField = teeEditStep() && blocker?.step === journey.step && blocker.field !== undefined
+        && (inputErrors().has(blocker.field)
+          || implausibleFields(measurements, activeMeasurementFields()).includes(blocker.field as keyof Measurements))
+        ? blocker.field : null;
+    }
+    // Only a slot that can be read where it stands stands in for the band (R1).
+    const atField = holdBand ? journeyHost.hasAttribute("data-blocker-at-field")
+      : blockerSlotField !== null && fieldSlotOnScreen(blockerSlotField);
+    journeyHost.toggleAttribute("data-blocker-at-field", atField);
+    // The Tee's check panel lists what blocks beside the drawing; the bar keeps its words unseen.
+    const inPanel = teeOutputStep() && !tutorialActive;
+    journeyHost.toggleAttribute("data-blocker-in-panel", inPanel);
+    const announced = teeSurfaceStep() ? blocker?.message ?? "" : "";
+    if (teeSurfaceStep()) {
+      // The Tee speaks through its one polite announcer; the bar never interrupts.
+      journeyHost.querySelector("#journey-blocker")?.removeAttribute("role");
+      announce("band", atField || inPanel || typingKey !== null ? "" : announced);
+    } else if (announced !== "" && announced === announcedBlocker) {
+      journeyHost.querySelector("#journey-blocker")!.removeAttribute("role");
+    }
+    announcedBlocker = announced;
+    // The band's words wait for the commit; the guards never do: a value typed in that is
+    // refused keeps Next disabled at once.
+    if (holdBand) {
+      const nextButton = journeyHost.querySelector<HTMLButtonElement>("#journey-next");
+      if (nextButton) nextButton.disabled = liveBlocker !== undefined;
+    }
     if ((journey.tutorial.status === "unseen" || journey.tutorial.status === "in_progress") &&
       journey.tutorial.step === "welcome") {
       const next = root.querySelector<HTMLButtonElement>("#journey-next");
@@ -3959,16 +4652,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     if (previousFocusId) {
       const replacement = journeyHost.querySelector<HTMLElement>(`#${previousFocusId}`);
-      if (replacement && !replacement.hidden) replacement.focus();
+      if (replacement && !replacement.hidden && !replacement.matches(":disabled")) replacement.focus();
       else if (tutorialActive && journey.step === "refine") {
         journeyHost.querySelector<HTMLElement>("#journey-correction")?.focus();
       }
     }
     renderTutorial();
   };
+  /** Ends one typed edit: later keystrokes are a new Undo step, and a value typed back is no step. */
+  const closeHistoryGesture = (): void => {
+    const previous = history.past[history.past.length - 1];
+    if (openHistoryGesture !== null && previous && historyPresent && sameSnapshot(previous, historyPresent)) {
+      history = { ...history, past: history.past.slice(0, -1) };
+      syncHistoryControls();
+    }
+    openHistoryGesture = null;
+  };
+
   const markOutputDirty = (designChanged = true, persistentOutputChanged = designChanged): void => {
     outputRevision++;
+    // A confirmation belongs to the file as it was.
+    clearExportResults();
     if (designChanged || persistentOutputChanged) persistentOutputRevision++;
+    editedSinceSave ||= designChanged || persistentOutputChanged;
     if (designChanged) {
       designRevision++;
       ignoredGuidance.clear();
@@ -3980,37 +4686,56 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (journey.tutorial.status === "in_progress" && journey.tutorial.step !== "welcome") {
       journey = { ...journey, tutorial: { ...journey.tutorial, step: tutorialStepForJourneyStep(journey.step) } };
     }
+    // A changed Tee carries its logos with the neck seam, inside this same Undo step.
+    logo.settle();
     if (customOneSizeStyle() && gradePlanState?.plan?.status === "approved"
       && (gradePlanSelectedLabel !== null || exportSizeEl.options.length > 1)
       && (designChanged || persistentOutputChanged)) syncExportSizes();
-    celebrating = false;
     persistJourney();
     if (historyPresent) {
       const next = captureDraftSnapshot();
       if (!sameSnapshot(historyPresent, next)) {
-        history = recordHistory(history, historyPresent, HISTORY_LIMIT);
+        // A refused entry was never a committed value, so correcting that same field
+        // leaves Undo pointing at the last value that was.
+        if (historyGesture === null || (historyGesture !== openHistoryGesture && historyGesture !== refusedGesture)) {
+          history = recordHistory(history, historyPresent, HISTORY_LIMIT);
+        } else history = { ...history, future: [] };
+        openHistoryGesture = historyGesture;
         historyPresent = next;
+        // "tee:measurement:chest" and "tee:option:id" name the keys inputErrors() uses.
+        const [, kind, id] = historyGesture?.split(":") ?? [];
+        refusedGesture = id !== undefined && inputErrors().has(kind === "option" ? `option-${id}` : id)
+          ? historyGesture : null;
       }
+      historyGesture = null;
+      rememberReviewMarks();
     }
     if (recoveryTrackingEnabled) {
       if (projectWorkflow) {
         const styleId = projectWorkflow.snapshot.activeStyle.id;
-        projectPersistenceState.textContent = "Unsaved changes · saving style recovery…";
-        projectPersistenceState.dataset.state = "unsaved";
+        if (!quietSaveStatus()) {
+          projectPersistenceState.textContent = "Unsaved changes · saving style recovery…";
+          projectPersistenceState.dataset.state = "unsaved";
+        } else if (!saveFailureShown()) setSaveStatus("Unsaved changes", "unsaved");
         void projectWorkflow.saveRecovery(styleId, captureRecoveryFile()).then(() => {
-          if (projectWorkflow.snapshot.activeStyle.id === styleId
-            && projectPersistenceState.dataset.state !== "failed"
-            && projectPersistenceState.dataset.state !== "stale") {
-            projectPersistenceState.textContent = "Unsaved changes · style recovery saved";
-            projectPersistenceState.dataset.state = "unsaved";
+          if (projectWorkflow.snapshot.activeStyle.id !== styleId) return;
+          if (quietSaveStatus()) {
+            // A recovery that now succeeds withdraws its own failure; a draft that is the stored record is saved (D-1).
+            if (ownFailureShown("recovery") || (!saveFailureShown() && saveFailure === null && draftEqualsStoredRecord())) showDesignSaveState();
+          } else if (!saveFailureShown()) {
+            if (saveFailure === null && draftEqualsStoredRecord()) showDesignSaveState();
+            else {
+              projectPersistenceState.textContent = "Unsaved changes · style recovery saved";
+              projectPersistenceState.dataset.state = "unsaved";
+            }
           }
         }).catch((error: unknown) => {
           if (projectWorkflow.snapshot.activeStyle.id !== styleId) return;
           const code = (error as { code?: unknown } | null)?.code;
-          projectPersistenceState.textContent = code === "conflict"
+          showBackgroundFailure("recovery", code === "conflict"
             ? "Stale project · reload before continuing to save."
-            : "Recovery save failed · the latest unsaved edits may be lost if the app closes.";
-          projectPersistenceState.dataset.state = code === "conflict" ? "stale" : "failed";
+            : "Recovery save failed · the latest unsaved edits may be lost if the app closes.",
+          code === "conflict" ? "stale" : "failed");
         });
       } else {
         saveRecoveryToStorage(captureRecoveryFile());
@@ -4018,12 +4743,65 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     syncHistoryControls();
   };
-  const renderGuidance = (notes: readonly Note[]): void => {
+  /** `advisory` lists the warnings that never stop a file; every other warning does,
+   * so it is not offered "Dismiss" (setting it aside would not lift the block). */
+  /** A Tee note that a slot on this step already says: the Ease slot's ease note, or a
+   * shown field's validation or unusual-value note (what syncMessageSlots puts there). */
+  const shownInSlot = (note: Note): boolean => {
+    if (note.field === undefined) return false;
+    // Shown on this step (scrolling does not matter, so the list never flickers while panning).
+    const displayed = (element: Element | null): boolean => element !== null
+      && (typeof (element as HTMLElement).checkVisibility === "function"
+        ? (element as HTMLElement).checkVisibility() : element.closest("[hidden]") === null);
+    if (slottedTop()) {
+      const bare = note.field.startsWith("option-") ? note.field.slice("option-".length) : note.field;
+      const input = root.querySelector<HTMLInputElement>(
+        `#controls-panel input[data-field="${note.field}"], #controls-panel input[data-option="${bare}"]`);
+      if (!input || !displayed(input)) return false;
+      const slot = root.querySelector<HTMLElement>(`#error-${input.dataset.field ?? `option-${input.dataset.option}`}`);
+      return slot !== null && slot.textContent === note.text;
+    }
+    if (note.field === "ease") return displayed(root.querySelector("#ease-slot"));
+    const input = root.querySelector<HTMLInputElement>(
+      `#controls-panel input[data-field="${note.field}"], #controls-panel input[data-option="${note.field}"]`);
+    if (!input || !displayed(input)) return false;
+    const key = input.dataset.field ?? `option-${note.field}`;
+    return note.text === inputErrors().get(key)
+      || plausibilityChecks(measurements, activeMeasurementFields()).some((unusual) => unusual.text === note.text);
+  };
+  /** A slotted top's shoulder note names an Ease fix only where this garment's Ease field
+   * accepts it (a template such as Low-ease polo allows only 3–6 cm). */
+  const enterableShoulderFix = (note: Note): Note => {
+    if (note.field !== "shoulderWidth") return note;
+    const fix = /, or Ease to at least (-?\d+(?:\.\d+)?) cm\.$/.exec(note.text);
+    if (!fix || starterControlError(activeStarterEntry()?.entryId ?? null, "ease", Number(fix[1])) === null) return note;
+    return { ...note, text: note.text.slice(0, fix.index) + "." };
+  };
+  const renderGuidance = (given: readonly Note[], givenAdvisory: ReadonlySet<Note> = new Set()): void => {
+    const slottedNotes = slottedTop() ? new Map(given.map((note) => [note, enterableShoulderFix(note)])) : null;
+    const notes = slottedNotes ? given.map((note) => slottedNotes.get(note)!) : given;
+    const advisory = slottedNotes
+      ? new Set([...givenAdvisory].map((note) => slottedNotes.get(note) ?? note)) : givenAdvisory;
     currentNotes = notes;
-    guidanceHost.innerHTML = guidanceMarkup(notes, ignoredGuidance);
+    currentBlockingNotes = new Set(notes.filter((note) => note.level === "warn" && !advisory.has(note)));
+    // A field set aside while its note was only advice cannot stay set aside once the note blocks.
+    for (const note of currentBlockingNotes) if (note.field !== undefined) ignoredGuidance.delete(note.field);
+    // While a Tee field is typed in, the list waits for the commit like every slot does.
+    if (recipe.name === "tee" && typingKey !== null) return;
+    // The slotted tops' slots speak first, so the list can leave out what they say.
+    if (slottedTop()) syncMessageSlots();
+    // On the Tee a note already said in a slot on this step is not listed again.
+    const listedNotes = recipe.name === "tee" || slottedTop() ? notes.filter((note) => !shownInSlot(note)) : notes;
+    guidanceHost.innerHTML = guidanceMarkup(listedNotes, ignoredGuidance, currentBlockingNotes, Object.fromEntries(
+      [...FIELDS, ...activeOptionDefinitions()].map((item) => [item.id, item.label])));
     const warnings = notes.filter((note) => note.level === "warn").length;
-    root.querySelector<HTMLElement>("#guidance-details summary")!.textContent = warnings
-      ? `⚠ ${warnings} to review · Guidance` : "Guidance & material advice";
+    if (teeEditStep() && inputErrors().size > 0) return;
+    // On the Tee each note already stands at its field; this list is opened on request.
+    const listed = listedNotes.filter((note) => note.level !== "ok").length;
+    const summary = recipe.name === "tee" || slottedTop() ? `More suggestions (${listed})`
+      : warnings ? `⚠ ${warnings} to review · Guidance` : "Guidance & material advice";
+    const shown = root.querySelector<HTMLElement>("#guidance-details summary")!;
+    if (shown.textContent !== summary) shown.textContent = summary;
   };
 
   const updateMaterialClarity = (notes: readonly Note[]): void => {
@@ -4064,13 +4842,124 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       .trim().split(/[ ,]+/).map(Number);
     return values.length === 4 && values[2] > 0 && values[3] > 0 ? values[2] / values[3] : 1;
   };
+  // Every Tee step above 760 px, Garment included, draws on one surface that holds its camera:
+  // only a view or step change, Fit, zoom, pan or a window resize moves it.
+  // A zoom keeps the held camera, scaled; Fit, a resize or a new view take another.
+  const draftingSurfaceActive = (): boolean => (teeSurfaceStep() || (recipe.name === "tee" && journey.step === "start"))
+    && (view === "pattern" || view === "body") && window.innerWidth > 760;
+  const draftingSurfaceKey = (): string => JSON.stringify([projectWorkflow?.snapshot.activeStyle.id ?? "",
+    recipe.name, journey.step, measurementRoute, view, previewActive, bodyCroquisView, patternKeyOpen,
+    selectedOutputStep()]);
+  const surfaceAnchor = (): DrawingAnchor => view === "pattern" && !previewActive ? "origin" : "centre";
+  /** `grid` is where the grid starts; a new camera puts it at the scroll origin. */
+  let draftingCamera: {
+    readonly key: string; readonly frames: readonly DrawingFrame[]; readonly width: number; readonly height: number;
+    readonly grid: Point;
+  } | null = null;
+  /** True while the drawing on screen still belongs to this view and step. */
+  const lastDrawingHeld = (): boolean => draftingSurfaceActive() && journey.step !== "start"
+    && canvasHost.querySelector<HTMLElement>("#canvas-inspection")?.dataset.surfaceKey === draftingSurfaceKey();
+  /** The Garment step is on the surface too, so a dragged hem never re-frames the drawing. */
+  const cameraHoldActive = (): boolean => draftingSurfaceActive();
+  type SizedDrawing = { readonly svg: SVGSVGElement; readonly width: number; readonly columnWidth: number };
+  const holdDraftingCamera = (viewport: HTMLElement, content: HTMLElement, sized: readonly SizedDrawing[]): void => {
+    if (!cameraHoldActive()) return;
+    const key = draftingSurfaceKey();
+    const anchor = surfaceAnchor();
+    const held = draftingCamera?.key === key && draftingCamera.frames.length === sized.length ? draftingCamera : null;
+    const frames = held?.frames ?? sized.map(({ svg, width, columnWidth }) =>
+      frameDrawing(viewBoxOf(svg), width, svg.parentElement!.clientWidth || columnWidth, anchor));
+    const placements = sized.map(({ svg }, index) => placeDrawing(viewBoxOf(svg), frames[index]!, anchor));
+    // A drawing that outgrew its held place above or to the left could never be scrolled to.
+    const shift = reachableShift(placements);
+    viewport.style.setProperty("--drafting-grid-x", `${held?.grid.x ?? 0}px`);
+    viewport.style.setProperty("--drafting-grid-y", `${held?.grid.y ?? 0}px`);
+    sized.forEach(({ svg }, index) => {
+      const at = placements[index]!;
+      svg.style.width = `${at.width}px`;
+      svg.style.height = `${at.height}px`;
+      svg.style.marginTop = `${at.top + shift.y}px`;
+      svg.style.marginRight = "0px";
+      svg.style.marginBottom = "0px";
+      svg.style.marginLeft = `${at.left + shift.x}px`;
+      svg.style.alignSelf = "flex-start";
+      svg.style.justifySelf = "start";
+      svg.style.flex = "none";
+    });
+    if (held) {
+      // A drawing that shrinks must not pull the panned area, and the grid, along.
+      if (held.width > 0) content.style.width = `${held.width}px`;
+      if (held.height > 0) content.style.minHeight = `${held.height}px`;
+    } else if (viewport.clientWidth > 0) {
+      // A hidden pane has no size yet; its camera is taken when it is first shown.
+      // A held height left from an earlier, larger camera must not be measured again.
+      content.style.minHeight = "";
+      draftingCamera = { key, frames, width: content.offsetWidth, height: content.offsetHeight, grid: { x: 0, y: 0 } };
+    }
+  };
+  /** Zoom the picture on screen instead of fitting again: drawing and grid by one ratio,
+   * about the middle of the viewport. False when no camera is held for what is shown. */
+  const zoomDraftingCamera = (previousZoom: number): boolean => {
+    const viewport = root.querySelector<HTMLElement>("#inspection-viewport");
+    const camera = draftingCamera;
+    if (!viewport || !camera || !cameraHoldActive() || camera.key !== draftingSurfaceKey()) return false;
+    const svgs = [...viewport.querySelectorAll<SVGSVGElement>("svg.inspection-svg")];
+    if (svgs.length !== camera.frames.length) return false;
+    const ratio = inspectionZoom / previousZoom;
+    const margin = (value: string): number => Number.parseFloat(value) || 0;
+    // Where layout puts each drawing before its own offsets, in scrolled coordinates.
+    const flowOrigins = (): Point[] => svgs.map((svg) => {
+      const rect = svg.getBoundingClientRect();
+      const frame = viewport.getBoundingClientRect();
+      return rect.width > 0 ? {
+        x: rect.left - frame.left + viewport.scrollLeft - margin(svg.style.marginLeft),
+        y: rect.top - frame.top + viewport.scrollTop - margin(svg.style.marginTop),
+      } : { x: 0, y: 0 };
+    });
+    const before = flowOrigins();
+    const shown = svgs.map((svg, index) => ({
+      x: before[index]!.x + margin(svg.style.marginLeft), y: before[index]!.y + margin(svg.style.marginTop),
+    }));
+    // A figure's name above it does not scale; leave it room rather than start above the origin.
+    const zoom = zoomAbout(ratio, { x: viewport.scrollLeft, y: viewport.scrollTop },
+      { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 },
+      { x: 0, y: Math.max(0, ...before.map((origin, index) => origin.y - ratio * shown[index]!.y)) });
+    const framesFrom = (origins: readonly Point[]): DrawingFrame[] => camera.frames.map((frame, index) =>
+      frameAt(viewBoxOf(svgs[index]!), frame.k * ratio, {
+        left: ratio * shown[index]!.x + zoom.shift.x - origins[index]!.x,
+        top: ratio * shown[index]!.y + zoom.shift.y - origins[index]!.y,
+      }, surfaceAnchor()));
+    draftingCamera = {
+      key: camera.key, frames: framesFrom(before),
+      width: Math.max(ratio * camera.width + zoom.shift.x, zoom.scroll.x + viewport.clientWidth),
+      height: Math.max(ratio * camera.height + zoom.shift.y, zoom.scroll.y + viewport.clientHeight),
+      grid: { x: ratio * camera.grid.x + zoom.shift.x, y: ratio * camera.grid.y + zoom.shift.y },
+    };
+    applyInspectionPresentation();
+    // Two figures share the width, so their columns move with it; place them from where they now are.
+    draftingCamera = { ...draftingCamera, frames: framesFrom(flowOrigins()) };
+    applyInspectionPresentation();
+    viewport.scrollLeft = zoom.scroll.x;
+    viewport.scrollTop = zoom.scroll.y;
+    return true;
+  };
+  const showZoom = (output: HTMLOutputElement | null): void => {
+    const label = `${Math.round(inspectionZoom * 100)}%`;
+    if (output && output.textContent !== label) output.textContent = label;
+  };
   const applyInspectionPresentation = (): void => {
     const section = root.querySelector<HTMLElement>("#canvas-inspection");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport");
     const content = root.querySelector<HTMLElement>(previewActive ? "#garment-host" : "#analysis-host");
+    if (section && viewport) {
+      section.toggleAttribute("data-drafting-surface", draftingSurfaceActive());
+      // The grid is screen decoration: it follows zoom and pan and states no measured scale.
+      viewport.style.setProperty("--drafting-grid", `${24 * inspectionZoom}px`);
+    }
     if (!section || !viewport || !content) return;
     const svgs = [...content.querySelectorAll<SVGSVGElement>("svg")];
     const patternKey = content.querySelector<HTMLElement>("#pattern-annotation-key");
+    const openKey = patternKeyOpen ? patternKey : null;
     const title = section.querySelector<HTMLElement>("#inspection-title")?.textContent ?? "Canvas";
     svgs.forEach((svg, index) => {
       svg.classList.add("inspection-svg");
@@ -4085,7 +4974,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (view === "pattern" && !previewActive && patternKey && svgs.length > 0) {
       const svg = svgs[0];
       svg.setAttribute("role", "group");
-      svg.setAttribute("aria-label", "Pattern pieces. Activate a piece to open its related measurements.");
+      svg.setAttribute("aria-label", journey.step === "start"
+        ? "Pattern pieces. Activate a piece to select it."
+        : "Pattern pieces. Activate a piece to open its related measurements.");
       const keyButtons = [...patternKey.querySelectorAll<HTMLButtonElement>(".pattern-piece-key-select")];
       [...svg.querySelectorAll<SVGGElement>(":scope > g[transform]")].forEach((group, index) => {
         const keyButton = keyButtons[index]!;
@@ -4094,7 +4985,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         group.classList.add("pattern-block-control");
         group.setAttribute("tabindex", "0");
         group.setAttribute("role", "button");
-        group.setAttribute("aria-label", `Open related measurements for ${pieceName.toUpperCase()} pattern block`);
+        group.setAttribute("aria-label", journey.step === "start"
+          ? `Select ${pieceName.toUpperCase()} pattern block`
+          : `Open related measurements for ${pieceName.toUpperCase()} pattern block`);
         group.setAttribute("aria-pressed", String(keyButton.getAttribute("aria-pressed") === "true"));
       });
     }
@@ -4111,20 +5004,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       content.style.display = "block";
       content.style.width = `${Math.max(100, Math.round(inspectionZoom * 100))}%`;
       const columnWidth = (viewportWidth - 8 * (svgs.length - 1)) / svgs.length;
-      svgs.forEach((svg) => {
+      const pair = svgs.map((svg) => {
         const ratio = inspectionAspectRatio(svg);
         const height = Math.min(Math.max(1, maxHeight - 28), columnWidth / ratio) * inspectionZoom;
         svg.style.width = `${Math.round(height * ratio)}px`;
         svg.style.height = `${Math.round(height)}px`;
         svg.style.maxWidth = "none";
         svg.style.marginInline = "auto";
+        return { svg, width: height * ratio, columnWidth };
       });
-      if (zoomOutput) zoomOutput.textContent = `${Math.round(inspectionZoom * 100)}%`;
+      holdDraftingCamera(viewport, content, pair);
+      showZoom(zoomOutput);
       return;
     }
     const svg = svgs[0];
     const ratio = inspectionAspectRatio(svg);
-    const readingKey = patternKey ?? content.querySelector<HTMLElement>(".flat-reading");
+    const readingKey = openKey ?? content.querySelector<HTMLElement>(".flat-reading");
     if (readingKey) {
       const flatKey = readingKey.classList.contains("flat-reading");
       const compact = viewportWidth < (flatKey ? 520 : 700);
@@ -4160,7 +5055,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       readingKey.style.width = compact ? "100%" : `${keyWidth}px`;
       readingKey.style.maxHeight = compact ? "none" : `${Math.max(flatKey ? 44 : 200, graphicHeight)}px`;
       readingKey.style.overflowY = compact ? "visible" : "auto";
-      if (zoomOutput) zoomOutput.textContent = `${Math.round(inspectionZoom * 100)}%`;
+      holdDraftingCamera(viewport, content, [{ svg, width,
+        columnWidth: compact ? viewportWidth : Math.max(Math.ceil(graphicColumnWidth), Math.ceil(width)) }]);
+      showZoom(zoomOutput);
       return;
     }
     let height = Math.min(maxHeight, viewportWidth / ratio);
@@ -4175,11 +5072,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     content.style.flexDirection = "column";
     content.style.alignItems = "center";
     content.style.width = `${Math.max(viewportWidth, Math.ceil(width))}px`;
-    if (zoomOutput) zoomOutput.textContent = `${Math.round(inspectionZoom * 100)}%`;
+    holdDraftingCamera(viewport, content, [{ svg, width, columnWidth: Math.max(viewportWidth, Math.ceil(width)) }]);
+    showZoom(zoomOutput);
   };
 
   /** Put actionable warnings beside the rendered seam or dimension they name.
    * The note is a screen overlay only: it never enters an SVG or an export. */
+  let announcedSpatialGuidance = "";
   const renderSpatialGuidance = (): void => {
     const host = root.querySelector<HTMLElement>("#spatial-guidance-host");
     if (!host) return;
@@ -4190,10 +5089,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const requiredViewport = viewport!;
     host.replaceChildren();
     requiredSection.querySelector(".spatial-guidance-more")?.remove();
-    if (!targetHost) return;
+    // A refused entry is reported at its field, not a second time over the held drawing.
+    // The Tee's Check and Export panel already lists every note beside the drawing.
+    // On the Tee every note has a reserved slot beside its field, so nothing is laid
+    // over the drawing; the edge highlight still points at the part.
+    if (!targetHost || requiredSection.hasAttribute("data-held") || recipe.name === "tee"
+      // The Woven shirt gets field slots in M2 but keeps its base on-drawing notes (existing behaviour, unchanged).
+      || (slottedTop() && recipe.name !== "woven-shirt")) return;
     const candidates = [...new Map(currentNotes
       .filter((note) => note.level === "warn" && note.field !== undefined && !ignoredGuidance.has(note.field))
       .map((note) => [note.field!, note])).values()];
+    // The frame is rebuilt on every edit; unchanged warnings must not be announced again.
+    const wording = candidates.map((note) => note.text).join("\n");
+    host.setAttribute("aria-live", teeEditStep() && wording === announcedSpatialGuidance ? "off" : "polite");
+    announcedSpatialGuidance = wording;
     if (candidates.length === 0) return;
     const sectionRect = requiredSection.getBoundingClientRect();
     const viewportRect = requiredViewport.getBoundingClientRect();
@@ -4226,9 +5135,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const ignore = document.createElement("button");
       ignore.type = "button";
       ignore.dataset.ignoreGuidance = note.field!;
-      ignore.textContent = "Ignore for this draft";
-      ignore.setAttribute("aria-label", `Ignore ${note.field} guidance for this draft`);
-      noteElement.append(copy, ignore);
+      ignore.textContent = "Dismiss";
+      ignore.setAttribute("aria-label", `Dismiss ${outputTargetName(note.field!, Object.fromEntries(
+        [...FIELDS, ...activeOptionDefinitions()].map((item) => [item.id, item.label])))} advice`);
+      if (currentBlockingNotes.has(note)) noteElement.append(copy);
+      else noteElement.append(copy, ignore);
       const widthLimit = viewportRect.width > 0 ? Math.max(160, Math.min(230, viewportRect.width - 20)) : 230;
       noteElement.style.width = `${widthLimit}px`;
       host.append(noteElement);
@@ -4312,10 +5223,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
   };
 
+  /** Last value each field held while valid and committed: the way back from a bad entry. */
+  const restorableValues = new Map<string, string>();
+  const rememberRestorable = (input: HTMLInputElement): void => {
+    const key = input.dataset.field ?? `option-${input.dataset.option}`;
+    if (!input.disabled && input.value.trim() !== "" && !inputErrors().has(key)) restorableValues.set(key, input.value);
+  };
+  /** Offered only beside a Tee field that is currently refused; nothing is restored unasked. */
+  const syncFieldRestore = (key: string, invalid: boolean): void => {
+    const button = root.querySelector<HTMLButtonElement>(`button[data-restore-field="${key}"]`);
+    if (!button) return;
+    const value = restorableValues.get(key);
+    button.hidden = !invalid || value === undefined;
+    button.textContent = value === undefined ? "" : `Restore ${value} cm`;
+  };
+
   /** Keep each boundary rail truthful after typing, a +/- action, a garment
    * switch, or a redraw. The input stays the source of truth; the rail is a
    * visual/accessibility projection of its declared range. */
   const syncRangeIndicators = (): void => {
+    // M2-6: text still being typed is a hint, never a refusal: its field carries no red border.
+    root.querySelectorAll<HTMLInputElement>("input[data-field]").forEach((input) => {
+      input.toggleAttribute("data-entry-pending", pendingTokens.has(input.dataset.field!));
+    });
     root.querySelectorAll<HTMLElement>("[data-range-control]").forEach((control) => {
       const input = control.querySelector<HTMLInputElement>("input");
       const rail = control.querySelector<HTMLElement>("[data-range-rail]");
@@ -4335,6 +5265,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         min === undefined ? "−∞" : String(min);
       control.querySelector<HTMLElement>('[data-range-endpoint="max"]')!.textContent =
         max === undefined ? "+∞" : String(max);
+      const rangeText = control.closest("label")?.querySelector<HTMLElement>("[data-range-text]");
+      if (rangeText) rangeText.textContent = teeRangeText(min!, max!, control.dataset.rangeUnit!);
       input.dataset.baseMin ??= input.min;
       input.dataset.baseMax ??= input.max;
       input.dataset.baseStep ??= input.step;
@@ -4402,28 +5334,1139 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   };
 
+  // ---- Tee Check and Export: one list of what blocks a file -------------------
+  type OutputProblem = OutputItem & { readonly run: () => void; readonly runSecondary?: () => void };
+  const outputPanel = root.querySelector<HTMLElement>("#output-panel")!;
+  const outputTitle = root.querySelector<HTMLElement>("#output-title")!;
+  const outputVerdictLine = root.querySelector<HTMLElement>("#output-verdict")!;
+  const outputBody = root.querySelector<HTMLElement>("#output-body")!;
+  let outputProblemsShown: readonly OutputProblem[] = [];
+  let outputAdviceShown: readonly OutputProblem[] = [];
+  let outputBodyShown = "";
+  let renderFailure: string | null = null;
+  /** The Tee shows its pattern where other garments show the Check view. */
+  let checkViewSetAside = false;
+
+  const outputName = (field: string): string => outputTargetName(field, Object.fromEntries(
+    [...FIELDS, ...activeOptionDefinitions()].map((item) => [item.id, item.label])));
+  const focusIn = (selector: string): void => root.querySelector<HTMLElement>(selector)?.focus();
+  const openStyleReview = (): void => {
+    setStep("fit");
+    focusIn("#journey-next");
+  };
+  const openMeasure = (): void => {
+    setStep("measure");
+    focusIn('#controls-panel input[data-field]');
+  };
+  const openGradePlan = (): void => {
+    setStep("fit");
+    const heading = root.querySelector<HTMLElement>("#grade-plan-title");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus();
+  };
+  const openCorrection = (field: string): void => {
+    if (field === "semantic-edit") {
+      setView("edit");
+      focusIn("#advanced-view-label");
+    } else if (measurementRoute === "guided" && correctionStepForField(field) === "measure") {
+      setStep("measure");
+      focusGuidedCaptureField(field);
+    } else focusGuidanceField(field);
+  };
+  let pendingExportFocus: string | null = null;
+  /** A control inside a closed disclosure is shown before it takes focus. */
+  const focusExportControl = (selector: string): void => {
+    const control = root.querySelector<HTMLElement>(selector);
+    for (let details = control?.closest("details"); details; details = details.parentElement?.closest("details")) {
+      details.open = true;
+    }
+    control?.focus();
+  };
+  /** Export-only controls open on Export. Before the checks are marked reviewed
+   * the review button is the next thing to do, and the control follows it. */
+  const openExportControl = (selector: string): void => {
+    if (journey.step !== "output" && !canEnterExport()) {
+      pendingExportFocus = selector;
+      root.querySelector<HTMLElement>("#journey-next")?.focus({ focusVisible: true } as FocusOptions);
+      return;
+    }
+    if (journey.step !== "output") setStep("output");
+    focusExportControl(selector);
+  };
+  const fieldProblem = (field: string | undefined, text: string): OutputProblem => field === undefined
+    ? { text, action: "Review Measure", run: openMeasure }
+    : { text, action: field === "ease" ? "Adjust ease" : `Fix ${outputName(field)}`, run: () => openCorrection(field) };
+
+  const openNecklineReset = (): void => {
+    setStep("fit");
+    focusIn('[data-reset-option="teeScoopNeckDropCm"]');
+  };
+  /** The files the size picker applies to; `canExport()` guards each of them. */
+  const SELECTED_SIZE_BUTTONS: ReadonlySet<string> = new Set(["export-pdf", "export-a0", "export-svg", "export-dxf",
+    "export-tee-selected-techpack", "export-tee-neckband"]);
+  /** Why the picked size makes no single-size file, if the size itself is why. */
+  const selectedSizeRefusal = (): string => {
+    const cannot = (label: string, reason: string): string =>
+      `Size ${label} cannot be made yet: ${reason.startsWith(`${label}: `) ? reason.slice(label.length + 2) : reason}`;
+    if (!customOneSizeStyle()) {
+      if (fittedSelectedSizeClearanceValid()) return "";
+      const note = fittedDartClearanceNotesAt(gradeMeasurements(measurements, recipe.grade, selectedOutputStep()))[0]!;
+      return cannot(selectedSizeLabel(recipe.sizes, selectedOutputStep()), note.text);
+    }
+    if (gradePlanSelectedLabel === null) return "";
+    const size = selectedGradePlanSize();
+    if (!size) return SIZE_REMOVED_NOTE;
+    if (!size.ready) return cannot(size.label, size.issues[0] ?? "check it in your size plan.");
+    return size.poms.some((pom) => pom.exceptionReason !== null) ? selectedSizeExceptionNote(size.label) : "";
+  };
+  /** Said on a Check row whose button leads to a control on Export. */
+  const waitsForReview = (): { note?: string } => journey.step === "refine" && !checkReviewed
+    ? { note: "Opens on Export after you mark the checks reviewed." } : {};
+  /** The size-set list judges the whole set, where a size with a "not applicable"
+   * measurement passes. It must not also read as ready for its own files. */
+  const sizeRunMarkup = (): string => {
+    const run = currentGradePlanRun();
+    const saved = gradePlanOutputBaseIsSaved();
+    const markup = gradePlanRunMarkup(run, saved, !!gradePlanState?.plan, starterOrigin?.entryId ?? null);
+    return run.sizes.reduce((shown, size) => {
+      if (!saved || !size.ready || size.poms.every((pom) => pom.exceptionReason === null)) return shown;
+      const opening = `<summary>${escapeUiText(size.label)} — `;
+      const start = shown.indexOf(opening);
+      if (start < 0) return shown;
+      const end = shown.indexOf("</summary>", start);
+      return `${shown.slice(0, start + opening.length)}no single-size files${shown.slice(end)}`;
+    }, markup);
+  };
+
+  /** Every reason a file cannot be made, read from the conditions the export
+   * guards use. `noted` collects the guidance wording already shown as a block. */
+  const outputProblems = (noted: Set<string> = new Set()): OutputProblem[] => {
+    const problems: OutputProblem[] = [];
+    if (renderFailure !== null) {
+      return [{ text: renderFailure, action: "Review Measure", run: openMeasure }];
+    }
+    const guided = guidedCaptureBlocker();
+    if (guided) {
+      noted.add(guided.message);
+      problems.push(unappliedRecordedValues()
+        ? { text: guided.message, action: "Use recorded values", run: useRecordedValues }
+        : { text: guided.message, action: "Fix guided readings", run: () => {
+          setStep("measure");
+          if (guided.field) focusGuidedCaptureField(guided.field);
+        } });
+    }
+    const errors = inputErrors();
+    errors.forEach((error, field) => {
+      noted.add(error);
+      problems.push(fieldProblem(field, error));
+    });
+    if (errors.size === 0) {
+      try {
+        const warnings = guideCurrentRecipe(measurements, recipeOptions()).filter((note) => note.level === "warn");
+        const material = materialCompatibilityNote();
+        for (const note of material ? [...warnings, material] : warnings) {
+          noted.add(note.text);
+          const problem = fieldProblem(note.field, note.text);
+          // One sentence is one row, however many fields it names.
+          const same = problems.findIndex((shown) => shown.text === problem.text);
+          if (same < 0) problems.push(problem);
+          // Only taking one neckline off clears the two-neckline conflict.
+          else if (hasConflictingTeeNecklineOptions(recipeOptions())) {
+            problems[same] = { ...problem, ...problems[same]!, action: "Fix neckline", run: openNecklineReset };
+          }
+        }
+        for (const check of garmentReportForCurrentStyle(recipe).checks.filter((item) => !item.ok)) {
+          noted.add(`${check.name}: ${check.detail}`);
+          // The sleeve-cap guidance row already says this; the check stays listed below.
+          if (check.name === "Sleeve-cap ease"
+            && warnings.some((note) => note.field === "bicep" && /armhole/i.test(note.text))) continue;
+          problems.push(fieldProblem(CHECK_FIELDS[check.name], `${check.name}: ${checkDetailText(check.detail)}`));
+        }
+        if (semanticEdits !== null) {
+          for (const issue of semanticOutputIssues()) {
+            noted.add(issue.message);
+            problems.push(fieldProblem("semantic-edit", issue.message));
+          }
+        }
+        if (problems.length === 0 && !semanticRunReady()) {
+          problems.push(semanticEdits !== null ? fieldProblem("semantic-edit", "One size in the set is not ready. Review your pattern edits.")
+            : fieldProblem(undefined, "One size in the set cannot be drawn from these values."));
+        }
+      } catch (error) {
+        console.error(error);
+        problems.push(fieldProblem(undefined, "This garment cannot be drawn with these values. Check your measurements."));
+      }
+    }
+    if (!styleReviewed) {
+      problems.push({ text: STYLE_CONFIRM_NOTE,
+        action: "Review Style", run: openStyleReview });
+    }
+    if (problems.length > 0) return problems;
+    let selectedReady = true;
+    if (customOneSizeStyle()) {
+      selectedReady = gradePlanSelectedLabel === null ? semanticSizeReady(0)
+        : gradePlanOutputBaseIsSaved() && gradePlanApproved() && selectedGradePlanSize()?.ready === true
+          && selectedGradePlanSize()?.poms.every((pom) => pom.exceptionReason === null) === true;
+      if (!selectedReady) {
+        problems.push({ text: selectedSizeRefusal() || "This size cannot be made yet.", selectedSize: true,
+          files: "PDF, A0, SVG, DXF, Tech Pack for this size, Neckband SVG",
+          action: "Choose another size", run: () => openExportControl("#export-size"),
+          secondary: "Review size plan", runSecondary: openGradePlan, ...waitsForReview() });
+      }
+      // The all-size files ignore the size picker, so they are judged on their own.
+      if (!(gradePlanOutputBaseIsSaved() && gradePlanApproved() && currentGradePlanRun().wholeRunReady)) {
+        const text = !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? SIZE_PLAN_SAVE_NOTE
+          : !gradePlanApproved() ? "All-size files need a size plan you have approved."
+          : "All-size files need every size in your size plan to be ready.";
+        problems.push({ text, files: "Tech Pack for all sizes, Projector", action: "Review size plan", run: openGradePlan });
+      }
+    }
+    // The guards have the last word: a refusal not named above is still a block.
+    if (problems.length === 0 && checkReviewed && !canExport()) {
+      problems.push(fieldProblem(undefined, "Files cannot be made from these values yet."));
+    }
+    // Limits on single files, found here so they show before the review mark too.
+    const designReady = selectedReady && problems.every((problem) => problem.files !== undefined)
+      && inputErrors().size === 0;
+    if (hasSelectedSizeVBandControls()) {
+      const band = hasActiveVBand() || hasActiveFittedScoopNeckband(recipe, recipeOptions());
+      const files = band ? "Neckband SVG, Tech Pack for this size" : "Neckband SVG";
+      if (hasConflictingTeeNecklineOptions(recipeOptions())) {
+        problems.push({ text: NECKLINE_CONFLICT_NOTE, files, action: "Fix neckline", run: openNecklineReset });
+      } else {
+        const error = validateTeeNeckbandInputs() || (band && designReady ? teeNeckbandGeometryError() : "");
+        if (error !== "") {
+          problems.push({ text: error, files, action: "Fix neckband settings",
+            run: () => openExportControl("[data-tee-neckband-option]"), ...waitsForReview() });
+        }
+      }
+    }
+    if (designReady) {
+      try {
+        const a0 = a0ExportStatus(a0OversizedPieceNames(exportPieces(), exportAllowances()),
+          recipeA0OverflowEnabled(recipe, recipeOptions()));
+        if (a0.disabled) {
+          problems.push({ text: a0.title!, files: "A0", action: "Use the tiled PDF",
+            run: () => openExportControl("#export-pdf"), ...waitsForReview() });
+        }
+      } catch {
+        // A size that cannot be drafted is already named by the guards above.
+      }
+    }
+    return problems;
+  };
+
+  const outputAdvice = (noted: ReadonlySet<string>): { advice: OutputProblem[]; dismissed: OutputItem[]; passed: string[] } => {
+    const advice: OutputProblem[] = [];
+    const dismissed: OutputItem[] = [];
+    for (const note of currentNotes) {
+      if (note.level === "ok" || noted.has(note.text)) continue;
+      const field = note.field;
+      if (field !== undefined && ignoredGuidance.has(field)) {
+        dismissed.push({ text: note.text, restore: field });
+        continue;
+      }
+      advice.push({ text: note.text, dismiss: field,
+        action: field === undefined ? undefined : field === "ease" ? "Adjust ease" : `Review ${outputName(field)}`,
+        run: () => { if (field !== undefined) openCorrection(field); } });
+    }
+    return { advice, dismissed, passed: currentNotes.filter((note) => note.level === "ok").map((note) => note.text) };
+  };
+
+  const outputChecks = (): readonly CheckResult[] => {
+    if (inputErrors().size > 0 || renderFailure !== null) return [];
+    try {
+      return garmentReportForCurrentStyle(recipeForCurrentOutputs()).checks;
+    } catch {
+      return [];
+    }
+  };
+
+  const syncOutputPanel = (): void => {
+    const on = teeOutputStep();
+    shellElement.toggleAttribute("data-tee-output", on);
+    outputPanel.hidden = !on;
+    if (!on) return;
+    const stage = journey.step === "output" ? "export" : "check";
+    const noted = new Set<string>();
+    const problems = outputProblems(noted);
+    const { advice, dismissed, passed } = outputAdvice(noted);
+    outputProblemsShown = problems;
+    outputAdviceShown = advice;
+    const model: OutputPanelModel = {
+      stage, blockers: problems, advice, dismissed, passed, checks: outputChecks(),
+      pendingReview: !checkReviewed,
+      noFileReady: !selectedSizeFilesReady() && !runFilesReady(),
+    };
+    const title = stage === "export" ? "Export" : "Check";
+    if (outputTitle.textContent !== title) outputTitle.textContent = title;
+    // Written only on change, so the same verdict is announced once. Export says
+    // its one reason beside the download instead.
+    const verdict = stage === "export" ? "" : outputVerdictText(model);
+    if (outputVerdictLine.textContent !== verdict) outputVerdictLine.textContent = verdict;
+    outputVerdictLine.dataset.verdict = outputVerdict(model);
+    const planNote = !customOneSizeStyle() || stage === "export" ? ""
+      : gradePlanNoticeMarkup(gradePlanApproved(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan) + sizeRunMarkup();
+    // Saved edits that cannot be applied leave nothing to check.
+    const paused = semanticSizeReady(0) ? ""
+      : `<p data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`;
+    const markup = paused + outputPanelMarkup(paused ? { ...model, checks: [], passed: [] } : model) + planNote;
+    if (markup === outputBodyShown) return;
+    const open = [...outputBody.querySelectorAll<HTMLDetailsElement>("details[data-output-section]")]
+      .filter((details) => details.open).map((details) => details.dataset.outputSection);
+    const hadFocus = outputBody.contains(document.activeElement);
+    outputBody.innerHTML = markup;
+    outputBodyShown = markup;
+    for (const section of open) {
+      const details = outputBody.querySelector<HTMLDetailsElement>(`details[data-output-section="${section}"]`);
+      if (details) details.open = true;
+    }
+    if (hadFocus) outputTitle.focus();
+  };
+
+  /** Freeze is refused exactly when the files are; this only says why. */
+  const teeFreezeBlocker = (): string => {
+    const first = outputProblems().find((problem) => problem.files === undefined);
+    return first ? `To keep a copy: ${first.text}` : "To keep a copy, mark the checks reviewed first.";
+  };
+
+  outputPanel.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("button");
+    if (!button || refuseWhileHeld()) return;
+    const { outputBlocker, outputSecondary, outputAdvice: adviceIndex, outputDismiss, outputRestore } = button.dataset;
+    if (outputBlocker !== undefined) outputProblemsShown[Number(outputBlocker)]!.run();
+    else if (outputSecondary !== undefined) outputProblemsShown[Number(outputSecondary)]!.runSecondary!();
+    else if (adviceIndex !== undefined) outputAdviceShown[Number(adviceIndex)]!.run();
+    else if (outputDismiss !== undefined || outputRestore !== undefined) {
+      if (outputDismiss !== undefined) ignoredGuidance.add(outputDismiss);
+      else ignoredGuidance.delete(outputRestore!);
+      draw();
+      outputTitle.focus();
+    }
+  });
+  // ---- Tee Export: one main download, help on demand, one result per control ----
+  const exportHost = root.querySelector<HTMLElement>("#export-host")!;
+  const TEE_EXPORT_COPY: Readonly<Record<string, string>> = {
+    "#export-pdf": "Download PDF",
+    "#export-tee-selected-techpack": "Tech Pack · this size",
+    "#export-techpack": "Tech Pack · all sizes",
+    "#export-pdf-description": "Print at home · A4 pages to tape",
+    "#export-svg-description": "Vector outline for cutting tools",
+    "#export-dxf-description": "For CAD software",
+    // The reader footer labels say what each file is; no second description (DZ-X10).
+    "#export-tee-selected-techpack-description": "",
+    "#export-techpack-description": "",
+    "#export-projector-description": "For projector cutting",
+    "#export-surface-sheet-description": "Artwork at true size",
+    "#dxf-interchange-panel > p:first-of-type":
+      "Export the DXF with its reference file (JSON), then check the DXF your CAD software returns. Files stay on this device.",
+  };
+  const sharedExportCopy = new Map<HTMLElement, string>();
+  /** The file buttons. The open Tech Pack reader takes two of them out of `#export-host`,
+   * so a control it can hold is looked up from `root`, never from `exportHost`. */
+  const FILE_BUTTONS = '#export-host button[id^="export-"], #tech-pack-reader button[id^="export-"]';
+  /** " · version N" for the saved version the Tee Tech Pack files come from, or nothing. */
+  let packVersionWords = (): string => "";
+  const syncExportCopy = (tee: boolean): void => {
+    const size = exportHost.querySelector<HTMLSelectElement>("#export-size")!.selectedOptions[0]?.textContent ?? "";
+    for (const [selector, words] of Object.entries(TEE_EXPORT_COPY)) {
+      const element = root.querySelector<HTMLElement>(selector)!;
+      if (!sharedExportCopy.has(element)) sharedExportCopy.set(element, element.textContent!);
+      // Each Tech Pack file says which size and which saved version it comes from (DZ-18).
+      const teeWords = selector === "#export-tee-selected-techpack"
+        ? `Tech Pack PDF · ${size !== "" && size !== "One size" ? `size ${size}` : "this size"}${packVersionWords()}`
+        : selector === "#export-techpack" ? `Tech Pack PDF · all sizes${packVersionWords()}` : words;
+      const next = tee ? teeWords : sharedExportCopy.get(element)!;
+      if (element.textContent !== next) element.textContent = next;
+    }
+    // The A0 description is rewritten by every draw, so only the Tee wording is set here.
+    if (tee && a0Description.textContent === a0ExportStatus([], false).description) {
+      a0Description.textContent = "Print shop · one A0 sheet";
+    }
+  };
+
+  const addElement = <K extends keyof HTMLElementTagNameMap>(tag: K, id: string, markup = ""): HTMLElementTagNameMap[K] => {
+    const element = document.createElement(tag);
+    element.id = id;
+    element.hidden = true;
+    element.innerHTML = markup;
+    return element;
+  };
+  const printHelp = addElement("details", "output-print-help", "<summary>Printing at home</summary><ul></ul>");
+  const cadMore = addElement("details", "output-cad-more", "<summary>CAD exchange</summary>");
+  const packContext = addElement("div", "production-pack-context");
+  const freezeLink = addElement("button", "output-freeze-link");
+  freezeLink.type = "button";
+  freezeLink.textContent = "Keep a copy of these files";
+  exportHost.querySelector('[data-export-scope="selected-size"]')!.append(printHelp);
+  productionPackHost.before(packContext);
+  exportHost.querySelector("#production-pack-details")!.before(freezeLink);
+  const teeLayout = teeExportLayout(exportHost, { printHelp, cadMore, freezeLink });
+
+  let printHelpShown = "";
+  const syncPrintHelp = (): void => {
+    if (!printHelp.open || printHelp.hidden) return;
+    // Hidden while the PDF is blocked; the reason is said where the button was.
+    if (!canExport()) return;
+    const key = `${outputRevision}:${selectedOutputStep()}:${recipeDisplayLabel()}`;
+    if (key === printHelpShown) return;
+    printHelpShown = key;
+    const allowances = exportAllowances();
+    const facts = printAtHomeFacts(
+      exportTiledPdf(exportPieces(), allowances, recipeForCurrentOutputs(), recipeOptions()), allowances);
+    printHelp.querySelector("ul")!.replaceChildren(...facts.map((fact) => {
+      const item = document.createElement("li");
+      item.textContent = fact;
+      return item;
+    }));
+  };
+  printHelp.addEventListener("toggle", syncPrintHelp);
+
+  /** The place beside a control where its result or its reason is said. */
+  const noteBeside = (id: string, kind: "export-result" | "export-reason"): HTMLElement => {
+    let note = root.querySelector<HTMLElement>(`[data-${kind}="${id}"]`);
+    if (note) return note;
+    const control = root.querySelector<HTMLElement>(id.startsWith("pack-")
+      ? `[data-production-pack-download="${id.slice("pack-".length)}"]` : `#${id}`)!;
+    const cell = control.closest<HTMLElement>(".export-format");
+    note = document.createElement("span");
+    note.className = kind;
+    note.setAttribute(`data-${kind}`, id);
+    if (kind === "export-result") note.setAttribute("role", "status");
+    if (cell) cell.append(note);
+    else (control.id.startsWith("export-") ? control.parentElement! : control).after(note);
+    return note;
+  };
+  let exportingButton = "";
+  const showExportResult = (id: string, message: string, failed = false): void => {
+    const note = noteBeside(id, "export-result");
+    note.textContent = "";
+    note.textContent = message;
+    note.toggleAttribute("data-failed", failed);
+  };
+  const clearExportResults = (): void => {
+    root.querySelectorAll<HTMLElement>("[data-export-result]").forEach((note) => {
+      note.textContent = "";
+      note.removeAttribute("data-failed");
+    });
+  };
+
+  /** One result region per control, in the page before its first words, and one
+   * visible reason for the files a control's own text does not explain. */
+  const syncExportReasons = (tee: boolean): void => {
+    const stage = journey.step === "output";
+    if (stage) {
+      root.querySelectorAll<HTMLButtonElement>(FILE_BUTTONS).forEach((button) => {
+        noteBeside(button.id, "export-result");
+      });
+    }
+    const wholeDesign = primaryExportProblem(outputProblemsShown);
+    const sheet = exportHost.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
+    const needsArtwork = tee && stage && sheet.disabled && surfacePlacementsNow().length === 0
+      && !(wholeDesign && wholeDesign.files === undefined);
+    // A logo that cannot be printed where it sits blocks only the placement file.
+    const notReady = tee && stage && sheet.disabled && logo.hasImageLogo()
+      && !(wholeDesign && wholeDesign.files === undefined) ? logo.referenceProblem() : null;
+    const words = needsArtwork ? "Add artwork to make this sheet. " : notReady === null ? "" : `Not ready: ${notReady} `;
+    let reason = exportHost.querySelector<HTMLElement>('[data-export-reason="export-surface-sheet"]');
+    if (words === "") reason?.remove();
+    else if (reason?.dataset.words !== words) {
+      reason ??= noteBeside("export-surface-sheet", "export-reason");
+      reason.id = "export-surface-reason";
+      reason.dataset.words = words;
+      const add = document.createElement("button");
+      add.type = "button";
+      add.dataset.exportAddArtwork = "";
+      add.textContent = needsArtwork ? "Add artwork" : "Show on the Tee";
+      reason.replaceChildren(words, add);
+    }
+    // Both CAD buttons share one line.
+    const cadRefused = tee && stage && customOneSizeStyle();
+    const cadReason = exportHost.querySelector<HTMLElement>("#export-cad-reason");
+    if (!cadRefused) cadReason?.remove();
+    else if (!cadReason) {
+      const line = document.createElement("p");
+      line.id = "export-cad-reason";
+      line.className = "export-reason";
+      line.textContent = CAD_STANDARD_SIZES_NOTE;
+      exportHost.querySelector("#export-dxf-source-package")!.parentElement!.after(line);
+    }
+    // Other garments keep their layout; a refused size still says why and where to go.
+    const refusal = !tee && stage ? selectedSizeRefusal() : "";
+    let line = exportHost.querySelector<HTMLElement>("[data-export-size-refusal]");
+    if (refusal === "") line?.remove();
+    else if (line?.dataset.words !== refusal) {
+      if (!line) {
+        line = document.createElement("p");
+        line.className = "export-reason";
+        line.dataset.exportSizeRefusal = "";
+        line.id = "export-size-refusal";
+        line.setAttribute("role", "status");
+        exportHost.querySelector(".export-size-context")!.after(line);
+      }
+      line.dataset.words = refusal;
+      const choose = document.createElement("button");
+      choose.type = "button";
+      choose.dataset.exportChooseSize = "";
+      choose.textContent = "Choose another size";
+      line.replaceChildren(refusal, " ", choose);
+    }
+  };
+
+  /** The Tee's Export screen: one main download or what to do instead, and every
+   * disabled control described by the one reason shown for it. */
+  const staticDescriptions = new Map<HTMLButtonElement, string>();
+  let primaryShown: OutputProblem | undefined;
+  let notesShown: readonly OutputProblem[] = [];
+  let notesMarkup = "";
+  let neckbandErrorShown = "";
+  const setWords = (element: HTMLElement, words: string): void => {
+    if (element.textContent !== words) element.textContent = words;
+  };
+  const syncTeeScreen = (tee: boolean): void => {
+    const stage = tee && journey.step === "output";
+    const problems = stage ? outputProblemsShown : [];
+    const pdf = exportHost.querySelector<HTMLButtonElement>("#export-pdf")!;
+    const primary = primaryExportProblem(problems);
+    const blocked = stage && (primary !== undefined || pdf.disabled);
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>(FILE_BUTTONS)];
+    primaryShown = primary;
+    pdf.closest<HTMLElement>(".export-format")!.hidden = blocked;
+    if (tee) printHelp.hidden = blocked;
+    setWords(teeLayout.reason, blocked ? primary?.text ?? pdf.title : "");
+    teeLayout.fix.hidden = !blocked || primary?.action === undefined;
+    setWords(teeLayout.fix, primary?.action ?? "");
+    teeLayout.fixSecondary.hidden = !blocked || primary?.secondary === undefined;
+    setWords(teeLayout.fixSecondary, primary?.secondary ?? "");
+    teeLayout.others.hidden = !blocked || buttons.every((button) => button.disabled);
+    // A0 says its own limit, and a neckband-only fault is said at its setting.
+    notesShown = problems.filter((problem) => problem !== primary && problem.files !== undefined
+      && problem.files !== "A0" && problem.files !== "Neckband SVG");
+    const markup = notesShown.map((problem, index) => {
+      const words = problem.files!.startsWith("Neckband")
+        ? "The Tech Pack for this size also waits for the neckband fix." : problem.text;
+      return `<p><span id="export-note-${index}">${escapeUiText(words)}</span> ` +
+        `<button type="button" data-output-note="${index}">${escapeUiText(problem.action!)}</button></p>`;
+    }).join("");
+    if (markup !== notesMarkup) {
+      notesMarkup = markup;
+      teeLayout.notes.innerHTML = markup;
+    }
+    // A fault inside "More formats" opens it, once, so it is never hidden.
+    const neckbandError = problems.filter((problem) => problem.files?.startsWith("Neckband"))
+      .map((problem) => problem.text).join(" ");
+    if (neckbandError !== "" && neckbandError !== neckbandErrorShown) teeLayout.more.open = true;
+    neckbandErrorShown = neckbandError;
+    const noteFor = (files: string): string => {
+      const index = notesShown.findIndex((problem) => problem.files!.startsWith(files));
+      return index < 0 ? "" : `export-note-${index}`;
+    };
+    for (const button of buttons) {
+      if (!staticDescriptions.has(button)) staticDescriptions.set(button, button.getAttribute("aria-describedby") ?? "");
+      let reasonId = "";
+      if (stage && button.disabled) {
+        const all = button.id === "export-techpack" || button.id === "export-projector";
+        const wholeDesign = primary !== undefined && primary.files === undefined;
+        if (wholeDesign) reasonId = "export-blocked-reason";
+        else if (all) reasonId = noteFor("Tech Pack for all sizes");
+        else if (button.id === "export-cad-dxf" || button.id === "export-dxf-source-package") {
+          reasonId = customOneSizeStyle() ? "export-cad-reason" : primary ? "export-blocked-reason" : "";
+        } else if (button.id === "export-surface-sheet") reasonId = "export-surface-reason";
+        else if (primary?.selectedSize) reasonId = "export-blocked-reason";
+        else if (button.id === "export-tee-neckband" && neckbandError !== "") {
+          reasonId = "tee-neckband-control-error";
+        } else if (button.id === "export-tee-selected-techpack") reasonId = noteFor("Neckband");
+        else if (button.id === "export-pdf" && blocked) reasonId = "export-blocked-reason";
+      }
+      const described = [staticDescriptions.get(button)!, reasonId].filter(Boolean).join(" ");
+      if (described === "") button.removeAttribute("aria-describedby");
+      else button.setAttribute("aria-describedby", described);
+    }
+    teeLayout.advice.hidden = !stage || outputAdviceShown.length === 0;
+    setWords(teeLayout.advice, `See advice on Check (${outputAdviceShown.length})`);
+  };
+
+  // ---- Tee Tech Pack: one card for the saved version the files are made from ----
+  // DZ-02/03/04/05/07/18: the card names the version, says whether the pattern still
+  // matches it, and opens one reader whose footer holds every Tech Pack file.
+  const packSummary = (): HTMLElement => root.querySelector<HTMLElement>("#production-pack-details > summary")!;
+  const PACK_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const savedWhen = (iso: string): string => {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return "";
+    const two = (value: number): string => String(value).padStart(2, "0");
+    return `${at.getDate()} ${PACK_MONTHS[at.getMonth()]}, ${two(at.getHours())}:${two(at.getMinutes())}`;
+  };
+  const styleVersions = (): readonly StyleRevisionRecord[] => {
+    if (!projectWorkflow) return [];
+    const { activeStyle, styleRevisions } = projectWorkflow.snapshot;
+    return styleRevisions.filter((revision) => revision.styleId === activeStyle.id)
+      .sort((left, right) => left.revisionNumber - right.revisionNumber);
+  };
+  const headVersion = (): StyleRevisionRecord | null => {
+    if (!projectWorkflow) return null;
+    const headId = projectWorkflow.snapshot.activeStyle.revisionHeadId;
+    return styleVersions().find((revision) => revision.revisionId === headId) ?? null;
+  };
+  const versionRecord = (version: StyleRevisionRecord): TechPackRecord | null =>
+    version.payload.payloadVersion === 2 ? version.payload.techPack
+      : projectWorkflow && version.revisionId === projectWorkflow.snapshot.activeStyle.revisionHeadId
+        ? projectWorkflow.snapshot.activeStyle.techPack : null;
+  const versionName = (version: StyleRevisionRecord): string | null => {
+    const value = versionRecord(version)?.cover.styleName.value;
+    return typeof value === "string" && value.trim() !== "" ? value : null;
+  };
+  type PackFact = "length" | "chest" | "shoulderWidth" | "ease" | "classic" | "fabric";
+  const versionFacts = (version: StyleRevisionRecord): Readonly<Record<PackFact, number | string | undefined>> => {
+    const design = version.payload.design;
+    const chestEase = ((design.garmentOptions[design.workspace.garment] ?? {}) as Readonly<Record<string, number | undefined>>).chestEase;
+    return {
+      length: design.measurements.length,
+      chest: design.measurements.chest,
+      shoulderWidth: design.measurements.shoulderWidth,
+      ease: design.measurements.ease,
+      classic: Number.isFinite(chestEase) ? chestEase : undefined,
+      fabric: screenFabricName(design.workspace.stretchFabric),
+    };
+  };
+  const PACK_FACT_LABELS: readonly (readonly [PackFact, string])[] = [
+    ["length", "Length"], ["chest", "Chest"], ["shoulderWidth", "Shoulder width"],
+    ["ease", "Ease"], ["classic", "Classic chest ease"], ["fabric", "Fabric"],
+  ];
+  const packValue = (value: number | string | undefined): string => typeof value === "string" ? value
+    : value === undefined || !Number.isFinite(value) ? "not set" : `${Math.round(value * 10) / 10} cm`;
+  /** What changed from the version before, read from the two saved payloads' values (DZ-04). */
+  const versionChanges = (version: StyleRevisionRecord): string[] => {
+    const before = styleVersions().find((candidate) => candidate.revisionNumber === version.revisionNumber - 1);
+    if (!before) return [];
+    const changes: string[] = [];
+    const [name, priorName] = [versionName(version), versionName(before)];
+    // The new name already leads the identity line, so it is not said a second time (DZ-18).
+    if (name !== priorName) {
+      changes.push(priorName === null ? "Style name set"
+        : name === null ? `Style name “${escapeUiText(priorName)}” removed` : `Style name changed from “${escapeUiText(priorName)}”`);
+    }
+    const [now, prior] = [versionFacts(version), versionFacts(before)];
+    for (const [key, label] of PACK_FACT_LABELS) {
+      if (now[key] !== prior[key]) {
+        changes.push(`${label} ${escapeUiText(packValue(prior[key]))} → ${escapeUiText(packValue(now[key]))}`);
+      }
+    }
+    return changes;
+  };
+  const packUnsaved = (): boolean => persistentOutputRevision !== savedPersistentOutputRevision;
+  /** The last refused or failed save, said beside the button that made it (DZ-03 X, DZ-S13). */
+  let packSaveFailure = "";
+  /** What the last name save made, said beside Edit name. */
+  let packNameResult = "";
+  let packOlderOpen = false;
+  const packSaveResult = (id: string): string =>
+    `<span class="tech-pack-save-result" id="${id}" role="status"${packSaveFailure ? " data-failed" : ""}>` +
+    `${escapeUiText(packSaveFailure)}</span>`;
+  const packSaveButton = (next: number, resultId: string): string =>
+    `<button type="button" data-pack-save aria-describedby="${resultId}">Save as version ${next}</button>${packSaveResult(resultId)}`;
+  const packIdentityMarkup = (): string => {
+    const head = headVersion();
+    if (!head) {
+      return `<p class="tech-pack-version"><strong>No saved version yet</strong></p>` + (projectWorkflow
+        ? `<p class="tech-pack-unsaved">Save your pattern to make version 1. ${packSaveButton(1, "tech-pack-save-result")}</p>`
+        : `<p class="tech-pack-unsaved">Saved versions need storage on this device, and it is not available.</p>`);
+    }
+    const number = head.revisionNumber;
+    const name = versionName(head);
+    const unsaved = packUnsaved();
+    const changes = versionChanges(head);
+    const older = styleVersions().filter((version) => version.revisionNumber < number).reverse();
+    return `<p class="tech-pack-version"><strong id="tech-pack-version-id">Version ${number}` +
+      `${name ? ` · ${escapeUiText(name)}` : ""}</strong> ` +
+      `<span class="tech-pack-badge" data-pack-badge="${unsaved ? "changed" : "latest"}">` +
+      `${unsaved ? "Pattern changed" : "Latest · matches pattern"}</span></p>` +
+      `<p class="tech-pack-saved">Saved ${savedWhen(head.createdAt)} · Length ${escapeUiText(packValue(versionFacts(head).length))}</p>` +
+      (changes.length > 0 ? `<p class="tech-pack-change">Changed from version ${number - 1}: ${changes.join(", ")}</p>`
+        : number === 1 ? `<p class="tech-pack-change">First saved version</p>` : "") +
+      (unsaved ? `<p class="tech-pack-unsaved">Your pattern has changes that are not in version ${number}. ` +
+        `Save first to include your newer changes. ${packSaveButton(number + 1, "tech-pack-save-result")}</p>` : "") +
+      `<button type="button" id="tech-pack-open" class="tech-pack-open" aria-haspopup="dialog" ` +
+      `data-pack-open-version="${number}">Open Tech Pack · version ${number}</button>` +
+      `<p class="tech-pack-name-row">${name ? "" : `Style name: <span class="tech-pack-muted">not set</span> `}` +
+      `<button type="button" class="tech-pack-link" data-pack-edit-name>Edit name</button>` +
+      `<span class="tech-pack-save-result" role="status">${escapeUiText(packNameResult)}</span></p>` +
+      (older.length > 0 ? `<details class="tech-pack-older"${packOlderOpen ? " open" : ""}>` +
+        `<summary>Earlier versions (${older.length})</summary><ol>` +
+        older.map((version) => {
+          const olderName = versionName(version);
+          return `<li><span><strong>Version ${version.revisionNumber}</strong>` +
+            `${olderName ? ` · ${escapeUiText(olderName)}` : ""}<br><span class="tech-pack-muted">Saved ` +
+            `${savedWhen(version.createdAt)} · Length ${escapeUiText(packValue(versionFacts(version).length))}</span></span>` +
+            `<button type="button" data-pack-open-version="${version.revisionNumber}" ` +
+            `aria-label="Open version ${version.revisionNumber}">Open</button></li>`;
+        }).join("") + `</ol></details>` : "");
+  };
+  const syncPackIdentity = (): void => {
+    const host = teeLayout.identity;
+    const markup = packIdentityMarkup();
+    if (host.dataset.markup === markup) return;
+    // A re-render keeps focus on the same control, or on Open when that control is gone.
+    const active = document.activeElement instanceof HTMLElement && host.contains(document.activeElement)
+      ? document.activeElement : null;
+    const key = !active ? null : active.hasAttribute("data-pack-save") ? "[data-pack-save]"
+      : active.hasAttribute("data-pack-edit-name") ? "[data-pack-edit-name]"
+        : active.id === "tech-pack-open" ? "#tech-pack-open"
+          : active.dataset.packOpenVersion ? `[data-pack-open-version="${active.dataset.packOpenVersion}"]:not(#tech-pack-open)`
+            : active.tagName === "SUMMARY" ? ".tech-pack-older > summary" : "";
+    host.dataset.markup = markup;
+    host.innerHTML = markup;
+    if (key !== null) {
+      (host.querySelector<HTMLElement>(key || "#tech-pack-open") ?? host.querySelector<HTMLElement>("#tech-pack-open"))
+        ?.focus({ preventScroll: true });
+    }
+  };
+  teeLayout.identity.addEventListener("toggle", (event) => {
+    if ((event.target as Element).matches(".tech-pack-older")) packOlderOpen = (event.target as HTMLDetailsElement).open;
+  }, true);
+
+  // ---- The reader: one saved version, its measurements first, its files in the footer ----
+  let readerVersion: number | null = null;
+  let disposeTechPackReader: (() => void) | null = null;
+  let restoreTechPackReader: (() => void) | null = null;
+  let techPackReaderOpener: HTMLElement | null = null;
+  const COVER_LABELS: readonly (readonly [keyof TechPackRecord["cover"], string])[] = [
+    ["styleCode", "Style code"], ["styleName", "Style name"], ["ownerLabel", "Owner label"],
+    ["intendedUse", "Intended use"], ["baseSizeId", "Base size"], ["measurementUnit", "Measurement unit"],
+  ];
+  const selectedSizeName = (): string =>
+    exportHost.querySelector<HTMLSelectElement>("#export-size")!.selectedOptions[0]?.textContent ?? "";
+  const packFileFacts = (): string => {
+    const head = headVersion();
+    const state = productionPackState;
+    if (!head || readerVersion !== head.revisionNumber || state.kind !== "ready"
+      || state.outputs.presentation.revisionId !== head.revisionId) return "";
+    const pdf = state.outputs.manifest.artifacts.find((item) => item.role === "production-pdf");
+    return `<tr><th scope="row">Production pack PDF SHA-256</th><td><code>${escapeUiText(pdf?.sha256 ?? "Unavailable")}</code></td></tr>` +
+      `<tr><th scope="row">Editable pack (ZIP) size</th><td>${state.outputs.archiveBytes.byteLength.toLocaleString()} bytes</td></tr>`;
+  };
+  const techPackReaderMarkup = (version: StyleRevisionRecord): string => {
+    const head = headVersion()!;
+    const number = version.revisionNumber;
+    const latest = version.revisionId === head.revisionId;
+    const unsaved = packUnsaved();
+    const name = versionName(version);
+    const record = versionRecord(version);
+    const design = version.payload.design;
+    const facts = versionFacts(version);
+    const before = styleVersions().find((candidate) => candidate.revisionNumber === number - 1);
+    const prior = before ? versionFacts(before) : null;
+    const changed = (...keys: PackFact[]): boolean => prior !== null && keys.some((key) => prior[key] !== facts[key]);
+    const changes = versionChanges(version);
+    const sameGarment = design.workspace.garment === recipe.name;
+    const sizeName = selectedSizeName();
+    const step = customOneSizeStyle() ? 0 : exportStep;
+    const graded = (sizeStep: number) => gradeMeasurements(design.measurements, recipe.grade, sizeStep);
+    const chestAround = (value: Measurements, classic: number | string | undefined): number =>
+      value.chest + (typeof classic === "number" ? classic : value.ease);
+    const finishedChest = (sizeStep: number): number => chestAround(graded(sizeStep), facts.classic);
+    const row = (label: string, value: string, isChanged: boolean): string =>
+      `<tr${isChanged ? " data-pack-changed" : ""}><th scope="row">${label}</th>` +
+      `<td>${escapeUiText(value)}${isChanged ? " <strong>· changed</strong>" : ""}</td></tr>`;
+    const measurementsMarkup = !sameGarment
+      ? `<p class="tech-pack-muted">This version was saved for another garment. Open it from Projects.</p>`
+      : `<p class="tech-pack-muted">From the pattern saved in version ${number}.` +
+        `${record?.pomData === undefined ? " Sample measurements: none recorded." : ""}</p>` +
+        `<table class="tech-pack-kv"><tbody>` +
+        row("Length (shoulder to hem)", packValue(graded(step).length), changed("length")) +
+        // Marked only when the figure itself moved: Ease can change under a Classic chest ease.
+        row("Finished chest", packValue(finishedChest(step)), before !== undefined && prior !== null
+          && packValue(finishedChest(step)) !== packValue(chestAround(
+            gradeMeasurements(before.payload.design.measurements, recipe.grade, step), prior.classic))) +
+        row("Ease", packValue(facts.ease), changed("ease")) +
+        row("Classic chest ease", facts.classic === undefined ? "Not set" : packValue(facts.classic), changed("classic")) +
+        row("Shoulder width", packValue(graded(step).shoulderWidth), changed("shoulderWidth")) +
+        row("Fabric", String(facts.fabric), changed("fabric")) + `</tbody></table>`;
+    const allSizes = sameGarment && !customOneSizeStyle()
+      ? `<section><details><summary>All sizes</summary><table class="tech-pack-kv"><thead><tr><th scope="col">Size</th>` +
+        `<th scope="col">Length</th><th scope="col">Finished chest</th></tr></thead><tbody>` +
+        recipe.sizes.map((size) => `<tr><th scope="row">${escapeUiText(size.label)}</th>` +
+          `<td>${packValue(graded(size.step).length)}</td><td>${packValue(finishedChest(size.step))}</td></tr>`).join("") +
+        `</tbody></table></details></section>` : "";
+    const materials = record?.materials.length ?? 0;
+    const construction = record?.operationData !== undefined;
+    const openItems = record ? COVER_LABELS.flatMap(([key, label]) => {
+      const field = record.cover[key];
+      if (field.value === null) return [`${label}: not entered`];
+      return field.provenance === "UNRESOLVED" ? [`${label}: entered, where it comes from is not recorded`] : [];
+    }) : [];
+    const badge = latest
+      ? `<span class="tech-pack-badge" data-pack-badge="${unsaved ? "changed" : "latest"}">` +
+        `${unsaved ? "Latest saved · your pattern has newer changes" : "Latest · matches your pattern"}</span>`
+      : `<span class="tech-pack-badge" data-pack-badge="earlier">Earlier version</span>`;
+    return `<header class="tech-pack-reader__header"><div class="tech-pack-reader__heading">` +
+      `<h2 id="tech-pack-reader-title" tabindex="-1">Tech Pack · ${escapeUiText(name ?? "Unnamed style")}</h2>` +
+      `<p>Version ${number} · saved ${savedWhen(version.createdAt)} · ${badge}</p></div>` +
+      `<button type="button" data-tech-pack-reader="close">Close</button></header>` +
+      `<div class="tech-pack-reader__document">` +
+      (latest ? "" : `<p class="tech-pack-callout" data-pack-newer>Version ${head.revisionNumber} is newer. ` +
+        `Give your maker the latest version. <button type="button" data-pack-open-version="${head.revisionNumber}">` +
+        `Open version ${head.revisionNumber}</button></p>`) +
+      (changes.length > 0 ? `<p class="tech-pack-callout"><strong>Changed from version ${number - 1}:</strong> ${changes.join(", ")}</p>` : "") +
+      `<section><h3>Measurements · size ${escapeUiText(sizeName)}</h3>${measurementsMarkup}</section>${allSizes}` +
+      `<section><h3>Materials and construction</h3><p>` +
+      `${materials > 0 ? `${materials} material${materials === 1 ? "" : "s"} entered.` : "No materials entered yet."} ` +
+      `${construction ? "Construction steps entered." : "No construction steps entered yet."} ` +
+      `Add or change them in <button type="button" class="tech-pack-link" data-pack-spec>Specification details</button>.</p></section>` +
+      (openItems.length > 0 ? `<section><details><summary>Still to fill in (${openItems.length})</summary><ul>` +
+        openItems.map((item) => `<li>${escapeUiText(item)}</li>`).join("") + `</ul></details></section>` : "") +
+      `<section><details><summary>Details for checking</summary><table class="tech-pack-kv"><tbody>` +
+      `<tr><th scope="row">Saved version ID</th><td><code>${escapeUiText(version.revisionId)}</code></td></tr>` +
+      `<tr><th scope="row">Saved content SHA-256</th><td><code>${escapeUiText(version.revisionContentDigest)}</code></td></tr>` +
+      `<tr><th scope="row">Garment rules</th><td>${escapeUiText(design.workspace.garment)}</td></tr>` +
+      (latest ? `<tr><th scope="row">Sections</th><td>${escapeUiText(productionPackPresetLabel(productionPackPreset))}</td></tr>` : "") +
+      `</tbody><tbody data-pack-file-facts>${latest ? packFileFacts() : ""}</tbody><tbody>` +
+      `<tr><th scope="row">About this pack</th><td>A record of saved version ${number}. ` +
+      `It is not a check of your current pattern.</td></tr></tbody></table></details></section></div>`;
+  };
+  const techPackReaderNote = (version: StyleRevisionRecord): string => {
+    const head = headVersion()!;
+    if (version.revisionId !== head.revisionId) {
+      return `<p class="tech-pack-muted">Files are made from the latest saved version, version ${head.revisionNumber}.</p>`;
+    }
+    return packUnsaved() ? `<p class="tech-pack-unsaved">These files are version ${head.revisionNumber}. ` +
+      `Save first to include your newer changes. ${packSaveButton(head.revisionNumber + 1, "tech-pack-reader-save-result")}</p>` : "";
+  };
+  const renderTechPackReader = (): void => {
+    const version = styleVersions().find((candidate) => candidate.revisionNumber === readerVersion);
+    if (!version) return;
+    const latest = version.revisionId === headVersion()?.revisionId;
+    teeLayout.readerBody.innerHTML = techPackReaderMarkup(version);
+    const note = techPackReaderNote(version);
+    teeLayout.readerNote.dataset.markup = note;
+    teeLayout.readerNote.innerHTML = note;
+    teeLayout.readerFiles.hidden = !latest;
+    productionPackHost.hidden = !latest;
+    syncExportCopy(true);
+  };
+  const ensureReaderPack = (): void => {
+    const head = headVersion();
+    if (!head || readerVersion !== head.revisionNumber || productionPackState.kind === "generating") return;
+    if (productionPackState.kind === "ready" && productionPackState.outputs.presentation.revisionId === head.revisionId) return;
+    if (productionPackBlockedByFreshness || productionPackCaptureMessage) return;
+    void generateProductionPack();
+  };
+  afterProductionPackRender = () => {
+    if (readerVersion === null) return;
+    const facts = teeLayout.readerBody.querySelector<HTMLElement>("[data-pack-file-facts]");
+    if (facts) facts.innerHTML = packFileFacts();
+    // A new saved version or new sections make the pack again while the reader is open.
+    if (productionPackState.kind === "stale") queueMicrotask(ensureReaderPack);
+  };
+  const closeTechPackReader = (): void => {
+    const dispose = disposeTechPackReader;
+    if (!dispose) return;
+    disposeTechPackReader = null;
+    readerVersion = null;
+    const reader = teeLayout.reader;
+    if (typeof reader.close === "function") reader.close();
+    else reader.removeAttribute("open");
+    if (window.innerWidth > 760 && window.innerWidth < 1200) narrowWorkspace?.showControls();
+    dispose();
+    restoreTechPackReader?.();
+    restoreTechPackReader = null;
+    const back = techPackReaderOpener?.isConnected ? techPackReaderOpener
+      : teeLayout.identity.querySelector<HTMLElement>("#tech-pack-open");
+    back?.focus();
+  };
+  const openTechPackReader = (number: number, opener: HTMLElement): void => {
+    if (!styleVersions().some((version) => version.revisionNumber === number)) return;
+    readerVersion = number;
+    renderTechPackReader();
+    const reader = teeLayout.reader;
+    const title = (): HTMLElement => reader.querySelector<HTMLElement>("#tech-pack-reader-title")!;
+    if (disposeTechPackReader) {
+      title().focus();
+      ensureReaderPack();
+      return;
+    }
+    techPackReaderOpener = opener;
+    // Like the production pack reader: the modal leaves the panel, which can hide at compact widths.
+    const parent = reader.parentNode!;
+    const following = reader.nextSibling;
+    const portal = document.createElement("div");
+    portal.className = "tech-pack-presentation";
+    portal.style.display = "contents";
+    root.append(portal);
+    portal.append(reader);
+    restoreTechPackReader = () => { parent.insertBefore(reader, following); portal.remove(); };
+    if (typeof reader.showModal === "function") reader.showModal();
+    else reader.setAttribute("open", "");
+    disposeTechPackReader = activateModalFocus({
+      panel: reader, root, initialFocus: title(), returnFocus: opener, onCancel: closeTechPackReader,
+    });
+    title().focus();
+    ensureReaderPack();
+  };
+
+  // ---- Save as version N+1, from the card or the reader ----
+  const packSave = (): void => {
+    packSaveFailure = "";
+    packNameResult = "";
+    syncPackIdentity();
+    const fromReader = readerVersion !== null;
+    requestSave(() => {
+      draw();
+      const head = headVersion();
+      if (fromReader && head && disposeTechPackReader) {
+        openTechPackReader(head.revisionNumber, techPackReaderOpener ?? teeLayout.reader);
+      } else teeLayout.identity.querySelector<HTMLElement>("#tech-pack-open")?.focus();
+    }, (message) => {
+      packSaveFailure = message;
+      syncPackIdentity();
+      if (readerVersion !== null) renderTechPackReader();
+      const scope = readerVersion !== null ? teeLayout.readerNote : teeLayout.identity;
+      scope.querySelector<HTMLElement>("[data-pack-save]")?.focus();
+    });
+  };
+
+  // ---- Edit name: the Style name alone, saved as version N+1 (DZ-07, DZ-Q1 = A) ----
+  let disposeNameDialog: (() => void) | null = null;
+  const closeNameDialog = (): void => {
+    const dispose = disposeNameDialog;
+    if (!dispose) return;
+    disposeNameDialog = null;
+    const dialog = root.querySelector<HTMLDialogElement>("#tech-pack-name-dialog")!;
+    if (typeof dialog.close === "function") dialog.close();
+    else dialog.removeAttribute("open");
+    dispose();
+    dialog.remove();
+    teeLayout.identity.querySelector<HTMLElement>("[data-pack-edit-name]")?.focus();
+  };
+  const saveStyleName = async (dialog: HTMLDialogElement): Promise<void> => {
+    const input = dialog.querySelector<HTMLInputElement>("#tech-pack-name-input")!;
+    const error = dialog.querySelector<HTMLElement>("#tech-pack-name-error")!;
+    const save = dialog.querySelector<HTMLButtonElement>("[data-name-save]")!;
+    const result = dialog.querySelector<HTMLElement>("#tech-pack-name-save-result")!;
+    const name = input.value.trim();
+    result.textContent = "";
+    if (name === "") {
+      error.textContent = "Type a name, or Cancel.";
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+      return;
+    }
+    error.textContent = "";
+    input.removeAttribute("aria-invalid");
+    const head = headVersion();
+    if (!projectWorkflow || !head) return;
+    if (versionName(head) === name) {
+      closeNameDialog();
+      return;
+    }
+    // Only the value changes: Source, Method and Validation keep what they were.
+    const record = projectWorkflow.snapshot.activeStyle.techPack;
+    const candidate: TechPackRecord = {
+      ...record, cover: { ...record.cover, styleName: { ...record.cover.styleName, value: name } },
+    };
+    save.disabled = true;
+    try {
+      await projectWorkflow.saveActiveTechPack(candidate, { keepHeadObservations: true });
+    } catch (failure) {
+      if (!isCurrentMount() || !dialog.isConnected) return;
+      save.disabled = false;
+      result.textContent = `Not saved. ${shownError(failure, "This device did not keep the name. Try again.")}`;
+      save.focus();
+      return;
+    }
+    if (!isCurrentMount()) return;
+    const saved = headVersion()?.revisionNumber ?? head.revisionNumber;
+    packNameResult = `Saved as version ${saved}`;
+    projectManager?.refresh(`Name saved as version ${saved}.`);
+    syncProductionPackSnapshot();
+    syncTeeExport();
+    closeNameDialog();
+  };
+  const openNameDialog = (): void => {
+    const head = headVersion();
+    if (!projectWorkflow || !head || disposeNameDialog) return;
+    packNameResult = "";
+    const dialog = document.createElement("dialog");
+    dialog.id = "tech-pack-name-dialog";
+    dialog.className = "tech-pack-name-dialog";
+    dialog.setAttribute("aria-labelledby", "tech-pack-name-title");
+    dialog.innerHTML = `<form class="tech-pack-name-form" novalidate>` +
+      `<h2 id="tech-pack-name-title">Style name</h2>` +
+      `<label for="tech-pack-name-input" class="studio-visually-hidden">Style name</label>` +
+      `<input id="tech-pack-name-input" type="text" autocomplete="off" maxlength="160" ` +
+      `aria-describedby="tech-pack-name-error tech-pack-name-help" value="${escapeUiText(versionName(head) ?? "")}">` +
+      `<p id="tech-pack-name-error" class="tech-pack-name-error" role="status"></p>` +
+      `<p id="tech-pack-name-help" class="tech-pack-muted">Saving makes version ${head.revisionNumber + 1}. ` +
+      `Your pattern is not changed.</p><div class="tech-pack-name-actions">` +
+      `<button type="button" class="tech-pack-link" data-name-advanced>All specification details</button>` +
+      `<span class="tech-pack-spacer"></span><button type="button" data-name-cancel>Cancel</button>` +
+      `<button type="submit" data-name-save aria-describedby="tech-pack-name-save-result">Save name</button></div>` +
+      `<p id="tech-pack-name-save-result" class="tech-pack-save-result" role="status"></p></form>`;
+    root.append(dialog);
+    const input = dialog.querySelector<HTMLInputElement>("#tech-pack-name-input")!;
+    dialog.querySelector("form")!.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void saveStyleName(dialog);
+    });
+    dialog.querySelector("[data-name-cancel]")!.addEventListener("click", closeNameDialog);
+    dialog.querySelector("[data-name-advanced]")!.addEventListener("click", () => {
+      closeNameDialog();
+      openSpecification();
+    });
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    disposeNameDialog = activateModalFocus({
+      panel: dialog, root, initialFocus: input, returnFocus: null, onCancel: closeNameDialog,
+    });
+    input.focus();
+    input.select();
+  };
+  const openSpecification = (): void => {
+    closeTechPackReader();
+    openProjectsAt("specification", '[data-t01-field-id="cover.styleName"][data-t01-field-property="value"]');
+  };
+  teeLayout.reader.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("button");
+    if (!button) return;
+    if (button.dataset.techPackReader === "close") closeTechPackReader();
+    else if (button.dataset.packOpenVersion) openTechPackReader(Number(button.dataset.packOpenVersion), techPackReaderOpener ?? button);
+    else if (button.hasAttribute("data-pack-spec")) openSpecification();
+    else if (button.hasAttribute("data-pack-save")) packSave();
+  });
+
+  const syncPackContext = (on: boolean): void => {
+    // The Tee's card replaces the old record note; other garments keep the record as it was.
+    packContext.hidden = true;
+    const footer = on && projectWorkflow ? headVersion()?.revisionNumber ?? null : null;
+    if (footer !== packFooterVersion) {
+      packFooterVersion = footer;
+      renderProductionPack();
+    }
+    const summary = packSummary();
+    if (summary.dataset.markup !== undefined) {
+      delete summary.dataset.markup;
+      summary.textContent = "Record of a saved version";
+    }
+    if (!on) {
+      closeTechPackReader();
+      productionPackHost.hidden = false;
+      return;
+    }
+    syncPackIdentity();
+    const head = headVersion();
+    setWords(freezeLink, head ? `Keep a copy of version ${head.revisionNumber}'s files` : "Keep a copy of these files");
+    if (readerVersion !== null) {
+      if (!styleVersions().some((version) => version.revisionNumber === readerVersion)) closeTechPackReader();
+      else {
+        const note = techPackReaderNote(styleVersions().find((version) => version.revisionNumber === readerVersion)!);
+        if (teeLayout.readerNote.dataset.markup !== note) {
+          teeLayout.readerNote.dataset.markup = note;
+          teeLayout.readerNote.innerHTML = note;
+        }
+      }
+    }
+  };
+
+  refreshPackRecord = () => syncPackContext(teeOutputStep());
+  packVersionWords = () => {
+    const head = teeOutputStep() ? headVersion() : null;
+    return head ? ` · version ${head.revisionNumber}` : "";
+  };
+  const syncTeeExport = (): void => {
+    const on = teeOutputStep();
+    // The reader belongs to Export: a change that leaves it takes the reader with it.
+    if (!on || journey.step !== "output") closeTechPackReader();
+    // Every control goes back before another garment's layout is touched.
+    if (!on) teeLayout.arrange(false);
+    syncExportCopy(on);
+    printHelp.hidden = !on;
+    freezeLink.hidden = !on || !projectWorkflow;
+    const cad = exportHost.querySelector<HTMLElement>("#dxf-interchange-panel")!;
+    if (on && cad.parentElement !== cadMore) {
+      cad.before(cadMore);
+      cadMore.append(cad);
+    } else if (!on && cad.parentElement === cadMore) cadMore.replaceWith(cad);
+    cadMore.hidden = !on;
+    if (!on) cad.querySelector(".export-reason")?.remove();
+    if (on && !cad.querySelector(".export-reason")) {
+      const hint = document.createElement("span");
+      hint.className = "export-reason";
+      hint.textContent = "Choose both files above to enable this check.";
+      cad.querySelector("#audit-dxf-return")!.after(hint);
+    }
+    if (on) teeLayout.arrange(true);
+    syncExportReasons(on);
+    syncPackContext(on);
+    syncTeeScreen(on);
+    if (on) syncPrintHelp();
+  };
+
+  const openProjectsAt = (task: "project" | "specification", selector: string): void => {
+    root.querySelector<HTMLButtonElement>("#studio-nav-projects")!.click();
+    projectManager?.reveal(task, selector);
+  };
+  freezeLink.addEventListener("click", () => openProjectsAt("project", '[data-project-action="freeze-outputs"]'));
+  teeLayout.fix.addEventListener("click", () => { if (!refuseWhileHeld()) primaryShown!.run(); });
+  teeLayout.fixSecondary.addEventListener("click", () => { if (!refuseWhileHeld()) primaryShown!.runSecondary!(); });
+  teeLayout.notes.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("button[data-output-note]");
+    if (button && !refuseWhileHeld()) notesShown[Number(button.dataset.outputNote)]!.run();
+  });
+  teeLayout.advice.addEventListener("click", () => {
+    setStep("refine");
+    outputTitle.focus();
+  });
+  exportHost.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("button");
+    if (!button) return;
+    if (button.hasAttribute("data-export-choose-size")) {
+      focusExportControl("#export-size");
+    } else if (button.hasAttribute("data-export-add-artwork")) {
+      setStep("fit");
+      const artwork = root.querySelector<HTMLDetailsElement>("#style-artwork");
+      if (artwork) artwork.open = artworkSectionChoice = true;
+      if (recipe.name === "tee") logo.focusLogo();
+      else focusIn("#surface-new-id");
+    } else if (button.hasAttribute("data-pack-edit-name")) {
+      openNameDialog();
+    } else if (button.hasAttribute("data-pack-save")) {
+      packSave();
+    } else if (button.dataset.packOpenVersion) {
+      openTechPackReader(Number(button.dataset.packOpenVersion), button);
+    } else if (button.hasAttribute("data-pack-spec")) {
+      openSpecification();
+    }
+  });
   const draw = (): void => {
     closeGradeRefresh();
     syncProductionPackCapture();
+    logo.prime();
+    showLogoOnGarment();
     const flatAvailable = G04_TECHNICAL_FLAT_MAPPINGS[recipe.name] !== undefined;
     const flatButton = root.querySelector<HTMLButtonElement>("#view-flat")!;
     const flatAvailability = root.querySelector<HTMLElement>("#flat-view-availability")!;
     flatButton.disabled = !flatAvailable;
     flatButton.textContent = flatAvailable ? "Technical flat" : "Technical flat · unavailable";
     flatButton.style.cursor = flatAvailable ? "pointer" : "not-allowed";
-    flatButton.title = flatAvailable ? "" : `Technical flat is not available for ${recipeDisplayLabel()}. Use Pattern or Body.`;
+    flatButton.title = flatAvailable ? "" : `There is no technical drawing for ${garmentScreenName()} yet. Use Pattern or Body.`;
     flatAvailability.hidden = flatAvailable;
     flatAvailability.textContent = flatButton.title;
     if (view === "flat" && !flatAvailable) { setView("pattern"); return; }
+    // The Tee's checks sit beside the drawing, so a stored Check view shows the pattern.
+    if (view === "check" && teeOutputStep()) { checkViewSetAside = true; setView("pattern"); return; }
+    // Another garment reached from the Tee's Check still gets its own Check view.
+    if (checkViewSetAside && recipe.name !== "tee") {
+      checkViewSetAside = false;
+      if (journey.step === "refine" && view === "pattern") { setView("check"); return; }
+    }
     const starter = starterOrigin ? starterEntryById(starterOrigin.entryId) : null;
     const activeStarter = activeStarterEntry();
     const starterStatus = root.querySelector<HTMLElement>("#starter-origin-status")!;
     starterStatus.hidden = starter === null;
+    const startedFrom = (starter ? screenGarmentName(starter.label) : undefined);
     starterStatus.textContent = !starter ? "" : activeStarter
-      ? "Starting design: " + starter.label + ". B1 technical review " + starter.gates.b1 + "; physical validation not performed."
-      : "Modified from " + starter.label + " for " + targetStyle
-        + ". Starter-specific limits are inactive; current style validation applies. Original B1 status: " + starter.gates.b1
-        + "; physical validation has not been performed.";
+      ? "Started from " + startedFrom + "."
+      : "Started from " + startedFrom + ", then changed for " + targetStyle + ".";
     root.querySelectorAll<HTMLButtonElement>("[data-starter-entry-id]").forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.starterEntryId === activeStarter?.entryId));
       button.disabled = customOneSizeStyle();
@@ -4449,41 +6492,40 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     else if (neckbandExportButton) neckbandExportButton.textContent = "Neckband SVG";
     teeVBandOutputError = neckbandOutputActive && !teeNecklineConflict ? currentTeeVBandOutputError() : "";
     teeNeckbandControls.disabled = teeNecklineConflict;
-    teeNeckbandVLimitation.hidden = !neckbandOutputActive;
-    teeNeckbandHelp.textContent = fittedScoopActive
-      ? "Fitted Scoop neckband length and width are product-software drafting choices. The selected-size rectangle does not validate fabric recovery, physical fit, comfort, or wear."
-      : teeVNeckActive
-        ? (recipe.name === "fitted" ? "Fitted Tee" : "Tee") + " V-band length and width are product-software drafting choices. They do not recommend fabric or predict material recovery, physical fit, comfort, or wear."
-        : "These provisional drafting settings affect the neckband SVG only. They do not validate fabric recovery or physical fit.";
-    teeNeckbandDescription.textContent = fittedScoopActive
-      ? "Selected-size rectangle calculated from the active Fitted Scoop neckline. Check the 10 cm scale line; no graded-size band template is supplied."
-      : teeVNeckActive
-        ? (recipe.name === "fitted" ? "Fitted Tee" : "Tee") + " band strip with V-forming center-front join and CF, shoulder, and CB registrations. Selected-size digital output; check the 10 cm calibration mark."
-        : "Cuttable rectangle calculated from the selected Tee neckline. Adjust the provisional ratio and width; verify the 10 cm scale line.";
-    if (neckbandOutputActive) {
-      teeNeckbandVLimitation.textContent = teeNecklineConflict
-        ? "Both V and Scoop options are active. Reset one before generating neckband output; the preview uses crew while the conflict remains."
-        : fittedScoopActive
-          ? teeVBandOutputError || "Selected-size Fitted Scoop neckband output is available; no graded-size template is supplied. Physical fit and material behavior are unvalidated."
-          : teeVBandOutputError || "V-specific provisional band output is available. This selected-size digital draft does not validate physical fit or material behavior.";
-    }
+    teeNeckbandDescription.textContent = neckbandOutputActive
+      ? "Band strip for this size only. Print at 100% and check the 10 cm line."
+      : "Rib strip sized from this neckline. Print at 100% and check the 10 cm line.";
+    // Said only when something stops the band; a working band needs no note.
+    teeNeckbandVLimitation.textContent = !neckbandOutputActive ? ""
+      : teeNecklineConflict ? NECKLINE_CONFLICT_NOTE : teeVBandOutputError;
+    teeNeckbandVLimitation.hidden = teeNeckbandVLimitation.textContent === "";
+    // The frame is rebuilt on every draw; a pan must survive the rebuild.
+    const panned = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
+    const pan = panned && draftingCamera ? { key: draftingCamera.key, left: panned.scrollLeft, top: panned.scrollTop } : null;
+    renderFailure = null;
     try {
       drawCurrentView();
     } catch (error) {
       const alert = document.createElement("p");
       alert.setAttribute("role", "alert");
       alert.dataset.renderFailed = "";
-      alert.textContent = error instanceof Error
-        ? `The current design could not be rendered: ${error.message}`
-        : "The current design could not be rendered because a recipe source check failed.";
+      console.error(error);
+      alert.textContent = "The pattern cannot be drawn from these values, so files are paused.";
+      renderFailure = alert.textContent;
       canvasHost.replaceChildren(alert);
-      root.querySelectorAll<HTMLButtonElement>("#export-host button").forEach((button) => {
+      root.querySelectorAll<HTMLButtonElement>(`#export-host button, ${FILE_BUTTONS}`).forEach((button) => {
         button.disabled = true;
-        button.title = "Exports are paused because the current design could not be rendered.";
+        button.title = "Files are paused: the pattern cannot be drawn from these values.";
       });
     }
     measurementRail?.refresh();
+    syncCanvasFirst();
     applyInspectionPresentation();
+    if (pan && cameraHoldActive() && pan.key === draftingSurfaceKey()) {
+      const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport")!;
+      viewport.scrollLeft = pan.left;
+      viewport.scrollTop = pan.top;
+    }
     syncPatternMeasurementNavigation();
     renderSpatialGuidance();
     syncPreviewToggle();
@@ -4493,16 +6535,194 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       root.querySelector<HTMLElement>("#inspection-viewport")!.setAttribute("aria-label", `Scrollable ${previewLabel()}`);
       root.querySelector<HTMLElement>("#inspection-toolbar")!.setAttribute("aria-label", `${previewLabel()} controls`);
     }
+    syncOutputPanel();
+    syncTeeExport();
+    syncLogoExports();
+    syncLogoProblem();
+    narrowWorkspace?.refresh();
+    // Slots may have grown or moved: the band re-reads what can be seen once layout settles.
+    scheduleBandRecheck();
   };
 
+  const renderStyleHosts = (
+    match: Parameters<typeof styleMarkup>[1], names: readonly string[], plausible: boolean,
+  ): void => {
+    const tee = recipe.name === "tee";
+    const fit = styleMarkup(targetStyle, match, names, plausible, tee);
+    // A refused entry is reported at its field. The last result keeps its room, unseen,
+    // so nothing moves and no stale match is claimed.
+    const lastResult = teeEditStep() && inputErrors().size > 0
+      ? [...styleFitHost.querySelectorAll<HTMLElement>("[data-fit-result]")]
+        .find((result) => result.dataset.fitResult === targetStyle) : undefined;
+    styleFitHost.innerHTML = tee ? fit : "";
+    if (lastResult) {
+      lastResult.style.visibility = "hidden";
+      styleFitHost.querySelector("[data-fit-result]")!.replaceWith(lastResult);
+    }
+    if (!tee) {
+      logo.element.remove();
+      styleHost.innerHTML = fit + gradePlanPanel() + renderSurface();
+      return;
+    }
+    // The artwork section is kept, not rebuilt, so focus stays on its controls.
+    styleHost.innerHTML = gradePlanPanel();
+    // The artwork section leads the Style panel, and is kept rather than
+    // rebuilt so focus stays on its controls.
+    const inspector = root.querySelector<HTMLElement>("#studio-inspector")!;
+    if (inspector.firstElementChild !== logo.element) inspector.prepend(logo.element);
+    logo.element.hidden = journey.step !== "fit";
+    logo.render();
+    const open = artworkSectionChoice ?? !logo.hasLogo();
+    artworkSectionShown = open;
+    if (logo.element.open !== open) logo.element.open = open;
+  };
+
+  /** Which neckline is drawn, said beside the choice; Raglan explains itself only while chosen. */
+  const syncTeeNeckline = (): void => {
+    const note = root.querySelector<HTMLElement>("#tee-construction-help")!;
+    const saved = garmentOptions.tee ?? {};
+    const depth = (id: string): string => Number.isFinite(saved[id]) ? ` at ${saved[id]} cm` : "";
+    const has = (id: string): boolean => Object.prototype.hasOwnProperty.call(saved, id);
+    const raglan = recipe.name === "tee" && teeConstruction === "raglan";
+    const kept = [
+      ...(has(TEE_V_NECK_DROP_OPTION_ID) ? [`V-neck${depth(TEE_V_NECK_DROP_OPTION_ID)}`] : []),
+      ...(has(TEE_SCOOP_NECK_DROP_OPTION_ID) ? [`Scoop${depth(TEE_SCOOP_NECK_DROP_OPTION_ID)}`] : []),
+    ];
+    const message = !raglan ? "" : "Neckline: crew. Raglan draws crew only." +
+      (kept.length ? ` Your ${kept.join(" and ")} ${kept.length > 1 ? "return" : "returns"} with Set-in.` : "");
+    // Rewriting an unchanged live region would announce it again on every keystroke.
+    if (note.textContent !== message) note.textContent = message;
+    note.hidden = !raglan;
+    const now = root.querySelector<HTMLElement>("[data-neckline-now]");
+    // While the last drawing is held, the line still describes it and nothing moves.
+    if (!now || (inputErrors().size > 0 && lastDrawingHeld())) return;
+    const v = has(TEE_V_NECK_DROP_OPTION_ID), scoop = has(TEE_SCOOP_NECK_DROP_OPTION_ID);
+    // A refused input pauses the draft, so nothing is "drawn now".
+    const drawn = inputErrors().size > 0 ? "" : v && scoop ? "Drawn now: crew. V and Scoop are both on; switch one back to crew."
+      : v ? "Drawn now: V-neck."
+        : scoop ? "Drawn now: Scoop." : "Drawn now: crew.";
+    if (now.textContent !== drawn) now.textContent = drawn;
+  };
+
+  /** A refused field's words, once: on the Tee the label is already above, so it is
+   * only spoken. The full sentence stays the element's text. */
+  const showFieldError = (host: HTMLElement, message: string): void => {
+    if (host.textContent === message) return;
+    const parts = recipe.name === "tee" ? /^([^:]+: )(.+)$/.exec(message) : null;
+    if (!parts) {
+      host.textContent = message;
+      return;
+    }
+    host.replaceChildren(...[[parts[1]!, "studio-visually-hidden"], [parts[2]!, "field-error-shown"]]
+      .filter(([text]) => text !== "").map(([text, name]) => {
+      const part = document.createElement("span");
+      part.className = name!;
+      part.textContent = text!;
+      return part;
+    }));
+  };
+
+  /** Leave the last valid drawing up while an entry is refused. It is a picture only:
+   * the design model is already refused, so every output guard behaves as before. */
+  const holdLastDrawing = (): void => {
+    const section = canvasHost.querySelector<HTMLElement>("#canvas-inspection")!;
+    if (section.hasAttribute("data-held")) return;
+    section.setAttribute("data-held", "");
+    const note = document.createElement("p");
+    note.id = "held-drawing-note";
+    note.textContent = "Last valid drawing";
+    section.querySelector("#inspection-toolbar")!.append(note);
+  };
+
+  /** A slotted top's notes for one field, in the order its slot weighs them: the garment's
+   * own rule notes, then an unusual value, then a proportion note, which waits behind a rule
+   * note on the same field (S1347 DZ-15, DZ-W5). Each is given the field's name for the slot. */
+  const slottedFieldNotes = (key: string, fieldName: string, unusual: readonly Note[]): Note[] => {
+    const own = (note: Note): boolean => note.field === fieldName || note.field === key;
+    const shown = (note: Note): boolean => own(note) && note.level !== "ok"
+      && (currentBlockingNotes.has(note) || !ignoredGuidance.has(note.field!));
+    const proportion = (note: Note): boolean => RATIO_BOUNDS.some((ratio) => note.text.startsWith(ratio.text));
+    const unusualTexts = new Set(unusual.map((note) => note.text));
+    const rule = currentNotes.filter((note) => shown(note) && !proportion(note) && !unusualTexts.has(note.text));
+    const ratio = currentNotes.filter((note) => shown(note) && proportion(note));
+    return [...rule, ...unusual.filter(own), ...ratio].map((note) => ({ ...note, field: fieldName }));
+  };
+  /** The Tee's field and Ease slots: each shows its one top message, written only on a
+   * commit. While a field is typed in, the only change allowed is clearing that field's
+   * own validation once the value is valid. */
+  const syncMessageSlots = (): void => {
+    const slotted = slottedTop();
+    if (recipe.name !== "tee" && !slotted) return;
+    const errors = inputErrors();
+    // A field's help row holds two short lines: its validation, else an unusual-value note.
+    // Ease has a slot of its own, big enough for what the number does to the tee.
+    const unusual = plausibilityChecks(measurements, activeMeasurementFields());
+    const easeNotes = currentNotes.filter((note) => note.field === "ease" && !ignoredGuidance.has("ease"));
+    const easeSlot = root.querySelector<HTMLElement>("#ease-slot");
+    const hemGesture = hemRefusal && hemRefusal.typed === null && hemRefusal.length === measurements.length
+      ? hemRefusal : null;
+    root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field], #controls-panel input[data-option]")
+      .forEach((input) => {
+        const key = input.dataset.field ?? `option-${input.dataset.option}`;
+        const fieldHost = root.querySelector<HTMLElement>(`#error-${key}`);
+        const slot = key === "ease" && easeSlot ? easeSlot : fieldHost;
+        if (!slot) return;
+        const fieldName = input.dataset.field ?? input.dataset.option!;
+        let message = slotted
+          ? fieldSlotMessage(errors.get(key), slottedFieldNotes(key, fieldName, unusual), fieldName)
+          : fieldSlotMessage(errors.get(key), slot === easeSlot ? easeNotes : unusual, fieldName);
+        if (key === "length" && hemGesture && message?.level !== "validation") {
+          // A press refused at the limit answers the person's own action, so it is shown first.
+          message = topMessage([{ level: "validation", text: hemGesture.message }, message]);
+        }
+        if (typingKey !== null) {
+          const ownValidationCleared = key === typingKey && slot.dataset.level === "validation" && !errors.has(key);
+          if (!ownValidationCleared) return;
+          message = null;
+        }
+        if (slot !== fieldHost && fieldHost && fieldHost.textContent !== "") fieldHost.textContent = "";
+        const text = message?.text ?? "";
+        // D-2: a note for a field on a page that is not shown is not written (nothing perceivable changes);
+        // the page's own sync writes it when the page is shown. The Tee keeps its own behaviour.
+        if (slotted && recipe.name !== "tee" && text !== "" && slot.textContent !== text && slot.closest("[hidden]") !== null) return;
+        if (message?.level === "validation") showFieldError(slot, text);
+        else if (slot.textContent !== text) slot.textContent = text;
+        slot.dataset.level = message?.level ?? "";
+        syncFieldRestore(key, message?.level === "validation");
+        // Outside the Tee the slot is itself a status region, so it is the one voice (RW1).
+        if (recipe.name === "tee") announce(`field:${key}`, text);
+      });
+  };
+  /** Ends the typing of one Tee field: its slots may now speak. */
+  const commitTyping = (key: string): void => {
+    if (typingKey !== key) return;
+    typingKey = null;
+    draw();
+  };
+
+  /** M2-2: a field outside the range Continue requires carries the warn mark (2px --ui-warn, drawn by
+   * the stylesheet and replaced by the focus ring while the field has focus); red stays for refusals. */
+  const syncOutsideRangeMarks = (): void => {
+    const flagged = new Set<string>(implausibleFields(measurements, activeMeasurementFields()));
+    root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
+      if (inp.style.outline !== "") inp.style.outline = "";
+      inp.toggleAttribute("data-outside-range", flagged.has(inp.dataset.field!));
+    });
+  };
   const drawCurrentView = (): void => {
+    drawnBlock = null;
     applyDisclosure();
+    // On the drafting surface the grid behind the drawing shows through it.
+    const surface = draftingSurfaceActive();
+    const palette = surface
+      ? { ...activeCanvasPalette(screenTheme), background: "transparent" } : activeCanvasPalette(screenTheme);
     const widthProblem = fabricWidthError();
     root.querySelector<HTMLElement>("#error-fabric-width")!.textContent = widthProblem ?? "";
     const widthControl = root.querySelector<HTMLInputElement>("#fabric-width")!;
     widthControl.setAttribute("aria-invalid", String(widthProblem !== null));
     widthControl.setCustomValidity(widthProblem ?? "");
     syncOptionalOptionControls();
+    syncTeeNeckline();
     const errors = inputErrors();
     const jeansAssessment = errors.size === 0 ? currentJeansUiAssessment() : null;
     const jeansDraftReview = jeansAssessment?.draft ?? null;
@@ -4517,6 +6737,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ? currentSemanticState()
       : null;
     root.querySelectorAll<HTMLElement>("[data-finished]").forEach((total) => {
+      // The Tee keeps the last valid estimate beside the held drawing.
+      if (teeEditStep() && errors.size > 0) return;
       const field = total.dataset.finished as keyof Measurements;
       const ease = field === "chest" ? recipeOptions().chestEase ?? measurements.ease : measurements.ease;
       const value = measurements[field] + ease;
@@ -4525,9 +6747,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelectorAll<HTMLInputElement>("[data-field], [data-option]").forEach((input) => {
       const key = input.dataset.field ?? `option-${input.dataset.option}`;
       const error = errors.get(key);
+      const shown = error ?? "";
       input.setAttribute("aria-invalid", String(!!error));
-      input.setCustomValidity(error ?? "");
-      root.querySelector<HTMLElement>(`#error-${key}`)!.textContent = error ?? "";
+      input.setCustomValidity(shown);
+      // The Tee's slots are written after the notes are known, and only on commit; the
+      // slotted tops' slots after the notes are known (renderGuidance).
+      if (recipe.name === "tee" || slottedTop()) return;
+      // While a field is typed in, only that field may clear its own refusal; the rest waits for the commit.
+      if (typingKey !== null && !(key === typingKey && !error)) return;
+      showFieldError(root.querySelector<HTMLElement>(`#error-${key}`)!, shown);
+      syncFieldRestore(key, !!error);
     });
     syncRangeIndicators();
     const markerControl = root.querySelector<HTMLButtonElement>("#nest-marker");
@@ -4543,7 +6772,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     const a0Status = a0ExportStatus(oversizedA0Names, a0CanOverflow);
     a0Description.textContent = a0Status.description;
-    root.querySelectorAll<HTMLButtonElement>('#export-host button[id^="export-"]').forEach((button) => {
+    root.querySelectorAll<HTMLButtonElement>(FILE_BUTTONS).forEach((button) => {
       const needsArtwork = button.id === "export-surface-sheet" && surfacePlacementsNow().length === 0;
       const packageSizeUnsupported = customOneSizeStyle()
         && (button.id === "export-cad-dxf" || button.id === "export-dxf-source-package");
@@ -4560,28 +6789,33 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const neckbandTechPackUnavailable = button.id === "export-tee-selected-techpack" && hasSelectedSizeVBandControls()
         && (hasConflictingTeeNecklineOptions(recipeOptions())
           || (necklineOutputActive && teeVBandOutputError !== ""));
-      button.disabled = !allowed || needsArtwork || neckbandOutputUnavailable || neckbandTechPackUnavailable
-        || (button.id === "export-a0" && a0Status.disabled);
+      // The crew neckband's own settings stop only its file; the Tee panel says so.
+      const crewNeckbandError = button.id === "export-tee-neckband" && teeOutputStep() && !necklineOutputActive
+        ? validateTeeNeckbandInputs() : "";
+      const placementProblem = button.id === "export-surface-sheet" && logo.hasImageLogo() ? logo.referenceProblem() : null;
+      button.disabled = !allowed || needsArtwork || placementProblem !== null
+        || neckbandOutputUnavailable || neckbandTechPackUnavailable
+        || crewNeckbandError !== "" || (button.id === "export-a0" && a0Status.disabled);
       button.title = button.id === "export-a0" && a0Status.title !== null
         ? a0Status.title
         : !allowed
         ? packageSizeUnsupported
-          ? "CAD exchange packages currently support registered recipe sizes, not custom one-size styles."
+          ? CAD_STANDARD_SIZES_NOTE
           : customOneSizeStyle() && (button.id === "export-techpack" || button.id === "export-projector")
-        ? !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? gradePlanOutputSaveMessage
+        ? !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? SIZE_PLAN_SAVE_NOTE
           : gradePlanApproved()
-            ? currentGradePlanRun().issues[0] ?? "Review Style and the current digital checks before exporting."
-            : "Whole-run output is unavailable until you review and approve a grade plan."
+            ? currentGradePlanRun().issues[0] ?? "Confirm your style and checks first."
+            : "All-size files need a size plan you have approved."
         // An unsaved output base clears any graded-size selection in
         // syncExportSizes() before the buttons are redrawn.
         : customOneSizeStyle() && gradePlanSelectedLabel !== null && selectedGradePlanSize()?.ready !== true
-            ? selectedGradePlanSize()?.issues[0] ?? "The selected grade-plan size is no longer available. Refresh the plan or choose another size."
-          : "Review Style and the current digital checks before exporting."
-        : needsArtwork ? "Add artwork on the Style panel first." : "";
+            ? selectedGradePlanSize()?.issues[0] ?? SIZE_REMOVED_NOTE
+          : "Confirm your style and checks first."
+        : needsArtwork ? "Add artwork to make this sheet." : placementProblem ?? crewNeckbandError;
       if (button.id === "export-tee-neckband" && hasSelectedSizeVBandControls()
         && (hasActiveVBand() || fittedScoopActive)) {
         button.title = hasConflictingTeeNecklineOptions(recipeOptions())
-          ? "Unavailable while V and Scoop options conflict. Reset one option; the preview uses crew while the conflict remains."
+          ? NECKLINE_CONFLICT_NOTE
           : teeVBandOutputError || (fittedScoopActive
             ? "Export the selected-size Fitted Scoop rectangle; no graded-size band template is supplied."
             : "Export the selected-size V-band strip with its center-front join and registration marks.");
@@ -4590,40 +6824,53 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         && (hasConflictingTeeNecklineOptions(recipeOptions())
           || ((isTeeVNeckActive(recipeOptions()) || fittedScoopActive) && teeVBandOutputError !== ""))) {
         button.title = hasConflictingTeeNecklineOptions(recipeOptions())
-          ? "Reset either V or Scoop before exporting the selected-size neckline Tech Pack."
+          ? NECKLINE_CONFLICT_NOTE
           : teeVBandOutputError;
       }
+      if (SELECTED_SIZE_BUTTONS.has(button.id)) button.title = selectedSizeRefusal() || button.title;
     });
     if (errors.size > 0) {
-      const pausedMessage = view === "edit"
-        ? "Draft paused — correct the flagged inputs before the Edit preview or its geometry checks can be evaluated. Pattern output and exports are paused."
-        : "Draft paused — correct the flagged inputs to render your current design.";
-      canvasHost.innerHTML = inspectionMarkup(`<p role="status">${pausedMessage}</p>`, previewActive ? "assembled" : view);
-      if (uiqInspectionToolbarEnabled) {
-        applyInspectionToolbarCandidate(canvasHost);
-        canvasHost.querySelector<HTMLElement>("#inspection-toolbar")!.classList.add("uiq-inspection-toolbar--opaque");
+      if (recipe.name === "tee") syncSpatialCue(activeDim);
+      const pausedMessage = pausedPatternMessage([...errors.keys()]);
+      if (lastDrawingHeld()) {
+        holdLastDrawing();
+      } else {
+        // The words are written only when they change, so a redraw never speaks them again.
+        const pausedView = previewActive ? "assembled" : view;
+        const standing = canvasHost.querySelector<HTMLElement>("p[data-paused]");
+        if (!(standing && standing.dataset.paused === pausedView && standing.textContent === pausedMessage)) {
+          canvasHost.innerHTML = inspectionMarkup(
+            `<p role="status" data-paused="${pausedView}">${pausedMessage.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`,
+            pausedView);
+          if (uiqInspectionToolbarEnabled) {
+            applyInspectionToolbarCandidate(canvasHost);
+            canvasHost.querySelector<HTMLElement>("#inspection-toolbar")!.classList.add("uiq-inspection-toolbar--opaque");
+          }
+        }
       }
       renderGuidance([...errors.entries()].map(([field, text]) => ({ level: "warn", field, text })));
       const visibleStyles = stylesForCurrentStarter();
-      styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles, recipeOptions()), styleNames(visibleStyles), false) + gradePlanPanel() + renderSurface();
+      renderStyleHosts(matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles, recipeOptions()), styleNames(visibleStyles), false);
       syncSurfaceValidity();
       syncSurfaceAssetPreviews();
+      syncOutsideRangeMarks();
       renderJourney();
+      syncSaveFailure();
       return;
     }
     if (recipe.name === "jeans" && (!jeansDraftReview?.ready || !jeansRunReview?.ready)) {
       const unavailableMarkup = previewActive
-        ? '<p role="status" data-jeans-assembled-paused>Assembled Jeans view is paused until the selected measurements and options produce a safe draft across XS–XL. Review the Jeans guidance before continuing.</p>'
+        ? `<p role="status" data-jeans-assembled-paused>${JEANS_PAUSE_NOTE}</p>`
         : view === "body"
-          ? '<p role="status" data-jeans-body-paused>Jeans Body view is paused until the selected measurements and options produce a safe draft across XS–XL. Review the Jeans guidance before continuing.</p>'
-          : '<p role="status" data-jeans-output-paused>Jeans pattern output is paused until the flagged measurements and options produce a safe draft across XS–XL.</p>';
+          ? `<p role="status" data-jeans-body-paused>${JEANS_PAUSE_NOTE}</p>`
+          : `<p role="status" data-jeans-output-paused>${JEANS_PAUSE_NOTE}</p>`;
       canvasHost.innerHTML = inspectionMarkup(unavailableMarkup, previewActive ? "assembled" : view);
       const notes = [...jeansDraftReview!.notes, ...jeansRunReview!.notes];
       const materialNote = materialCompatibilityNote();
       renderGuidance(materialNote ? [...notes, materialNote] : notes);
       updateMaterialClarity(materialNote ? [...notes, materialNote] : notes);
       const visibleStyles = stylesForCurrentStarter();
-      styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles), styleNames(visibleStyles), false) + gradePlanPanel() + renderSurface();
+      renderStyleHosts(matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles), styleNames(visibleStyles), false);
       syncSurfaceValidity();
       syncSurfaceAssetPreviews();
       renderJourney();
@@ -4642,29 +6889,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // short sleeve regardless (Slice 60).
     const hasSleeve = recipe.fields.includes("sleeveLength");
     const activeStarter = activeStarterEntry();
-    const starterEase = activeStarter
-      ? activeStarter.configuration.options.chestEase ?? activeStarter.configuration.measurements.ease
-      : null;
-    const starterMaterialNote = activeStarter
-      ? activeStarter.intent.bodyMaterial.startsWith("No body-material compatibility claim.")
-        ? activeStarter.intent.bodyMaterial
-        : `The generic material selector and stretch heuristic do not validate this starter's declared material intent: ${activeStarter.intent.bodyMaterial}`
-      : null;
-    const fabricNote: Note = {
-      level: "info",
-      field: "ease",
-      text: activeStarter && starterMaterialNote && starterEase !== null
-        ? `${starterMaterialNote} ${starterEase} cm ease remains a product choice, not a fabric-derived recommendation.`
-        : recipe.name === "jeans"
-          ? "Jeans geometry does not respond to the selected fabric. Cotton woven is an unqualified woven, 0% stretch product seed; no fiber, weight, stretch/recovery, shrinkage, or physical fit has been validated."
-        : recipe.name === "crewneck"
-          ? "The stable-knit selector is a 10% width seed, not a measured material. It does not set sweatshirt ease or band length; stretch/recovery and physical fit have not been validated."
-          : isHoodie
-            ? "Hoodie geometry is independent of the selected material. Its stable-knit default is a 10% width seed, not a measured material; stretch/recovery and physical fit have not been validated."
-          : isJogger
-            ? "Jogger is a knit-only P0. Cotton jersey is a digital product default; the material selector does not model stretch/recovery or change the draft. Physical fit and material performance have not been validated."
-            : fabricEaseNote(stretchFabric, isTop ? measurements.chest : measurements.hip),
-    };
+    // A material note only where it changes a decision. The fabric's stretch
+    // assumption is for choosing fabric, so Check and Export leave it out; a
+    // starting garment with its own material intent has no generic suggestion.
+    const reviewing = journey.step === "refine" || journey.step === "output";
+    // No garment states the fabric's preset stretch, woven or knit: it is not a proven
+    // minimum, and the Ease warning and its action already guide the user
+    // (owner, 2026-12-03; S1347 DZ-13 for the Tee, DZ-W2 for every other garment).
+    const fabricText = recipe.name === "tee" || recipe.name === "jeans" || activeStarter || reviewing ? ""
+      : recipe.name === "crewneck" || isHoodie ? "Fabric choice does not change this pattern; test your band rib."
+        : isJogger ? "Drafted for knit fabric." : "";
+    const fabricNote: readonly Note[] = fabricText === "" ? [] : [{ level: "info", field: "ease", text: fabricText }];
     const checkRecipe = semanticEdits && semanticState?.evaluation?.canExportSize(0)
       ? recipeForCurrentOutputs()
       : recipe;
@@ -4693,7 +6928,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const constructionGuidanceOptions = recipe.name === "tee" && teeConstruction === "raglan"
       ? { ...recipeOptions(), ...inactiveNecklineOptions }
       : recipeOptions();
-    const guidanceNotes: Note[] = [
+    // Surface artwork warnings ride the same panel: same warn-only contract, same
+    // dismissal, same Review-to-control path. They never gate exports. Nesting-
+    // intelligence warnings are planning advice with the same contract.
+    const advisoryNotes: Note[] = [
+      ...surfaceGuidance(surfaceBook, surfaceKey(recipe.name, targetStyle), targetStyle,
+        // The Tee front is judged by its print area, not by the cut box.
+        recipe.name === "tee" ? undefined : surfaceFrames ?? undefined),
+      // Measure and Style show the reason beside the drawing instead.
+      ...(recipe.name === "tee" && !teeEditStep() ? logo.guidance() : []),
+      ...[...nestIntelErrors()].map(([field, text]) => ({ field, level: "warn" as const, text })),
+    ];
+    const listedNotes: Note[] = [
       ...(sourceCannotDraft ? [] : [
         ...(jeansAssessment?.guidance ?? guideCurrentRecipe(measurements, constructionGuidanceOptions).filter((note) =>
           recipe.name !== "fitted" || customOneSizeStyle()
@@ -4703,19 +6949,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ]),
       ...failedChecks,
       ...(semanticEdits && semanticState?.source.status === "checking"
-        ? [{ level: "info" as const, field: "semantic-edit", text: "Verifying the saved edit against the current source. Dependent outputs are paused." }]
+        ? [{ level: "info" as const, field: "semantic-edit", text: "Checking your pattern edits. Files wait until it is done." }]
         : []),
       ...editIssues.map((issue) => ({ level: "warn" as const, field: "semantic-edit", text: issue.message })),
-      fabricNote,
+      ...fabricNote,
       ...(materialNote ? [materialNote] : []),
-      // Surface artwork warnings ride the same panel: same warn-only contract,
-      // same dismissal, same Review-to-control path. They never gate exports.
-      ...surfaceGuidance(surfaceBook, surfaceKey(recipe.name, targetStyle), targetStyle,
-        surfaceFrames ?? undefined),
-      // Nesting-intelligence warnings are planning advice with the same
-      // contract. They never pause the draft or gate exports.
-      ...[...nestIntelErrors()].map(([field, text]) => ({ field, level: "warn" as const, text })),
+      ...advisoryNotes,
     ];
+    // One fault, one line: when the sleeve-cap note already says it, with its Bicep action,
+    // the failed "Sleeve-cap ease" check is not listed a second time (it stays in the check list).
+    const capNoteShown = listedNotes.some((note) => note.level === "warn" && note.field === "bicep"
+      && /armhole/i.test(note.text) && !note.text.startsWith("Sleeve-cap ease:"));
+    const guidanceNotes = capNoteShown ? listedNotes.filter((note) => !note.text.startsWith("Sleeve-cap ease:")) : listedNotes;
     fabricWidthHost.style.display = view === "fabric" && !previewActive ? "flex" : "none";
     root.querySelector<HTMLElement>("#nest-intel-host")!.style.display =
       view === "fabric" && !previewActive ? "flex" : "none";
@@ -4728,29 +6973,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       canvasContent = run.wholeRunReady
         ? renderNest(run.sizes.map((size) => ({
           label: size.label, step: size.position, measurements: size.measurements!, block: size.block!,
-        })))
+        })), palette)
         : `<p role="status">${escapeUiText(run.issues[0]!)}</p>`;
     } else if (view === "nest") {
       canvasContent = semanticRunReady()
-        ? renderNest(gradeRecipeRun(recipeForCurrentOutputs(), measurements, recipe.sizes, recipeOptions()))
-        : `<p role="status" data-semantic-output-paused>Graded nesting is paused. Review or rebase the saved edits in Edit.</p>`;
+        ? renderNest(gradeRecipeRun(recipeForCurrentOutputs(), measurements, recipe.sizes, recipeOptions()), palette)
+        : `<p role="status" data-semantic-output-paused>Review your pattern edits to see the layout.</p>`;
     } else if (view === "fabric") {
       renderNestIntel(NaN, NaN);
       const k04FabricProblem = nestScope === "marker" ? k04RunProblem() : k04SizeProblem(selectedOutputStep());
       if (k04FabricProblem) {
         canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04FabricProblem.text)}</p>`;
       } else if (fabricWidthError()) {
-        canvasContent = `<p role="status">${fabricWidthError()} Correct the width to calculate a current layout and estimate.</p>`;
+        canvasContent = `<p role="status">${fabricWidthError()} Fix the fabric width to see the layout.</p>`;
       } else if (recipe.name === "fitted" && nestScope === "marker" && !fittedRunClearanceValid()) {
         canvasContent = `<p role="status">${escapeUiText(markerAvailabilityTitle())}</p>`;
       } else if (customOneSizeStyle() && nestScope === "marker" && !canExportRun()) {
         canvasContent = `<p role="status">${escapeUiText(!gradePlanOutputBaseIsSaved() && gradePlanState?.plan
-          ? gradePlanOutputSaveMessage : currentGradePlanRun().issues[0]!)}</p>`;
+          ? SIZE_PLAN_SAVE_NOTE : currentGradePlanRun().issues[0]!)}</p>`;
       } else if (customOneSizeStyle() && nestScope === "single" && gradePlanSelectedLabel !== null
         && selectedGradePlanSize()?.ready !== true) {
-        canvasContent = `<p role="status">${escapeUiText(selectedGradePlanSize()?.issues[0] ?? "The selected grade-plan size is no longer available. Refresh the plan or choose another size.")}</p>`;
+        canvasContent = `<p role="status">${escapeUiText(selectedGradePlanSize()?.issues[0] ?? SIZE_REMOVED_NOTE)}</p>`;
       } else if (nestScope === "marker" ? !semanticRunReady() : !semanticSizeReady(selectedOutputStep())) {
-        canvasContent = `<p role="status" data-semantic-output-paused>Fabric nesting is paused. Review or rebase the saved edits in Edit.</p>`;
+        canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see the layout.</p>`;
       } else {
         const outputRecipe = recipeForCurrentOutputs();
       const nest = nestScope === "marker"
@@ -4768,15 +7013,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
               .map((piece) => flattenPiece(piece, nestingAllowances)), fabricWidth);
           })();
         canvasContent = renderFabricNest(
-          nest.placed, nest.fabricWidth, nest.fabricLength, nest.utilization, nest.fits);
+          nest.placed, nest.fabricWidth, nest.fabricLength, nest.utilization, nest.fits, palette);
         if (customOneSizeStyle() && nestScope === "marker") {
           const exceptions = pomExceptionRows(currentGradePlanRun().sizes);
           if (exceptions.length > 0) canvasContent += `<p class="grade-plan-pom-exceptions" role="note">` +
-            `Not applicable under the approved grade plan: ${exceptions.map((entry) => `${escapeUiText(entry.sizeLabel)} · ${escapeUiText(entry.pomLabel)} — ${escapeUiText(entry.reason)}`).join("; ")}</p>`;
+            `Not applicable in your size plan: ${exceptions.map((entry) => `${escapeUiText(entry.sizeLabel)} · ${escapeUiText(entry.pomLabel)} — ${escapeUiText(entry.reason)}`).join("; ")}</p>`;
         }
         renderNestIntel(nest.fabricLength, nest.utilization);
       }
     } else if (view === "check") {
+      const teeStop = (): OutputProblem | undefined => recipe.name === "tee"
+        ? outputProblems().find((problem) => problem.files === undefined || problem.selectedSize) : undefined;
       const dismissedGuidance = guidanceNotes.filter((note) =>
         note.level === "warn" && note.field !== undefined && ignoredGuidance.has(note.field));
       const currentCheckReport = (): ReturnType<typeof garmentReport> => {
@@ -4785,11 +7032,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           ? jeansAssessment!.report!
           : garmentReportForCurrentStyle(checkRecipe);
       };
+      const stop = semanticSizeReady(0) ? teeStop() : undefined;
       canvasContent = semanticSizeReady(0)
         ? checkMarkup(currentCheckReport(), valid, dismissedGuidance,
-          customOneSizeStyle(), gradePlanApproved(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan)
-          + (customOneSizeStyle() ? gradePlanRunMarkup(currentGradePlanRun(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan, starterOrigin?.entryId ?? null) : "")
-        : `<p role="status" data-semantic-output-paused>Checks are paused until the saved edits are valid or explicitly rebased.</p>`;
+          customOneSizeStyle(), gradePlanApproved(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan,
+          stop?.text ?? null, stop?.selectedSize)
+          + (customOneSizeStyle() ? sizeRunMarkup() : "")
+        : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`;
     } else if (view === "edit") {
       const sourceCannotDraft = semanticState?.source.status === "failed" && !semanticState.source.baseBlock;
       const draft = semanticSizeBlock(selectedOutputStep())
@@ -4799,7 +7048,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const k04Problem = k04SizeProblem(selectedOutputStep());
         canvasContent = k04Problem
           ? `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`
-          : '<p role="alert" data-semantic-source-unavailable>The current recipe pattern could not be generated. Resolve the source issue before editing.</p>' +
+          : '<p role="alert" data-semantic-source-unavailable>The pattern cannot be drawn. Check your measurements before editing.</p>' +
           semanticEditorHintMarkup(semanticOutputIssues(), editRoleId, {
             status: "failed", roles: [], canUndo: false, canRedo: false,
             canRebase: false, hasEdits: semanticEdits !== null, feedback: semanticEditFeedback,
@@ -4822,7 +7071,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
               : evaluation?.status === "rebase-required" ? "rebase-required"
                 : evaluation?.status === "blocked" || previewIssues.length > 0 ? "blocked"
                   : "ready";
-          return renderEditor(editablePiece, handles, vb, selectedId) +
+          return renderEditor(editablePiece, handles, vb, selectedId, palette) +
             semanticEditorHintMarkup(
               semanticEdits || semanticState?.source.status === "failed" ? semanticOutputIssues() : previewIssues,
               editRole, {
@@ -4846,7 +7095,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (k04RunProblem()) {
         canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04RunProblem()!.text)}</p>`;
       } else if (!semanticRunReady()) {
-        canvasContent = `<p role="status" data-semantic-output-paused>Graded specifications are paused. Review or rebase the saved edits in Edit.</p>`;
+        canvasContent = `<p role="status" data-semantic-output-paused>Review your saved pattern edits to see these measurements.</p>`;
       } else {
         const outputRecipe = recipeForCurrentOutputs();
         const graded = gradeRecipeRun(outputRecipe, measurements, recipe.sizes, recipeOptions());
@@ -4887,7 +7136,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         style: targetStyle,
         revisionId: flatRevisionId,
         kind: technicalFlatFace,
-        placements: surfacePlacementsNow(),
+        // This view judges artwork by the cut box. A Tee image logo has its own
+        // print area, so it is shown on the garment drawing only.
+        placements: recipe.name === "tee"
+          ? surfacePlacementsNow().filter((item) => frontRecordKind(item) !== "logo" || !item.assetId)
+          : surfacePlacementsNow(),
         colorHex: fabric,
         texture: appearance.texture,
         shine: appearance.shine,
@@ -4900,55 +7153,55 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         // The earlier Jeans readiness gate returns before rendering unless both
         // reviews are ready, so this is the already-approved shared source block.
         if (bodyCroquisView === "side") {
-          canvasContent = '<p role="status" data-jeans-body-side-unavailable>Jeans side view is not included yet. Choose front, back, or front/back.</p>';
+          canvasContent = '<p role="status" data-jeans-body-side-unavailable>Jeans have no side view yet. Choose front, back, or both.</p>';
         } else if (bodyCroquisView === "front") {
-          canvasContent = renderJeansBody(jeansRepresentationBlock!, "front");
+          canvasContent = renderJeansBody(jeansRepresentationBlock!, "front", palette);
         } else if (bodyCroquisView === "back") {
-          canvasContent = renderJeansBody(jeansRepresentationBlock!, "back");
+          canvasContent = renderJeansBody(jeansRepresentationBlock!, "back", palette);
         } else {
-          canvasContent = renderJeansBodyPair(jeansRepresentationBlock!);
+          canvasContent = renderJeansBodyPair(jeansRepresentationBlock!, palette);
         }
         if (semanticEdits !== null && jeansRepresentationBlock !== null) {
-          canvasContent += '<p class="semantic-edit-preview-notice" role="status" data-jeans-edit-preview-notice>Saved pattern edits are not reflected in this parametric Jeans schematic. Pattern-linked 3D simulation is not available.</p>';
+          canvasContent += '<p class="semantic-edit-preview-notice" role="status" data-jeans-edit-preview-notice>Your pattern edits do not show in this drawing.</p>';
         }
       } else if (bodyCroquisView === "side") {
         canvasContent = isTrouser
-          ? renderTrouserSide(measurements, recipeOptions())
+          ? renderTrouserSide(measurements, recipeOptions(), palette)
           : isShorts
-            ? renderShortsSide(measurements, recipeOptions())
-            : renderSideCroquis(measurements, isTop ? "upper" : "lower");
+            ? renderShortsSide(measurements, recipeOptions(), palette)
+            : renderSideCroquis(measurements, isTop ? "upper" : "lower", palette);
       } else if (!isTop) {
         canvasContent = isTrouser
           ? bodyCroquisView === "front"
-            ? renderTrouserBody(measurements, recipeOptions(), "front")
+            ? renderTrouserBody(measurements, recipeOptions(), "front", palette)
             : bodyCroquisView === "back"
-              ? renderTrouserBody(measurements, recipeOptions(), "back")
-              : renderTrouserBodyPair(measurements, recipeOptions())
+              ? renderTrouserBody(measurements, recipeOptions(), "back", palette)
+              : renderTrouserBodyPair(measurements, recipeOptions(), palette)
           : isShorts
             ? bodyCroquisView === "front"
-              ? renderShortsBody(measurements, recipeOptions(), "front")
+              ? renderShortsBody(measurements, recipeOptions(), "front", palette)
               : bodyCroquisView === "back"
-                ? renderShortsBody(measurements, recipeOptions(), "back")
-                : renderShortsBodyPair(measurements, recipeOptions())
+                ? renderShortsBody(measurements, recipeOptions(), "back", palette)
+                : renderShortsBodyPair(measurements, recipeOptions(), palette)
             : isJogger
               ? bodyCroquisView === "front"
-                ? renderJoggerBody(measurements, recipeOptions(), "front")
+                ? renderJoggerBody(measurements, recipeOptions(), "front", palette)
                 : bodyCroquisView === "back"
-                  ? renderJoggerBody(measurements, recipeOptions(), "back")
-                  : renderJoggerBodyPair(measurements, recipeOptions())
-              : renderSkirtBody(measurements, recipeOptions());
+                  ? renderJoggerBody(measurements, recipeOptions(), "back", palette)
+                  : renderJoggerBodyPair(measurements, recipeOptions(), palette)
+              : renderSkirtBody(measurements, recipeOptions(), palette);
       } else if (isHoodie) {
         canvasContent = bodyCroquisView === "front"
-          ? renderHoodieBody(measurements, recipeOptions(), "front")
+          ? renderHoodieBody(measurements, recipeOptions(), "front", palette)
           : bodyCroquisView === "back"
-            ? renderHoodieBody(measurements, recipeOptions(), "back")
-            : renderHoodieBodyPair(measurements, recipeOptions());
+            ? renderHoodieBody(measurements, recipeOptions(), "back", palette)
+            : renderHoodieBodyPair(measurements, recipeOptions(), palette);
       } else if (bodyCroquisView === "front") {
-        canvasContent = renderBody(measurements, hasSleeve, recipe.frontNeckline?.(measurements, recipeOptions()), recipe.strapWidth?.(measurements), "front", poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape());
+        canvasContent = renderBody(measurements, hasSleeve, recipe.frontNeckline?.(measurements, recipeOptions()), recipe.strapWidth?.(measurements), "front", poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape(), undefined, palette);
       } else if (bodyCroquisView === "back") {
-        canvasContent = renderBody(measurements, hasSleeve, recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), "back", poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape(), racerbackBodyControlOffsetCm());
+        canvasContent = renderBody(measurements, hasSleeve, recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), "back", poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape(), racerbackBodyControlOffsetCm(), palette);
       } else {
-        canvasContent = renderBodyPair(measurements, hasSleeve, recipe.frontNeckline?.(measurements, recipeOptions()), recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape(), racerbackBodyControlOffsetCm());
+        canvasContent = renderBodyPair(measurements, hasSleeve, recipe.frontNeckline?.(measurements, recipeOptions()), recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), poloVisual(), wovenBodyNeckline(), wovenBodyLowerShape(), racerbackBodyControlOffsetCm(), palette);
       }
     } else {
       const k04Problem = k04SizeProblem(selectedOutputStep());
@@ -4956,14 +7209,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (k04Problem) {
         canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`;
       } else if (!semanticSizeReady(selectedOutputStep()) || block === null) {
-        canvasContent = `<p role="status" data-semantic-output-paused>Pattern output is paused for this size. Review or rebase the saved edits in Edit.</p>`;
+        canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see this size.</p>`;
       } else {
         const outputRecipe = recipeForCurrentOutputs();
         const pieces = blockPieces(block);
+        drawnBlock = block;
+        if (!pieces.some((piece) => piece.name === selectedPieceName)) selectedPieceName = pieces[0].name;
         canvasContent = renderBlueprint(
           pieces,
-          { active: pieces[0].name, notches: notchesForRecipeOptions(outputRecipe, recipeOptions(outputRecipe), block), allowances: outputRecipe.allowances,
-            layout: recipe.name === "polo" ? "polo" : "linear", annotationMode: "external", palette: UI_CANVAS });
+          { active: selectedPieceName!, notches: notchesForRecipeOptions(outputRecipe, recipeOptions(outputRecipe), block), allowances: outputRecipe.allowances,
+            layout: recipe.name === "polo" ? "polo" : "linear", annotationMode: "external", palette, trimTop: true,
+            showGrid: !surface });
         canvasContent += patternAnnotationKeyMarkup(
           pieces,
           patternMeasurementNavigation?.garment === recipe.name ? patternMeasurementNavigation.pieceName : null,
@@ -4972,24 +7228,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
     }
     const assembled = recipe.name === "jeans"
-      ? renderJeansAssembled(jeansRepresentationBlock!)
+      ? renderJeansAssembled(jeansRepresentationBlock!, palette)
       : recipe.name === "crewneck"
-      ? renderCrewneckFigure(measurements, fabric, recipeOptions())
+      ? renderCrewneckFigure(measurements, fabric, recipeOptions(), palette)
       : isHoodie
-        ? renderHoodieGarment(measurements, fabric, recipeOptions())
+        ? renderHoodieGarment(measurements, fabric, recipeOptions(), palette)
         : isTop
         ? renderGarment(measurements, fabric, hasSleeve,
-           recipe.frontNeckline?.(measurements, recipeOptions()), recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), poloVisual(), wovenShirtVisual())
+           recipe.frontNeckline?.(measurements, recipeOptions()), recipe.backNeckline?.(measurements), recipe.strapWidth?.(measurements), poloVisual(), wovenShirtVisual(), palette)
         : isTrouser
-          ? renderTrouserGarment(measurements, fabric, recipeOptions())
+          ? renderTrouserGarment(measurements, fabric, recipeOptions(), palette)
           : isShorts
-            ? renderShortsGarment(measurements, fabric, recipeOptions())
+            ? renderShortsGarment(measurements, fabric, recipeOptions(), palette)
             : isJogger
-              ? renderJoggerGarment(measurements, fabric, recipeOptions())
-              : renderSkirtGarment(measurements, fabric, recipeOptions());
+              ? renderJoggerGarment(measurements, fabric, recipeOptions(), palette)
+              : renderSkirtGarment(measurements, fabric, recipeOptions(), palette);
     const assembledPreview = applyAppearanceToSvg(assembled, fabric, appearance);
     const assembledEditNotice = semanticEdits
-      ? '<p class="semantic-edit-preview-notice" role="status">Saved pattern edits are not reflected in this schematic illustration. Pattern-linked 3D simulation is not available.</p>'
+      ? '<p class="semantic-edit-preview-notice" role="status">This drawing does not show your pattern edits.</p>'
       : "";
     canvasHost.innerHTML = inspectionMarkup(
       `<div id="analysis-host"${previewActive ? " hidden" : ""}>${canvasContent}</div>` +
@@ -5000,29 +7256,457 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       applyInspectionToolbarCandidate(canvasHost);
       canvasHost.querySelector<HTMLElement>("#inspection-toolbar")!.classList.add("uiq-inspection-toolbar--opaque");
     }
+    if (surface && canvasHost.querySelector(previewActive ? "#garment-host svg" : "#analysis-host svg")) {
+      canvasHost.querySelector<HTMLElement>("#canvas-inspection")!.dataset.surfaceKey = draftingSurfaceKey();
+    }
+    logo.draw(canvasHost);
     syncRangeIndicators();
     // One sanity read for the whole frame: are the numbers a real body? It gates
     // every green "validated" signal — the check banner, the style ✓ — and flags
     // the offending fields, so geometry passing can never masquerade as "ready".
     const plausible = valid;
-    renderGuidance(guidanceNotes);
+    renderGuidance(guidanceNotes, new Set(advisoryNotes));
     updateMaterialClarity(guidanceNotes);
     // Style = prescriptive: the gap from current measurements to the chosen target.
     const visibleStyles = stylesForCurrentStarter();
-    styleHost.innerHTML = styleMarkup(targetStyle, matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles, recipeOptions()), styleNames(visibleStyles), plausible) + gradePlanPanel() + renderSurface();
+    renderStyleHosts(matchStyle(styleMatchMeasurements(), targetStyle, visibleStyles, recipeOptions()), styleNames(visibleStyles), plausible);
     syncSurfaceValidity();
     syncSurfaceAssetPreviews();
     // Amber-outline any measurement input whose value is out of plausible range
     // (same outline convention as the fabric swatches). Controls aren't re-rendered
     // per draw, so this is applied imperatively.
-    const flagged = new Set<string>(implausibleFields(measurements, activeMeasurementFields()));
-    root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
-      inp.style.outline = flagged.has(inp.dataset.field!) ? `2px solid ${UI_INLINE.lineActive}` : "";
-    });
+    syncOutsideRangeMarks();
     // The body SVG was just re-rendered; restore any active dimension spotlight.
     if (activeDim !== null) spotlight(activeDim);
     renderJourney();
+    syncSaveFailure();
+    // After the step bar, so a refit sees the final height.
+    if (recipe.name === "tee") syncSpatialCue(activeDim);
   };
+
+  const shellElement = root.querySelector<HTMLElement>("#infini-shell")!;
+  const garmentHost = root.querySelector<HTMLElement>("#garment-toggle-host")!;
+  const hemInput = root.querySelector<HTMLInputElement>("#hem-length")!;
+  const hemError = root.querySelector<HTMLElement>("#hem-length-error")!;
+  const templatePreviewHost = root.querySelector<HTMLElement>("#template-preview")!;
+  // Sleeve construction lives with the Style choices it changes.
+  styleFitHost.before(root.querySelector<HTMLElement>("#tee-construction-controls")!);
+  /**
+   * Tee Style reads sleeve, neckline, ease, fit direction, fabric, colour, then
+   * artwork. Other garments keep their order. Nodes move only when the garment
+   * changes kind, so focus is never pulled out from under someone typing.
+   */
+  const placeTeePanels = (tee: boolean): void => {
+    const inspector = root.querySelector<HTMLElement>("#studio-inspector")!;
+    if (inspector.hasAttribute("data-tee-order") === tee) return;
+    inspector.toggleAttribute("data-tee-order", tee);
+    const controls = root.querySelector<HTMLElement>("#controls-panel")!;
+    const guidance = root.querySelector<HTMLElement>("#guidance-details")!;
+    if (tee) {
+      root.querySelector<HTMLElement>("#tee-construction-controls")!.after(controls);
+      guidance.before(styleHost);
+    } else {
+      guidance.before(controls);
+      root.querySelector<HTMLElement>("#stretch-host")!.before(styleHost);
+    }
+  };
+
+  const drawnPieces = (): readonly Piece[] => drawnBlock ? blockPieces(drawnBlock) : [];
+  /** The typed field's own validation, asked about a length not yet applied. */
+  const lengthError = (next: number): string | null => {
+    const current = measurements;
+    measurements = { ...measurements, length: next };
+    try {
+      return inputErrors().get("length") ?? null;
+    } finally {
+      measurements = current;
+    }
+  };
+  /** Drag, keys and the panel field all enter through the canonical Length input. */
+  const commitLength = (raw: string): void => {
+    const input = root.querySelector<HTMLInputElement>('#controls-panel input[data-field="length"]')!;
+    hemRefusal = null;
+    input.value = raw;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  /** The Length range in force: the active template's control, otherwise the field's own. */
+  const lengthRange = (): { readonly min: number; readonly max: number } => {
+    const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === "length");
+    const field = FIELDS.find((candidate) => candidate.id === "length")!;
+    return { min: rule?.min ?? field.min, max: rule?.max ?? field.max };
+  };
+  const refuseLength = (message: string, typed: string | null): void => {
+    const { min, max } = lengthRange();
+    const next = typed === null ? NaN : Number(typed.trim());
+    const range = typed !== null && (!Number.isFinite(next) || next < min || next > max);
+    hemRefusal = {
+      message: `${range ? `Length must be ${min}–${max} cm.` : message} The pattern stays at ${measurements.length} cm.`,
+      length: measurements.length, typed, level: "validation",
+    };
+    syncHemFeedback();
+  };
+  /** A hem edit keeps the camera it was made in: same scale, same place, same scroll. */
+  const holdHemCamera = (): void => {
+    const key = draftingSurfaceKey();
+    // A shorter hem must not pull the scrolled view back with it.
+    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
+    if (viewport && draftingCamera?.key === key) {
+      draftingCamera = {
+        ...draftingCamera,
+        width: Math.max(draftingCamera.width, viewport.scrollLeft + viewport.clientWidth),
+        height: Math.max(draftingCamera.height, viewport.scrollTop + viewport.clientHeight),
+      };
+    }
+  };
+  /** Where the band shows a hem message whose own field is not on screen. */
+  const bandFieldNote = document.createElement("p");
+  bandFieldNote.id = "band-field-note";
+  bandFieldNote.hidden = true;
+  shellElement.append(bandFieldNote);
+  const rendered = (element: Element | null): boolean => element !== null && element.getClientRects().length > 0;
+  const syncHemFeedback = (): void => {
+    if (hemRefusal && hemRefusal.length !== measurements.length) hemRefusal = null;
+    const typed = hemRefusal?.typed ?? null;
+    hemInput.value = typed ?? (Number.isFinite(measurements.length) ? String(measurements.length) : "");
+    // A value not applied is validation; a limit reached by a key is only a tip.
+    const fieldError = hemRefusal?.level === "validation" ? hemRefusal.message : lengthError(measurements.length);
+    const shown = fieldError ?? (hemRefusal?.level === "limit" ? hemRefusal.message : null);
+    hemInput.setAttribute("aria-invalid", String(fieldError !== null));
+    if (hemError.textContent !== (shown ?? "")) hemError.textContent = shown ?? "";
+    hemError.dataset.level = fieldError !== null ? "validation" : "limit";
+    // The Measure step's Length field is the same slot there (syncMessageSlots).
+    syncMessageSlots();
+    syncHemBand();
+  };
+  /** A hem message goes to the band only while neither Length slot can be read. */
+  const syncHemBand = (): void => {
+    const lengthInput = root.querySelector<HTMLElement>('#controls-panel input[data-field="length"]');
+    const gestureMessage = hemRefusal && hemRefusal.typed === null && hemRefusal.length === measurements.length
+      ? hemRefusal : null;
+    // Neither field on screen (Style, or the drawing pane alone): the band says it. A band
+    // already holding another field's blocker keeps it; one about Length gives way to the
+    // refused press, which answers the person's own action, and keeps its "Go to Length".
+    const blocker = journeyHost.querySelector<HTMLElement>(".journey-blocker");
+    const blockerField = journeyHost.querySelector<HTMLElement>("#journey-correction")?.dataset.correctionField;
+    const bandShown = blocker !== null
+      && (journeyHost.hasAttribute("data-band-note") || blocker.getBoundingClientRect().width > 1);
+    const slotsOff = !onScreen(hemInput.closest("#hem-panel") ?? hemInput)
+      && !onScreen(lengthInput?.closest(".tee-field") ?? lengthInput);
+    const takeOver = gestureMessage !== null && slotsOff && bandShown && blockerField === "length";
+    const bandWords = gestureMessage && slotsOff && (!bandShown || takeOver) ? gestureMessage.message : "";
+    if (bandFieldNote.textContent !== bandWords) bandFieldNote.textContent = bandWords;
+    bandFieldNote.hidden = bandWords === "";
+    if (journeyHost.hasAttribute("data-band-note") !== (takeOver && bandWords !== "")) {
+      journeyHost.toggleAttribute("data-band-note", takeOver && bandWords !== "");
+    }
+    announce("hem", gestureMessage?.message ?? "");
+    // The row the active message is about stands out from rows merely linked to the piece.
+    const sourceField = gestureMessage ? "length" : teeEditStep() ? committedBlocker?.field : undefined;
+    const sourceRow = sourceField === undefined ? null
+      : root.querySelector(`#controls-panel input[data-field="${sourceField}"], #controls-panel input[data-option="${sourceField}"]`)
+        ?.closest<HTMLElement>(".tee-field") ?? null;
+    root.querySelectorAll<HTMLElement>(".tee-field[data-message-source]").forEach((row) => {
+      if (row !== sourceRow) row.removeAttribute("data-message-source");
+    });
+    if (sourceRow && !sourceRow.hasAttribute("data-message-source")) sourceRow.setAttribute("data-message-source", "");
+  };
+  /** Scrolling a panel or resizing the window can hide or reveal a slot: the band then takes
+   * or gives back its message, at most once a frame and never while a field is typed in. */
+  let bandFrame = 0;
+  const recheckBand = (): void => {
+    bandFrame = 0;
+    if (typingKey !== null || !root.isConnected) return;
+    const atField = blockerSlotField !== null && fieldSlotOnScreen(blockerSlotField);
+    if (journeyHost.hasAttribute("data-blocker-at-field") !== atField) journeyHost.toggleAttribute("data-blocker-at-field", atField);
+    syncHemBand();
+  };
+  const scheduleBandRecheck = (): void => {
+    if (bandFrame !== 0 || recipe.name !== "tee") return;
+    bandFrame = (window.requestAnimationFrame ?? ((callback: FrameRequestCallback) => window.setTimeout(callback, 16)))(recheckBand);
+  };
+  root.addEventListener("scroll", scheduleBandRecheck, true);
+  addMountWindowListener("resize", scheduleBandRecheck);
+  /** After a hem commit the grip is brought back into the drawing by the smallest scroll,
+   * 8 px clear of the edge. Nothing is re-fitted, re-centred or rescaled. */
+  const revealHemGrip = (): void => {
+    const grip = canvasHost.querySelector<SVGGraphicsElement>("[data-hem-handle] .hem-handle-grip");
+    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
+    if (!grip || !viewport) return;
+    const g = grip.getBoundingClientRect();
+    const v = viewport.getBoundingClientRect();
+    const margin = 8;
+    const inside = { left: v.left + viewport.clientLeft + margin, top: v.top + viewport.clientTop + margin,
+      right: v.left + viewport.clientLeft + viewport.clientWidth - margin, bottom: v.top + viewport.clientTop + viewport.clientHeight - margin };
+    const dy = g.bottom > inside.bottom ? g.bottom - inside.bottom : g.top < inside.top ? g.top - inside.top : 0;
+    const dx = g.right > inside.right ? g.right - inside.right : g.left < inside.left ? g.left - inside.left : 0;
+    if (dy !== 0) viewport.scrollTop += Math.ceil(Math.abs(dy)) * Math.sign(dy);
+    if (dx !== 0) viewport.scrollLeft += Math.ceil(Math.abs(dx)) * Math.sign(dx);
+  };
+  const syncHemHandle = (): void => {
+    hemHandle?.dispose();
+    hemHandle = null;
+    const svg = canvasHost.querySelector<SVGSVGElement>("#analysis-host > svg");
+    if (!drawnBlock || !svg || previewActive || view !== "pattern" || recipe.name !== "tee"
+      || (journey.step !== "start" && journey.step !== "measure" && journey.step !== "fit")) return;
+    const piece = drawnPieces().find((candidate) => candidate.name === selectedPieceName);
+    if (!piece || (piece !== drawnBlock.roles.front && piece !== drawnBlock.roles.back)) return;
+    const frame = blueprintFrames(drawnPieces()).find((candidate) => candidate.name === piece.name)!;
+    const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === "length");
+    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport") ?? undefined;
+    hemHandle = mountHemHandle(svg, { x: frame.x, y: frame.y + frame.height, width: frame.width }, {
+      pieceName: piece.name,
+      value: measurements.length,
+      range: lengthRange(),
+      rule,
+      labelHost: canvasHost,
+      viewport,
+      avoid: () => [...root.querySelectorAll<HTMLElement>("#pattern-key-toggle, #narrow-workspace-toggle")]
+        .filter(rendered).map((element) => element.getBoundingClientRect()),
+      validate: lengthError,
+      commit: (next) => {
+        if (refuseWhileHeld()) return;
+        holdHemCamera();
+        commitLength(String(next));
+        revealHemGrip();
+        hemHandle?.element.focus({ preventScroll: true });
+      },
+      refuse: (message) => { refuseLength(message, null); },
+      limit: (message) => {
+        hemRefusal = { message, length: measurements.length, typed: null, level: "limit" };
+        syncHemFeedback();
+        revealHemGrip();
+      },
+    });
+    // A refused press is said until the hem is left; the standing note then returns.
+    hemHandle.element.addEventListener("blur", () => {
+      if (hemRefusal?.level !== "limit" || hemRefusal.typed !== null) return;
+      hemRefusal = null;
+      syncHemFeedback();
+    });
+  };
+  const syncPatternKeyDisclosure = (): void => {
+    const key = canvasHost.querySelector<HTMLElement>("#pattern-annotation-key");
+    if (!key || key.querySelector("#pattern-key-toggle")) return;
+    key.dataset.collapsed = String(!patternKeyOpen);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.id = "pattern-key-toggle";
+    toggle.textContent = "Pieces & cutting";
+    toggle.setAttribute("aria-expanded", String(patternKeyOpen));
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      patternKeyOpen = !patternKeyOpen;
+      draw();
+      root.querySelector<HTMLButtonElement>("#pattern-key-toggle")?.focus();
+    });
+    key.prepend(toggle);
+  };
+  const syncGarmentPanel = (): void => {
+    root.querySelector<HTMLElement>("#garment-panel-title")!.textContent = garmentScreenName();
+    const origin = root.querySelector<HTMLElement>("#garment-panel-origin")!;
+    const starter = starterOrigin ? starterEntryById(starterOrigin.entryId) : null;
+    origin.hidden = !starter;
+    origin.textContent = starter ? `Started from ${screenGarmentName(starter.label)}` : "";
+    root.querySelector<HTMLButtonElement>("#open-templates")!.hidden =
+      !STARTER_REGISTRY.entries.some((entry) => entry.recipeId === recipe.name);
+    const pieces = drawnPieces();
+    root.querySelector<HTMLElement>("#garment-panel-pieces")!.replaceChildren(...pieces.map((piece) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.dataset.garmentPiece = piece.name;
+      chip.textContent = piece.name;
+      chip.setAttribute("aria-pressed", String(piece.name === selectedPieceName));
+      return chip;
+    }));
+    const selected = pieces.find((piece) => piece.name === selectedPieceName);
+    root.querySelector<HTMLElement>("#garment-panel-piece")!.hidden = !selected;
+    root.querySelector<HTMLButtonElement>("#garment-panel-measure")!.hidden = !selected;
+    if (selected) {
+      const bounds = pieceBounds(selected);
+      root.querySelector<HTMLElement>("#garment-panel-piece-name")!.textContent = selected.name;
+      root.querySelector<HTMLElement>("#garment-panel-piece-size")!.textContent =
+        `${bounds.width.toFixed(1)} × ${bounds.height.toFixed(1)} cm sew line${selected.onFold ? " · half, cut on fold" : ""}`;
+    }
+    root.querySelector<HTMLElement>("#hem-panel")!.hidden = recipe.name !== "tee";
+  };
+  let renderedPreview = "";
+  const renderTemplatePreview = (): void => {
+    const entry = previewEntry;
+    if (!entry) {
+      templatePreviewHost.hidden = true;
+      templatePreviewHost.replaceChildren();
+      renderedPreview = "";
+    } else {
+      const overlay = templateOverlayMarkup({ entry, recipe, measurements, options: recipeOptions() });
+      const differences = templateDifferences(entry, measurements);
+      const markup = `<h3 id="template-preview-title" tabindex="-1">${escapeUiText(screenGarmentName(entry.label))}</h3>`
+        + `<p>${escapeUiText(starterScreenText(entry).about)}</p>${overlay}`
+        + (differences.length ? `<ul class="template-differences">${differences.map((line) => `<li>${escapeUiText(line)}</li>`).join("")}</ul>` : "")
+        + `<div class="template-actions"><button id="template-apply" type="button">Apply template</button>`
+        + `<button id="template-cancel" type="button">Close preview</button></div>`;
+      if (markup !== renderedPreview) {
+        renderedPreview = markup;
+        templatePreviewHost.innerHTML = markup;
+        const card = garmentHost.querySelector<HTMLElement>(`[data-starter-entry="${entry.entryId}"]`)!;
+        const picture = card.querySelector(".catalog-preview");
+        if (!overlay && picture) templatePreviewHost.querySelector("p")!.after(picture.cloneNode(true));
+        const limits = card.querySelector("details")!.cloneNode(true) as HTMLElement;
+        limits.removeAttribute("id");
+        // The preview already leads with what the starter is; the details keep the rest.
+        limits.querySelector("p")?.remove();
+        templatePreviewHost.append(limits);
+      }
+      templatePreviewHost.hidden = false;
+    }
+    garmentHost.querySelectorAll<HTMLElement>("[data-starter-entry-id]").forEach((card) => {
+      card.toggleAttribute("data-previewing", card.dataset.starterEntryId === entry?.entryId);
+    });
+  };
+  const syncCanvasFirst = (): void => {
+    shellElement.dataset.garmentView = journey.step !== "start" ? "none"
+      : chooserOpen ? "chooser" : templatesOpen ? "templates" : "garment";
+    // Work on a design claims it: past the chooser, or with changes of the person's own.
+    garmentChosen ||= !chooserOpen || editedSinceSave;
+    shellElement.toggleAttribute("data-garment-fresh", !garmentChosen);
+    // Until a first choice no card is pressed, matching what the chooser shows.
+    GARMENTS.forEach((garment) => root.querySelector(`#garment-${garment.name}`)
+      ?.setAttribute("aria-pressed", String(garmentChosen && garment.name === recipe.name)));
+    const stage = COACHED_STEPS.find((item) => item.id === (journey.step === "done" ? "output" : journey.step))!;
+    root.querySelector<HTMLElement>("#help-stage-hint")!.textContent = stage.hint;
+    const note = root.querySelector<HTMLElement>("#help-starter-note")!;
+    const status = root.querySelector<HTMLElement>("#starter-origin-status")!;
+    note.hidden = status.hidden;
+    note.textContent = status.textContent;
+    garmentHost.querySelectorAll<HTMLElement>("[data-starter-entry]").forEach((card) => {
+      card.toggleAttribute("data-other-recipe",
+        starterEntryById(card.dataset.starterEntry!)?.recipeId !== recipe.name);
+    });
+    syncGarmentPanel();
+    syncHemHandle();
+    syncPatternKeyDisclosure();
+    syncHemFeedback();
+    renderTemplatePreview();
+  };
+
+  const syncSearchState = (): void => {
+    garmentHost.dataset.searching = String(root.querySelector<HTMLInputElement>("#starter-catalog-search")!.value.trim() !== "");
+  };
+  garmentHost.addEventListener("input", syncSearchState);
+  garmentHost.addEventListener("keyup", syncSearchState);
+  garmentHost.addEventListener("click", syncSearchState);
+
+  const showGarmentSurface = (next: "chooser" | "templates" | "garment"): void => {
+    garmentChosen ||= next !== "chooser";
+    chooserOpen = next === "chooser";
+    templatesOpen = next === "templates";
+    previewEntry = null;
+    draw();
+  };
+  root.querySelector<HTMLButtonElement>("#change-garment")!.addEventListener("click", () => {
+    showGarmentSurface("chooser");
+    garmentHost.querySelector<HTMLElement>('.garment-card[aria-pressed="true"]')?.focus();
+  });
+  root.querySelector<HTMLButtonElement>("#open-templates")!.addEventListener("click", () => {
+    showGarmentSurface("templates");
+    root.querySelector<HTMLButtonElement>("#templates-back")!.focus();
+  });
+  root.querySelector<HTMLButtonElement>("#templates-back")!.addEventListener("click", () => {
+    showGarmentSurface("garment");
+    root.querySelector<HTMLButtonElement>("#open-templates")!.focus();
+  });
+  root.querySelector<HTMLElement>("#garment-panel-pieces")!.addEventListener("click", (event) => {
+    const name = (event.target as Element).closest<HTMLElement>("[data-garment-piece]")?.dataset.garmentPiece;
+    if (name === undefined || refuseWhileHeld()) return;
+    selectedPieceName = name;
+    draw();
+    [...root.querySelectorAll<HTMLButtonElement>("[data-garment-piece]")]
+      .find((chip) => chip.dataset.garmentPiece === name)?.focus();
+  });
+  root.querySelector<HTMLButtonElement>("#garment-panel-measure")!.addEventListener("click", () => {
+    if (refuseWhileHeld()) return;
+    activatePatternPiece(drawnPieces().findIndex((piece) => piece.name === selectedPieceName));
+  });
+  hemInput.addEventListener("change", () => {
+    if (refuseWhileHeld()) return;
+    const raw = hemInput.value.trim();
+    const next = raw === "" ? NaN : Number(raw);
+    const error = lengthError(next);
+    if (error) refuseLength(error, hemInput.value);
+    else if (next !== measurements.length) commitLength(raw);
+    else { hemRefusal = null; syncHemFeedback(); }
+  });
+
+  const switchHost = root.querySelector<HTMLElement>("#switch-confirm")!;
+  const switchCancel = root.querySelector<HTMLButtonElement>("#switch-confirm-cancel")!;
+  let pendingSwitch: (() => void) | null = null;
+  let disposeSwitchFocus: (() => void) | null = null;
+  const closeSwitchConfirm = (): void => {
+    pendingSwitch = null;
+    switchHost.hidden = true;
+    disposeSwitchFocus?.();
+    disposeSwitchFocus = null;
+  };
+  registerMountCleanup(closeSwitchConfirm);
+  const unsavedEdits = (): boolean => editedSinceSave && persistentOutputRevision !== savedPersistentOutputRevision;
+  /** Ask before a garment or template change would drop unsaved work or pattern edits. */
+  const guardSwitch = (targetRecipe: string, proceed: () => void): void => {
+    const losesEdits = semanticEdits !== null && targetRecipe !== recipe.name;
+    if (!unsavedEdits() && !losesEdits) { proceed(); return; }
+    pendingSwitch = proceed;
+    root.querySelector<HTMLElement>("#switch-confirm-detail")!.textContent = losesEdits
+      ? "Changing garment removes the saved pattern edits from this working draft. Cancel keeps everything as it is."
+      : "This design has changes that are not saved. Cancel keeps everything as it is.";
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    switchHost.hidden = false;
+    disposeSwitchFocus = activateModalFocus({
+      panel: switchHost, root, initialFocus: switchCancel, returnFocus: opener, onCancel: closeSwitchConfirm,
+    });
+  };
+  switchCancel.addEventListener("click", closeSwitchConfirm);
+  root.querySelector<HTMLButtonElement>("#switch-confirm-discard")!.addEventListener("click", () => {
+    const proceed = pendingSwitch!;
+    closeSwitchConfirm();
+    if (unsavedEdits() && savedBaseline) {
+      // Undo can still bring the discarded changes back.
+      const before = historyPresent!;
+      const prior = history;
+      applyLoaded(savedBaseline);
+      history = recordHistory(prior, before, HISTORY_LIMIT);
+      syncHistoryControls();
+    }
+    withdrawSaveFailure();
+    proceed();
+  });
+  root.querySelector<HTMLButtonElement>("#switch-confirm-save")!.addEventListener("click", () => {
+    const proceed = pendingSwitch!;
+    closeSwitchConfirm();
+    requestSave(proceed);
+  });
+
+  const helpMenu = root.querySelector<HTMLDetailsElement>("#help-menu")!;
+  const helpSummary = helpMenu.querySelector<HTMLElement>("summary")!;
+  helpMenu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !helpMenu.open) return;
+    helpMenu.open = false;
+    helpSummary.focus();
+  });
+  const tourStops = (): readonly TourStop[] => chooserOpen && journey.step === "start" ? [
+    { selector: "#garment-toggle-host .garment-card-grid", title: "Choose a garment",
+      body: "Pick one to see its own pattern pieces. Nothing moves on until you press Continue." },
+  ] : [
+    { selector: ".journey-stage-rail", title: "Steps", body: "Open any step. Opening one changes nothing in your design." },
+    { selector: "#canvas-host", title: "Your pattern", body: "The pieces drafted from your current values. Zoom with the buttons above." },
+    { selector: "[data-hem-handle]", title: "Tee hem", body: "Drag it, or focus it and press the arrow keys, to change length." },
+    { selector: "#studio-inspector, #narrow-workspace-toggle", title: "Tools", body: "Fields and choices for the current step." },
+    { selector: "#undo-pattern", title: "Undo and Redo", body: "One pair for your design changes. Ctrl+Z and Ctrl+Y also work." },
+    { selector: "#journey-next", title: "Continue", body: "Press it when you are ready for the next step." },
+  ];
+  root.querySelector<HTMLButtonElement>("#tour-start")!.addEventListener("click", () => {
+    helpMenu.open = false;
+    spotlightTour?.close();
+    spotlightTour = openSpotlightTour(root, tourStops(), helpSummary);
+  });
 
   const viewBtns = {
     pattern: root.querySelector<HTMLButtonElement>("#view-pattern")!,
@@ -5043,7 +7727,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const syncBodyCroquisButton = (button: HTMLButtonElement, on: boolean): void => {
     button.style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
-    button.style.color = on ? UI_INLINE.background : UI_INLINE.line;
+    button.style.color = on ? UI_INLINE.onActive : UI_INLINE.line;
     button.setAttribute("aria-pressed", String(on));
   };
   const setBodyCroquisView = (v: BodyCroquisView): void => {
@@ -5055,16 +7739,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     draw();
   };
   const setView = (v: ViewName): void => {
+    // Re-applying the view a held drawing is already shown in (Undo, Redo, a restore)
+    // keeps its zoom, so the readout keeps naming the drawing's scale.
+    const keepZoom = v === view && !previewActive && cameraHoldActive();
     view = v;
-    if (v === "check" && journey.step === "refine") checkReviewed = true;
     previewActive = false;
-    inactiveInspection = { zoom: 1, left: 0, top: 0 };
     syncPreviewToggle();
-    inspectionZoom = 1;
+    if (!keepZoom) {
+      inactiveInspection = { zoom: 1, left: 0, top: 0 };
+      inspectionZoom = 1;
+    }
     (["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"] as const).forEach((k) => {
       const on = k === v;
       viewBtns[k].style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
-      viewBtns[k].style.color = on ? UI_INLINE.background : UI_INLINE.line;
+      viewBtns[k].style.color = on ? UI_INLINE.onActive : UI_INLINE.line;
       viewBtns[k].setAttribute("aria-pressed", String(on));
     });
     const advancedViews = root.querySelector<HTMLDetailsElement>("#advanced-views")!;
@@ -5075,7 +7763,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     draw();
     if (fromMenu) root.querySelector<HTMLElement>("#advanced-view-label")!.focus();
   };
-  viewBtns.pattern.addEventListener("click", () => setView("pattern"));
+  viewBtns.pattern.addEventListener("click", () => {
+    logoPreviewDismissed = true;
+    setView("pattern");
+  });
   viewBtns.body.addEventListener("click", () => setView("body"));
   viewBtns.nest.addEventListener("click", () => setView("nest"));
   viewBtns.spec.addEventListener("click", () => setView("spec"));
@@ -5092,8 +7783,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // advanced views stay one click away once unlocked, never front-loaded.
   const applyDisclosure = (): void => {
     const d = disclosureFor(journey.step);
-    root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage = journey.step;
-    root.querySelector<HTMLElement>("#current-garment")!.textContent = recipeDisplayLabel();
+    const shell = root.querySelector<HTMLElement>("#infini-shell")!;
+    shell.dataset.stage = journey.step;
+    // The Tee's Measure panel sits beside the drawing where there is width for both.
+    shell.toggleAttribute("data-tee-panel", recipe.name === "tee");
+    shell.toggleAttribute("data-tee-dock", recipe.name === "tee"
+      && (journey.step === "fit" || (journey.step === "measure" && measurementRoute === "editor") || teeOutputStep()));
+    placeTeePanels(recipe.name === "tee");
+    shell.toggleAttribute("data-tee-quiet", teeSurfaceStep());
+    // Wording left by a step that narrates its writes is settled on arrival.
+    if (quietSaveStatus() && !saveFailureShown()
+      && / (recovery(…| saved)|history recorded)$/.test(projectPersistenceState.textContent!)) {
+      setSaveStatus(projectPersistenceState.textContent!.split(" · ")[0]!, projectPersistenceState.dataset.state!);
+    }
+    // On the Tee the cards are the one control: the mirrored select is not a second stop.
+    const mirror = root.querySelector<HTMLSelectElement>("#stretch-select")!;
+    if (recipe.name === "tee") {
+      mirror.setAttribute("tabindex", "-1");
+      mirror.setAttribute("aria-hidden", "true");
+    } else {
+      mirror.removeAttribute("tabindex");
+      mirror.removeAttribute("aria-hidden");
+    }
+    root.querySelector<HTMLElement>("#current-garment")!.textContent = garmentScreenName();
     root.querySelector<HTMLElement>("#garment-toggle-host")!.style.display = journey.step === "start" ? "flex" : "none";
     root.querySelector<HTMLElement>("#controls-panel")!.style.display =
       d.controls && !(journey.step === "measure" && measurementRoute === "guided") ? "" : "none";
@@ -5102,6 +7814,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const materialClarityDetails = root.querySelector<HTMLDetailsElement>("#material-clarity-details");
     if (materialClarityDetails) materialClarityDetails.hidden = !d.stretch;
     root.querySelector<HTMLElement>("#export-host")!.style.display = d.exports ? "flex" : "none";
+    styleFitHost.style.display = d.style ? "" : "none";
     styleHost.style.display = d.style ? "" : "none";
     guidanceHost.style.display = d.guidance ? "" : "none";
     root.querySelector<HTMLElement>("#guidance-details")!.hidden = !d.guidance;
@@ -5110,11 +7823,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       root.querySelector<HTMLDetailsElement>("#guidance-details")!.open = true;
       root.querySelector<HTMLDetailsElement>("#readiness-details")!.open = true;
     }
-    const context = root.querySelector<HTMLElement>("#review-context")!;
-    context.hidden = journey.step !== "refine" && journey.step !== "output";
-    context.textContent = journey.step === "output"
-      ? "Choose a size, then a cutting or reference file. Digital checks are not physical fit validation."
-      : "Review the current draft and any guidance before exporting. Digital checks do not replace a sewn sample.";
     root.querySelector<HTMLElement>("#view-toggle-host")!.style.display = "flex";
     bodyCroquisHost.style.display = view === "body" && !previewActive && d.views.includes("body") ? "flex" : "none";
     root.querySelector<HTMLElement>("#advanced-views")!.hidden = journey.step === "start";
@@ -5122,8 +7830,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncTutorialTargets();
   };
 
+  /** At one-pane widths, the pane a Tee's Style step was last left on. Unset until it has been left. */
+  let stylePaneLeft: "pattern" | "controls" | null = null;
+  /** Choosing Pattern on Style is kept for Style only; other steps choose their own view. */
+  let stylePatternChosen = false;
+  /** Style opens on the Tee drawing until there is a logo to work on or the person chose controls. */
+  const teeStylePane = (): "pattern" | "controls" =>
+    stylePaneLeft ?? (!logo.hasLogo() && !logoPreviewDismissed ? "pattern" : "controls");
   const setStep = (s: JourneyStep, tutorialStatus?: "in_progress"): void => {
-    if (s === "output" && !canExport()) return;
+    if (s === "output" && !canEnterExport()) return;
+    const wasStyle = journey.step === "fit";
+    if (wasStyle && s !== "fit") stylePatternChosen = logoPreviewDismissed;
+    if (wasStyle && s !== "fit" && recipe.name === "tee" && root.dataset.narrowPane) {
+      stylePaneLeft = root.dataset.narrowPane === "pattern" ? "pattern" : "controls";
+    }
     let tutorial = journey.tutorial;
     if (tutorialStatus === "in_progress" || tutorial.status === "in_progress") {
       tutorial = { status: "in_progress", step: tutorialStepForJourneyStep(s) };
@@ -5138,19 +7858,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       tutorial,
     };
     persistJourney();
-    celebrating = false;
     editorReturnNotice = false;
+    logoPreviewDismissed = s !== "fit" ? false : wasStyle ? logoPreviewDismissed : stylePatternChosen;
+    templatesOpen = false;
+    previewEntry = null;
+    if (s !== "start") chooserOpen = false;
     applyDisclosure();
     root.querySelector<HTMLElement>("#studio-inspector")!.scrollTop = 0;
-    if (s === "measure" || s === "fit") narrowWorkspace?.showControls();
-    else narrowWorkspace?.showPattern();
-    setView(stepView(s));
+    if (s === "fit" && recipe.name === "tee" ? teeStylePane() === "controls" : s === "measure" || s === "fit" || teeOutputStep()) {
+      narrowWorkspace?.showControls();
+    } else narrowWorkspace?.showPattern();
+    checkViewSetAside = teeOutputStep() && stepView(s) === "check";
+    setView(teeOutputStep() ? "pattern" : stepView(s));
     projectManager?.refresh();
     if (journey.tutorial.status === "in_progress" || journey.tutorial.status === "unseen") {
       renderTutorial(true);
     } else {
       root.querySelector<HTMLElement>('#journey-host [aria-current="step"]')?.focus();
     }
+    // A correction that had to wait for the review mark lands once Export opens.
+    if (s === "output" && pendingExportFocus) focusExportControl(pendingExportFocus);
+    if (s !== "refine") pendingExportFocus = null;
   };
 
   const focusGuidanceField = (field: string): void => {
@@ -5161,7 +7889,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!control) return;
     const page = control.closest<HTMLElement>("[data-control-page]");
     if (page) setControlPage(Number(page.dataset.controlPage));
+    // An artwork control has to be shown before it can take focus.
+    const artwork = control.closest<HTMLDetailsElement>("#style-artwork");
+    if (artwork) artwork.open = artworkSectionChoice = true;
     control.focus();
+    // The field takes the focus; its refusal sits just under it and has to be in view too.
+    const refusal = root.querySelector<HTMLElement>(`#error-${field}`);
+    if (refusal?.textContent && typeof refusal.scrollIntoView === "function") refusal.scrollIntoView({ block: "nearest" });
   };
 
   // The journey host is rebuilt every draw, so its clicks are delegated.
@@ -5274,6 +8008,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         measurementRoute = "editor";
       }
       if (journey.step === "fit") styleReviewed = true;
+      if (journey.step === "refine") checkReviewed = true;
+      rememberReviewMarks();
       const advance = (): void => setStep(COACHED_STEPS[Math.min(idx + 1, COACHED_STEPS.length - 1)].id);
       if (journey.step === "measure" && measurementRoute === "guided" && projectWorkflow) {
         const unchanged = unchangedSince();
@@ -5337,9 +8073,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         focusGuidedCaptureField(field);
       } else if (field) focusGuidanceField(field);
       else setStep(target.dataset.correctionStep as JourneyStep);
-    } else if (id === "celebrate-dismiss") {
-      celebrating = false;
-      renderJourney();
     } else if (id.startsWith("journey-step-")) {
       setStep(id.slice("journey-step-".length) as JourneyStep);
     }
@@ -5350,7 +8083,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     menu.open = false;
     root.querySelector<HTMLElement>("#advanced-view-label")!.focus();
   });
-  addMountWindowListener("resize", () => { applyInspectionPresentation(); renderSpatialGuidance(); });
+  addMountWindowListener("resize", () => {
+    draftingCamera = null;
+    applyInspectionPresentation();
+    renderSpatialGuidance();
+  });
 
   const previewToggle = root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!;
   const syncPreviewToggle = (): void => {
@@ -5362,6 +8099,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
     const current = { zoom: inspectionZoom, left: viewport.scrollLeft, top: viewport.scrollTop };
     previewActive = !previewActive;
+    logoPreviewDismissed = !previewActive;
     inspectionZoom = inactiveInspection.zoom;
     syncPreviewToggle();
     draw();
@@ -5394,7 +8132,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const pages = [...root.querySelectorAll<HTMLElement>("[data-control-page]")];
     const available = pages.filter((page) => page.dataset.controlStage === stage);
     const current = available.find((page) => Number(page.dataset.controlPage) === selectedControlPages.get(stage)) ?? available[0];
-    pages.forEach((page) => { page.hidden = page !== current; });
+    const unpaged = root.querySelector<HTMLElement>("#controls-panel")!.dataset.controlsLayout === "tee";
+    pages.forEach((page) => { page.hidden = unpaged ? page.dataset.controlStage !== stage : page !== current; });
     const select = root.querySelector<HTMLSelectElement>("#control-page-select")!;
     select.replaceChildren(...available.map((page, index) =>
       new Option(`${index + 1} / ${available.length} · ${page.dataset.controlLabel}`, page.dataset.controlPage)));
@@ -5402,6 +8141,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const position = available.indexOf(current);
     root.querySelector<HTMLButtonElement>('[data-control-page-step="-1"]')!.disabled = position === 0;
     root.querySelector<HTMLButtonElement>('[data-control-page-step="1"]')!.disabled = position === available.length - 1;
+    // Slots of the page just shown were left alone while it was hidden (D-2).
+    if (slottedTop() && recipe.name !== "tee") syncMessageSlots();
   };
   const setControlPage = (index: number): void => {
     selectedControlPages.set(journey.step === "fit" ? "fit" : "measure", index);
@@ -5455,8 +8196,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return;
     }
 
-    const currentPage = [...root.querySelectorAll<HTMLElement>("[data-control-page]")]
-      .find((page) => !page.hidden)!;
+    const shownPage = root.querySelector<HTMLSelectElement>("#control-page-select")!.value;
+    const currentPage = root.querySelector<HTMLElement>(`[data-control-page="${shownPage}"]`)!;
     const active = navigation.destinations.find((destination) =>
       destination.stage === currentPage.dataset.controlStage &&
       destination.pageIndex === Number(currentPage.dataset.controlPage));
@@ -5525,7 +8266,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       piece.setAttribute("aria-pressed", String(Number(piece.dataset.patternPieceIndex) === selectedIndex));
     });
   };
+  const selectPatternPiece = (index: number): void => {
+    selectedPieceName = drawnPieces()[index]!.name;
+    draw();
+    root.querySelector<SVGElement>(`g.pattern-block-control[data-pattern-piece-index="${index}"]`)?.focus();
+  };
   const activatePatternPiece = (index: number): void => {
+    selectedPieceName = drawnPieces()[index]?.name ?? selectedPieceName;
     const keyButton = root.querySelector<HTMLButtonElement>(
       `#pattern-annotation-key button[data-pattern-piece-index="${index}"]`,
     )!;
@@ -5534,7 +8281,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const definition = patternMeasurementDefinition(recipe.name, pieceName);
     if (!definition) {
       patternMeasurementNavigation = null;
-      patternMeasurementFeedback = `No reviewed measurement mapping is recorded for ${pieceName}.`;
+      patternMeasurementFeedback = `No measurement is linked to ${pieceName}.`;
       syncPatternMeasurementFeedback();
       syncPatternMeasurementNavigation();
       return;
@@ -5575,7 +8322,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!target) return;
     event.preventDefault();
     event.stopPropagation();
-    activatePatternPiece(Number(target.dataset.patternPieceIndex));
+    const index = Number(target.dataset.patternPieceIndex);
+    if (journey.step === "start" && !(target instanceof HTMLButtonElement)) selectPatternPiece(index);
+    else activatePatternPiece(index);
   });
   canvasHost.addEventListener("keydown", (event) => {
     const target = (event.target as Element | null)?.closest<SVGElement>(
@@ -5585,7 +8334,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     event.preventDefault();
     event.stopPropagation();
     if (refuseWhileHeld()) return;
-    activatePatternPiece(Number(target.dataset.patternPieceIndex));
+    const index = Number(target.dataset.patternPieceIndex);
+    if (journey.step === "start") selectPatternPiece(index);
+    else activatePatternPiece(index);
   });
   root.addEventListener("change", (event) => {
     const target = event.target as HTMLSelectElement;
@@ -5673,7 +8424,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         void flushPendingFieldObservations!().then(showFieldHistory).catch((error: unknown) => {
           const message = error instanceof Error
             ? error.message
-            : "Pending field history could not be saved; the displayed history is the last saved version.";
+            : "Your latest changes to the history could not be saved; it shows the last saved version.";
           projectPersistenceState.textContent = message;
           projectPersistenceState.dataset.state = "failed";
         });
@@ -5779,7 +8530,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
       editedFront = null;
       dragStart = null;
-      semanticEditFeedback = "The edit was not saved because its movement was not finite.";
+      semanticEditFeedback = "The edit could not be saved.";
       draw();
       return false;
     }
@@ -5787,7 +8538,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!semanticEditCanMutate()) {
       editedFront = null;
       dragStart = null;
-      semanticEditFeedback = "Editing is paused until the current source is verified or its saved edits are rebased.";
+      semanticEditFeedback = "Editing waits until your edits are checked against your measurements.";
       draw();
       return false;
     }
@@ -5806,7 +8557,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       editedFront = null;
       dragStart = null;
       selectedId = anchorId;
-      semanticEditFeedback = "Edit saved to this style and checked across its registered sizes.";
+      semanticEditFeedback = "Edit saved.";
       markOutputDirty();
       draw();
       return true;
@@ -5849,7 +8600,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const value = raw === "" ? NaN : Number(raw);
     if ((axis !== "x" && axis !== "y") || !Number.isFinite(value)) {
       input.setAttribute("aria-invalid", "true");
-      input.setCustomValidity("Enter a finite coordinate.");
+      input.setCustomValidity("Enter a number in cm.");
       return;
     }
     input.setAttribute("aria-invalid", "false");
@@ -5882,7 +8633,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // names, and the semantic ID remain stable across this operation.
     if (!finalHandle) {
       editedFront = null;
-      semanticEditFeedback = "The dragged pattern anchor could not be resolved; no edit was saved.";
+      semanticEditFeedback = "That point could not be moved; nothing was saved.";
       draw();
       return;
     }
@@ -5903,7 +8654,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     editedFront = null;
     dragStart = null;
     selectedId = null;
-    semanticEditFeedback = "All saved pattern edits were cleared from this style.";
+    semanticEditFeedback = "All pattern edits were cleared.";
     markOutputDirty();
     draw();
   };
@@ -5912,9 +8663,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const zoomButton = target.closest<HTMLButtonElement>("button[data-inspection-zoom]");
     if (zoomButton) {
       const action = zoomButton.dataset.inspectionZoom;
+      const previousZoom = inspectionZoom;
       inspectionZoom = action === "fit" ? 1
         : action === "in" ? Math.min(2.5, inspectionZoom + 0.25)
           : Math.max(0.5, inspectionZoom - 0.25);
+      // Only Fit fits again. + and − scale the drafting surface as it stands.
+      if (action !== "fit" && zoomDraftingCamera(previousZoom)) {
+        renderSpatialGuidance();
+        return;
+      }
+      draftingCamera = null;
+      if (action === "fit" && draftingSurfaceActive()) {
+        const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
+        viewport.scrollLeft = 0;
+        viewport.scrollTop = 0;
+        // Fit takes the camera from the current drawing, not from a held one.
+        if (inputErrors().size === 0) {
+          draw();
+          root.querySelector<HTMLButtonElement>('[data-inspection-zoom="fit"]')!.focus();
+          return;
+        }
+      }
       applyInspectionPresentation();
       renderSpatialGuidance();
       return;
@@ -5939,7 +8708,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     } else if (id === "editor-rebase" && semanticEdits) {
       const source = resolveSemanticSource();
       if (source.status !== "ready" || !source.baseBlock || !source.fingerprint) {
-        semanticEditFeedback = source.error ?? "Rebase is waiting for source verification.";
+        semanticEditFeedback = source.error ?? "Your edits are still being checked. Try again in a moment.";
         draw();
         return;
       }
@@ -5954,7 +8723,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       semanticEdits = result.document;
       semanticEvaluationCache = null;
       editedFront = null;
-      semanticEditFeedback = "Edits rebased to the reviewed current source. Review every size before export.";
+      semanticEditFeedback = "Edits updated to your new measurements. Check every size before export.";
       markOutputDirty();
       draw();
     }
@@ -5971,7 +8740,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return;
     }
     if (name === "tee" && nextTeeConstruction !== teeConstruction && semanticEdits !== null) {
-      flash("Clear pattern edits before changing Tee construction. The saved edit basis is construction-specific.", UI_INLINE.lineActive);
+      flash("Clear your pattern edits before changing the sleeve construction.", UI_INLINE.lineActive);
       const constructionSelect = root.querySelector<HTMLSelectElement>("#tee-construction");
       if (constructionSelect) constructionSelect.value = teeConstruction;
       return;
@@ -5981,7 +8750,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       afterPendingWrites(captureUnwritten ? flushCaptureSave : flushPendingFieldObservations!,
         () => setGarment(name, afterSelection, starterOptionKeys, nextTeeConstruction),
         (error) => {
-          const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
+          const message = shownError(error, "The change history could not be saved.");
           projectPersistenceState.textContent = message;
           projectPersistenceState.dataset.state = "failed";
           flash(message, UI_INLINE.lineActive);
@@ -6010,6 +8779,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     selectedControlPages.clear();
     hoveredDim = null;
     focusedDim = null;
+    editedDim = null;
     highlightDim(null);
     syncBodyCroquisButton(bodyCroquisBtns.frontBack, bodyCroquisView === "front-back");
     syncBodyCroquisButton(bodyCroquisBtns.front, bodyCroquisView === "front");
@@ -6052,14 +8822,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (fromCatalog) {
       studioNavigation.navigate("design");
     }
-    if (afterSelection || fromCatalog) setStep("measure");
+    // Choosing a garment or template never advances; Continue does.
+    garmentChosen = true;
+    chooserOpen = false;
+    templatesOpen = false;
+    previewEntry = null;
+    if (previousRecipe !== recipe.name) {
+      measurementsReviewed = false;
+      selectedPieceName = null;
+    }
     applyDisclosure();
+    const wasEdited = editedSinceSave;
     markOutputDirty();
+    editedSinceSave = wasEdited || (afterSelection === undefined && previousConstruction !== teeConstruction);
     draw();
+    // The card that had focus is no longer shown.
+    if (journey.step === "start" && previousConstruction === teeConstruction) {
+      root.querySelector<HTMLElement>("#garment-panel-title")!.focus();
+    }
   };
   GARMENTS.forEach((g) => {
-    root.querySelector<HTMLButtonElement>(`#garment-${g.name}`)!
-      .addEventListener("click", () => {
+    const choose = (): void => {
+        const originBefore = starterOrigin;
+        const optionsBefore = garmentOptions;
+        const measurementsBefore = measurements;
         if (g.name === "polo" && (starterOrigin?.entryId === POLO_CLASSIC_TWO_BUTTON_ENTRY_ID
           || starterOrigin?.entryId === POLO_BAND_COLLAR_ENTRY_ID
           || starterOrigin?.entryId === POLO_CLASSIC_LONG_SLEEVE_ENTRY_ID
@@ -6134,13 +8920,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           }
           starterOrigin = null;
         }
+        if (g.name === recipe.name && starterOrigin === originBefore && garmentOptions === optionsBefore
+          && measurements === measurementsBefore) {
+          // Choosing the open garment again returns to it and changes nothing.
+          if (shellElement.dataset.studioRoute === "catalog") studioNavigation.navigate("design");
+          syncExportSizes();
+          showGarmentSurface("garment");
+          root.querySelector<HTMLElement>("#garment-panel-title")!.focus();
+          return;
+        }
         setGarment(g.name);
-      });
+    };
+    root.querySelector<HTMLButtonElement>(`#garment-${g.name}`)!.addEventListener("click", () => {
+      if (g.name === recipe.name) choose();
+      else guardSwitch(g.name, choose);
+    });
   });
-  root.querySelectorAll<HTMLButtonElement>("[data-starter-entry-id]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const entry = starterEntryById(button.dataset.starterEntryId ?? "");
-      if (!entry) return;
+  const applyTemplate = (entry: NonNullable<ReturnType<typeof starterEntryById>>): void => {
       setGarment(entry.recipeId, () => {
         if (starterOrigin?.entryId === TROUSER_CARGO_ENTRY_ID
           && entry.entryId !== TROUSER_CARGO_ENTRY_ID) {
@@ -6168,8 +8964,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           [entry.recipeId]: { ...(garmentOptions[entry.recipeId] ?? {}), ...entry.configuration.options },
         };
         starterOrigin = starterOriginForEntry(entry);
+        // The reviewed values are replaced, so no mark carries over.
+        measurementsReviewed = false;
       }, Object.keys(entry.configuration.options), entry.teeConstruction ?? "set-in");
+  };
+  // A template is previewed first; only Apply changes the design.
+  root.querySelectorAll<HTMLButtonElement>("[data-starter-entry-id]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const entry = starterEntryById(button.dataset.starterEntryId ?? "");
+      if (!entry) return;
+      previewEntry = entry;
+      renderTemplatePreview();
+      templatePreviewHost.querySelector<HTMLElement>("#template-preview-title")!.focus();
     });
+  });
+  templatePreviewHost.addEventListener("click", (event) => {
+    const id = (event.target as Element).closest("button")?.id;
+    const entry = previewEntry;
+    if (!entry) return;
+    if (id === "template-apply") guardSwitch(entry.recipeId, () => applyTemplate(entry));
+    else if (id === "template-cancel") {
+      previewEntry = null;
+      renderTemplatePreview();
+      garmentHost.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${entry.entryId}"]`)?.focus();
+    }
   });
   const teeConstructionSelect = root.querySelector<HTMLSelectElement>("#tee-construction")!;
   teeConstructionSelect.addEventListener("change", () => {
@@ -6206,12 +9024,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // Switching Single/Marker is preview-only and does not mark design or
     // output content unsaved; fabric dimensions and other nesting inputs do.
     single.style.background = s === "single" ? UI_INLINE.lineActive : "transparent";
-    single.style.color = s === "single" ? UI_INLINE.background : UI_INLINE.label;
+    single.style.color = s === "single" ? UI_INLINE.onActive : UI_INLINE.label;
     single.setAttribute("aria-pressed", String(s === "single"));
     marker.style.background = s === "marker" ? UI_INLINE.lineActive : "transparent";
     marker.disabled = markerSelectionBlocked();
     marker.title = markerAvailabilityTitle();
-    marker.style.color = s === "marker" ? UI_INLINE.background : UI_INLINE.label;
+    marker.style.color = s === "marker" ? UI_INLINE.onActive : UI_INLINE.label;
     marker.setAttribute("aria-pressed", String(s === "marker"));
     draw();
   };
@@ -6256,15 +9074,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const syncDimSpotlight = (): void => highlightDim(focusedDim ?? hoveredDim);
   const reportFieldImpact = (impact: FieldArtifactDependency | undefined): void => {
     const status = root.querySelector<HTMLElement>("#field-impact-status");
-    if (!impact || !status) return;
+    // The Tee's edit steps keep this under each field's help instead of announcing it per keystroke.
+    if (!impact || !status || teeEditStep()) return;
     status.hidden = false;
     status.dataset.fieldId = impact.fieldId;
     status.querySelector<HTMLElement>("#field-impact-summary")!.textContent = impact.notRepresented.length
-      ? `${impact.fieldLabel} changes the illustration and guidance only. ${impact.notRepresentedExplanation!}`
-      : `${impact.fieldLabel} changed. The open view updates now; review highlighted checks before exporting.`;
-    status.querySelector<HTMLElement>("#field-impact-details")!.textContent = describeFieldArtifactImpact(impact);
+      ? (impact.notRepresentedExplanation ?? "") : "";
+    status.querySelector<HTMLElement>("#field-impact-details")!.textContent = describeFieldEffect(impact);
   };
   const wireMeasurementInputs = (): void => {
+    // The inputs are new, so whatever the old ones were holding is gone with them.
+    pendingTokens.clear();
+    committedInvalid.clear();
     const recordFieldChange = (recipeId: string, inputKind: "measurement" | "option", inputKey: string): Promise<string | null> => {
       // The only callers are guarded by the project-aware schedule/commit handlers.
       const workflow = projectWorkflow!;
@@ -6276,13 +9097,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         inputKey,
       }).then(() => {
         if (workflow.snapshot.activeStyle.id !== styleId || recipe.name !== recipeId) return null;
-        if (projectPersistenceState.dataset.state === "failed" || projectPersistenceState.dataset.state === "stale") {
+        const retried = quietSaveStatus() && ownFailureShown("history");
+        if (saveFailureShown() && !retried) return null;
+        syncFieldSourceSummaries();
+        if (quietSaveStatus()) {
+          showDesignSaveState();
           return null;
         }
-        syncFieldSourceSummaries();
-        const saved = outputRevision === savedRevision;
+        const saved = saveFailure === null && draftEqualsStoredRecord();
         projectPersistenceState.textContent = saved
-          ? "Saved in this style · field history recorded"
+          ? "Saved in this style · change history recorded"
           : "Unsaved changes · field value history recorded";
         projectPersistenceState.dataset.state = saved ? "saved" : "unsaved";
         return null;
@@ -6290,10 +9114,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         if (workflow.snapshot.activeStyle.id !== styleId || recipe.name !== recipeId) return null;
         const code = (error as { code?: unknown } | null)?.code;
         const message = code === "conflict"
-          ? "Stale project · reload before recording field history."
+          ? "Stale project · reload before recording change history."
           : "Field history save failed · exact input is unsaved in this window; retry before leaving.";
-        projectPersistenceState.textContent = message;
-        projectPersistenceState.dataset.state = code === "conflict" ? "stale" : "failed";
+        showBackgroundFailure("history", message, code === "conflict" ? "stale" : "failed");
         return message;
       });
     };
@@ -6310,6 +9133,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const existing = pendingFieldObservationTimers.get(key);
       if (existing) window.clearTimeout(existing.timer);
       const timer = window.setTimeout(() => {
+        // While a Tee field is still being typed in, a half-typed number is not history:
+        // the entry stays pending for its change, blur or the next flush.
+        const typing = document.activeElement;
+        if (recipeId === "tee" && typing instanceof HTMLInputElement && root.contains(typing)
+          && (inputKind === "measurement" ? typing.dataset.field : typing.dataset.option) === inputKey) return;
         pendingFieldObservationTimers.delete(key);
         // A delayed callback from a detached/replaced app mount must not write
         // its captured draft after another mount has loaded the current style.
@@ -6355,16 +9183,74 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelectorAll<HTMLInputElement>("input[data-field]").forEach((input) => {
       const field = FIELDS.find((f) => f.id === input.dataset.field)!;
       const recipeId = recipe.name;
-      input.addEventListener("input", () => {
-        measurements = applyChange(measurements, field, input.value);
+      // Ease has a slot of its own on the Tee and the slotted tops; every other field speaks in its error row.
+      const slot = (): HTMLElement | null => (field.id === "ease" ? root.querySelector<HTMLElement>("#ease-slot") : null)
+        ?? root.querySelector<HTMLElement>(`#error-${field.id}`);
+      const clearPendingLine = (): void => {
+        const host = slot();
+        if (!host || host.dataset.pending === undefined) return;
+        delete host.dataset.pending;
+        host.removeAttribute("aria-live");
+        host.textContent = "";
+      };
+      /** One typed edit, applied: a single Undo step whatever the typing speed. */
+      const applyMeasurementEdit = (raw: string): void => {
+        committedInvalid.delete(field.id);
+        const wasRefused = proportionRefused();
+        measurements = applyChange(measurements, field, raw);
+        if (!wasRefused && proportionRefused()) relationTrigger = field.id;
+        if (journey.step === "measure") measurementsReviewed = true;
+        historyGesture = `${recipeId}:measurement:${field.id}`;
+        if (TYPING_HELD_RECIPES.has(recipeId)) typingKey = field.id;
         markOutputDirty();
         draw();
         reportFieldImpact(getFieldArtifactDependency(recipeId, "measurement", field.id));
         scheduleFieldObservation(recipeId, "measurement", field.id);
+      };
+      input.addEventListener("input", () => {
+        const raw = input.value.trim();
+        const token = raw === "" || raw.endsWith(".") ? NaN : Number(raw);
+        const declaredMin = input.min === "" ? field.min : Number(input.min);
+        const declaredMax = input.max === "" ? field.max : Number(input.max);
+        if (!Number.isFinite(token) || token < declaredMin || token > declaredMax) {
+          // Not a usable number yet: it stays in the field and nowhere else.
+          pendingTokens.set(field.id, input.value);
+          typingKey = field.id;
+          const host = slot();
+          if (host) {
+            showFieldError(host, pendingLine(field, input.value));
+            host.dataset.pending = "";
+            host.setAttribute("aria-live", "off");
+          }
+          syncRangeIndicators();
+          renderJourney();
+          return;
+        }
+        pendingTokens.delete(field.id);
+        clearPendingLine();
+        applyMeasurementEdit(input.value);
       });
-      const persistMeasurementObservation = (): void => commitFieldObservation(recipeId, "measurement", field.id);
+      const commitPendingToken = (raw: string): void => {
+        pendingTokens.delete(field.id);
+        clearPendingLine();
+        const token = raw.trim() === "" ? NaN : Number(raw);
+        if (Number.isFinite(token)) applyMeasurementEdit(raw);
+        else committedInvalid.add(field.id);
+      };
+      const persistMeasurementObservation = (): void => {
+        const pending = pendingTokens.get(field.id);
+        if (pending !== undefined) commitPendingToken(pending);
+        closeHistoryGesture();
+        rememberRestorable(input);
+        if (!committedInvalid.has(field.id)) commitFieldObservation(recipeId, "measurement", field.id);
+        commitTyping(field.id);
+        // A typed Length moves the hem: its grip is brought back into view if it left.
+        if (recipeId === "tee" && field.id === "length") revealHemGrip();
+      };
       input.addEventListener("change", persistMeasurementObservation);
       input.addEventListener("focusout", persistMeasurementObservation);
+      input.addEventListener("keydown", (event) => { if (event.key === "Enter") commitTyping(field.id); });
+      rememberRestorable(input);
     });
     root.querySelectorAll<HTMLInputElement>("input[data-option]").forEach((input) => {
       const id = input.dataset.option!;
@@ -6383,14 +9269,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           [recipe.name]: storedOptions,
         };
         editedFront = null;
+        historyGesture = recipeId === "tee" ? `tee:option:${id}` : null;
+        if (recipeId === "tee") typingKey = `option-${id}`;
         markOutputDirty();
         draw();
         reportFieldImpact(getFieldArtifactDependency(recipeId, "option", id));
         scheduleFieldObservation(recipeId, "option", id);
       });
-      const persistOptionObservation = (): void => commitFieldObservation(recipeId, "option", id);
+      const persistOptionObservation = (): void => {
+        closeHistoryGesture();
+        rememberRestorable(input);
+        commitFieldObservation(recipeId, "option", id);
+        commitTyping(`option-${id}`);
+      };
       input.addEventListener("change", persistOptionObservation);
       input.addEventListener("focusout", persistOptionObservation);
+      input.addEventListener("keydown", (event) => { if (event.key === "Enter") commitTyping(`option-${id}`); });
+      rememberRestorable(input);
+    });
+    root.querySelectorAll<HTMLButtonElement>("[data-restore-field]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const key = button.dataset.restoreField!;
+        const input = root.querySelector<HTMLInputElement>(`input[data-guidance-control="${key}"]`)!;
+        input.value = restorableValues.get(key)!;
+        // Restore stays a step of its own, so Undo brings the refused number back.
+        refusedGesture = null;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        input.focus();
+      });
     });
     root.querySelectorAll<HTMLButtonElement>("[data-set-option]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -6401,6 +9308,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         input.disabled = false;
         input.value = String(definition.fallbackMeasurement ? measurements[definition.fallbackMeasurement] : definition.defaultValue);
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        // Choosing the option and then typing its value are two edits.
+        closeHistoryGesture();
+        // The switched-on value was not typed: its slot may say at once why it is refused.
+        commitTyping(`option-${id}`);
+        // The value just switched on is the way back if the first typed one is refused.
+        rememberRestorable(input);
         input.focus();
       });
     });
@@ -6417,6 +9330,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         draw();
         scheduleFieldObservation(recipe.name, "option", id);
         commitFieldObservation(recipe.name, "option", id);
+        // Tee: the pressed button is now hidden; focus goes to the one that replaces it.
+        if (recipe.name === "tee") root.querySelector<HTMLButtonElement>(`[data-set-option="${id}"]`)!.focus();
       });
     });
     root.querySelectorAll<HTMLElement>("[data-dim-row]").forEach((row) => {
@@ -6440,6 +9355,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   };
   wireMeasurementInputs();
+  // Bubbling, so the input's own handler has already applied the edit and moved the revision.
+  const noteEditedDim = (event: Event): void => {
+    const field = (event.target as Element).closest<HTMLElement>("#controls-panel [data-dim-row]")?.dataset.dimRow;
+    if (!field || !teeEditStep()) return;
+    editedDim = { field, revision: designRevision, step: journey.step };
+    syncSpatialCue(activeDim);
+  };
+  root.addEventListener("input", noteEditedDim);
+  root.addEventListener("change", noteEditedDim);
 
   // +/- buttons are delegated from the stable root because controls are
   // replaced when the garment changes and editor coordinates are rebuilt on
@@ -6468,6 +9392,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const min = control.dataset.rangeMin === undefined ? undefined : Number(control.dataset.rangeMin);
     const max = control.dataset.rangeMax === undefined ? undefined : Number(control.dataset.rangeMax);
     const direction: -1 | 1 = button.dataset.stepDirection === "1" ? 1 : -1;
+    // A pointer press on a stepper keeps focus in the field, so a typed value ends here.
+    closeHistoryGesture();
     input.value = stepNumericValue(input.value, direction, step, min, max);
     const eventName = input.matches("[data-editor-coordinate]") ? "change"
       : input.matches("[data-surface-index]") ? "surface-step" : "input";
@@ -6563,7 +9489,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const hex = swatchHost.querySelector<HTMLInputElement>("#appearance-hex")!;
     if (!next) {
       status.textContent = "Use #RRGGBB";
-      hex.setCustomValidity("Enter a six-digit hexadecimal color.");
+      hex.setCustomValidity("Enter a colour code like #3A5F8A.");
       return false;
     }
     status.textContent = "";
@@ -6661,23 +9587,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (gradePlanState) gradePlanState.dirty = true;
       return;
     }
-    if (sel.id === "style-target") {
-      targetStyle = sel.value;
-      root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
-        measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
-        starterFieldLabelOverrides(starterOrigin?.entryId));
-      wireMeasurementInputs();
-      markOutputDirty();
-      draw();
-    }
+    if (sel.id === "style-target") chooseTargetStyle(sel.value);
   });
-  styleHost.addEventListener("click", (e) => {
+  /** A fit direction is guidance: it changes which options show, never a number. */
+  const chooseTargetStyle = (name: string): void => {
+    targetStyle = name;
+    root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
+      measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
+      starterFieldLabelOverrides(starterOrigin?.entryId));
+    wireMeasurementInputs();
+    markOutputDirty();
+    draw();
+  };
+  const chooseFitCard = (e: Event): void => {
     const card = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-style-target]");
     if (!card) return;
-    const select = styleHost.querySelector<HTMLSelectElement>("#style-target")!;
-    if (select.value === card.dataset.styleTarget) return;
-    select.value = card.dataset.styleTarget!;
+    const host = e.currentTarget as HTMLElement;
+    const select = host.querySelector<HTMLSelectElement>("#style-target")!;
+    const name = card.dataset.styleTarget!;
+    if (select.value === name) return;
+    const hadFocus = document.activeElement === card;
+    select.value = name;
     select.dispatchEvent(new Event("change", { bubbles: true }));
+    // The cards are redrawn; keyboard focus stays on the one just chosen.
+    if (hadFocus) {
+      [...host.querySelectorAll<HTMLButtonElement>("[data-style-target]")]
+        .find((candidate) => candidate.dataset.styleTarget === name)?.focus();
+    }
+  };
+  styleHost.addEventListener("click", chooseFitCard);
+  styleFitHost.addEventListener("click", chooseFitCard);
+  styleFitHost.addEventListener("change", (e) => {
+    const select = e.target as HTMLSelectElement;
+    if (select.id === "style-target") chooseTargetStyle(select.value);
   });
   styleHost.addEventListener("toggle", (e) => {
     const details = e.target;
@@ -6719,6 +9661,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     surfaceBook = surfaceRemoveAt(surfaceBook, surfaceKeyNow(), index);
     markOutputDirty(false, true);
     draw();
+    // Keep the keyboard's place: the next row, else the previous one, else the empty state.
+    // None of these is a form field, so Ctrl+Z still undoes the removal.
+    const titles = styleHost.querySelectorAll<HTMLElement>("[data-surface-row] .surface-placement-header h3");
+    const target = titles[Math.min(index, titles.length - 1)]
+      ?? styleHost.querySelector<HTMLElement>(".surface-empty");
+    if (target) {
+      target.tabIndex = -1;
+      target.focus();
+    }
   };
   let pendingArtworkChecking = false;
   let surfaceAssetWriteInProgress = false;
@@ -6764,8 +9715,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const suggestedHeight = suggestedWidth * record.image.heightPx / record.image.widthPx;
     if (width) width.value = String(suggestedWidth);
     if (height) height.value = String(Math.round(suggestedHeight * 100) / 100);
-    setArtworkLibraryActionMessage(`${record.title} is staged for a new placement. Review its suggested size, choose a pattern-piece role, then add the placement; this bundled image is not copied into imported-art storage.`);
-    updateNewArtworkStatus(`Selected bundled reference: ${record.title}. Add the placement to attach its stable built-in ID; no file is copied to imported-art storage.`, false);
+    setArtworkLibraryActionMessage(`${record.title} ready to place: choose a pattern piece, then add.`);
+    updateNewArtworkStatus(`Selected image: ${record.title}.`, false);
     styleHost.querySelector<HTMLElement>("#surface-form-error")?.replaceChildren();
     updateArtworkLibraryResults();
     role?.focus();
@@ -6774,7 +9725,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const index = Number(artworkLibraryTargetIndex);
     const current = artworkLibraryTargetIndex === "" ? undefined : surfacePlacementsNow()[index];
     if (!current) {
-      setArtworkLibraryActionMessage("Choose an existing placement above before attaching this reference.");
+      setArtworkLibraryActionMessage("Choose a placement above first.");
       updateArtworkLibraryResults();
       return;
     }
@@ -6786,10 +9737,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       sourcePxHeight: record.image.heightPx,
     };
     surfaceBook = surfaceSetAt(surfaceBook, surfaceKeyNow(), index, next);
-    setArtworkLibraryActionMessage(`Attached ${record.title} to ${current.id}. Type, role, size, placement, transform and stack order were preserved. Save the design to retain this reference.`);
+    setArtworkLibraryActionMessage(`Attached ${record.title} to ${current.id}. Its size and position did not change.`);
+    // One announcement: the library's own status line, otherwise the toast.
+    const libraryLineAnnounced = styleHost.querySelector<HTMLDetailsElement>("details.artwork-library")?.open === true;
     markOutputDirty(false, true);
     draw();
-    flash(`Bundled reference attached to ${current.id}. Save the design to retain it.`, UI_INLINE.ok);
+    if (!libraryLineAnnounced) flash("Attached. Save to keep it.", UI_INLINE.ok);
   };
   const fileReadyMessage = (file: InspectedArtworkFile): string =>
     `Ready: ${file.name} · ${file.mimeType}${file.widthPx && file.heightPx ? ` · ${file.widthPx}×${file.heightPx} px` : " · pixel size unknown"}. Add the placement to store it locally.`;
@@ -6809,7 +9762,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (check !== newFileCheck) return;
       pendingArtwork = null;
       pendingArtworkChecking = false;
-      updateNewArtworkStatus(`File rejected: ${error instanceof Error ? error.message : "Artwork could not be checked."}`, true);
+      updateNewArtworkStatus(`File rejected: ${shownError(error, "Artwork could not be checked.")}`, true);
     }
   };
   const inspectReplacementFile = async (index: number, file: File): Promise<void> => {
@@ -6849,7 +9802,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       flash("Artwork image stored locally and attached. Save the design to retain its reference.", UI_INLINE.ok);
     } catch (error) {
       if (replacementChecks.get(index) === check && status && styleHost.contains(status)) {
-        status.textContent = `Could not attach image: ${error instanceof Error ? error.message : "local save failed"} The previous placement is unchanged.`;
+        status.textContent = `Could not attach image: ${shownError(error, "local save failed")} The previous placement is unchanged.`;
       }
     }
   };
@@ -6933,7 +9886,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     surfaceAssetWriteInProgress = true;
     const addButton = styleHost.querySelector<HTMLButtonElement>("#surface-add")!;
     addButton.disabled = true;
-    if (pending) formError.textContent = "Saving the validated image locally…";
+    if (pending) formError.textContent = "Saving the image…";
+    let libraryLineAnnounced = false;
     try {
       let assetId: string | undefined = pendingBuiltIn?.assetId;
       if (pending) assetId = await storeArtworkFile(pending, artworkAssetStore);
@@ -6945,15 +9899,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         }) });
         pendingArtwork = null;
         pendingArtworkRejected = false;
-        pendingArtworkMessage = "Image optional — you can add a placement without a file.";
+        pendingArtworkMessage = "Image optional.";
       }
       if (pendingBuiltIn && assetId) {
-        setArtworkLibraryActionMessage(`${pendingBuiltIn.title} was added as a placement with its bundled ID and source-pixel dimensions. Save the design to retain it.`);
+        setArtworkLibraryActionMessage(`${pendingBuiltIn.title} added. Save to keep it.`);
+        // A closed library hides its status line, so it says nothing then.
+        libraryLineAnnounced = styleHost.querySelector<HTMLDetailsElement>("details.artwork-library")?.open === true;
         pendingBuiltInArtwork = null;
-        pendingArtworkMessage = "Image optional — you can add a placement without a file.";
+        pendingArtworkMessage = "Image optional.";
       }
     } catch (error) {
-      formError.textContent = `Could not store the image locally: ${error instanceof Error ? error.message : "save failed"} The placement was not added; choose retry or use another file.`;
+      console.error(error);
+      formError.textContent = "The image could not be stored, so nothing was added. Try again or use another file.";
       return;
     } finally {
       surfaceAssetWriteInProgress = false;
@@ -6962,9 +9919,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     markOutputDirty(false, true);
     draw();
-    styleHost.querySelector<HTMLInputElement>("#surface-new-id")?.focus();
-    if (pending) flash("Placement and imported artwork image added. Use Save to retain the design reference.", UI_INLINE.ok);
-    else if (pendingBuiltIn) flash("Placement and bundled reference added. Use Save to retain the design reference.", UI_INLINE.ok);
+    // Confirm where the new row is: a note inside it, with focus on its title.
+    const addedIndex = surfacePlacementsNow().findIndex((placement) => placement.id === basePlacement.id);
+    const addedRow = addedIndex < 0 ? null
+      : styleHost.querySelector<HTMLElement>(`[data-surface-row="${addedIndex}"]`);
+    const addedTitle = addedRow?.querySelector<HTMLElement>(".surface-placement-header h3");
+    if (addedRow && addedTitle) {
+      const note = document.createElement("p");
+      note.className = "surface-added-note";
+      note.textContent = "Added. Save to keep it.";
+      addedRow.querySelector(".surface-placement-header")!.after(note);
+      addedTitle.tabIndex = -1;
+      addedTitle.focus();
+      addedRow.scrollIntoView?.({ block: "nearest" });
+    } else {
+      styleHost.querySelector<HTMLInputElement>("#surface-new-id")?.focus();
+    }
+    // One announcement per add: the library's own status line, otherwise the toast.
+    if (!libraryLineAnnounced) flash("Added. Save to keep it.", UI_INLINE.ok);
   };
   styleHost.addEventListener("change", (e) => {
     const target = e.target as HTMLInputElement | HTMLSelectElement;
@@ -6999,8 +9971,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         index >= 0 && index < surfacePlacementsNow().length ? surfacePlacementsNow()[index] : undefined;
       artworkLibraryTargetIndex = selectedPlacement ? target.value : "";
       setArtworkLibraryActionMessage(selectedPlacement
-        ? `Placement ${selectedPlacement.id} selected. Choose a reference card to attach it.`
-        : "Choose a reference to stage a new placement or attach it to a selected placement.");
+        ? `Placement ${selectedPlacement.id} selected. Choose an image to attach to it.`
+        : "Choose an image for a new or selected placement.");
       updateArtworkLibraryResults();
       return;
     }
@@ -7096,7 +10068,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       pendingArtwork = null;
       pendingBuiltInArtwork = null;
       pendingArtworkChecking = false;
-      updateNewArtworkStatus("Image optional — you can add a placement without a file.", false);
+      updateNewArtworkStatus("Image optional.", false);
       styleHost.querySelector<HTMLElement>("#surface-form-error")!.textContent = "";
       return;
     }
@@ -7237,8 +10209,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const planned = customOneSizeStyle() ? selectedGradePlanSize() : null;
     return planned?.options ? allowancesForOptions(planned.options) : currentAllowances();
   };
+  // Shared by the live download and the frozen selected-size file. Every route left on
+  // upstream's writer already placed its tiles page-locally upstream.
+  const exportTiledPdf = (
+    pieces: readonly Piece[], allowances: AllowanceSpec, outputRecipe: GarmentRecipe, options: GarmentOptions,
+  ): string => usesHomePrintWriter(outputRecipe)
+    ? exportPrintPdf(pieces, allowances, undefined, 1.0, notchesForRecipeOptions(outputRecipe, options),
+      pdfMarkLabelLayout(outputRecipe))
+    : exportPdf(withBiasCutGrainlineMarks(pieces, options), allowances, undefined, 1.0, true,
+      pdfMarkLabelLayout(outputRecipe), tiledPdfOptionsFor(outputRecipe));
   const createPackageForCurrentSelection = async () => {
-    if (customOneSizeStyle()) throw new Error("CAD package export currently requires a registered recipe size.");
+    if (customOneSizeStyle()) throw new Error(CAD_STANDARD_SIZES_NOTE);
     const step = selectedOutputStep();
     const sourceBlock = requireDxfInterchangeSourceBlock(semanticSizeBlock(step));
     const sourceRecipe = recipeForCurrentOutputs();
@@ -7311,6 +10292,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     recovery: RecoveryPayload | null = null,
     clearRecovery = true,
   ): void => {
+    // Another design's values are not a way back for this one.
+    restorableValues.clear();
     measurements = loaded.measurements;
     fabric = loaded.fabric;
     garmentOptions = loaded.garmentOptions;
@@ -7339,7 +10322,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     styleReviewed = false;
     checkReviewed = false;
     journey = { ...journey, exported: false };
-    celebrating = false;
     persistJourney();
     savedRevision = outputRevision;
     savedDesignRevision = designRevision;
@@ -7351,6 +10333,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncTeeNeckbandInputsFromState();
     history = emptyHistory();
     historyPresent = captureDraftSnapshot();
+    refusedGesture = null;
+    // A loaded design is a new drawing: the camera is taken from it.
+    draftingCamera = null;
+    garmentChosen = true;
+    chooserOpen = false;
+    templatesOpen = false;
+    previewEntry = null;
+    logoPreviewDismissed = stylePatternChosen = false;
+    measurementsReviewed = false;
+    hemRefusal = null;
+    editedSinceSave = false;
+    savedBaseline = currentSavedDesign();
+    draw();
     pendingRecovery = recovery;
     if (clearRecovery) clearStoredRecovery();
     renderRecoveryPrompt();
@@ -7387,23 +10382,33 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       journey = { ...journey, tutorial: { ...journey.tutorial, step: "export" } };
     }
     persistJourney();
-    celebrating = true;
+    // The result is said once, beside its control; no card moves the drawing.
     renderJourney();
   };
-  const download = async (filename: string, text: string, mime: string): Promise<void> => {
+  const download = async (filename: string, text: string, mime: string, control = exportingButton): Promise<void> => {
     const requestedRevision = outputRevision;
+    const report = (words: string, color: string, failed = true): void => {
+      // A design edit during a slow save leaves Export; the control is then out of sight.
+      if (journey.step === "output") showExportResult(control, words, failed);
+      else flash(words, color);
+    };
     if (window.electronAPI) {
       try {
         const result = await window.electronAPI.saveFile(filename, text);
         if (!result.saved) {
-          flash("Export canceled — choose a file location to complete it.", UI_INLINE.lineActive);
+          report(`Not saved: ${filename}. Press the button again and choose a location.`, UI_INLINE.lineActive);
           return;
         }
-        if (requestedRevision === outputRevision) completeExport();
-        else flash("File saved for the earlier design — review the current design before exporting again.", UI_INLINE.lineActive);
+        const saved = result.filePath?.split(/[\\/]/).pop() || filename;
+        if (requestedRevision === outputRevision) {
+          completeExport();
+          showExportResult(control, `Saved: ${saved}`);
+        } else {
+          report(`Saved ${saved}, but you changed the design while it was saving. Download it again.`, UI_INLINE.lineActive);
+        }
         return;
       } catch {
-        flash("Export failed — check the destination and retry.", UI_INLINE.lineActive);
+        report(`Not saved: ${filename}. Check the destination, then press the button again.`, UI_INLINE.lineActive);
         return;
       }
     }
@@ -7414,10 +10419,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      flash("Download started — verify the file before marking export complete.", UI_INLINE.label);
+      report(`Download started: ${filename}`, UI_INLINE.label, false);
     } catch {
-      flash("Export failed — the browser could not start the download.", UI_INLINE.lineActive);
+      report(`The browser did not start ${filename}. Press the button to try again.`, UI_INLINE.lineActive);
     }
+  };
+  const exportFailure = (control: string, message: string): void => {
+    if (journey.step === "output") showExportResult(control, message, true);
+    else flash(message, UI_INLINE.lineActive);
   };
   const approvedPlanStillCurrent = async (): Promise<boolean> => {
     const state = gradePlanState!;
@@ -7452,35 +10461,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (!allowed()) return;
       if (customOneSizeStyle() && (requireApprovedPlan || gradePlanSelectedLabel !== null)
         && !await approvedPlanStillCurrent()) {
-        flash("The approved grade plan changed in another tab. Reload it before exporting.", UI_INLINE.lineActive);
+        flash("Your size plan changed in another tab. Reload, then export.", UI_INLINE.lineActive);
         if (projectWorkflow) loadGradePlanPanel(projectWorkflow.snapshot.activeStyle.id);
         draw();
         return;
       }
-      if (allowed()) action();
+      if (!allowed()) return;
+      exportingButton = id.slice(1);
+      if (journey.step === "output") showExportResult(exportingButton, "");
+      try {
+        action();
+      } catch (error) {
+        exportFailure(exportingButton, `No file was made. ${error instanceof Error ? error.message : "Try again."}`);
+        // The reader's footer scrolls on short screens; a refusal must not sit below its edge.
+        root.querySelector(`[data-export-result="${exportingButton}"]`)?.scrollIntoView?.({ block: "nearest" });
+      }
     });
   };
+  /** Read from the design, never from the inputs: a saved-version file swaps `garmentOptions`
+   * for the saved ones. The input handler keeps the design's last valid value here. */
   const currentTeeNeckbandOptions = (): GarmentOptions => Object.fromEntries(
-    TEE_NECKBAND_OPTIONS.map((option) => {
-      const input = root.querySelector<HTMLInputElement>(
-        '[data-tee-neckband-option="' + option.id + '"]',
-      )!;
-      return [option.id, Number(input.value)];
-    }),
+    TEE_NECKBAND_OPTIONS.map((option) => [option.id, garmentOptions[recipe.name]?.[option.id] ?? option.defaultValue]),
   );
   const teeNeckbandInputError = (option: typeof TEE_NECKBAND_OPTIONS[number], input: HTMLInputElement): string => {
     const raw = input.value.trim();
-    const range = option.min + "–" + option.max + (option.unit === "%" ? "%" : " " + option.unit);
-    if (raw === "") return option.label + ": enter a value from " + range + ".";
     const value = Number(raw);
-    if (!Number.isFinite(value)) return option.label + ": enter a finite number from " + range + ".";
-    if (value < option.min) return option.label + ": use a value from " + range + ".";
-    if (value > option.max) return option.label + ": use a value from " + range + ".";
     const stepCount = (value - option.min) / option.step;
-    if (Math.abs(stepCount - Math.round(stepCount)) > 1e-7) {
-      return option.label + ": use increments of " + option.step + (option.unit === "%" ? "%" : " " + option.unit) + ".";
-    }
-    return "";
+    return raw === "" || !Number.isFinite(value) || value < option.min || value > option.max
+      || Math.abs(stepCount - Math.round(stepCount)) > 1e-7
+      ? rangeCorrection(option.label, option.min, option.max, option.unit, option.step) : "";
   };
   const validateTeeNeckbandInputs = (): string => {
     let firstError = "";
@@ -7492,14 +10501,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (firstError === "") firstError = error;
     });
     const feedback = root.querySelector<HTMLElement>("#tee-neckband-control-error")!;
-    feedback.textContent = firstError;
+    // Written only on change, so a live region says each sentence once.
+    if (feedback.textContent !== firstError) feedback.textContent = firstError;
     feedback.hidden = firstError === "";
     return firstError;
   };
   const currentTeeVBandOutputError = (): string => {
     const inputError = validateTeeNeckbandInputs();
     if (inputError !== "") return inputError;
-    if (!canExport()) return "";
+    return canExport() ? teeNeckbandGeometryError() : "";
+  };
+  /** Why the active neckline's band cannot be drawn with these settings, if it cannot. */
+  const teeNeckbandGeometryError = (): string => {
     try {
       const settings = teeNeckbandSettings(selectedGradePlanSize(), currentTeeNeckbandOptions());
       if (hasActiveFittedScoopNeckband(recipe, recipeOptions())) {
@@ -7511,10 +10524,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       return "";
     } catch (error) {
-      return error instanceof Error ? error.message
-        : hasActiveFittedScoopNeckband(recipe, recipeOptions())
-          ? "The selected Fitted Scoop neckband geometry could not be generated."
-          : "The selected V-band geometry could not be generated.";
+      return error instanceof Error ? neckbandErrorText(error.message) : BAND_GEOMETRY_NOTE;
     }
   };
   const syncTeeNeckbandInputsFromState = (): void => {
@@ -7560,7 +10570,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : teeNeckbandTemplateSvg(exportPieces(), settings.lengthPercent, settings.finishedWidthCm);
       download(`${exportRecipeName()}-${exportSizeLabel()}-${suffix}.svg`, output, "image/svg+xml");
     } catch (error) {
-      flash(error instanceof Error ? error.message : "The neckband template could not be generated.", UI_INLINE.lineActive);
+      exportFailure("export-tee-neckband",
+        error instanceof Error ? error.message : BAND_GEOMETRY_NOTE);
     }
   }, () => supportsTeeVBand(recipe) && (recipe.name === "tee" || hasActiveVBand(recipe, recipeOptions())
     || hasActiveFittedScoopNeckband(recipe, recipeOptions())) && !hasConflictingTeeNecklineOptions(recipeOptions())
@@ -7573,26 +10584,60 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   onExport("#export-cad-dxf", () => {
     void createPackageForCurrentSelection().then((candidate) =>
-      download(`${exportRecipeName()}-${exportSizeLabel()}-cad-exchange.dxf`, candidate.dxf, "image/vnd.dxf"),
+      download(`${exportRecipeName()}-${exportSizeLabel()}-cad-exchange.dxf`, candidate.dxf, "image/vnd.dxf", "export-cad-dxf"),
     ).catch((error: unknown) => {
-      flash(`CAD exchange export failed: ${error instanceof Error ? error.message : "source package could not be created."}`, UI_INLINE.lineActive);
+      exportFailure("export-cad-dxf",
+        `The CAD exchange file was not made. ${cadFailureText(error)}`);
     });
   });
   onExport("#export-dxf-source-package", () => {
     void createPackageForCurrentSelection().then((candidate) =>
-      download(`${exportRecipeName()}-${exportSizeLabel()}-cad-exchange-source.json`, JSON.stringify(candidate, null, 2), "application/json"),
+      download(`${exportRecipeName()}-${exportSizeLabel()}-cad-exchange-source.json`, JSON.stringify(candidate, null, 2),
+        "application/json", "export-dxf-source-package"),
     ).catch((error: unknown) => {
-      flash(`Source package export failed: ${error instanceof Error ? error.message : "source package could not be created."}`, UI_INLINE.lineActive);
+      exportFailure("export-dxf-source-package",
+        `The reference file was not made. ${cadFailureText(error)}`);
     });
   });
   onExport("#export-pdf", () => {
     const outputRecipe = recipeForCurrentOutputs();
-    download(`${exportRecipeName()}-${exportSizeLabel()}.pdf`, exportPrintPdf(
-      exportPieces(), exportAllowances(), undefined, 1.0, notchesForRecipeOptions(outputRecipe, recipeOptions()),
-      pdfMarkLabelLayout(outputRecipe),
+    download(`${exportRecipeName()}-${exportSizeLabel()}.pdf`, exportTiledPdf(
+      exportPieces(), exportAllowances(), outputRecipe, recipeOptions(),
     ), "application/pdf");
   });
-  onExport("#export-tee-selected-techpack", () => {
+  /** DZ-Q2 = A: on the Tee's Export the Tech Pack PDFs come from the saved version named
+   * beside them. With nothing unsaved the current pattern is that version, so the same code
+   * makes the same bytes. With newer edits, the saved design stands in for this one file, so
+   * `filesReady`, the guard the button already uses on the draft, must pass on it too. */
+  const fromSavedVersion = (filesReady: () => boolean, action: () => void): void => {
+    const unsaved = persistentOutputRevision !== savedPersistentOutputRevision;
+    if (!projectWorkflow || !teeOutputStep() || !unsaved) {
+      action();
+      return;
+    }
+    const saved = projectWorkflow.snapshot.activeStyle.design;
+    const sameGarment = saved.workspace.garment === recipe.name
+      && (saved.workspace.teeConstruction ?? "set-in") === teeConstruction
+      && (saved.workspace.starterOrigin?.entryId ?? null) === (starterOrigin?.entryId ?? null)
+      && !semanticEdits && !saved.semanticEdits;
+    if (!sameGarment) throw new Error("Save first to include your newer changes.");
+    const live = { measurements, fabric, garmentOptions, surfaceBook, targetStyle, stretchFabric };
+    try {
+      measurements = saved.measurements;
+      fabric = saved.fabric;
+      garmentOptions = saved.garmentOptions;
+      surfaceBook = saved.surface;
+      targetStyle = saved.workspace.targetStyle;
+      stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === saved.workspace.stretchFabric) ?? stretchFabric;
+      if (!filesReady()) {
+        throw new Error(`Version ${headVersion()!.revisionNumber} has values that fail Check. Fix them and save a new version.`);
+      }
+      action();
+    } finally {
+      ({ measurements, fabric, garmentOptions, surfaceBook, targetStyle, stretchFabric } = live);
+    }
+  };
+  onExport("#export-tee-selected-techpack", () => fromSavedVersion(selectedSizeFilesReady, () => {
     const planSize = customOneSizeStyle() ? selectedGradePlanSize() : null;
     const step = selectedOutputStep();
     const blockAtSize = planSize?.block ?? semanticSizeBlock(step);
@@ -7619,16 +10664,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     };
     const output = exportTechPackV2ForSelectedSize(
       recipeForCurrentOutputs(), size, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, false,
+      logoArtworkText,
     );
     download(`${exportRecipeName()}-${size.label}-selected-techpack.pdf`, output, "application/pdf");
-  }, () => supportsTeeVBand(recipe) && (recipe.name === "tee" || hasActiveVBand(recipe, recipeOptions())
+  }), () => supportsTeeVBand(recipe) && (recipe.name === "tee" || hasActiveVBand(recipe, recipeOptions())
     || hasActiveFittedScoopNeckband(recipe, recipeOptions())) && !hasConflictingTeeNecklineOptions(recipeOptions())
     && (!(hasActiveVBand(recipe, recipeOptions()) || hasActiveFittedScoopNeckband(recipe, recipeOptions()))
       || teeVBandOutputError === "") && canExport());
   // The draft tech pack is a whole-style document (paginated piece overview +
   // graded table), so it uses live measurements and ignores the size picker.
   // The overview is explicitly not to scale; cutting files remain separate.
-  onExport("#export-techpack", () => {
+  onExport("#export-techpack", () => fromSavedVersion(runFilesReady, () => {
     const techPackRecipe = recipeForTechPackOutputs();
     const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
     const vNeckActive = isTeeVNeckActive(recipeOptions()) && !hasConflictingTeeNecklineOptions(recipeOptions());
@@ -7641,11 +10687,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         options: vNeckActive ? { ...size.options!, ...currentTeeNeckbandOptions() } : size.options!,
         block: size.block!,
       })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-        pomExceptionRows(planRun), starterOutputStatusNote(), false)
+        pomExceptionRows(planRun), starterOutputStatusNote(), false, logoArtworkText)
       : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
-        starterOutputStatusNote());
+        starterOutputStatusNote(), logoArtworkText);
     download(`${exportRecipeName()}-techpack.pdf`, output, "application/pdf");
-  }, canExportRun, true);
+  }), canExportRun, true);
   // The projector file carries EVERY graded size as a toggleable layer, so it too
   // is a whole-style file and ignores the per-size picker.
   onExport("#export-projector", () => {
@@ -7662,8 +10708,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // The print sheet carries one style's artwork at true scale, so like the
   // tech pack and projector it is a whole-style file and ignores the picker.
   onExport("#export-surface-sheet", () => {
+    if (logo.hasImageLogo()) {
+      const filename = `${exportRecipeName()}-placement.pdf`;
+      void placementPdf().then((output) => download(filename, output, "application/pdf", "export-surface-sheet"))
+        .catch((error: unknown) => exportFailure("export-surface-sheet",
+          `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
+      return;
+    }
     download(`${exportRecipeName()}-surface-sheet.svg`, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
-  }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null);
+  }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null
+    && (!logo.hasImageLogo() || logo.referenceProblem() === null));
+  /** The picture is the person's own file: its bytes leave exactly as added. */
+  root.querySelector<HTMLElement>("#export-host")!.addEventListener("click", (event) => {
+    if (!(event.target as Element).closest("#logo-original-download")) return;
+    const original = logo.original();
+    if (!original) return;
+    const url = URL.createObjectURL(original.blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = original.name;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    flash(`Downloaded ${original.name}.`, UI_INLINE.ok);
+  });
   onExport("#export-a0", () => {
     const options = recipeOptions();
     download(`${exportRecipeName()}-${exportSizeLabel()}-A0.pdf`, exportA0Pdf(
@@ -7684,26 +10751,53 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const id = buttonId[kind];
     if (!id || refuseWhileHeld()) return;
     const wholeRun = kind === "techpack" || kind === "projector" || kind === "marker";
-    if (wholeRun ? !canExportRun() : !canExport()) {
+    if ((wholeRun ? !canExportRun() : !canExport()) && !canEnterExport()) {
       setStep("refine");
-      flash("Review Style and the current digital checks before exporting.", UI_INLINE.lineActive);
+      flash("Confirm your style and checks first.", UI_INLINE.lineActive);
       return;
     }
     setStep("output");
     root.querySelector<HTMLButtonElement>(`#${id}`)?.click();
   });
 
-  root.querySelector<HTMLButtonElement>("#save-pattern")!.addEventListener("click", () => {
-    const saveCurrentDesign = (): void => {
+  const markSaved = (): void => {
+    editedSinceSave = false;
+    savedBaseline = currentSavedDesign();
+  };
+  /** What Save would write, or the words it refuses with. Nothing is stored, changed or clamped here. */
+  function saveAttempt() {
     const widthProblem = fabricWidthError();
-    if (widthProblem) { flash(`Save failed: ${widthProblem}`, UI_INLINE.lineActive); return; }
+    if (widthProblem) return { failure: `Save failed: ${widthProblem}` } as const;
     const workspace = currentWorkspace();
     const bufferValue = nestBufferRaw.trim() === "" ? NaN : Number(nestBufferRaw);
     const availableValue = nestAvailableRaw.trim() === "" ? null : Number(nestAvailableRaw);
     const nestingIntelligence = { bufferPct: bufferValue, availableLengthCm: availableValue, napAware: nestNap };
-    const validation = deserialize(serialize(measurements, fabric, garmentOptions, workspace, appearance, surfaceBook, nestingIntelligence, semanticEdits));
-    if (!validation.ok) { flash(`Save failed: ${validation.error}`, UI_INLINE.lineActive); return; }
-    const { ok: _ok, ...design } = validation;
+    // Text in a field that is not a usable number is not saved, and nothing else is saved in its place:
+    // Save refuses it with the field's own range sentence (the start tree's path), keeping the old record.
+    const unusable = new Set<string>([...pendingTokens.keys(), ...committedInvalid]);
+    const saving = unusable.size === 0 ? measurements
+      : { ...measurements, ...Object.fromEntries([...unusable].map((id) => [id, NaN])) };
+    const validation = deserialize(serialize(saving, fabric, garmentOptions, workspace, appearance, surfaceBook, nestingIntelligence, semanticEdits));
+    if (!validation.ok) return { failure: `Save failed: ${validation.error}` } as const;
+    return { failure: null, validation, workspace, nestingIntelligence } as const;
+  }
+  /** A refused Save: the words stay until their reason ends, the header says unsaved, the stored record is untouched. */
+  function showSaveFailure(message: string): void {
+    saveFailure = { message };
+    statusEl.dataset.saveFailure = "";
+    flash(message, UI_INLINE.lineActive);
+    window.clearTimeout(statusTimer);
+    if (projectWorkflow && !saveFailureShown()) setSaveStatus("Unsaved changes", "unsaved");
+  }
+  /** Save through the one existing path; `done` runs only after a successful save. */
+  function requestSave(done?: () => void, failed?: (message: string) => void): void {
+    const saveCurrentDesign = (): void => {
+    const attempt = saveAttempt();
+    if (attempt.failure !== null) { showSaveFailure(attempt.failure); failed?.(attempt.failure); return; }
+    const { workspace, nestingIntelligence } = attempt;
+    const { ok: _ok, ...design } = attempt.validation;
+    saveFailure = null;
+    delete statusEl.dataset.saveFailure;
     const saveRevision = outputRevision;
     if (projectWorkflow) {
       projectPersistenceState.textContent = "Saving this style…";
@@ -7721,28 +10815,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         );
         pendingRecovery = null;
         renderRecoveryPrompt();
+        styleSavedOnce = true;
         if (outputRevision === saveRevision) {
           savedRevision = saveRevision;
           savedDesignRevision = designRevision;
           savedPersistentOutputRevision = persistentOutputRevision;
+          markSaved();
           syncExportSizes();
           draw();
-          projectPersistenceState.textContent = legacyProjectionSaved
-            ? "Saved in this style"
-            : "Saved in this style · older single-style copy unavailable";
+          projectPersistenceState.textContent = "Saved in this style";
           projectPersistenceState.dataset.state = "saved";
         }
         projectManager?.refresh("This style is saved on this device.");
         flash(legacyProjectionSaved ? "Saved ✓" : "Saved in project; legacy copy unavailable.", UI_INLINE.ok);
+        if (isCurrentMount() && outputRevision === saveRevision) done?.();
       }).catch((error: unknown) => {
         const code = (error as { code?: unknown } | null)?.code;
         const message = code === "conflict"
           ? "Stale project · reload the project before saving these edits."
-          : `Save failed: ${error instanceof Error ? error.message : "project storage error"}`;
+          : `Save failed: ${shownError(error, "project storage error")}`;
         projectPersistenceState.textContent = message;
         projectPersistenceState.dataset.state = code === "conflict" ? "stale" : "failed";
         projectManager?.refresh(message);
         flash(message, UI_INLINE.lineActive);
+        failed?.(message);
       });
       return;
     }
@@ -7750,27 +10846,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       savedRevision = outputRevision;
       savedDesignRevision = designRevision;
       savedPersistentOutputRevision = persistentOutputRevision;
+      markSaved();
       syncExportSizes();
       draw();
       pendingRecovery = null;
       clearStoredRecovery();
       renderRecoveryPrompt();
       flash("Saved ✓", UI_INLINE.ok);
-    } else flash("Save failed", UI_INLINE.lineActive);
+      done?.();
+    } else {
+      flash("Save failed", UI_INLINE.lineActive);
+      failed?.("Save failed: this device did not keep the pattern.");
+    }
     };
     const reportFlushFailure = (error: unknown): void => {
-      const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
+      const message = shownError(error, "The change history could not be saved.");
       projectPersistenceState.textContent = message;
       projectPersistenceState.dataset.state = "failed";
       projectManager?.refresh(message);
       flash(message, UI_INLINE.lineActive);
+      failed?.(message);
     };
     if (!projectWorkflow) {
       saveCurrentDesign();
       return;
     }
-    void flushPendingFieldObservations!().then(saveCurrentDesign).catch(reportFlushFailure);
-  });
+    void flushPendingFieldObservations!().then(() => {
+      // A pending switch belongs to this mount; a replaced app neither saves nor redraws for it.
+      if (done && !isCurrentMount()) return;
+      saveCurrentDesign();
+    }).catch(reportFlushFailure);
+  }
+  root.querySelector<HTMLButtonElement>("#save-pattern")!.addEventListener("click", () => requestSave());
+  root.querySelector<HTMLButtonElement>("#save-retry")!.addEventListener("click", () => requestSave());
 
   root.querySelector<HTMLButtonElement>("#load-pattern")!.addEventListener("click", () => {
     const loadCurrentDesign = (): void => {
@@ -7779,11 +10887,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         return;
       }
       const loaded = readFromStorage();
-      if (!loaded.ok) { flash(loaded.error, UI_INLINE.label); return; }
+      if (!loaded.ok) { flash(loadErrorText(loaded.error), UI_INLINE.label); return; }
       requestLoad(loaded);
     };
     const reportFlushFailure = (error: unknown): void => {
-      const message = error instanceof Error ? error.message : "Pending field history could not be saved.";
+      const message = shownError(error, "The change history could not be saved.");
       projectPersistenceState.textContent = message;
       projectPersistenceState.dataset.state = "failed";
       flash(message, UI_INLINE.lineActive);
@@ -7805,6 +10913,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     activeDim = null;
     hoveredDim = null;
     focusedDim = null;
+    editedDim = null;
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
       measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
       starterFieldLabelOverrides(starterOrigin?.entryId));
@@ -7854,6 +10963,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
 
   function acceptRecovery(file: Omit<RecoveryFile, "v">): void {
+    restorableValues.clear();
     const nextMeasurements = { ...STANDARD_M };
     FIELDS.forEach((field) => {
       const value = file.measurements[field.id];
@@ -7886,7 +10996,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     styleReviewed = false;
     checkReviewed = false;
     journey = { ...journey, exported: false };
-    celebrating = false;
     persistJourney();
     syncWorkspace(true);
     syncGarmentChoices();
@@ -7902,7 +11011,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     draw();
   }
 
-  function applyHistorySnapshot(snapshot: DraftSnapshot): void {
+  function applyHistorySnapshot(snapshot: DraftSnapshot, redoing = false): void {
+    const before = measurements;
+    const optionsBefore = garmentOptions[snapshot.garment] ?? {};
+    // M2-7: where focus stood when the step was asked for; the step keeps it there when it can.
+    const focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const hemWasFocused = hemHandle !== null && document.activeElement === hemHandle.element;
+    // K-1: a control inside the measurement panel is rebuilt by the step; remember which control it was
+    // (by its own id or data identity) so the equivalent one in the redrawn row can keep the focus.
+    const panelControlSelectors = ((): string[] => {
+      const el = focusBefore;
+      if (!el || !el.closest("#controls-panel")) return [];
+      const quote = (value: string): string => value.replace(/["\\]/g, "\\$&");
+      const history = el.closest<HTMLElement>("[data-open-field-history]")?.dataset.openFieldHistory;
+      const step = el.closest<HTMLElement>("[data-step-target]");
+      const source = el.closest<HTMLElement>("details[data-field-source]")?.dataset.fieldSource;
+      return [
+        el.id ? `#${quote(el.id)}` : "",
+        history ? `button[data-open-field-history="${quote(history)}"]` : "",
+        step ? `button[data-step-target="${quote(step.dataset.stepTarget!)}"][data-step-direction="${step.dataset.stepDirection}"]` : "",
+        // The history button sits inside a collapsed help row after the redraw: its row's summary is the same stop.
+        source ? `details[data-field-source="${quote(source)}"] > summary` : "",
+      ].filter((selector) => selector !== "");
+    })();
     measurements = { ...snapshot.measurements };
     garmentOptions = copyOptions(snapshot.garmentOptions);
     fabric = snapshot.fabric;
@@ -7913,12 +11044,28 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     starterOrigin = snapshot.starterOrigin;
     targetStyle = snapshot.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === snapshot.stretchFabric)!;
+    // A step brings back committed values: typed-but-unapplied text is gone. Undo or Redo into a
+    // refusal links it to the field that step changed (M2-4); a reopened record has no step, so its
+    // refusal sits at the repair field.
+    pendingTokens.clear();
+    committedInvalid.clear();
+    const refusal = currentProportionRefusal();
+    const changedMeasurement = FIELDS.find((field) => !Object.is(before[field.id], measurements[field.id]))?.id ?? null;
+    const changedOption = Object.keys({ ...optionsBefore, ...(garmentOptions[snapshot.garment] ?? {}) })
+      .find((id) => !Object.is(optionsBefore[id], (garmentOptions[snapshot.garment] ?? {})[id])) ?? null;
+    const changedKey: string | null = changedMeasurement ?? (changedOption === null ? null : `option-${changedOption}`);
+    relationTrigger = refusal
+      ? refusal.participants.find((id) => !Object.is(before[id as keyof Measurements], measurements[id as keyof Measurements])) ?? null
+      : null;
+    void redoing;
     materialSelectionExplicit = snapshot.materialSelectionExplicit;
     view = snapshot.view;
     bodyCroquisView = snapshot.bodyCroquisView;
     exportStep = customOneSizeStyle() ? 0 : snapshot.exportStep;
     fabricWidth = snapshot.fabricWidth;
     nestScope = snapshot.nestScope;
+    const logoStep = recipe.name === "tee" && surfaceBook !== snapshot.surfaceBook;
+    surfaceBook = snapshot.surfaceBook;
     syncGarmentCards();
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
       measurements, activeMeasurementFields(), activeOptionDefinitions(), recipeOptions(), recipe.name, activeFieldObservations(),
@@ -7929,11 +11076,62 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncWorkspace(true);
     applyRawDraft(snapshot.rawMeasurements, snapshot.rawOptions);
     historyPresent = captureDraftSnapshot();
+    refusedGesture = null;
     markOutputDirty(true);
+    const marks = reviewMarks.get(snapshot);
+    const sameDrawing = marks?.semanticEdits === semanticEdits && marks?.surfaceBook === surfaceBook;
+    measurementsReviewed = marks?.measurementsReviewed === true;
+    styleReviewed = sameDrawing && marks?.styleReviewed === true;
+    checkReviewed = sameDrawing && marks?.checkReviewed === true;
+    rememberReviewMarks();
+    typingKey = null;
     draw();
+    // M2-7: the pager shows the page of the field the step changed, so the field and its message are in view.
+    const changedControl = changedKey === null ? null
+      : root.querySelector<HTMLElement>(`#controls-panel [data-guidance-control="${changedKey}"]`);
+    const changedPage = changedControl?.closest<HTMLElement>("[data-control-page]");
+    if (changedPage && changedPage.dataset.controlStage === (journey.step === "fit" ? "fit" : "measure")) {
+      setControlPage(Number(changedPage.dataset.controlPage));
+    }
+    // Focus stays on the control that asked (the Undo or Redo button, the hem handle, a link) while it is
+    // still shown and usable; otherwise it goes to the revealed changed field, never to a hidden element.
+    const usable = (element: HTMLElement | null): element is HTMLElement => element !== null && element !== document.body
+      && element.isConnected && root.contains(element) && !(element as HTMLButtonElement).disabled
+      && (typeof element.checkVisibility === "function" ? element.checkVisibility() : true)
+      && element.closest("[hidden], [inert]") === null;
+    let equivalent: HTMLElement | null = null;
+    if (hemWasFocused && hemHandle) {
+      revealHemGrip();
+      hemHandle.element.focus({ preventScroll: true });
+    } else if (usable(focusBefore)) {
+      if (document.activeElement !== focusBefore) focusBefore.focus({ preventScroll: true });
+    } else if ((equivalent = panelControlSelectors.map((selector) => root.querySelector<HTMLElement>(
+      `#controls-panel ${selector}`)).find((candidate) => usable(candidate ?? null)) ?? null) !== null) {
+      // K-1: the same control in the redrawn row keeps the focus, so the next shortcut still reaches the app.
+      equivalent.focus({ preventScroll: true });
+    } else if (usable(changedControl)) {
+      changedControl.focus();
+      const refusalText = root.querySelector<HTMLElement>(`#error-${changedKey}`);
+      if (refusalText?.textContent && typeof refusalText.scrollIntoView === "function") {
+        refusalText.scrollIntoView({ block: "nearest" });
+      }
+    } else if (!usable(document.activeElement as HTMLElement | null)) {
+      // Nothing usable is focused: Undo if it can still act, else Redo, else the page's first measurement field.
+      const fallback = !undoButton.disabled ? undoButton : !redoButton.disabled ? redoButton
+        : root.querySelector<HTMLElement>("#controls-panel input[data-field]");
+      fallback?.focus({ preventScroll: true });
+    }
+    // Undoing the first logo step switches Undo off and takes the logo's own
+    // controls with it: Redo is then the control that is left.
+    const left = document.activeElement as HTMLButtonElement | null;
+    if (logoStep && (!left || left === document.body || left.disabled)) {
+      (undoButton.disabled ? redoButton : undoButton).focus({ preventScroll: true });
+    }
   }
 
+  // Undo and Redo end any edit in progress, even if focus never left the field.
   const performUndo = (): boolean => {
+    closeHistoryGesture();
     const current = historyPresent!;
     const transition = undoHistory(history, current);
     if (!transition) return false;
@@ -7942,11 +11140,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return true;
   };
   const performRedo = (): boolean => {
+    closeHistoryGesture();
     const current = historyPresent!;
     const transition = redoHistory(history, current);
     if (!transition) return false;
     history = transition.history;
-    applyHistorySnapshot(transition.current);
+    applyHistorySnapshot(transition.current, true);
     return true;
   };
 
@@ -7974,12 +11173,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     event.returnValue = "";
   });
 
-  syncWorkspace(saved !== null && !projectWorkflow?.initializedFirstRun);
+  syncWorkspace(saved !== null && !untouchedStarter);
   savedRevision = outputRevision;
   savedDesignRevision = designRevision;
   savedPersistentOutputRevision = persistentOutputRevision;
   historyPresent = captureDraftSnapshot();
   recoveryTrackingEnabled = true;
+  editedSinceSave = false;
+  savedBaseline = currentSavedDesign();
   undoButton.addEventListener("click", () => { performUndo(); });
   redoButton.addEventListener("click", () => { performRedo(); });
   syncHistoryControls();
@@ -8005,10 +11206,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         openRouteGarments.delete(id);
         editorReturnNotice = false;
         applyLoaded(loaded.activeStyle.design, recovery, false);
+        styleSavedOnce = !styleNeverSaved(loaded);
         projectPersistenceState.textContent = recovery
           ? "Style loaded · unfinished recovery is available below"
-          : "Saved in this style";
-        projectPersistenceState.dataset.state = recovery ? "unsaved" : "saved";
+          : savedWording();
+        projectPersistenceState.dataset.state = recovery ? "unsaved" : savedState();
       },
       getGuidedBlocker: (stage) => stage === "review" ? guidedReviewBlocker() : productionPackCaptureBlocker(),
       setBusy: (busy) => { root.inert = busy; phoneWorkspace?.refresh(); },
@@ -8025,6 +11227,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       hasPendingFieldObservations: writesPending,
       artworkStore: artworkAssetStore,
       inspectAsset: artworkInspector,
+      inspectPackagedAsset: options.inspectArtworkFile ?? ((file: File) => inspectArtworkFile(file, { keepOriginal: true })),
       canFreezeOutputs: () => customOneSizeStyle()
         ? canExportRun() && gradePlanDesignIsSaved()
           && (gradePlanSelectedLabel === null || selectedGradePlanSize()?.poms.every((pom) => pom.exceptionReason === null) === true)
@@ -8033,10 +11236,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? gradePlanApproved()
           ? currentGradePlanRun().issues[0]
             ?? (gradePlanSelectedLabel !== null && selectedGradePlanSize()?.poms.some((pom) => pom.exceptionReason !== null)
-              ? "The selected-size files cannot carry a not-applicable POM reason; choose another size before freezing outputs."
-              : canExportRun() ? null : "Review Style and the current digital checks before freezing outputs.")
-          : "Whole-run output capture is unavailable until you review and approve a grade plan."
-        : null,
+              ? selectedSizeExceptionNote(selectedGradePlanSize()!.label)
+              : canExportRun() ? null : "Confirm your style and checks before keeping a copy.")
+          : "To keep a copy, approve your size plan first."
+        : recipe.name !== "tee" || canExport() ? null : teeFreezeBlocker(),
+      // The Tee's problems are listed on Check; Freeze offers the way there.
+      showChecks: () => {
+        root.querySelector<HTMLButtonElement>("#studio-nav-design")!.click();
+        setStep("refine");
+        outputTitle.focus();
+      },
+      offersChecks: () => recipe.name === "tee" && !canExport(),
+      // After a specification save: Export again, with the saved record open.
+      backToExport: () => {
+        root.querySelector<HTMLButtonElement>("#studio-nav-design")!.click();
+        if (journey.step !== "output" && canEnterExport()) setStep("output");
+        refreshPackRecord();
+        const record = root.querySelector<HTMLDetailsElement>("#production-pack-details");
+        if (!record) return;
+        record.open = true;
+        record.querySelector<HTMLElement>("summary")!.focus();
+      },
       getTechPackShareOutput: async (expectedRevisionId: string): Promise<TechPackShareFreezeInput | null> => {
         const captureMessage = productionPackCaptureBlocker();
         if (captureMessage) throw new Error(captureMessage);
@@ -8045,14 +11265,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           || expected.value.record.approval.state !== "APPROVED"
           || expected.value.record.approval.revisionId !== expectedRevisionId) {
           throw new Error(expected.ok
-            ? "Approve the current saved Tech Pack revision before freezing its local share."
+            ? "Approve the saved version first."
             : expected.message);
         }
         const expectedKey = productionPackBindingKey(expected.value.binding);
         const fresh = await readFreshProductionPackContext();
         if (!fresh.ok || productionPackBindingKey(fresh.value.binding) !== expectedKey) {
           throw new Error(fresh.ok
-            ? "The saved revision or scoped approval changed in another window. Reload before freezing a local share."
+            ? "The saved version or its approval changed in another window. Reload, then keep a copy."
             : fresh.message);
         }
         const sections = [...productionPackSections];
@@ -8071,11 +11291,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           || !productionPackOutputMatchesCurrentRevision(outputs, after.value.binding)
           || outputs.manifest.selectedSections.length !== sections.length
           || outputs.manifest.selectedSections.some((section, index) => section !== sections[index])) {
-          throw new Error("The saved revision or scoped approval changed while the frozen Tech Pack files were generating. Reload and retry.");
+          throw new Error("The saved version changed while the copy was being made. Reload and try again.");
         }
         // The design can still change while files generate (keyboard Undo), so check the readings again.
         const lateCaptureMessage = productionPackCaptureBlocker();
-        if (lateCaptureMessage) throw new Error(`Nothing was frozen. ${lateCaptureMessage}`);
+        if (lateCaptureMessage) throw new Error(`No copy was kept. ${lateCaptureMessage}`);
         return {
           revisionId: outputs.manifest.revisionId,
           revisionContentDigest: outputs.manifest.revisionContentDigest,
@@ -8116,9 +11336,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const allowances = customRun ? allowancesForOptions(selectedPlanSize!.options!) : currentAllowances();
         const vNeckActive = hasActiveVBand(currentRecipe, recipeOptions(currentRecipe));
         const vNeckConflict = vNeckActive && hasConflictingTeeNecklineOptions(recipeOptions(currentRecipe));
-        const liveBandOptions = currentTeeNeckbandOptions();
+        const bandOptions = currentTeeNeckbandOptions();
         const frozenBandSettings = vNeckActive
-          ? teeNeckbandSettings(selectedPlanSize, liveBandOptions)
+          ? teeNeckbandSettings(selectedPlanSize, bandOptions)
           : null;
         const canFreezeVBand = vNeckActive && !vNeckConflict && teeVBandOutputError === "" && frozenBandSettings !== null;
         const projectorRun = customRun?.map((size) => ({
@@ -8126,28 +11346,32 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           options: size.options!,
         }));
         const wholeRunOptions = vNeckActive && !vNeckConflict
-          ? { ...recipeOptions(), ...liveBandOptions }
+          ? { ...recipeOptions(), ...bandOptions }
           : recipeOptions();
         const techPack = customRun
           ? exportTechPackV2ForGradePlan(techPackRecipe, customRun.map((size) => ({
             label: size.label, measurements: size.measurements!,
-            options: vNeckActive && !vNeckConflict ? { ...size.options!, ...liveBandOptions } : size.options!,
+            options: vNeckActive && !vNeckConflict ? { ...size.options!, ...bandOptions } : size.options!,
             block: size.block!,
           })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-            pomExceptionRows(customRun), starterOutputStatusNote(), false)
+            pomExceptionRows(customRun), starterOutputStatusNote(), false, logoArtworkText)
           : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
-            starterOutputStatusNote());
+            starterOutputStatusNote(), logoArtworkText);
         const selectedSizeOptions = recipeOptions(currentRecipe);
         const artifacts = [
           { artifactId: "selected-size-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}.svg`, mediaType: "image/svg+xml", content: exportSvg(pieces, allowances, notchesForRecipeOptions(currentRecipe, selectedSizeOptions)) },
           { artifactId: "selected-size-dxf", extension: "dxf", displayName: `${exportRecipeName()}-${label}.dxf`, mediaType: "image/vnd.dxf", content: exportDxf(withBiasCutGrainlineMarks(pieces, selectedSizeOptions), allowances) },
-          { artifactId: "selected-size-tiled-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}.pdf`, mediaType: "application/pdf", content: exportPrintPdf(
-            pieces, allowances, undefined, 1.0, notchesForRecipeOptions(currentRecipe, selectedSizeOptions), pdfMarkLabelLayout(currentRecipe),
+          { artifactId: "selected-size-tiled-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}.pdf`, mediaType: "application/pdf", content: exportTiledPdf(
+            pieces, allowances, currentRecipe, selectedSizeOptions,
           ) },
           { artifactId: "selected-size-a0-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}-A0.pdf`, mediaType: "application/pdf", content: exportA0Pdf(pieces, allowances, notchesForRecipeOptions(currentRecipe, selectedSizeOptions), undefined, recipeA0OverflowEnabled(currentRecipe, selectedSizeOptions), pdfMarkLabelLayout(currentRecipe)) },
           { artifactId: "whole-run-tech-pack-pdf", extension: "pdf", displayName: `${exportRecipeName()}-techpack.pdf`, mediaType: "application/pdf", content: techPack },
           { artifactId: "whole-run-projector-svg", extension: "svg", displayName: `${exportRecipeName()}-projector.svg`, mediaType: "image/svg+xml", content: exportProjectorSvg(currentRecipe, measurements, recipeOptions(), projectorRun, customRun ? pomExceptionRows(customRun) : [], starterOutputStatusNote("projector")) },
-          { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle) },
+          // A Tee logo keeps this slot's id but holds the placement PDF; every
+          // other design freezes the same surface sheet as before.
+          logo.hasImageLogo()
+            ? { artifactId: "whole-run-surface-sheet-svg", extension: "pdf", displayName: `${exportRecipeName()}-placement.pdf`, mediaType: "application/pdf", content: await frozenPlacementPdf() }
+            : { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle) },
         ];
         if (canFreezeVBand && frozenBandSettings) {
           const selectedBandOptions = teeVBandTechPackOptions(
@@ -8159,7 +11383,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             measurements: selectedPlanSize?.measurements ?? gradeMeasurements(measurements, currentRecipe.grade, selectedOutputStep()),
             options: selectedBandOptions,
             block: selectedBlock,
-          }, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, false);
+          }, undefined, stretchFabric, surfacePlacementsNow(), targetStyle, false, logoArtworkText);
           artifacts.push(
             { artifactId: "selected-size-vneck-band-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}-vneck-band.svg`, mediaType: "image/svg+xml", content: teeVNeckbandTemplateSvg(pieces, frozenBandSettings.lengthPercent, frozenBandSettings.finishedWidthCm, teeVBandFamilyLabel(currentRecipe)) },
             { artifactId: "selected-size-vneck-band-tech-pack-pdf", extension: "pdf", displayName: `${exportRecipeName()}-${label}-vneck-band-techpack.pdf`, mediaType: "application/pdf", content: selectedBandTechPack },
@@ -8208,11 +11432,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   measurementRail = mountMeasurementRail(root, { onSelect: focusGuidanceField });
   registerMountCleanup(() => measurementRail!.dispose());
   narrowWorkspace = mountNarrowWorkspace(root, {
-    onChange: () => { applyInspectionPresentation(); renderSpatialGuidance(); },
+    onChange: (pane) => {
+      applyInspectionPresentation();
+      renderSpatialGuidance();
+      syncLogoProblem();
+      // "Edit logo size and position" leads to those fields, open and in view.
+      if (pane === "controls" && journey.step === "fit" && logo.hasLogo()) {
+        logo.element.open = artworkSectionShown = artworkSectionChoice = true;
+        logo.element.scrollIntoView?.({ block: "nearest" });
+      }
+    },
+    // With a logo the drawing pane is the garment, so the toggle says so.
+    label: (pane) => !teeEditStep() || !previewActive || !logo.hasLogo() ? undefined
+      : pane === "controls" ? "Show logo on the Tee"
+        : journey.step === "fit" ? "Edit logo size and position" : undefined,
   });
   registerMountCleanup(() => narrowWorkspace!.dispose());
   const viewMenu = mountViewMenu(root);
   registerMountCleanup(() => viewMenu.dispose());
+  // Those three change the drawing area, so a camera taken before them would not be Fit (DZ-11).
+  draftingCamera = null;
   applyInspectionPresentation();
   renderSpatialGuidance();
   if (projectWorkflow) {
@@ -8254,13 +11493,52 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       closeLoadConfirmation();
       closeGradeRefresh();
       if (fieldHistoryDialog.open) closeFieldHistory();
-      if (closeProductionPackReader()) {
+      const techPackWasOpen = readerVersion !== null;
+      closeTechPackReader();
+      if (closeProductionPackReader() || techPackWasOpen) {
         root.querySelector<HTMLElement>(".phone-workspace [role='tab'][aria-selected='true']")!.focus();
       }
     };
     addMountWindowListener("resize", closeDesktopOverlaysOnPhone);
     closeDesktopOverlaysOnPhone();
   }
+  // The Tee's layout, labels and drawing surface differ above and below 760 px, and only a
+  // draw applies them. Added last, so an overlay closed for the phone keeps its focus move.
+  let phoneWidth = window.innerWidth <= 760;
+  // The phone layout hides the design fields, so the browser drops focus from the one in use,
+  // sometimes before the resize is reported. Leaving a field on the wide layout forgets it.
+  let fieldInUse: HTMLElement | null = null;
+  root.addEventListener("focusin", (event) => {
+    const target = event.target as HTMLElement;
+    fieldInUse = target.matches("input, select, textarea") ? target : null;
+  });
+  root.addEventListener("focusout", (event) => {
+    if (window.innerWidth > 760 && !event.relatedTarget) fieldInUse = null;
+  });
+  addMountWindowListener("resize", () => {
+    if (window.innerWidth <= 760 === phoneWidth) return;
+    phoneWidth = !phoneWidth;
+    let focused = document.activeElement as HTMLElement;
+    if (!phoneWidth && focused === document.body && fieldInUse) focused = fieldInUse;
+    // A draw rewrites this box from the pattern; a length still being typed stays.
+    const typedLength = hemInput.value;
+    draw();
+    if (typedLength !== "" || focused === hemInput) hemInput.value = typedLength;
+    // As at mount, the camera is taken from the finished layout.
+    draftingCamera = null;
+    applyInspectionPresentation();
+    renderSpatialGuidance();
+    if (focused !== document.activeElement && focused !== document.body && focused.isConnected) {
+      focused.focus({ preventScroll: true });
+    }
+  });
+  // Inline styles follow the custom properties; SVG drawings and thumbnails hold literal colours.
+  registerMountCleanup(themeController.subscribeTheme(({ theme }) => {
+    if (theme === screenTheme) return;
+    screenTheme = theme;
+    refreshCatalogThumbnails(root, theme);
+    draw();
+  }));
   renderRecoveryPrompt();
 }
 

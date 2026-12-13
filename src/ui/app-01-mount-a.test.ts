@@ -70,6 +70,8 @@ const viewBox = (root: HTMLElement): string => root.querySelector("#canvas-host 
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -272,10 +274,7 @@ describe("mountApp", () => {
       revisionLabel: "Design revision test",
       fabric: null,
       easeGuidance: null,
-      compatibility: {
-        state: "unknown",
-        detail: "The app has no separate fabric/material compatibility assessment.",
-      },
+      compatibility: { state: "unknown", detail: "" },
       color: "#123456",
       appearance: DEFAULT_APPEARANCE,
     });
@@ -295,7 +294,10 @@ describe("mountApp", () => {
     try {
       mountApp(root, { projectWorkflow: workflow });
       const state = root.querySelector<HTMLElement>("#project-persistence-state")!;
-      expect(state.dataset.state).toBe("saved");
+      // The built-in starter has not been saved, and the header says so until Save.
+      expect(state.dataset.state).toBe("unsaved");
+      clickId(root, "save-pattern");
+      await vi.waitFor(() => expect(state.dataset.state).toBe("saved"));
       expect(root.querySelector<HTMLButtonElement>("#undo-pattern")!.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#redo-pattern")!.disabled).toBe(true);
       clickId(root, "view-fabric");
@@ -333,7 +335,7 @@ describe("mountApp", () => {
     const root = mount();
     addEventListener.mockRestore();
     const panel = root.querySelector("#production-pack-host")!;
-    expect(panel.textContent).toContain("Open a saved local style");
+    expect(panel.textContent).toContain("Save your style first");
     expect(root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.disabled).toBe(true);
     expect(root.querySelector<HTMLSelectElement>("#production-pack-preset")!.disabled).toBe(true);
     root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!
@@ -378,7 +380,7 @@ describe("mountApp", () => {
       preset.value = "measurements-qa";
       preset.dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
-      expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent).toContain("Section selection changed");
+      expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent).toContain("new sections");
       generate().click();
       await vi.waitFor(() => expect(root.querySelector(".tech-pack-ready")).not.toBeNull());
       expect(root.querySelector('[data-pack-section="measurements-qa"]')).not.toBeNull();
@@ -420,7 +422,7 @@ describe("mountApp", () => {
       expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(originalHead);
       window.dispatchEvent(new Event("focus"));
       await vi.waitFor(() => expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent)
-        .toContain("changed while this tab was inactive"));
+        .toContain("saved version changed"));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
       expect(generate().disabled).toBe(true);
     } finally {
@@ -575,7 +577,7 @@ describe("mountApp", () => {
       });
       root.querySelector("#project-manager-host")!.append(document.createTextNode("saved project update before import"));
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("saved style revision or its review scope changed"));
+        .toContain("saved version changed"));
       selectTechPackImport(root, "synthetic-observer.techpack.zip", await syntheticChangedPack(workflow));
       await vi.waitFor(() => expect(reviewHost.querySelector('[data-production-pack-import-action="apply"]')).not.toBeNull());
 
@@ -589,7 +591,7 @@ describe("mountApp", () => {
         },
       });
       root.querySelector("#project-manager-host")!.append(document.createTextNode("saved project update"));
-      await vi.waitFor(() => expect(reviewHost.textContent).toContain("saved style revision or scoped approval changed after preview"));
+      await vi.waitFor(() => expect(reviewHost.textContent).toContain("saved version changed"));
       expect(reviewHost.querySelector('[data-production-pack-import-action="apply"]')).toBeNull();
       expect(workflow.snapshot.activeStyle.techPack.pomData?.sampleQaRounds[0]?.readings[0]?.actualValue).toBe(54.25);
     } finally {
@@ -739,7 +741,7 @@ describe("mountApp", () => {
       saveGate.reject(new Error("superseded save failure"));
       await flushPendingWork();
       expect(reviewHost.querySelector('[role="alert"]')?.textContent).toContain("ZIP");
-      expect(reviewHost.textContent).not.toContain("Apply could not be confirmed");
+      expect(reviewHost.textContent).not.toContain("We could not confirm the save");
       delayedSave.mockRestore();
     } finally {
       workflow.close();
@@ -820,7 +822,7 @@ describe("mountApp", () => {
         return await originalLoad(projectId);
       });
       selectTechPackImport(root, "final-history-error.techpack.zip", bytes);
-      await vi.waitFor(() => expect(reviewHost.textContent).toContain("This style has no saved revision head."));
+      await vi.waitFor(() => expect(reviewHost.textContent).toContain("Save your style first"));
       expect(reviewHost.querySelector('[data-production-pack-import-action="apply"]')).toBeNull();
       failedFinalRead.mockRestore();
     } finally {
@@ -870,20 +872,20 @@ describe("mountApp", () => {
       const invalidSave = vi.spyOn(workflow, "saveActiveTechPack").mockResolvedValueOnce(missingFreshHead);
       reviewHost.querySelector<HTMLButtonElement>('[data-production-pack-import-action="apply"]')!.click();
       await vi.waitFor(() => expect(reviewHost.textContent).toContain("Saved"));
-      expect(root.querySelector("#production-pack-host")?.textContent).toContain("no saved revision head");
+      expect(root.querySelector("#production-pack-host")?.textContent).toContain("Save your style first");
       invalidSave.mockRestore();
 
       await pack("save-error.techpack.zip");
       const failedSave = vi.spyOn(workflow, "saveActiveTechPack").mockRejectedValueOnce(new Error("local write failed"));
       reviewHost.querySelector<HTMLButtonElement>('[data-production-pack-import-action="apply"]')!.click();
-      await vi.waitFor(() => expect(reviewHost.textContent).toContain("Apply could not be confirmed"));
-      expect(reviewHost.textContent).toContain("local write failed");
+      await vi.waitFor(() => expect(reviewHost.textContent).toContain("We could not confirm the save"));
+      expect(reviewHost.textContent).not.toContain("local write failed");
       failedSave.mockRestore();
 
       await pack("unknown-save-error.techpack.zip");
       const unknownSave = vi.spyOn(workflow, "saveActiveTechPack").mockRejectedValueOnce("untyped local write error");
       reviewHost.querySelector<HTMLButtonElement>('[data-production-pack-import-action="apply"]')!.click();
-      await vi.waitFor(() => expect(reviewHost.textContent).toContain("The save path returned an unknown error."));
+      await vi.waitFor(() => expect(reviewHost.textContent).toContain("We could not confirm the save"));
       unknownSave.mockRestore();
 
       await pack("disposed-save.techpack.zip");
@@ -925,12 +927,12 @@ describe("mountApp", () => {
     unexpectedApply.remove();
     selectTechPackImport(root, "oversized.techpack.zip", new Uint8Array([1]), PRODUCTION_PACK_ARCHIVE_LIMIT + 1, readFile);
     await vi.waitFor(() => expect(root.querySelector("#production-pack-import-review-host")?.textContent)
-      .toContain("256 MiB compressed archive limit"));
+      .toContain("too large"));
     expect(readFile).not.toHaveBeenCalled();
 
     selectTechPackImport(root, "without-style.techpack.zip", new Uint8Array([1]), 1, readFile);
     await vi.waitFor(() => expect(root.querySelector("#production-pack-import-review-host")?.textContent)
-      .toContain("Open a saved local style"));
+      .toContain("Open a saved style first"));
     expect(readFile).not.toHaveBeenCalled();
   });
 
@@ -952,7 +954,7 @@ describe("mountApp", () => {
       selectTechPackImport(root, "invalid-sample-target.techpack.zip",
         await syntheticChangedPack(workflow, { invalidSampleTarget: true }));
       const reviewHost = root.querySelector<HTMLDivElement>("#production-pack-import-review-host")!;
-      await vi.waitFor(() => expect(reviewHost.textContent).toContain("existing revision in this style's immutable history"));
+      await vi.waitFor(() => expect(reviewHost.textContent).toContain("Choose a saved version of this style"));
       expect(reviewHost.textContent).toContain("INVALID");
       expect(reviewHost.textContent).toContain("52.375");
       expect(reviewHost.querySelector('[data-production-pack-import-action="apply"]')).toBeNull();
@@ -1000,7 +1002,7 @@ describe("mountApp", () => {
       const readFile = vi.fn(async () => new ArrayBuffer(1));
       selectTechPackImport(root, "unverified-head.techpack.zip", new Uint8Array([1]), 1, readFile);
       await vi.waitFor(() => expect(reviewHost.querySelector('[role="alert"]')?.textContent)
-        .toContain("saved revision head"));
+        .toContain("Save your style first"));
       expect(readFile).not.toHaveBeenCalled();
       freshLoad.mockRestore();
 
@@ -1010,7 +1012,7 @@ describe("mountApp", () => {
         activeStyle: { ...workflow.snapshot.activeStyle, revisionHeadId: null },
       };
       selectTechPackImport(root, "missing-head.techpack.zip", new Uint8Array([1]), 1, readFile);
-      await vi.waitFor(() => expect(reviewHost.textContent).toContain("no saved revision head"));
+      await vi.waitFor(() => expect(reviewHost.textContent).toContain("Save your style first"));
       expect(readFile).not.toHaveBeenCalled();
     } finally {
       workflow.close();
@@ -1035,12 +1037,12 @@ describe("mountApp", () => {
       {
         name: "missing head",
         loaded: { ...base, activeStyle: { ...base.activeStyle, revisionHeadId: null } },
-        message: "no saved revision head",
+        message: "Save your style first.",
       },
       {
         name: "missing revision",
         loaded: { ...base, styleRevisions: [] },
-        message: "no verified current tech-pack snapshot",
+        message: "Save your style first",
       },
       {
         name: "unsupported snapshot version",
@@ -1051,7 +1053,7 @@ describe("mountApp", () => {
             payload: { ...revision.payload, payloadVersion: 1 },
           })) as unknown as typeof base.styleRevisions,
         },
-        message: "no verified current tech-pack snapshot",
+        message: "Save your style first",
       },
       {
         name: "revision style identity",
@@ -1061,7 +1063,7 @@ describe("mountApp", () => {
             ? { ...revision, styleId: "00000000-0000-4000-8000-000000000001" }
             : revision),
         },
-        message: "identities do not match",
+        message: "could not be matched",
       },
       {
         name: "record revision identity",
@@ -1072,7 +1074,7 @@ describe("mountApp", () => {
             techPack: { ...base.activeStyle.techPack, revisionId: "00000000-0000-4000-8000-000000000002" },
           },
         },
-        message: "identities do not match",
+        message: "could not be matched",
       },
     ];
     try {
@@ -1134,7 +1136,7 @@ describe("mountApp", () => {
       addArtwork.focus();
       addArtwork.dispatchEvent(new Event("change", { bubbles: true }));
       expect(document.activeElement).toBe(root.querySelector('[data-pack-section-toggle="artwork"]'));
-      expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent).toContain("Section selection changed");
+      expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent).toContain("new sections");
 
       const removeArtwork = root.querySelector<HTMLInputElement>('[data-pack-section-toggle="artwork"]')!;
       removeArtwork.checked = false;
@@ -1209,13 +1211,13 @@ describe("mountApp", () => {
       assets.records.delete(assetId);
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')?.click();
       await vi.waitFor(() => expect(root.querySelector('#production-pack-host [role="status"]')?.textContent)
-        .toContain("Local artwork"));
+        .toContain("artwork file is missing"));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
 
       vi.mocked(assets.store.get).mockRejectedValueOnce("local profile unavailable");
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')?.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("Check the saved revision and local artwork, then retry."));
+        .toContain("Check the saved version and artwork, then retry."));
 
       const pendingAsset = deferred<StoredArtworkAsset | null>();
       vi.mocked(assets.store.get).mockReturnValueOnce(pendingAsset.promise);
@@ -1228,7 +1230,7 @@ describe("mountApp", () => {
       pendingAsset.resolve(null);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent)
-        .toContain("Section selection changed");
+        .toContain("new sections");
 
       assets.records.set(assetId, storedAsset);
       const completePreset = root.querySelector<HTMLSelectElement>("#production-pack-preset")!;
@@ -1243,7 +1245,7 @@ describe("mountApp", () => {
       detachedAssetRead.resolve(storedAsset);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
-      expect(root.querySelector("#production-pack-host")?.textContent).toContain("No preview has been generated");
+      expect(root.querySelector("#production-pack-host")?.textContent).toContain("Choose sections, then make a preview");
     } finally {
       workflow.close();
       root.remove();
@@ -1308,7 +1310,7 @@ describe("mountApp", () => {
         .mockResolvedValueOnce(replaceHead(unknownReferenceRevision));
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("not available as a bundled or local asset"));
+        .toContain("artwork file is missing"));
       missingBundledRecord.mockRestore();
 
       const design = head.payload.design;
@@ -1332,14 +1334,14 @@ describe("mountApp", () => {
       vi.stubGlobal("fetch", fetchMock);
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("The saved style revision is invalid or has no supported tech-pack snapshot."));
+        .toContain("The preview could not be made"));
       malformedPlacement.mockRestore();
 
       const fetchCountBeforeOriginCheck = fetchMock.mock.calls.length;
       mutableImage.localImageUrl = "https://remote.invalid/artwork.jpg";
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("not available from this app's local origin"));
+        .toContain("could not be read"));
       expect(fetchMock).toHaveBeenCalledTimes(fetchCountBeforeOriginCheck);
 
       mutableImage.localImageUrl = `${window.location.origin}/bundled-artwork.jpg`;
@@ -1351,7 +1353,7 @@ describe("mountApp", () => {
       } as Response));
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("could not be read (HTTP 503)"));
+        .toContain("could not be read"));
 
       fetchMock.mockImplementationOnce(async () => ({
         ok: true,
@@ -1361,7 +1363,7 @@ describe("mountApp", () => {
       } as Response));
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("redirected outside the local app origin"));
+        .toContain("could not be read"));
 
       fetchMock.mockImplementationOnce(async () => ({
         ok: true,
@@ -1371,7 +1373,7 @@ describe("mountApp", () => {
       } as Response));
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("does not match the saved revision"));
+        .toContain("The preview could not be made"));
       expect(fetchMock).toHaveBeenCalledTimes(4);
     } finally {
       mutableImage.localImageUrl = originalImageUrl;
@@ -1439,7 +1441,7 @@ describe("mountApp", () => {
       const missingFreshStyle = vi.spyOn(workflow.repository, "loadProject").mockResolvedValueOnce(null);
       root.querySelector<HTMLButtonElement>('[data-project-action="freeze-tech-pack-share"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
-        .toContain("Open a saved local style"), { timeout: 20000 });
+        .toContain("Save your style first"), { timeout: 20000 });
       expect(missingFreshStyle).toHaveBeenCalledOnce();
       expect(confirm).not.toHaveBeenCalled();
       missingFreshStyle.mockRestore();
@@ -1453,7 +1455,7 @@ describe("mountApp", () => {
       if (!freezeAction) throw new Error(`The approved share action did not render: share=${root.querySelector(".project-tech-pack-share")?.textContent} details=${root.querySelector(".project-manager-details")?.outerHTML.slice(-1800)}`);
       freezeAction.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
-        .toContain("changed while the frozen Tech Pack files were generating"), { timeout: 20000 });
+        .toContain("changed while the copy was being made"), { timeout: 20000 });
       expect(reads).toBe(2);
       expect(confirm).not.toHaveBeenCalled();
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED");
@@ -1464,7 +1466,7 @@ describe("mountApp", () => {
       completePreset.dispatchEvent(new Event("change", { bubbles: true }));
       root.querySelector<HTMLButtonElement>('[data-project-action="freeze-tech-pack-share"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
-        .toContain("Frozen 2 Tech Pack share files"), { timeout: 45000 });
+        .toContain("Copy kept: 2 files."), { timeout: 45000 });
       expect(confirm).toHaveBeenCalledOnce();
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("FROZEN_FOR_SHARE");
       const frozenShares = workflow.snapshot.exportManifests.filter((manifest) => manifest.schemaVersion === 3);
@@ -1531,8 +1533,8 @@ describe("mountApp", () => {
         await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
           .toContain(message), { timeout: 20000 });
       };
-      await assertCallbackRejectsSnapshot(unapproved, "Approve the current saved Tech Pack revision");
-      await assertCallbackRejectsSnapshot(missingRevision, "no verified current tech-pack snapshot");
+      await assertCallbackRejectsSnapshot(unapproved, "Approve the saved version first");
+      await assertCallbackRejectsSnapshot(missingRevision, "Save your style first");
     } finally {
       workflow.close();
       localStorage.clear();
@@ -1574,7 +1576,7 @@ describe("mountApp", () => {
       const earlyPreset = root.querySelector<HTMLSelectElement>("#production-pack-preset")!;
       earlyPreset.value = "measurements-qa";
       earlyPreset.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(root.querySelector("#production-pack-host")?.textContent).toContain("Section selection changed");
+      expect(root.querySelector("#production-pack-host")?.textContent).toContain("new sections");
       earlyRead.resolve(base);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
@@ -1588,7 +1590,7 @@ describe("mountApp", () => {
       detachedRead.resolve(base);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
-      expect(root.querySelector("#production-pack-host")?.textContent).toContain("No preview has been generated");
+      expect(root.querySelector("#production-pack-host")?.textContent).toContain("Choose sections, then make a preview");
       detachedLoad.mockRestore();
 
       const lateRead = deferred<typeof base | null>();
@@ -1601,7 +1603,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(readCount).toBe(2));
       lateRead.resolve(changed);
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("review scope changed while the preview was generating"));
+        .toContain("saved version changed"));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
       loadProject.mockRestore();
 
@@ -1619,7 +1621,7 @@ describe("mountApp", () => {
       pendingPreset.dispatchEvent(new Event("change", { bubbles: true }));
       postOutputRead.resolve(base);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-      expect(root.querySelector("#production-pack-host")?.textContent).toContain("Section selection changed");
+      expect(root.querySelector("#production-pack-host")?.textContent).toContain("new sections");
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
       postOutputLoad.mockRestore();
 
@@ -1627,7 +1629,7 @@ describe("mountApp", () => {
       const noCurrentProject = vi.spyOn(workflow.repository, "loadProject").mockResolvedValueOnce(null);
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("Open a saved local style"));
+        .toContain("Save your style first"));
       noCurrentProject.mockRestore();
 
       mountApp(root, { projectWorkflow: workflow });
@@ -1642,7 +1644,7 @@ describe("mountApp", () => {
         .mockRejectedValueOnce(new Error("read-only local store"));
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("The production-pack preview could not be generated. read-only local store"));
+        .toContain("The preview could not be made"));
       readFailure.mockRestore();
 
       mountApp(root, { projectWorkflow: workflow });
@@ -1660,15 +1662,15 @@ describe("mountApp", () => {
       mutableWorkflow.loaded = missingHead;
       root.querySelector<HTMLElement>("#project-persistence-state")!.textContent = "Current revision missing";
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("no saved revision head"));
+        .toContain("Save your style first"));
       const invalidContextPreset = root.querySelector<HTMLSelectElement>("#production-pack-preset")!;
       invalidContextPreset.value = "materials-construction";
       invalidContextPreset.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(root.querySelector("#production-pack-host")?.textContent).toContain("no saved revision head");
+      expect(root.querySelector("#production-pack-host")?.textContent).toContain("Save your style first");
       mutableWorkflow.loaded = base;
       root.querySelector<HTMLElement>("#project-persistence-state")!.textContent = "Saved in this style";
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("saved style revision or its review scope changed"));
+        .toContain("saved version changed"));
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!
         .dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await vi.waitFor(() => expect(root.querySelector(".tech-pack-ready")).not.toBeNull());
@@ -1676,12 +1678,12 @@ describe("mountApp", () => {
       mutableWorkflow.loaded = changed;
       root.querySelector<HTMLElement>("#project-persistence-state")!.textContent = "Saved review scope changed";
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("saved style revision or its review scope changed"));
+        .toContain("saved version changed"));
       expect(root.querySelector(".tech-pack-ready")).toBeNull();
       mutableWorkflow.loaded = base;
       root.querySelector<HTMLElement>("#project-persistence-state")!.textContent = "Saved in this style";
       await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-        .toContain("saved style revision or its review scope changed"));
+        .toContain("saved version changed"));
 
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!
         .dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1704,7 +1706,7 @@ describe("mountApp", () => {
         freshRead.mockRejectedValueOnce(new Error("local revision store unavailable"));
         window.dispatchEvent(new Event("focus"));
         await vi.waitFor(() => expect(root.querySelector("#production-pack-host")?.textContent)
-          .toContain("current saved revision could not be checked"));
+          .toContain("saved version could not be checked"));
       } finally {
         if (priorVisibility) Object.defineProperty(document, "visibilityState", priorVisibility);
         else Reflect.deleteProperty(document, "visibilityState");
@@ -1772,7 +1774,7 @@ describe("mountApp", () => {
       pendingDownloadRead.resolve(workflow.snapshot);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent)
-        .toContain("Section selection changed");
+        .toContain("new sections");
       expect(anchorClick).toHaveBeenCalledTimes(2);
       pendingDownload.mockRestore();
 
@@ -1795,7 +1797,7 @@ describe("mountApp", () => {
       const loadProject = vi.spyOn(workflow.repository, "loadProject").mockResolvedValueOnce(null);
       root.querySelector<HTMLButtonElement>('[data-production-pack-download="pdf"]')!.click();
       await vi.waitFor(() => expect(root.querySelector('#production-pack-host [role="alert"]')?.textContent)
-        .toContain("no longer matches the saved revision"));
+        .toContain("saved version changed"));
       expect(anchorClick).toHaveBeenCalledTimes(2);
       loadProject.mockRestore();
 
@@ -1805,7 +1807,7 @@ describe("mountApp", () => {
       createUrl.mockImplementationOnce(() => { throw new Error("blocked blob URL"); });
       root.querySelector<HTMLButtonElement>('[data-production-pack-download="archive"]')!.click();
       await vi.waitFor(() => expect(root.querySelector('#production-pack-host [role="status"]')?.textContent)
-        .toContain("editable ZIP download could not start"));
+        .toContain("The download did not start"));
       expect(anchorClick).toHaveBeenCalledTimes(2);
 
       mountApp(root, { projectWorkflow: workflow });
@@ -1814,7 +1816,7 @@ describe("mountApp", () => {
       createUrl.mockImplementationOnce(() => { throw "blocked PDF URL"; });
       root.querySelector<HTMLButtonElement>('[data-production-pack-download="pdf"]')!.click();
       await vi.waitFor(() => expect(root.querySelector('#production-pack-host [role="status"]')?.textContent)
-        .toContain("The PDF download could not start. Check browser download support, then retry."));
+        .toContain("The download did not start"));
     } finally {
       workflow.close();
       root.remove();
@@ -1858,13 +1860,13 @@ describe("mountApp", () => {
     expect(semanticEditorHandles("tee", { roles: {}, stitches: [] }, "front")).toEqual([]);
     const source = { roles: {}, stitches: [] };
     expect(exportablePieces(source, true)).toEqual([]);
-    expect(() => exportablePieces(source, false)).toThrow(/pattern export is paused/);
-    expect(() => exportablePieces(null, true)).toThrow(/pattern export is paused/);
+    expect(() => exportablePieces(source, false)).toThrow(/Review your pattern edits/);
+    expect(() => exportablePieces(null, true)).toThrow(/Review your pattern edits/);
   });
 
   it("fails closed when the guided capture session is missing, belongs to another recipe, or is incomplete", () => {
     expect(guidedCaptureStageBlocker(null, "woven-shirt")).toMatchObject({
-      message: "Start guided capture for the selected garment before continuing.", step: "measure",
+      message: expect.stringContaining("Guide my measurements"), step: "measure",
     });
     const teeSession = createMeasurementCaptureSession("00000000-0000-4000-8000-000000000001", "tee", "2026-09-26T00:00:00.000Z");
     expect(captureSessionMatchesRecipe(null, "woven-shirt")).toBe(false);
@@ -1883,7 +1885,7 @@ describe("mountApp", () => {
     expect(renderForCaptureSession(teeSession, "tee", render)).toBe("rendered panel");
     expect(render).toHaveBeenCalledOnce();
     expect(guidedCaptureStageBlocker(teeSession, "woven-shirt")).toMatchObject({
-      message: "Start guided capture for the selected garment before continuing.", step: "measure",
+      message: expect.stringContaining("Guide my measurements"), step: "measure",
     });
     const wovenSession = createMeasurementCaptureSession("00000000-0000-4000-8000-000000000002", "woven-shirt", "2026-09-26T00:00:00.000Z");
     expect(guidedCaptureStageBlocker(wovenSession, "woven-shirt")).toMatchObject({
@@ -1906,7 +1908,7 @@ describe("mountApp", () => {
       ));
     expect(guidedCaptureStageBlocker(invalidWovenCapture, "woven-shirt")).toMatchObject({
       step: "measure", field: "body.wear-line-to-hip-level",
-      message: expect.stringContaining("hip station at y=51.35 cm, below the hem at y=45 cm"),
+      message: expect.stringContaining("hip line falls below the hem"),
     });
     expect(guidedCaptureStageBlocker(invalidWovenCapture, "woven-shirt", WOVEN_SHIRT_CROPPED_BOXY_ENTRY_ID))
       .toBeNull();
@@ -1930,12 +1932,12 @@ describe("mountApp", () => {
     expect(guidedCaptureStageBlocker(tankWithOnlyNeckDropMissing, "tank", "tank-high-neck-digital-v1"))
       .toMatchObject({
         field: "style.tank-neck-drop", step: "measure",
-        message: "Additional front neckline drop needs an explicit value or a selected digital preset.",
+        message: "Add a reading for Additional front neckline drop, or use the starting value.",
       });
     expect(guidedCaptureStageBlocker(tankWithOnlyNeckDropMissing, "tank", "tank-classic-scoop-digital-v1"))
       .toMatchObject({
         field: "style.tank-neck-drop", step: "measure",
-        message: "Neck scoop depth needs an explicit value or a selected digital preset.",
+        message: "Add a reading for Neck scoop depth, or use the starting value.",
       });
   });
 
@@ -1987,8 +1989,8 @@ describe("mountApp", () => {
   it("shows a render failure and disables exports when the current source throws", () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
     for (const [failure, expected] of [
-      [new Error("render source failure"), "render source failure"],
-      ["non-Error render failure", "could not be rendered because a recipe source check failed"],
+      [new Error("render source failure"), "cannot be drawn"],
+      ["non-Error render failure", "cannot be drawn"],
     ] as const) {
       const draftSpy = vi.spyOn(recipe, "draft").mockImplementation(() => { throw failure; });
       try {
@@ -2009,13 +2011,13 @@ describe("mountApp", () => {
     const status = root.querySelector<HTMLElement>("#field-impact-status")!;
     expect(status.hidden).toBe(false);
     expect(status.dataset.fieldId).toBe("body.chest-girth");
-    expect(status.querySelector("#field-impact-summary")!.textContent).toContain("Chest changed.");
+    // An ordinary edit adds nothing to announce; the details stay on request.
+    expect(status.querySelector("#field-impact-summary")!.textContent).toBe("");
     expect(status.querySelector<HTMLDetailsElement>("details")!.open).toBe(false);
-    expect(status.textContent).toContain("Changing Chest invalidates for recomputation: pattern pieces");
-    expect(status.textContent).toContain("The open view updates now; other views and exports rebuild on open/export.");
-    expect(status.textContent).toContain("graded measurements and pattern pieces");
-    expect(status.textContent).toContain("SVG, DXF, tiled PDF");
-    expect(status.textContent).toContain("surface-art sheet SVG");
+    expect(status.textContent).toContain("Changing Chest redraws the pattern pieces and every size");
+    expect(status.textContent).toContain("files made afterwards use the new shape.");
+    // No output-family names reach the line.
+    expect(status.textContent).not.toMatch(/surface-art|tiled PDF|projector|DXF/);
   });
 
   it("maps woven hem turn to cutting outputs while keeping finished POMs independent", () => {
@@ -2025,11 +2027,10 @@ describe("mountApp", () => {
     input.value = "1.2";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const status = root.querySelector<HTMLElement>("#field-impact-status")!;
-    expect(status.textContent).toContain("pattern pieces");
-    expect(status.textContent).toContain("graded measurements and pattern pieces");
-    expect(status.textContent).not.toContain("Not represented in current outputs");
-    expect(status.textContent).toContain("POM/spec values");
-    expect(status.textContent).toContain("Unaffected:");
+    expect(status.textContent).toContain("changes how much fabric is turned under at the hem, so the cut pieces change");
+    expect(status.querySelector("#field-impact-summary")!.textContent).toBe("");
+    // Finished measurements are said to stay the same.
+    expect(status.textContent).toContain("The finished measurements stay the same.");
   });
 
   it("warns when tank shoulder width is not consumed by the drafted pattern", () => {
@@ -2039,17 +2040,15 @@ describe("mountApp", () => {
     input.value = "46";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const status = root.querySelector<HTMLElement>("#field-impact-status")!;
-    expect(status.textContent).toContain("body/assembled illustration and shoulder-width guidance/check status");
-    expect(status.textContent).toContain("Not represented in current outputs");
-    expect(status.textContent).toContain("Body shoulder width does not determine the tank pattern's strap width");
-    expect(status.textContent).toContain("Review or change Strap width to change the strap/armhole geometry");
-    expect(status.textContent).toContain("unchanged pattern geometry is not evidence of fit");
-    expect(status.querySelector("#field-impact-summary")!.textContent).toContain("Review or change Strap width");
+    expect(status.textContent).toContain("changes the body picture and the shoulder advice.");
+    expect(status.textContent).not.toContain("changes the picture and advice, not the pattern");
+    expect(status.textContent).toContain("Shoulder width does not change this tank's strap. Use Strap width.");
+    expect(status.querySelector("#field-impact-summary")!.textContent).toContain("Use Strap width");
   });
 
   it("routes warning notes through explicit stage blocker fallbacks", () => {
     expect(stageBlockerFromNote(undefined)).toEqual({
-      message: "Review the flagged digital checks.", step: "refine",
+      message: expect.stringContaining("needs a change"), step: "refine",
     });
     expect(stageBlockerFromNote({ level: "warn", text: "Review the style." })).toEqual({
       message: "Review the style.", step: "refine",
@@ -2093,6 +2092,12 @@ describe("mountApp", () => {
   it("lays out the Pattern key beside wide canvases and below narrow canvases", () => {
     localStorage.clear();
     const root = mount();
+    // Every Tee step above 760 px now draws on the drafting surface (DZ-08), which keeps the
+    // key off the side; a garment off that surface carries the side-by-side layout.
+    clickIfPresent(root, "welcome-skip");
+    clickId(root, "garment-polo");
+    // The key now opens on request, so the drawing is the larger surface until then.
+    clickId(root, "pattern-key-toggle");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
     Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 1000 });
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 360 });
@@ -2118,14 +2123,14 @@ describe("mountApp", () => {
     const root = mount();
     expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value).toBe("Cotton jersey");
     const measure = root.querySelector<HTMLButtonElement>("#journey-step-measure")!;
-    expect(measure.getAttribute("aria-label")).toBe("2 Measure");
+    expect(measure.getAttribute("aria-label")).toBe("Measure");
     expect(measure.dataset.stageState).toBe("pending");
     clickId(root, "journey-next");
     expect(root.querySelector<HTMLButtonElement>("#journey-step-measure")!.getAttribute("aria-label"))
-      .toBe("2 Measure — current stage");
+      .toBe("Measure — current stage");
     clickId(root, "journey-next");
     expect(root.querySelector<HTMLButtonElement>("#journey-step-measure")!.getAttribute("aria-label"))
-      .toBe("2 Measure — complete");
+      .toBe("Measure");
   });
 
   it("keeps the Classic Tee chest allowance optional, independent, resettable, and persistent", async () => {
@@ -2142,11 +2147,14 @@ describe("mountApp", () => {
     let chestEase = root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!;
     expect(chestEase.disabled).toBe(true);
     expect(root.querySelector<HTMLElement>('[data-option-mode="chestEase"]')!.textContent)
-      .toContain("Inherited from shared fit allowance: 10 cm");
+      .toBe("Uses Ease.");
+    expect(modeledChest()).toBe("110 cm");
 
     const sharedEase = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     sharedEase.value = "5";
     sharedEase.dispatchEvent(new Event("input", { bubbles: true }));
+    // The Tee's message slots speak on commit (S1346): leaving the field commits it.
+    sharedEase.dispatchEvent(new Event("change", { bubbles: true }));
     expect(modeledChest()).toBe("105 cm");
     expect(chestEase.disabled).toBe(true);
     root.querySelector<HTMLButtonElement>('[data-set-option="chestEase"]')!.click();
@@ -2162,9 +2170,10 @@ describe("mountApp", () => {
     expect(modeledChest()).toBe("108 cm");
     chestEase.value = "";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
+    chestEase.dispatchEvent(new Event("change", { bubbles: true }));
     expect(chestEase.getAttribute("aria-invalid")).toBe("true");
-    expect(root.querySelector<HTMLElement>('[data-option-mode="chestEase"]')!.textContent)
-      .toContain("enter a number");
+    expect(root.querySelector<HTMLElement>('[data-option-mode="chestEase"]')!.textContent).toBe("");
+    expect(root.querySelector<HTMLElement>("#error-option-chestEase")!.textContent).toContain("enter a number");
     chestEase.value = "8";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
     root.querySelector<HTMLButtonElement>('[data-reset-option="chestEase"]')!.click();
@@ -2198,6 +2207,8 @@ describe("mountApp", () => {
     expect(chestEase.value).toBe("8");
     expect(modeledChest()).toBe("108 cm");
     clickId(root, "garment-polo");
+    // Unsaved edits: the switch waits for an explicit choice.
+    clickId(root, "switch-confirm-save");
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
     expect(root.querySelector<HTMLInputElement>('input[data-option="placketLength"]')).not.toBeNull();
     clickId(root, "garment-skirt");
@@ -2474,8 +2485,10 @@ describe("mountApp", () => {
       expect(fields.map((field) => field.dataset.fieldId), recipe.name)
         .toEqual(definitions.map((definition) => definition.id));
       for (let index = 0; index < fields.length; index += 1) {
+        // The Tee shows the plain shoulder name; every other label is the definition's.
         expect(fields[index]!.querySelector("legend")?.textContent, recipe.name)
-          .toBe(definitions[index]!.label);
+          .toBe(recipe.name === "tee" && definitions[index]!.inputKey === "shoulderWidth"
+            ? "Shoulder width" : definitions[index]!.label);
         expect(fields[index]!.querySelector(".measurement-capture-panel__kind")?.textContent, recipe.name)
           .toContain(semanticLabels[definitions[index]!.semanticKind]);
         expect(fields[index]!.querySelector(".measurement-capture-panel__kind")?.textContent, recipe.name)
@@ -2504,7 +2517,7 @@ describe("mountApp", () => {
         clickId(root, secondLength.id);
         expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(true);
         expect(root.querySelector<HTMLElement>("#journey-blocker")!.textContent)
-          .toContain("hip station at y=51.35 cm, below the hem at y=45 cm");
+          .toContain("hip line falls below the hem");
         const firstLength = [...root.querySelectorAll<HTMLButtonElement>(
           `[data-field-id="${lengthDefinition.id}"] [data-action="capture-select-reading"]`,
         )].find((button) => button.textContent?.includes("reading 1"))!;
@@ -2743,8 +2756,8 @@ describe("mountApp", () => {
     chest.dispatchEvent(new Event("change"));
     expect(chest.value).toBe("999");
     expect(chest.getAttribute("aria-invalid")).toBe("true");
-    expect(root.querySelector("#error-chest")!.textContent).toContain("60–160");
-    expect(root.querySelector("#canvas-host")!.textContent).toContain("Draft paused");
+    expect(root.querySelector("#error-chest")!.textContent).toContain("from 60 to 160");
+    expect(root.querySelector("#canvas-host")!.textContent).toContain("Fix the highlighted values");
   });
 
   it("recolours the garment when a fabric swatch is clicked", () => {

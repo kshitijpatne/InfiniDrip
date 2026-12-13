@@ -1,6 +1,8 @@
 import type { GarmentOptions } from "../drafting/options";
 import type { GarmentRecipe, TechPack } from "../drafting/recipe";
 import { poloZipPlacketTechPack } from "../drafting/recipe";
+import { easeRange } from "../drafting/tshirt-guidance";
+import type { Note } from "../guidance/note";
 import {
   POLO_BAND_COLLAR_PROFILE_OPTION_ID,
   POLO_BAND_COLLAR_PROFILE_VALUE,
@@ -189,20 +191,14 @@ export function poloLowEaseRecipeForOutput(
     poms: recipe.poms.map((pom) => ({ ...pom, tolerance: undefined })),
     guidance: (block, measurements, activeOptions = {}) => {
       const notes = recipe.guidance(block, measurements, activeOptions);
+      const generic = easeRange(measurements, "polo")?.text;
+      const isGenericEase = (note: Note): boolean => note.field === "ease" && note.text === generic;
       const ease = measurements.ease;
-      if (!Number.isFinite(ease) || ease < P05_LOW_EASE_MIN_CM || ease > P05_LOW_EASE_MAX_CM) return notes;
-
-      const unrelatedNotes = notes.filter((note) => !(
-        note.field === "ease" && note.text.startsWith(`Ease is ${ease} cm —`)
-      ));
-      return [
-        ...unrelatedNotes,
-        {
-          field: "ease",
-          level: "info",
-          text: `P05 Low-ease: ${ease} cm is within the declared 3–6 cm software range. This check does not assess physical fit, wear, comfort, or fabric behavior.`,
-        },
-      ];
+      // Within 3–6 cm this close-fitting profile needs no ease note; outside it, point at its own range.
+      if (ease >= P05_LOW_EASE_MIN_CM && ease <= P05_LOW_EASE_MAX_CM) return notes.filter((note) => !isGenericEase(note));
+      return notes.map((note) => isGenericEase(note)
+        ? easeRange(measurements, "polo", { startWith: "3–6" })!
+        : note);
     },
     techPack: lowEasePoloTechPack(baseTechPack, options.buttonCount ?? DEFAULT_P05_BUTTON_COUNT),
     techPackForOptions,

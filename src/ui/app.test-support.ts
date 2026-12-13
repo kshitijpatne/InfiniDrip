@@ -145,6 +145,8 @@ const viewBox = (root: HTMLElement): string =>
   root.querySelector("#canvas-host svg")!.getAttribute("viewBox")!;
 const clickId = (root: HTMLElement, id: string): void => {
   root.querySelector<HTMLElement>(`#${id}`)!.click();
+  // A template card previews first; applying it is the explicit second step.
+  if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 const clickIfPresent = (root: HTMLElement, id: string): void => {
   root.querySelector<HTMLElement>(`#${id}`)?.click();

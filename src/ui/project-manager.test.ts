@@ -572,12 +572,12 @@ describe("accessible project and style manager", () => {
     };
 
     refreshForSize(null);
-    expect(host.querySelector("[data-t02-validation-summary]")?.textContent).toContain("size run needs action");
-    expect(host.querySelector(".t02-validation")?.textContent).toContain("Recipe size run: No sizes declared.");
+    expect(host.querySelector("[data-t02-validation-summary]")?.textContent).toContain("the sizes need fixing");
+    expect(host.querySelector(".t02-validation")?.textContent).toContain("Sizes: none listed.");
     refreshForSize("   ");
-    expect(host.querySelector(".t02-validation")?.textContent).toContain("Recipe size run: No sizes declared.");
+    expect(host.querySelector(".t02-validation")?.textContent).toContain("Sizes: none listed.");
     refreshForSize("M");
-    expect(host.querySelector(".t02-validation")?.textContent).toContain("Recipe size run: M.");
+    expect(host.querySelector(".t02-validation")?.textContent).toContain("Sizes: M.");
   });
 
   it("edits and saves revision-bound T02 POM actuals and QA observations", async () => {
@@ -604,7 +604,7 @@ describe("accessible project and style manager", () => {
       definitions.value = "{";
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("valid JSON");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not in the expected shape");
       definitions.value = validDefinitionJson;
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -618,7 +618,7 @@ describe("accessible project and style manager", () => {
       const roundId = round?.dataset.t02Round;
       expect(roundId).toBeDefined();
       expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain(`r${parentRevision!.revisionNumber}`);
-      expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain("Editing this round will not retarget it.");
+      expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain("This round stays with that version.");
 
       const readingHost = host.querySelector<HTMLElement>(".t02-add-reading")!;
       readingHost.querySelector<HTMLSelectElement>(`[data-t02-new-reading-pom="${roundId}"]`)!.value = "chest-width";
@@ -638,7 +638,7 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector(".t02-observation select")?.textContent).not.toMatch(/pass|fail/i);
 
       host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved the tech pack as immutable style revision"));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved as version r2."));
       const saved = workflow.snapshot.activeStyle.techPack;
       expect(saved.schemaVersion).toBe(2);
       expect(saved.pomData?.sampleQaRounds).toHaveLength(1);
@@ -658,27 +658,27 @@ describe("accessible project and style manager", () => {
         confirmTechPackDraftDiscard(): boolean;
       };
       await managerActions.handle("save-tech-pack");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("There are no unsaved tech-pack edits to save");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Nothing to save.");
       const actual = host.querySelector<HTMLInputElement>("[data-t02-property='actualValue']")!;
       actual.value = "52.5";
       actual.dispatchEvent(new Event("input", { bubbles: true }));
       await managerActions.handle("save-tech-pack");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("No tech-pack content changed");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Nothing changed. The saved version is still");
 
       host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "waist-width";
       host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Waist width";
       host.querySelector<HTMLSelectElement>("[data-t02-new-pom-unit]")!.value = "cm";
       clickT02Action(host, "add-definition");
       expect(managerActions.confirmTechPackDraftDiscard()).toBe(true);
-      expect(host.querySelector("#project-freeze-guidance")?.textContent).toContain("unsaved tech-pack edits");
+      expect(host.querySelector("#project-freeze-guidance")?.textContent).toContain("Save or discard your specification edits first.");
       await managerActions.handle("export-package");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("unsaved tech-pack edits before exporting");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your specification edits before exporting a backup.");
       await managerActions.handle("freeze-outputs");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("unsaved tech-pack edits before freezing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your specification edits first.");
       await managerActions.freezeOutputs();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("unsaved tech-pack edits before freezing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your specification edits first.");
       await managerActions.handle("discard-tech-pack");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved tech-pack edits were discarded");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Discarded. The saved version is unchanged.");
     } finally {
       state.close();
     }
@@ -691,7 +691,7 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector(".t03-editor")).not.toBeNull();
       expect(host.querySelector(".t03-reference-reconciliation [data-t03-component-id]")).not.toBeNull();
       expect(host.querySelector(".t03-reference-reconciliation [data-t03-seam-id]")).not.toBeNull();
-      expect(host.querySelector(".t03-reference-reconciliation")?.textContent).toContain("do not establish sewability, physical fit, or production validity");
+      expect(host.querySelector(".t03-reference-reconciliation")?.textContent).toContain("Use the lowercase IDs shown here in construction details.");
       const initialRevisionId = workflow.snapshot.activeStyle.revisionHeadId;
       const editor = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
       const empty = editor.value;
@@ -699,8 +699,8 @@ describe("accessible project and style manager", () => {
       editor.value = "{";
       editor.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("valid JSON");
-      expect(host.querySelector(".t03-validation-error")?.textContent).toContain("valid JSON");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not in the expected shape");
+      expect(host.querySelector(".t03-validation-error")?.textContent).toContain("not in the expected shape");
       editor.value = empty;
       editor.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector("[data-t03-validation-counts]")?.textContent).toContain("Not provided 1");
@@ -737,7 +737,7 @@ describe("accessible project and style manager", () => {
         .toContain("Seams · Not yet sourced");
 
       host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved the tech pack as immutable style revision"));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved as version r2."));
       const saved = workflow.snapshot.activeStyle.techPack;
       const head = workflow.snapshot.styleRevisions.find((revision) => revision.revisionId === saved.revisionId)!;
       expect(saved.schemaVersion).toBe(3);
@@ -792,10 +792,10 @@ describe("accessible project and style manager", () => {
       expect(direct.pendingTechPackJsonError(direct.techPackDraft)).toBe("");
 
       direct.techPackOperationsJsonDraft = "{";
-      expect(direct.t03DataWithPendingDraft(direct.techPackDraft).error).toContain("valid JSON");
+      expect(direct.t03DataWithPendingDraft(direct.techPackDraft).error).toContain("not in the expected shape");
       direct.techPackOperationsJsonDraft = JSON.stringify({ ...emptyOperations, extra: true });
       expect(direct.pendingTechPackJsonError(direct.techPackDraft))
-        .toContain("Construction details need attention: Construction details have missing or unrecognized fields. Add required fields and remove extra fields.");
+        .toContain("Construction details need attention: Some construction details are missing or not recognized. Add the required ones and remove any extra ones.");
       direct.techPackDefinitionsJsonDraft = "{";
       expect(direct.pendingTechPackJsonError(direct.techPackDraft)).toContain("Measurement definition needs attention");
       direct.techPackDefinitionsJsonDraft = null;
@@ -803,7 +803,7 @@ describe("accessible project and style manager", () => {
 
       expect(direct.t03Data({ ...record, recipeId: "custom" })).toBeNull();
       direct.applyT03Draft({ ...record, recipeId: "custom" }, emptyOperations);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("supported recipe");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Construction details need a garment with measurements.");
       direct.applyT03Draft(record, { schemaVersion: 2, recipeId: "polo", operations: [] });
       expect(host.querySelector("#project-manager-status")?.textContent)
         .toContain("Construction detail edit needs attention: Construction details belong to a different garment.");
@@ -817,11 +817,11 @@ describe("accessible project and style manager", () => {
       direct.techPackDraft = null;
       textarea.value = "{";
       direct.updateT03TechPackFromControl(textarea);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("valid JSON");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not in the expected shape");
       textarea.value = JSON.stringify({ ...emptyOperations, extra: true });
       direct.updateT03TechPackFromControl(textarea);
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Construction details need attention: Construction details have missing or unrecognized fields. Add required fields and remove extra fields.");
+        .toContain("Construction details need attention: Some construction details are missing or not recognized. Add the required ones and remove any extra ones.");
       textarea.value = JSON.stringify({ ...emptyOperations, schemaVersion: 99 });
       direct.updateT03TechPackFromControl(textarea);
       expect(host.querySelector("#project-manager-status")?.textContent)
@@ -834,19 +834,19 @@ describe("accessible project and style manager", () => {
       direct.techPackOperationsJsonDraft = "{";
       direct.handleT03TechPackAction(action("add-unresolved-operation"));
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Construction details need attention: Construction details must be valid JSON matching the displayed schema.");
+        .toContain("Construction details need attention: This construction JSON is not in the expected shape. Check it against the example shown.");
       direct.techPackOperationsJsonDraft = null;
       direct.techPackDraft = { ...record, recipeId: "custom" };
       direct.render();
-      expect(host.querySelector(".t03-editor")?.textContent).toContain("Construction details are unavailable for this recipe.");
+      expect(host.querySelector(".t03-editor")?.textContent).toContain("This garment has no construction details.");
       direct.handleT03TechPackAction(action("add-unresolved-operation"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Construction details are unavailable for this recipe.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This garment has no construction details.");
 
       direct.techPackDraft = { ...record, schemaVersion: 3, pomData: emptyPom, operationData: emptyOperations };
       direct.handleT03TechPackAction(action("remove-operation", "missing"));
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("no longer exists");
       direct.handleT03TechPackAction(action("unknown"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not supported");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That construction action is not supported.");
 
       const collidingOperations = { ...emptyOperations, operations: [unresolvedTechPackOperation("operation-1")] };
       direct.techPackDraft = { ...record, schemaVersion: 3, pomData: emptyPom, operationData: collidingOperations };
@@ -895,14 +895,14 @@ describe("accessible project and style manager", () => {
 
       const addRound = host.querySelector<HTMLButtonElement>("[data-t02-action='add-round']")!;
       addRound.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing style revision");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a saved version");
       const revisionSelect = host.querySelector<HTMLSelectElement>("[data-t02-new-round-revision]")!;
       revisionSelect.value = "00000000-0000-4000-8000-000000009999";
       host.querySelector<HTMLInputElement>("[data-t02-new-round-label]")!.value = "Sample";
       host.querySelector<HTMLInputElement>("[data-t02-new-round-size]")!.value = "M";
       host.querySelector<HTMLInputElement>("[data-t02-new-round-recorder]")!.value = "Maker";
       addRound.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing style revision");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a saved version");
       revisionSelect.value = parentRevision.revisionId;
       addRound.click();
       const roundId = host.querySelector<HTMLElement>(".t02-round")!.dataset.t02Round!;
@@ -915,7 +915,7 @@ describe("accessible project and style manager", () => {
       const measuredSelect = measuredForm.querySelector<HTMLSelectElement>(`[data-t02-new-reading-pom='${roundId}']`)!;
       measuredSelect.value = "chest-width";
       clickT02Action(host, "add-measured-reading", roundId);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("explicit finite sample actual");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Enter the measured number and how you measured it.");
       measuredForm.querySelector<HTMLInputElement>(`[data-t02-new-reading-value='${roundId}']`)!.value = "51.25";
       measuredForm.querySelector<HTMLInputElement>(`[data-t02-new-reading-method='${roundId}']`)!.value = "Tape flat";
       clickT02Action(host, "add-measured-reading", roundId);
@@ -928,7 +928,7 @@ describe("accessible project and style manager", () => {
       const unresolvedForm = host.querySelector<HTMLElement>(".t02-add-unresolved-reading")!;
       unresolvedForm.querySelector<HTMLSelectElement>(`[data-t02-new-unresolved-pom='${roundId}']`)!.value = "body-length";
       clickT02Action(host, "add-unresolved-reading", roundId);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("reason and actionable next step");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Say why there is no reading and what to do next.");
       unresolvedForm.querySelector<HTMLInputElement>(`[data-t02-new-unresolved-reason='${roundId}']`)!.value = "Sample not available";
       unresolvedForm.querySelector<HTMLInputElement>(`[data-t02-new-unresolved-action='${roundId}']`)!.value = "Measure next sample";
       clickT02Action(host, "add-unresolved-reading", roundId);
@@ -949,10 +949,10 @@ describe("accessible project and style manager", () => {
       editT02Control(host, `[data-t02-input='observation'][data-t02-observation-id='${observationId}'][data-t02-property='status']`, "OBSERVED");
       editT02Control(host, `[data-t02-input='observation'][data-t02-observation-id='${observationId}'][data-t02-property='note']`, "Seam reviewed");
       editT02Control(host, `[data-t02-input='observation'][data-t02-observation-id='${observationId}'][data-t02-property='nextAction']`, "");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved measurement edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved changes. Save the technical specification to keep them.");
 
       host.querySelector<HTMLButtonElement>(`[data-t02-action='remove-definition'][data-t02-pom-id='chest-width']`)!.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Remove this POM's sample readings");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Remove this measurement's sample readings before removing it.");
       host.querySelector<HTMLButtonElement>(`[data-t02-action='remove-reading'][data-t02-pom-id='body-length']`)!.click();
       host.querySelector<HTMLButtonElement>(`[data-t02-action='remove-definition'][data-t02-pom-id='body-length']`)!.click();
       expect(host.querySelector("[data-t02-definition-id='body-length']")).toBeNull();
@@ -978,7 +978,7 @@ describe("accessible project and style manager", () => {
       unknownAction.dataset.t02Action = "unsupported";
       host.querySelector(".project-manager")!.append(unknownAction);
       unknownAction.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not supported");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That action cannot be used on this sample entry.");
 
       const validDefinitions = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!.value;
       const definitions = host.querySelector<HTMLTextAreaElement>("[data-t02-input='definitions']")!;
@@ -1049,12 +1049,12 @@ describe("accessible project and style manager", () => {
         button.remove();
       };
       invokeAction("remove-definition");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("The selected measurement definition is missing from this record.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That measurement is no longer here. Reload before continuing.");
       invokeAction("remove-round");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("sample/QA round is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That sample round is no longer here. Reload before continuing.");
       for (const action of ["add-measured-reading", "add-unresolved-reading", "remove-reading", "add-observation", "remove-observation"]) {
         invokeAction(action, "missing-round");
-        expect(host.querySelector("#project-manager-status")?.textContent).toContain("sample/QA round is missing");
+        expect(host.querySelector("#project-manager-status")?.textContent).toContain("That sample round is no longer here. Reload before continuing.");
       }
 
       const direct = manager as unknown as {
@@ -1073,19 +1073,19 @@ describe("accessible project and style manager", () => {
         return input;
       };
       direct.updateT02TechPackFromControl(makeInput("round", "missing-round", "sampleLabel"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("no longer connected");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That sample entry is no longer here. Reload before continuing.");
       direct.updateT02TechPackFromControl(makeInput(undefined, roundId));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("no longer connected");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That sample entry is no longer here. Reload before continuing.");
       direct.updateT02TechPackFromControl(makeInput("reading", roundId, "method", "missing-pom"));
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("The edited sample measurement no longer exists. Reload before continuing.");
       direct.updateT02TechPackFromControl(makeInput("reading", roundId, "unsupported", "chest-width"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not connected to a supported record field");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That field cannot be edited. Reload before continuing.");
       direct.updateT02TechPackFromControl(makeInput("observation", roundId, "note", undefined, "missing-observation"));
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("QA observation no longer exists");
       direct.updateT02TechPackFromControl(makeInput("observation", roundId, "unsupported", undefined, observationId));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not connected to a supported record field");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That field cannot be edited. Reload before continuing.");
       direct.updateT02TechPackFromControl(makeInput("round", roundId, "unsupported"));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not connected to a supported record field");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That field cannot be edited. Reload before continuing.");
 
       const noFormAction = (action: string, targetRound?: string) => {
         const button = document.createElement("button");
@@ -1100,9 +1100,9 @@ describe("accessible project and style manager", () => {
         .map((definition) => definition.dataset.t02DefinitionId)).toEqual(definitionIdsBeforeDetachedAction);
       expect(host.querySelector("#project-manager-status")?.textContent).not.toContain("correct the highlighted fields");
       noFormAction("add-round");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing style revision");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a saved version");
       noFormAction("add-measured-reading", roundId);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing POM definition");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a measurement that has no reading in this round.");
 
       const roundForm = host.querySelector<HTMLElement>(".t02-add-round")!;
       roundForm.querySelector<HTMLSelectElement>("[data-t02-new-round-revision]")!.value = parentRevision.revisionId;
@@ -1149,7 +1149,7 @@ describe("accessible project and style manager", () => {
       measuredActual.value = "50";
       measuredMissingMethod.form.append(measuredActual);
       measuredMissingMethod.button.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("measurement method");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Enter the measured number and how you measured it.");
       measuredMissingMethod.form.remove();
 
       const measuredWithoutEvidence = makeReadingForm("t02-add-reading", "add-measured-reading", roundId, "waist-width");
@@ -1171,7 +1171,7 @@ describe("accessible project and style manager", () => {
 
       const unresolvedWithoutFields = makeReadingForm("t02-add-unresolved-reading", "add-unresolved-reading", roundId, "neck-width");
       unresolvedWithoutFields.button.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("unresolved sample reading needs");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Say why there is no reading and what to do next.");
       const unresolvedReason = document.createElement("input");
       unresolvedReason.dataset.t02NewUnresolvedReason = roundId;
       unresolvedReason.value = "No sample received";
@@ -1228,9 +1228,9 @@ describe("accessible project and style manager", () => {
       missingObservationId.dataset.t02Action = "remove-observation";
       missingObservationId.dataset.t02RoundId = roundId;
       direct.handleT02TechPackAction(missingObservationId);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("QA observation is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That QA note is no longer here. Reload before continuing.");
       invokeAction("remove-reading", roundId);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("sample reading is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That reading is no longer here. Reload before continuing.");
       invokeAction("remove-reading", roundId, "waist-width");
       invokeAction("remove-observation", roundId, undefined, latestObservationId);
       const secondRoundId = host.querySelectorAll<HTMLElement>(".t02-round")[1]!.dataset.t02Round!;
@@ -1243,14 +1243,14 @@ describe("accessible project and style manager", () => {
       const unavailableAction = document.createElement("button");
       unavailableAction.dataset.t02Action = "unsupported";
       direct.handleT02TechPackAction(unavailableAction);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurements are unavailable for this recipe.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This garment has no measurements to record.");
       const unsupportedDefinitions = document.createElement("textarea");
       unsupportedDefinitions.dataset.t02Input = "definitions";
       unsupportedDefinitions.value = "[]";
       direct.updateT02TechPackFromControl(unsupportedDefinitions);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurements are unavailable for this recipe.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This garment has no measurements to record.");
       direct.updateT02TechPackFromControl(makeInput("round", roundId));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Measurements are unavailable for this recipe.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This garment has no measurements to record.");
       direct.techPackDraft = validDraft;
 
       await workflow.createStyle("New style", workflow.snapshot.activeStyle.design);
@@ -1349,17 +1349,17 @@ describe("accessible project and style manager", () => {
       unsupportedFieldProperty.value = "ignored-property";
       host.append(unsupportedFieldProperty);
       unsupportedFieldProperty.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved tech-pack edits. Save the tech pack to keep them.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved changes. Save the technical specification to keep them.");
       unsupportedFieldProperty.remove();
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(false);
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")?.disabled).toBe(true);
-      expect(host.querySelector("#project-freeze-guidance")?.textContent).toContain("unsaved T01 edits");
+      expect(host.querySelector("#project-freeze-guidance")?.textContent).toContain("Save or discard your specification edits first.");
       await (manager as unknown as { freezeOutputs(): Promise<void> }).freezeOutputs();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("unsaved T01 edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your specification edits first.");
       state.setUnsavedChanges(true);
       editT01Field(host, "cover.styleCode", "value", "TS-767");
       expect(host.querySelector("#project-freeze-guidance")?.textContent)
-        .toContain("Save the current style before freezing outputs");
+        .toContain("Save your style first.");
 
       const designDraft = {
         ...originalDesign,
@@ -1369,7 +1369,7 @@ describe("accessible project and style manager", () => {
       state.setUnsavedChanges(true);
       host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
       await vi.waitFor(
-        () => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved T01 as immutable style revision"),
+        () => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved as version r2."),
         { timeout: 15_000 },
       );
 
@@ -1407,15 +1407,15 @@ describe("accessible project and style manager", () => {
 
       editT01Field(host, "cover.styleCode", "value", "DRAFT-TO-DISCARD");
       await handle("discard-tech-pack");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Unsaved T01 edits were discarded");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Discarded. The saved version is unchanged.");
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true);
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revisionHead);
 
       editT01Field(host, "cover.styleCode", "value", "DRAFT-TO-KEEP-LOCAL");
       await handle("export-package");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("before exporting a project backup");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("before exporting a backup");
       await handle("freeze-outputs");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("before freezing outputs");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your specification edits first.");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revisionHead);
       expect(workflow.snapshot.exportManifests).toHaveLength(0);
     } finally {
@@ -1434,13 +1434,13 @@ describe("accessible project and style manager", () => {
       }).handle.bind(manager);
 
       await handle("save-tech-pack");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("There are no unsaved T01 edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Nothing to save.");
       expect(save).not.toHaveBeenCalled();
 
       editT01Field(host, "cover.styleCode", "value", "UNCHANGED-RESPONSE");
       await handle("save-tech-pack");
       expect(save).toHaveBeenCalledTimes(1);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("No T01 content changed");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Nothing changed. The saved version is still");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(initial.activeStyle.revisionHeadId);
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true);
     } finally {
@@ -1469,7 +1469,7 @@ describe("accessible project and style manager", () => {
       expect(confirmDraftDiscard()).toBe(false);
       await handle("switch-project");
       expect(confirm).toHaveBeenCalledTimes(2);
-      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved tech-pack edits. Save the tech pack to keep them.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved changes. Save the technical specification to keep them.");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revisionHead);
 
       allowDiscard = true;
@@ -1491,7 +1491,7 @@ describe("accessible project and style manager", () => {
       host.append(disconnected);
       disconnected.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("T01 control is not connected to a record field");
+        .toContain("That field cannot be edited. Reload before continuing.");
       disconnected.remove();
 
       const missingAssignmentField = document.createElement("select");
@@ -1502,7 +1502,7 @@ describe("accessible project and style manager", () => {
       host.append(missingAssignmentField);
       missingAssignmentField.dispatchEvent(new Event("change", { bubbles: true }));
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("T01 control is not connected to a record field");
+        .toContain("That field cannot be edited. Reload before continuing.");
       missingAssignmentField.remove();
 
       const foreignDetails = document.createElement("details");
@@ -1516,7 +1516,7 @@ describe("accessible project and style manager", () => {
       host.append(missingField);
       missingField.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("edited T01 field is not in the current record");
+        .toContain("That field is no longer here. Reload before continuing.");
       missingField.remove();
 
       const nonFiniteNumber = document.createElement("input");
@@ -1528,7 +1528,7 @@ describe("accessible project and style manager", () => {
       host.append(nonFiniteNumber);
       nonFiniteNumber.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Enter a finite numeric value");
+        .toContain("Enter a number, or mark the quantity as unknown.");
       nonFiniteNumber.remove();
 
       editT01Field(host, "cover.styleCode", "value", "OLD-STYLE-DRAFT");
@@ -1539,11 +1539,11 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector(".t01-editor")).not.toBeNull();
       clickT01Action(host, "add-colorway");
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("belongs to another style. Reload the active project");
+        .toContain("This edit belongs to another style. Reload the project before continuing.");
       expect(workflow.snapshot.activeStyle.techPack.colorways).toHaveLength(0);
       editT01Field(host, "cover.styleCode", "value", "LATE-OLD-STYLE-INPUT");
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("belongs to another style. Reload the active project");
+        .toContain("This edit belongs to another style. Reload the project before continuing.");
       expect(workflow.snapshot.activeStyle.techPack.cover.styleCode.value).not.toBe("LATE-OLD-STYLE-INPUT");
 
       // A late Advanced JSON commit is rejected for the stale draft but keeps the typed text and the open editor.
@@ -1555,7 +1555,7 @@ describe("accessible project and style manager", () => {
       staleDefinitions.dispatchEvent(new Event("change", { bubbles: true }));
       expect(staleDefinitions.isConnected && staleAdvanced.open).toBe(true);
       expect(staleDefinitions.value).toBe("{ late");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This measurement edit belongs to another style");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This edit belongs to another style. Reload the project before continuing.");
       expect(host.querySelector("[data-t02-empty='definitions']")).not.toBeNull();
       expect(workflow.snapshot.activeStyle.techPack.pomData).toEqual(savedPomData);
     } finally {
@@ -1591,10 +1591,10 @@ describe("accessible project and style manager", () => {
       )!;
       addAssignment.dataset.t01ColorwayId = "missing-colorway";
       addAssignment.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("selected colorway is no longer in this T01 record");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That colorway is no longer here. Reload before adding to it.");
       addAssignment.dataset.t01ColorwayId = colorwayId;
       clickT01Action(host, "add-assignment", true);
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing BOM row and material");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a BOM row and a material first.");
 
       clickT01Action(host, "add-fabric");
       clickT01Action(host, "add-trim");
@@ -1641,7 +1641,7 @@ describe("accessible project and style manager", () => {
       host.querySelector<HTMLSelectElement>(`[data-t01-colorway="${colorwayId}"] [data-t01-new-assignment-row]`)!.value = rowId;
       host.querySelector<HTMLSelectElement>(`[data-t01-colorway="${colorwayId}"] [data-t01-new-assignment-material]`)!.value = fabricId;
       clickT01Action(host, "add-assignment");
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("already has an assignment for that BOM row");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("This colorway already has an entry for that BOM row.");
       expect(host.querySelectorAll(`[data-t01-assignment="${assignmentId}"]`)).toHaveLength(1);
 
       const secondBomMaterial = host.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]")!;
@@ -1657,7 +1657,7 @@ describe("accessible project and style manager", () => {
       unattachedAssignmentAction.dataset.t01ColorwayId = secondColorwayId;
       host.append(unattachedAssignmentAction);
       unattachedAssignmentAction.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an existing BOM row and material");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a BOM row and a material first.");
       unattachedAssignmentAction.remove();
       const secondColorway = host.querySelector(`[data-t01-colorway="${secondColorwayId}"]`)!;
       secondColorway.querySelector<HTMLSelectElement>("[data-t01-new-assignment-row]")!.value = secondRowId;
@@ -1695,7 +1695,7 @@ describe("accessible project and style manager", () => {
       unsupportedAssignmentField.dataset.t01AssignmentId = assignmentId;
       host.append(unsupportedAssignmentField);
       unsupportedAssignmentField.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("colorway assignment field is unsupported");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That colorway field cannot be edited. Reload before continuing.");
       unsupportedAssignmentField.remove();
       assignmentMaterial.dispatchEvent(new Event("change", { bubbles: true }));
 
@@ -1726,28 +1726,28 @@ describe("accessible project and style manager", () => {
       requiredness.value = "";
       requiredness.dispatchEvent(new Event("change", { bubbles: true }));
       editT01Field(host, `material.${fabricId}.weight`, "value", "");
-      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved tech-pack edits. Save the tech pack to keep them.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved changes. Save the technical specification to keep them.");
 
       const removeFabric = host.querySelector<HTMLButtonElement>(
         `[data-t01-material="${fabricId}"] [data-t01-action="remove-material"]`,
       )!;
       removeFabric.dataset.t01MaterialId = "missing-material";
       removeFabric.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("selected material is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That material is no longer here. Reload before continuing.");
       expect(host.querySelector(`[data-t01-material="${fabricId}"]`)).not.toBeNull();
       removeFabric.dataset.t01MaterialId = fabricId;
       removeFabric.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Reassign or remove BOM rows");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Change or remove its BOM rows and colorway entries first.");
       const removeBomRow = host.querySelector<HTMLButtonElement>(
         `[data-t01-bom-row="${rowId}"] [data-t01-action="remove-bom-row"]`,
       )!;
       removeBomRow.dataset.t01BomRowId = "missing-bom-row";
       removeBomRow.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("selected BOM row is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That BOM row is no longer here. Reload before continuing.");
       expect(host.querySelector(`[data-t01-bom-row="${rowId}"]`)).not.toBeNull();
       removeBomRow.dataset.t01BomRowId = rowId;
       removeBomRow.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Remove colorway assignments");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Remove this row's colorway entries first.");
       host.querySelector<HTMLButtonElement>(
         `[data-t01-assignment="${secondAssignmentId}"] [data-t01-action="remove-assignment"]`,
       )!.click();
@@ -1757,7 +1757,7 @@ describe("accessible project and style manager", () => {
       )!;
       removeAssignment.dataset.t01AssignmentId = "missing-assignment";
       removeAssignment.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("selected colorway assignment is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That colorway entry is no longer here. Reload before continuing.");
       expect(host.querySelector(`[data-t01-assignment="${assignmentId}"]`)).not.toBeNull();
       removeAssignment.dataset.t01AssignmentId = assignmentId;
       removeAssignment.click();
@@ -1775,7 +1775,7 @@ describe("accessible project and style manager", () => {
       )!;
       removeColorway.dataset.t01ColorwayId = "missing-colorway";
       removeColorway.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("selected colorway is missing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("That colorway is no longer here. Reload before continuing.");
       expect(host.querySelector(`[data-t01-colorway="${colorwayId}"]`)).not.toBeNull();
       removeColorway.dataset.t01ColorwayId = colorwayId;
       removeColorway.click();
@@ -1786,7 +1786,7 @@ describe("accessible project and style manager", () => {
       unsupportedAction.dataset.t01Action = "unsupported-action";
       host.append(unsupportedAction);
       unsupportedAction.click();
-      expect(host.querySelector("#project-manager-status")?.textContent).toBe("That T01 collection action is not supported.");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("That action is not available here.");
     } finally {
       state.close();
     }
@@ -1877,7 +1877,7 @@ describe("accessible project and style manager", () => {
     try {
       (needsReview.manager as unknown as { updateTechPackStatus(message: string): void }).updateTechPackStatus("Review needed.");
       expect(needsReview.host.querySelector("#project-freeze-guidance")?.textContent)
-        .toBe("Review Style and Check, resolve digital blockers, and make sure the current style is saved before freezing outputs.");
+        .toBe("Fix the problems on Check, then save your style.");
       expect(needsReview.host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")?.disabled).toBe(true);
     } finally {
       needsReview.close();
@@ -1922,11 +1922,11 @@ describe("accessible project and style manager", () => {
       });
       rendered.manager.refresh();
       expect(rendered.host.querySelector(".project-revision-history")?.textContent)
-        .toContain("Historical r7 · stale for current revision");
+        .toContain("Older version r7");
       const timeline = rendered.host.querySelector<HTMLOListElement>(".project-timeline")!;
       const kinds = [...timeline.children].map((entry) => (entry as HTMLElement).dataset.timelineKind);
       expect(kinds).toEqual(["draft", "saved"]);
-      expect(timeline.children[0]!.textContent).toContain("Changes in this workspace are not a saved revision until you save the style.");
+      expect(timeline.children[0]!.textContent).toContain("Save the style to keep these changes as a version.");
       expect(timeline.children[0]!.textContent).not.toContain("recovery draft");
       const saved = timeline.children[1] as HTMLElement;
       expect(saved.getAttribute("aria-current")).toBeNull();
@@ -1934,7 +1934,7 @@ describe("accessible project and style manager", () => {
       expect(saved.querySelector(".project-timeline-frozen")?.textContent).toContain("Download captured.svg");
       expect(saved.querySelector(".project-timeline-frozen")?.textContent).not.toContain("old.svg");
       const unlinked = rendered.host.querySelector(".project-revision-history > ol.project-timeline:last-of-type")!;
-      expect(unlinked.previousElementSibling?.textContent).toBe("Frozen file sets without a listed revision");
+      expect(unlinked.previousElementSibling?.textContent).toBe("Kept copies of versions not listed");
       expect(unlinked.textContent).toContain("Download old.svg");
 
       rendered.setUnsavedChanges(false);
@@ -1951,17 +1951,17 @@ describe("accessible project and style manager", () => {
       rendered.manager.refresh();
       const recovered = rendered.host.querySelector<HTMLOListElement>(".project-timeline")!;
       expect(recovered.children[0]!.textContent)
-        .toBe("Recovery draftNo unsaved changes in this workspace. A recovery draft for this style is kept on this device.");
+        .toBe("Recovery draftNo unsaved changes. A recovery draft of this style is on this device.");
       expect(recovered.children[1]!.getAttribute("aria-current")).toBe("true");
-      expect(recovered.children[1]!.querySelector(".project-timeline-kind")?.textContent).toBe("Saved revision r7 · current");
+      expect(recovered.children[1]!.querySelector(".project-timeline-kind")?.textContent).toBe("Saved version r7 · current");
       expect(recovered.children[1]!.querySelector<HTMLButtonElement>("[data-project-action='restore-revision']")!.disabled).toBe(true);
       expect(recovered.children[1]!.querySelector(".project-timeline-frozen")).toBeNull();
-      expect(rendered.host.querySelector(".project-revision-history")?.textContent).toContain("No frozen output captures.");
+      expect(rendered.host.querySelector(".project-revision-history")?.textContent).toContain("No kept copies yet.");
 
       rendered.setSnapshot({ ...snapshot, activeRecovery: { schemaVersion: 2, styleId: STYLE_TWO_ID, payload: {} } as LoadedProject["activeRecovery"] });
       rendered.manager.refresh();
       expect(rendered.host.querySelector(".project-timeline")).toBeNull();
-      expect(rendered.host.querySelector(".project-revision-history")?.textContent).toContain("No immutable revision history is available.");
+      expect(rendered.host.querySelector(".project-revision-history")?.textContent).toContain("No earlier saved versions yet.");
     } finally {
       rendered.host.remove();
       document.querySelector("#project-operation-cancel")?.remove();
@@ -1991,7 +1991,7 @@ describe("accessible project and style manager", () => {
         handle(action: string, styleId?: string, target?: HTMLElement | null): Promise<void>;
       }).handle("restore-revision", undefined, target);
       expect(restoredManager.onStyleLoaded).toHaveBeenCalledWith(loaded, { fabric: "#123456" });
-      expect(restoredManager.host.querySelector("#project-manager-status")?.textContent).toContain("Restored revision as rnew.");
+      expect(restoredManager.host.querySelector("#project-manager-status")?.textContent).toContain("Restored as a new version.");
     } finally {
       restoredManager.host.remove();
       document.querySelector("#project-operation-cancel")?.remove();
@@ -2069,20 +2069,20 @@ describe("accessible project and style manager", () => {
 
       const restore = host.querySelector<HTMLButtonElement>(`[data-project-action='restore-revision'][data-revision-id='${firstRevisionId}']`)!;
       restore.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Restored revision as r3"));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Restored as version r3."));
       expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(STANDARD_M.chest);
       expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(firstRevisionId);
       expect(workflow.snapshot.styleRevisions).toHaveLength(3);
       expect(onStyleLoaded).toHaveBeenCalledOnce();
 
       host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Frozen 7 outputs"));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Copy kept: 7 files"));
       expect(workflow.snapshot.exportManifests).toHaveLength(1);
       expect(workflow.snapshot.exportManifests[0]?.artifacts).toHaveLength(7);
       const frozen = workflow.snapshot.exportManifests[0]!;
       const selectedSvg = frozen.artifacts.find((artifact) => artifact.artifactId === "selected-size-svg")!;
       host.querySelector<HTMLButtonElement>(`[data-project-action='download-frozen'][data-manifest-id='${frozen.manifestId}'][data-artifact-id='selected-size-svg']`)!.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Downloaded stored bytes"));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Downloaded ..-unsafe.svg."));
       expect(downloaded).toEqual([{ filename: "..-unsafe.svg", content: "frozen:selected-size-svg" }]);
       expect(selectedSvg.bytes.size).toBe(new TextEncoder().encode("frozen:selected-size-svg").byteLength);
 
@@ -2094,7 +2094,7 @@ describe("accessible project and style manager", () => {
       manager.refresh();
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")?.disabled).toBe(true);
       await (manager as unknown as { freezeOutputs(): Promise<void> }).freezeOutputs();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save the current style");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save your style first.");
       host.querySelector<HTMLButtonElement>(`[data-project-action='restore-revision'][data-revision-id='${firstRevisionId}']`)!.click();
       expect(workflow.snapshot.styleRevisions).toHaveLength(3);
       expect(host.querySelector("#project-manager-status")?.textContent).not.toContain("Restoring immutable revision");
@@ -2110,7 +2110,7 @@ describe("accessible project and style manager", () => {
     const { host, manager, workflow, setUnsavedChanges } = harness();
     setUnsavedChanges(false);
     manager.refresh();
-    expect(host.querySelector("#project-freeze-guidance")?.textContent).toContain("Review Style and Check");
+    expect(host.querySelector("#project-freeze-guidance")?.textContent).toContain("Fix the problems on Check, then save your style.");
     await (manager as unknown as { freezeOutputs(): Promise<void> }).freezeOutputs();
     expect(host.querySelector("#project-manager-status")?.textContent).toContain("not ready");
     expect(workflow.snapshot.activeStyle.revisionHeadId).toBeNull();
@@ -2118,13 +2118,13 @@ describe("accessible project and style manager", () => {
     missingRevision.dataset.projectAction = "restore-revision";
     host.append(missingRevision);
     missingRevision.click();
-    expect(host.querySelector("#project-manager-status")?.textContent).toContain("missing its identity");
+    expect(host.querySelector("#project-manager-status")?.textContent).toContain("That version cannot be found.");
     const missingArtifact = document.createElement("button");
     missingArtifact.dataset.projectAction = "download-frozen";
     missingArtifact.dataset.manifestId = "missing";
     host.append(missingArtifact);
     missingArtifact.click();
-    expect(host.querySelector("#project-manager-status")?.textContent).toContain("missing its identity");
+    expect(host.querySelector("#project-manager-status")?.textContent).toContain("That file cannot be found.");
   });
 
   it("handles identical and failed comparisons, then browser-downloads the stored frozen bytes", async () => {
@@ -2178,7 +2178,7 @@ describe("accessible project and style manager", () => {
       compare.disabled = false;
       compare.click();
       expect(host.querySelector(".project-revision-comparison")?.textContent)
-        .toBe("The saved design and field history are identical.");
+        .toBe("The two versions are the same.");
 
       host.querySelector("#revision-left")?.remove();
       host.querySelector("#revision-right")?.remove();
@@ -2188,7 +2188,7 @@ describe("accessible project and style manager", () => {
       host.append(fallbackCompare);
       fallbackCompare.click();
       expect(host.querySelector(".project-revision-comparison")?.textContent)
-        .toBe("The saved design and field history are identical.");
+        .toBe("The two versions are the same.");
 
       vi.spyOn(workflow, "compareStyleRevisions").mockImplementation(() => { throw new Error("comparison source failed"); });
       host.querySelector("[data-project-action='compare-revisions']")!.dispatchEvent(new Event("click", { bubbles: true, cancelable: true }));
@@ -2210,7 +2210,7 @@ describe("accessible project and style manager", () => {
       download.dataset.artifactId = artifact.artifactId;
       host.append(download);
       download.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Downloaded stored bytes for frozen-output"));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Downloaded frozen-output."));
       expect(urlApi.createObjectURL).toHaveBeenCalledOnce();
       expect(anchorClick).toHaveBeenCalledOnce();
     } finally {
@@ -2730,16 +2730,16 @@ describe("accessible project and style manager", () => {
     exportAction.dataset.projectAction = "export-package";
     noStoreHost.append(exportAction);
     exportAction.click();
-    expect(noStoreHost.textContent).toContain("local artwork storage is not connected");
+    expect(noStoreHost.textContent).toContain("artwork storage is unavailable on this device");
     const importAction = document.createElement("button");
     importAction.dataset.projectAction = "import-package";
     noStoreHost.append(importAction);
     importAction.click();
-    expect(noStoreHost.textContent).toContain("local artwork storage is not connected");
+    expect(noStoreHost.textContent).toContain("artwork storage is unavailable on this device");
     await (noStore as unknown as { importPackage(file: File): Promise<void> }).importPackage(
       new NodeFile(["unused"], "unused.zip", { type: "application/zip" }) as unknown as File,
     );
-    expect(noStoreHost.textContent).toContain("local artwork storage is not connected");
+    expect(noStoreHost.textContent).toContain("artwork storage is unavailable on this device");
     noStore.refresh("Reset");
 
     const assetStore: ArtworkAssetStore = { put: vi.fn(), get: vi.fn(async () => null), remove: vi.fn() };
@@ -2758,12 +2758,12 @@ describe("accessible project and style manager", () => {
     const fileInput = host2.querySelector<HTMLInputElement>("#project-package-file")!;
     Object.defineProperty(fileInput, "files", { configurable: true, value: [large] });
     fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(host2.textContent).toContain("no larger than 256 MiB"));
+    await vi.waitFor(() => expect(host2.textContent).toContain("over the size or file limit"));
     await vi.waitFor(() => expect(host2.querySelector(".project-manager")?.getAttribute("aria-busy")).toBe("false"));
 
     const invalid = new NodeFile(["not a ZIP archive; this content is not valid."], "bad.zip", { type: "application/zip" }) as unknown as File;
     await (manager as unknown as { importPackage(file: File): Promise<void> }).importPackage(invalid);
-    expect(host2.querySelector("#project-manager-status")?.textContent).toContain("complete supported ZIP");
+    expect(host2.querySelector("#project-manager-status")?.textContent).toContain("This file is not a usable InfiniDrip backup.");
     noStoreHost.remove();
     host2.remove();
     document.querySelector("#project-operation-cancel")?.remove();
@@ -2879,7 +2879,7 @@ describe("accessible project and style manager", () => {
         setBusy: vi.fn(),
       });
       missingHost.querySelector<HTMLButtonElement>("[data-project-action='export-package']")!.click();
-      await vi.waitFor(() => expect(missingHost.querySelector("#project-manager-status")?.textContent).toContain("disappeared before its backup"));
+      await vi.waitFor(() => expect(missingHost.querySelector("#project-manager-status")?.textContent).toContain("The backup could not be saved on this device"));
       missingHost.remove();
 
       const cancelHost = document.createElement("div");
@@ -2944,7 +2944,7 @@ describe("accessible project and style manager", () => {
     unsupported.dataset.projectAction = "future";
     host.append(unsupported);
     unsupported.click();
-    expect(host.textContent).toContain("not supported");
+    expect(host.textContent).toContain("That style action is not supported.");
     const text = document.createTextNode("non-element click target");
     host.append(text);
     text.dispatchEvent(new Event("click", { bubbles: true }));
@@ -3013,7 +3013,6 @@ describe("accessible project and style manager", () => {
     });
     try {
       const { workflow, host, onStyleLoaded } = state;
-      const revisionId = workflow.snapshot.activeStyle.revisionHeadId!;
       const coverScope = host.querySelector<HTMLInputElement>("[data-tech-pack-share-scope='cover']")!;
       coverScope.checked = true;
       coverScope.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3025,7 +3024,7 @@ describe("accessible project and style manager", () => {
         { timeout: 15_000 },
       );
       await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>("[data-project-action='approve-tech-pack-review']")?.disabled).toBe(false));
-      expect(host.textContent).toContain("6 fields are bound to this approval");
+      expect(host.textContent).toContain("6 fields in this review");
       expect(onStyleLoaded).toHaveBeenCalled();
 
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local approver";
@@ -3037,14 +3036,14 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>(".project-manager")?.getAttribute("aria-busy")).toBe("true"));
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>(".project-manager")?.getAttribute("aria-busy")).toBe("false"));
       expect(workflow.snapshot.activeStyle.techPack.approval.state, host.querySelector("#project-manager-status")?.textContent).toBe("FROZEN_FOR_SHARE");
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`revision ${revisionId}`));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Keep a copy of"));
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining("production-pack.techpack.zip"));
-      expect(host.textContent).toContain("Frozen 2 Tech Pack share files");
+      expect(host.textContent).toContain("Copy kept: 2 files.");
       expect(host.textContent).toContain("Download production-pack.pdf");
-      expect(host.textContent).toContain("Current for saved revision");
+      expect(host.textContent).toContain("Matches the current version");
       host.querySelector<HTMLButtonElement>("[data-project-action='download-frozen'][data-artifact-id='tech-pack-production-pdf']")!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Downloaded stored bytes for production-pack.pdf"));
+        .toContain("Downloaded production-pack.pdf."));
       expect(urlApi.createObjectURL).toHaveBeenCalledOnce();
       expect(downloadedName).toBe("production-pack.pdf");
       await vi.waitFor(() => expect(urlApi.revokeObjectURL).toHaveBeenCalledWith("blob:tech-pack-share"));
@@ -3069,10 +3068,10 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(originalRevisionId));
       await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true));
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("DRAFT");
-      expect(host.textContent).toContain("Earlier frozen Tech Pack shares are historical and stale for the current saved revision");
-      expect(host.textContent).toContain("Their original bytes remain available under Immutable revisions");
-      expect(host.textContent).toContain("Start a new scoped review, approve it and freeze a new share");
-      expect(host.textContent).toContain("Historical r1 · stale for current revision");
+      expect(host.textContent).toContain("Earlier shared copies are of an older version.");
+      expect(host.textContent).toContain("They are still under Saved versions.");
+      expect(host.textContent).toContain("start a review, approve it and keep a new copy");
+      expect(host.textContent).toContain("Older version r1");
       expect(host.querySelector<HTMLButtonElement>(`[data-project-action='download-frozen'][data-manifest-id='${originalManifest.manifestId}'][data-artifact-id='tech-pack-production-pdf']`)).not.toBeNull();
       expect([...new Uint8Array(await (await workflow.readFrozenArtifact(originalManifest.manifestId,
         "tech-pack-exchange-zip")).artifact.bytes.arrayBuffer())]).toEqual(originalZip);
@@ -3091,8 +3090,8 @@ describe("accessible project and style manager", () => {
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Current revision freezer";
       host.querySelector<HTMLButtonElement>("[data-project-action='freeze-tech-pack-share']")!.click();
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("FROZEN_FOR_SHARE"));
-      await vi.waitFor(() => expect(host.textContent).toContain("Current for saved revision"));
-      expect(host.textContent).toContain("Historical r1 · stale for current revision");
+      await vi.waitFor(() => expect(host.textContent).toContain("Matches the current version"));
+      expect(host.textContent).toContain("Older version r1");
       expect(workflow.snapshot.exportManifests.filter((candidate) => candidate.schemaVersion === 3)).toHaveLength(2);
       expect([...new Uint8Array(await (await workflow.readFrozenArtifact(originalManifest.manifestId,
         "tech-pack-exchange-zip")).artifact.bytes.arrayBuffer())]).toEqual(originalZip);
@@ -3134,9 +3133,9 @@ describe("accessible project and style manager", () => {
           } as unknown as LoadedProject["exportManifests"][number]],
         };
         const markup = renderShareControls(record, loaded);
-        expect(markup, recipe.name).toContain("Earlier frozen Tech Pack shares are historical and stale for the current saved revision");
-        expect(markup, recipe.name).toContain("Their original bytes remain available under Immutable revisions");
-        expect(markup, recipe.name).toContain("Start a new scoped review, approve it and freeze a new share");
+        expect(markup, recipe.name).toContain("Earlier shared copies are of an older version.");
+        expect(markup, recipe.name).toContain("They are still under Saved versions.");
+        expect(markup, recipe.name).toContain("start a review, approve it and keep a new copy");
       }
     } finally {
       state.close();
@@ -3154,32 +3153,32 @@ describe("accessible project and style manager", () => {
     try {
       state.setUnsavedChanges(true);
       await actions.beginTechPackReview();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard current edits before starting review");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your edits before starting a review.");
       await actions.approveTechPackReview();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard current edits before approving");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your edits before approving.");
       await actions.freezeTechPackShare();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard current edits before freezing");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your edits before keeping a copy to share.");
 
       state.setUnsavedChanges(false);
       const saved = workflow.snapshot;
       const internals = workflow as unknown as { loaded: LoadedProject };
       internals.loaded = { ...saved, activeStyle: { ...saved.activeStyle, revisionHeadId: null } };
       await actions.beginTechPackReview();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save the style before starting");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save your style before starting a review.");
       await actions.approveTechPackReview();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("saved style has no revision to approve");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save the style before approving it.");
       await actions.freezeTechPackShare();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("current scoped approval");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Approve the current version before keeping a copy to share.");
       internals.loaded = saved;
 
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.remove();
       await actions.beginTechPackReview();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("self-attested reviewer label");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Type the reviewer's name (up to 120 characters).");
       manager.refresh();
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local reviewer";
       await actions.beginTechPackReview();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Select one or more current Tech Pack fields"));
+        .toContain("Choose at least one field."));
       const scope = host.querySelector<HTMLInputElement>("[data-tech-pack-share-scope='cover']")!;
       scope.checked = true;
       scope.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3188,7 +3187,7 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW"), { timeout: 10_000 });
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.remove();
       await actions.approveTechPackReview();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("self-attested reviewer label");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Type the reviewer's name (up to 120 characters).");
       manager.refresh();
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local approver";
       host.querySelector<HTMLButtonElement>("[data-project-action='approve-tech-pack-review']")!.click();
@@ -3197,7 +3196,7 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-tech-pack-share']")?.disabled).toBe(true);
       await actions.freezeTechPackShare();
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("current scoped approval and Tech Pack output generator are required");
+        .toContain("Approve the current version before keeping a copy to share.");
       const approved = workflow.snapshot;
       internals.loaded = {
         ...approved,
@@ -3207,7 +3206,7 @@ describe("accessible project and style manager", () => {
         },
       };
       manager.refresh();
-      expect(host.textContent).toContain("Frozen manifest unavailable");
+      expect(host.textContent).toContain("Copy kept for sharing");
     } finally {
       state.close();
     }
@@ -3244,13 +3243,13 @@ describe("accessible project and style manager", () => {
 
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.remove();
       await actions.freezeTechPackShare();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("generated Tech Pack files do not match");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("The Tech Pack files do not match the saved version.");
       outputMode = "mismatch";
       await actions.freezeTechPackShare();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("generated Tech Pack files do not match");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("The Tech Pack files do not match the saved version.");
       outputMode = "valid";
       await actions.freezeTechPackShare();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Local share freeze canceled");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Canceled. No copy was kept; the approval stays.");
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED");
     } finally {
       state.close();
@@ -3586,7 +3585,7 @@ describe("accessible project and style manager", () => {
 
       host.querySelector<HTMLButtonElement>("[data-brand-profile-action='save-profile']")!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain(`at most ${PROJECT_PACKAGE_MAX_ASSETS} referenced artwork files`));
+        .toContain("over the size or file limit"));
 
       expect(inspectAsset).not.toHaveBeenCalled();
       expect(store.put).not.toHaveBeenCalled();
@@ -3784,7 +3783,7 @@ describe("accessible project and style manager", () => {
       expect(saveButton.disabled).toBe(false);
       saveButton.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Local artwork storage is unavailable; no Brand Profile files were saved."));
+        .toContain("The image could not be saved or read on this device."));
       expect(saveProfile).not.toHaveBeenCalled();
     } finally {
       unavailableStorageState.close();
@@ -4031,7 +4030,7 @@ describe("accessible project and style manager", () => {
       expect(savedTechPack.colorways.flatMap((entry) => entry.assignments).find((entry) => entry.id === assignmentId)?.color.value).toBeUndefined();
       host.querySelector<HTMLButtonElement>('[data-brand-profile-action="apply-color"]')!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Save the Tech Pack revision to commit this design value."), { timeout: 10_000 });
+        .toContain("Save the technical specification to keep it."), { timeout: 10_000 });
       const pending = (manager as unknown as { techPackDraft: TechPackRecord }).techPackDraft;
       const pendingField = pending.colorways.flatMap((entry) => entry.assignments).find((entry) => entry.id === assignmentId)!.color;
       expect(pendingField.value).toBe("#112233");
@@ -4073,7 +4072,7 @@ describe("accessible project and style manager", () => {
         colors: savedProfileDraft.colors.map((color) => ({ ...color, name: `${color.name} edit` })),
       };
       await privateManager.applyBrandProfileColor();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard Brand Profile edits");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save or discard your brand profile edits");
       expect(privateManager.techPackDraft).toEqual(pendingBeforeGuards);
       expect(workflow.snapshot.activeStyle.techPack).toEqual(savedTechPackBeforeGuards);
       expect(workflow.snapshot.project.revision).toBe(projectRevisionBeforeGuards);
@@ -4082,7 +4081,7 @@ describe("accessible project and style manager", () => {
       const selectedAssignmentId = privateManager.selectedBrandProfileAssignmentId;
       privateManager.selectedBrandProfileAssignmentId = "80000000-0000-4000-8000-ffffffffffff";
       await privateManager.applyBrandProfileColor();
-      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose an available saved profile color and Tech Pack assignment");
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a saved color and a colorway row first.");
       expect(privateManager.techPackDraft).toEqual(pendingBeforeGuards);
       expect(workflow.snapshot.activeStyle.techPack).toEqual(savedTechPackBeforeGuards);
       expect(workflow.snapshot.project.revision).toBe(projectRevisionBeforeGuards);
@@ -4194,7 +4193,7 @@ describe("accessible project and style manager", () => {
       await workflow.saveActiveTechPack(withoutAssignment);
       releaseArtworkCheck([]);
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("selected Tech Pack colorway assignment no longer exists"), { timeout: 10_000 });
+        .toContain("That colorway row no longer exists."), { timeout: 10_000 });
       expect(privateManager.techPackDraft).toBeNull();
       expect(workflow.snapshot.activeStyle.techPack.colorways.flatMap((entry) => entry.assignments)
         .some((entry) => entry.id === assignmentId)).toBe(false);
@@ -4244,7 +4243,7 @@ describe("accessible project and style manager", () => {
       assets.delete(assetId);
       apply.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Resolve or remove missing local artwork references before applying a color."), { timeout: 10_000 });
+        .toContain("Replace or remove the missing artwork before applying a color."), { timeout: 10_000 });
 
       expect(privateManager.techPackDraft).toEqual(draftBefore);
       expect(workflow.snapshot.activeStyle.techPack).toEqual(savedTechPackBefore);
@@ -4314,7 +4313,7 @@ describe("accessible project and style manager", () => {
       await workflow.switchStyle(otherStyleId);
       releaseArtworkCheck(asset);
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("The active Tech Pack changed before the color could be applied."));
+        .toContain("The technical specification changed before the color could be applied."));
 
       expect(workflow.snapshot.activeStyle.id).toBe(otherStyleId);
       expect(workflow.snapshot.activeStyle.techPack).toEqual(otherStyleTechPackBefore);
@@ -4392,9 +4391,8 @@ describe("accessible project and style manager", () => {
       const savedRevisions = structuredClone(workflow.snapshot.styleRevisions);
       host.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
       await vi.waitFor(() => expect(host.textContent).toContain("Collection and SKU matrix"));
-      expect(host.textContent).toContain("Stale pin — still uses saved revision r1; current style head is r2.");
-      expect(host.textContent).toContain("Current pin — saved revision r2 is the current style head.");
-      expect(host.textContent).toContain("Stale pins stay on their saved revision.");
+      expect(host.textContent).toContain("Uses version r1; the style is now at r2.");
+      expect(host.textContent).toContain("Uses the current version, r2.");
       expect(host.textContent).toContain("TEE-OLD · TEE-OLD");
       expect(host.textContent).toContain("Core sizes · m");
       expect(host.querySelector("[data-scenario-comparison='true']")).not.toBeNull();
@@ -5257,7 +5255,7 @@ describe("accessible project and style manager", () => {
       saveButton.click();
       await vi.waitFor(
         () => expect(host.querySelector("#project-manager-status")?.textContent)
-          .toContain("Saved T01 as immutable style revision"),
+          .toContain("Saved as version r2."),
         { timeout: 15_000 },
       );
       expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(oldRevisionId);
@@ -5925,7 +5923,7 @@ describe("accessible project and style manager", () => {
       expectFocus(blockedAdd);
       expect(raw.value).toBe("{ unfinished");
       expect(host.querySelector("#project-manager-status")?.textContent)
-        .toContain("Construction details need attention: Construction details must be valid JSON matching the displayed schema.");
+        .toContain("Construction details need attention: This construction JSON is not in the expected shape. Check it against the example shown.");
       raw.value = valid;
       raw.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -6255,7 +6253,7 @@ describe("accessible project and style manager", () => {
 
       // Temporarily invalid: the checks pause in place, then return open once the label is valid again.
       type(label, "");
-      expect(host.querySelector(".t02-validation [role='alert']")?.textContent).toContain("Checks are paused");
+      expect(host.querySelector(".t02-validation [role='alert']")?.textContent).toContain("Fix the measurement entries to see these checks");
       expect(host.querySelector("[data-t02-check-details]")).toBeNull();
       type(label, "Chest width (finished)");
       expect(host.querySelector(".t02-validation [role='alert']")).toBeNull();
@@ -6393,7 +6391,7 @@ describe("accessible project and style manager", () => {
       expect(definitions.value).toBe("{ broken");
       expect(host.querySelector(".t02-definitions [data-professional-repair='json']")).not.toBeNull();
       expect(pomLabel()).toBeNull();
-      expect(host.querySelector(".t02-validation")?.textContent).toContain("Checks are paused");
+      expect(host.querySelector(".t02-validation")?.textContent).toContain("Fix the measurement entries to see these checks");
       expect(save.disabled).toBe(true);
 
       commit(definitions, JSON.stringify({ ...saved, definitions: [{ ...saved.definitions[0]!, label: "Hip width" }] }, null, 2));
@@ -6402,7 +6400,7 @@ describe("accessible project and style manager", () => {
       expect(pomLabel()?.value).toBe("Hip width");
       expect(host.querySelector(".t02-validation")?.textContent).not.toContain("Checks are paused");
       expect(pendingPomId.isConnected && pendingPomId.value).toBe("pending-hip");
-      expect(host.querySelector("[data-project-task-state='specification']")?.textContent).toBe("Unsaved tech-pack edits");
+      expect(host.querySelector("[data-project-task-state='specification']")?.textContent).toBe("Unsaved specification edits");
       const statusBeforeNoop = host.querySelector("#project-manager-status")!.textContent;
       definitions.dispatchEvent(new Event("change", { bubbles: true }));
       expectSameEditor(definitions, pomAdvanced, save);
@@ -6483,8 +6481,8 @@ describe("accessible project and style manager", () => {
       const groups = [...nav.querySelectorAll<HTMLAnchorElement>(".project-task-link")];
       expect(groups.map((link) => link.textContent)).toEqual(["Project and styles", "Brand and planning", "Technical specification"]);
       const destinations = [...nav.querySelectorAll<HTMLAnchorElement>(".project-task-destinations a")];
-      expect(destinations.map((link) => link.textContent)).toEqual(["Projects on this device", "Revision history", "Brand profile",
-        "Collections", "Scenarios", "Cover and materials", "Measurements (POM)", "Construction"]);
+      expect(destinations.map((link) => link.textContent)).toEqual(["Projects on this device", "Saved versions", "Brand profile",
+        "Collections", "Scenarios", "Cover and materials", "Measurements", "Construction"]);
       for (const link of [...groups, ...destinations]) {
         const target = host.querySelector<HTMLElement>(link.getAttribute("href")!)!;
         expect(target.textContent!.trim().length).toBeGreaterThan(0);
@@ -6500,7 +6498,7 @@ describe("accessible project and style manager", () => {
       expect(panel("project").querySelector("[data-project-task-return]")).toBeNull();
       expect(host.querySelector('[data-project-task-panel="project"] .project-revision-history')).not.toBeNull();
 
-      const pom = destinations.find((link) => link.textContent === "Measurements (POM)")!;
+      const pom = destinations.find((link) => link.textContent === "Measurements")!;
       const pomSection = host.querySelector<HTMLElement>("#project-destination-pom")!;
       pomSection.scrollIntoView = vi.fn();
       pom.click();
@@ -6514,7 +6512,7 @@ describe("accessible project and style manager", () => {
       operations.value = "{ unfinished operations";
       operations.dispatchEvent(new Event("input", { bubbles: true }));
       expect(host.querySelector("[data-t03-input='operations']")).toBe(operations);
-      expect(status("specification").textContent).toBe("Unsaved tech-pack edits");
+      expect(status("specification").textContent).toBe("Unsaved specification edits");
       expect(status("specification").dataset.unsaved).toBe("true");
       expect(host.querySelector("[data-project-task-state='project']")).toBeNull();
       scrollTop = 640;
@@ -6625,8 +6623,11 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
       expect(Date.parse(capturedAt)).toBeGreaterThanOrEqual(before);
       expect(control(host, FIELD, "method").value).toBe("");
       expect(control(host, FIELD, "method").closest(".t01-entry")).not.toBeNull();
-      expect(row(host, FIELD).querySelector(".t01-needs")!.textContent)
-        .toBe("Missing for selected by you: method. Add it beside the value.");
+      // A cover field with the stored default text gets one guided note naming the same missing
+      // Method and the rest of the path; the separate requirement line is not drawn beside it.
+      expect(row(host, FIELD).querySelector(".t01-needs")).toBeNull();
+      expect(row(host, FIELD).querySelector(":scope > .t01-unknown")!.textContent)
+        .toBe("This style code still needs its Method. Say how you got it in Method, then set Validation status to Valid in its source, evidence and validation details.");
       expect(row(host, FIELD).querySelector("details")!.open).toBe(true);
       expect(document.activeElement).toBe(control(host, FIELD, "provenance"));
 
@@ -6646,6 +6647,109 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
       origin(host, FIELD, "PRESET");
       expect(control(host, FIELD, "capturedBy").value).toBe("Local user");
       expect(control(host, FIELD, "capturedAt").value).toBe(capturedAt);
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("keeps the base size note true at every step of an edit and after saving; each named step is accepted (S1347 FIX6)", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      const F = "cover.baseSizeId";
+      const IN = "in its source, evidence and validation details";
+      const note = () => row(host, F).querySelector(":scope > .t01-unknown")?.textContent ?? null;
+      const finding = () => [...host.querySelectorAll(".t02-findings > li")]
+        .find((item) => item.textContent!.includes("Style base size"))?.textContent ?? null;
+      const announcer = () => host.querySelector("#t01-note-announcer")!.textContent;
+      const accepted = () => {
+        expect(save(host).disabled).toBe(false);
+        expect(host.querySelector("#project-manager-status")!.textContent).toBe("Unsaved changes. Save the technical specification to keep them.");
+      };
+
+      // Untouched default: "Not set", no note; Measurements names the whole path.
+      expect(note()).toBeNull();
+      expect(row(host, F).querySelector("[data-t01-cover-value-status='not-set']")).not.toBeNull();
+      expect(finding()).toContain("No base size has been entered for this style yet.");
+
+      // 1. Type a value (as the empty note says). The note changes at once; the input, focus and caret stay.
+      const input = control(host, F, "value");
+      input.focus();
+      editT01Field(host, F, "value", "M");
+      accepted();
+      expect(control(host, F, "value")).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(row(host, F).querySelector("[data-t01-cover-value-status]")).toBeNull();
+      expect(note()).toBe(`This base size has no source yet. Choose where it came from in Source, add the details it asks for, then set Validation status to Valid ${IN}.`);
+      expect(row(host, F).querySelector(".t01-needs")).toBeNull();
+      expect(announcer()).toBe(`Base size: ${note()}`);
+      expect(finding()).toContain("This base size has no source yet.");
+      expect(finding()).toContain("Under Cover and materials, choose where it came from in Source");
+
+      // Typing on in the same state redraws nothing and announces nothing new.
+      const noteNode = row(host, F).querySelector(":scope > .t01-unknown");
+      host.querySelector("#t01-note-announcer")!.textContent = "";
+      editT01Field(host, F, "value", "L");
+      editT01Field(host, F, "value", "M");
+      expect(row(host, F).querySelector(":scope > .t01-unknown")).toBe(noteNode);
+      expect(announcer()).toBe("");
+
+      // 2. Choose where it came from in Source.
+      origin(host, F, "USER_CAPTURED");
+      accepted();
+      expect(control(host, F, "capturedBy").value).toBe("Local user");
+      expect(note()).toBe(`This base size still needs its Method. Say how you got it in Method, then set Validation status to Valid ${IN}.`);
+      expect(announcer()).toBe(`Base size: ${note()}`);
+
+      // 3. Say how you got it in Method.
+      editT01Field(host, F, "method", "Read from the brief");
+      accepted();
+      expect(note()).toBe(`This base size is entered but not marked valid yet. Set Validation status to Valid ${IN}.`);
+      expect(finding()).toContain("This base size is entered but not marked valid yet.");
+      expect(finding()).toContain("Under Cover and materials, set its Validation status to Valid.");
+
+      // 4. Set Validation status to Valid: nothing is left, everywhere, before saving.
+      editT01Field(host, F, "validationStatus", "VALID");
+      accepted();
+      expect(note()).toBeNull();
+      expect(announcer()).toBe("Base size: nothing more is needed here.");
+      expect(finding()).toBeNull();
+      expect(row(host, F).dataset.t01ValidationStatus).toBe("VALID");
+      expect(row(host, F).querySelector("[data-t01-validation-text]")!.textContent).toBe("Valid");
+
+      // 5. Save is accepted and the saved field keeps its stored reason.
+      const revision = workflow.snapshot.activeStyle.revisionHeadId;
+      save(host).click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(revision), { timeout: 10_000 });
+      expect(workflow.snapshot.activeStyle.techPack.cover.baseSizeId).toMatchObject({
+        value: "M", provenance: "USER_CAPTURED", method: "Read from the brief", validationStatus: "VALID",
+        unresolvedReason: "No sourced T01 cover value exists in the source style record.",
+      });
+      expect(status(host)).toContain("Saved as version");
+      expect(note()).toBeNull();
+      expect(finding()).toBeNull();
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("updates the note without a save when Evidence status changes (S1347 FIX6)", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      const F = "cover.baseSizeId";
+      const note = () => row(host, F).querySelector(":scope > .t01-unknown")?.textContent ?? null;
+      editT01Field(host, F, "value", "M");
+      origin(host, F, "USER_CAPTURED");
+      editT01Field(host, F, "method", "Read from the brief");
+      editT01Field(host, F, "evidenceStatus", "CONFLICT");
+      expect(note()).toBe("The sources for this base size disagree. Change Evidence status from Sources disagree to what you found in its source, evidence and validation details, then set Validation status to Valid.");
+      expect(row(host, F).querySelector("[data-t01-evidence-text]")!.textContent).toBe("Sources disagree");
+      editT01Field(host, F, "validationStatus", "VALID");
+      expect(note()).toBe("The sources for this base size disagree. Change Evidence status from Sources disagree to what you found in its source, evidence and validation details.");
+      editT01Field(host, F, "evidenceStatus", "USER_CONFIRMED");
+      expect(note()).toBeNull();
+      expect(host.querySelector("#t01-note-announcer")!.textContent).toBe("Base size: nothing more is needed here.");
     } finally {
       state.close();
     }
@@ -6730,8 +6834,8 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
       await vi.waitFor(() => expect(save(host).disabled).toBe(false));
       save(host).click();
       await vi.waitFor(() => expect(status(host)).toBe(
-        "Cover and materials needs attention: Material 1, Composition. Field capture time must be a canonical UTC timestamp." +
-        " Write Captured at like 2026-11-24T16:30:00.000Z, under Source, evidence and validation details."), { timeout: 10_000 });
+        "Cover and materials needs attention: Material 1, Composition. Captured at needs a date and time written like 2026-11-24T16:30:00.000Z," +
+        " under Source, evidence and validation details."), { timeout: 10_000 });
 
       editT01Field(host, composition, "capturedAt", "2026-11-24T16:30:00.000Z");
       const cost = `material.${material}.unitCost`;

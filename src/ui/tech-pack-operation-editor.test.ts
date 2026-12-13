@@ -16,7 +16,7 @@ describe("T03 operation editor renderer", () => {
     const data = { schemaVersion: 2 as const, recipeId: "tee" as const, operations: [] };
     const html = renderTechPackOperationEditor({ record, disabled: true, validation: evaluateTechPackOperationRecordSet(data) });
     expect(html).toContain("<h4>Construction</h4>");
-    expect(html).toContain("Source-confirmed facts require a source reference");
+    expect(html).toContain("A value confirmed by a source needs that source.");
     expect(html).toContain("Recipe default 0");
     expect(html).toContain("Your decision 0");
     const optionsHtml = renderTechPackOperationEditor({
@@ -57,7 +57,7 @@ describe("T03 operation editor renderer", () => {
     }
     expect(html).toContain("Next:");
     expect(html).toContain("data-t03-action=\"remove-operation\"");
-    expect(html).toContain("S773");
+    expect(html).not.toMatch(/S[0-9]{3}/);
   });
 
   it("renders invalid JSON and valid empty finding states, and rejects unsupported recipes clearly", () => {
@@ -70,9 +70,9 @@ describe("T03 operation editor renderer", () => {
     });
     expect(noFindings).toContain("Not provided 0");
     expect(noFindings).not.toContain(">ABSENT<");
-    expect(renderTechPackOperationEditor({ record, validation: null })).toContain("Enter a valid operation record");
+    expect(renderTechPackOperationEditor({ record, validation: null })).toContain("Enter a complete construction detail to see its checks.");
     const unsupported = renderTechPackOperationEditor({ record: createEmptyTechPackRecord(STYLE_ID, "unknown", NOW, NOW) });
-    expect(unsupported).toContain("Construction details are unavailable for this recipe.");
+    expect(unsupported).toContain("This garment has no construction details.");
   });
 
   it("renders the read-only pattern inventory, escaped reconciliation findings, and unavailable guidance", () => {
@@ -99,22 +99,22 @@ describe("T03 operation editor renderer", () => {
       }],
     };
     const html = renderTechPackOperationEditor({ record, referenceReconciliation: withFinding });
-    expect(html).toContain("Pattern reference reconciliation");
+    expect(html).toContain("Pattern pieces and seams");
     expect(html).toContain("data-t03-component-id=");
     expect(html).toContain("data-t03-seam-id=");
     expect(html).toContain("&lt;Front&gt;");
     expect(html).toContain("&lt;stale component&gt;");
     expect(html).not.toContain("<stale component>");
-    expect(html).toContain("Construction component and seam references use the lowercase IDs shown here");
-    expect(html).toContain("not source or manufacturing data");
+    expect(html).toContain("Use the lowercase IDs shown here in construction details.");
+    expect(html).toContain("Other values stay labelled by where they came from.");
 
     const cleanHtml = renderTechPackOperationEditor({ record, referenceReconciliation: reconciliation });
     expect(cleanHtml).toContain("data-t03-reference-clean");
 
     const unavailable = buildTechPackReferenceReconciliation(record, null, STANDARD_M, {}, null);
     const unavailableHtml = renderTechPackOperationEditor({ record, referenceReconciliation: unavailable });
-    expect(unavailableHtml).toContain("No pattern components are available.");
-    expect(unavailableHtml).toContain("No stitch declarations are available.");
+    expect(unavailableHtml).toContain("No pattern pieces to list.");
+    expect(unavailableHtml).toContain("No seams to list.");
     expect(unavailableHtml).toContain('data-t03-reference-status="UNSUPPORTED"');
 
     const unresolvedRecord = {
@@ -144,7 +144,7 @@ describe("T03 on-demand finding detail", () => {
     expect(counts.closest("details")).toBeNull();
     const details = section.querySelector<HTMLDetailsElement>("details[data-t03-finding-details]")!;
     expect(details.open).toBe(false);
-    expect(details.querySelector("summary")!.textContent).toBe(`Review operation findings (${validation.findings.length})`);
+    expect(details.querySelector("summary")!.textContent).toBe(`Review construction notes (${validation.findings.length})`);
     const items = [...details.querySelectorAll(".t03-validation-findings > li")];
     expect(items).toHaveLength(validation.findings.length);
     validation.findings.forEach((finding, index) => {
@@ -178,15 +178,15 @@ describe("T03 on-demand finding detail", () => {
     expect(correction.closest("details")).toBeNull();
     const details = section.querySelector<HTMLDetailsElement>("details[data-t03-reference-details]")!;
     expect(details.open).toBe(false);
-    expect(details.querySelector("summary")!.textContent).toBe("Pattern reference details");
+    expect(details.querySelector("summary")!.textContent).toBe("Piece and seam IDs");
     expect(details.querySelectorAll("[data-t03-component-id]")).toHaveLength(reconciliation.inventory.components.length);
     expect(details.querySelectorAll("[data-t03-seam-id]")).toHaveLength(reconciliation.inventory.seams.length);
-    expect(details.textContent).toContain("do not establish sewability, physical fit, or production validity");
-    expect(details.textContent).toContain("Material-list component references match the pattern role key beside each component");
+    expect(details.textContent).toContain("Use the lowercase IDs shown here");
+    expect(details.textContent).toContain("Material rows use the piece key beside each piece.");
 
     const clean = renderedHost(renderTechPackOperationEditor({ record, referenceReconciliation: reconciliation }))
       .querySelector("[data-t03-reference-clean]")!;
-    expect(clean.textContent).toBe("All recorded component and seam references match the current in-app pattern inventory.");
+    expect(clean.textContent).toBe("Pattern piece and seam references match this pattern.");
     expect(clean.closest("details")).toBeNull();
   });
 });

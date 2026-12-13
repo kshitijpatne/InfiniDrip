@@ -75,8 +75,7 @@ export interface GrainlineRule {
   readonly topT: number;
   readonly bottomEdge: string;
   readonly bottomT: number;
-  /** Opt in when segment writers (DXF, tech pack) must follow a diagonal line.
-   * SVG, A0 and home-print chevrons always follow the declared axis. */
+  /** Opt in when the recipe requires grainline chevrons to follow a diagonal line. */
   readonly chevronsFollowGrainline?: boolean;
   /** Optional recipe resolver for a grainline that must follow live geometry
    * while retaining a specific direction, such as a vertical side-front grain. */
@@ -175,7 +174,8 @@ export function notchSvg(
     `stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 }
 
-/** Chevron tips share the actual endpoints; wings follow the declared axis. */
+/** Chevron tips share the actual endpoints; wings follow the declared axis.
+ * Only the home-print writer uses this; SVG, Projector and A0 keep their legacy bytes. */
 export function grainlineChevronPoints(gl: Grainline, size: number): {
   readonly top: readonly [Point, Point, Point]; readonly bottom: readonly [Point, Point, Point];
 } {
@@ -203,18 +203,35 @@ export function grainlineSvg(
   const line = `<line x1="${round(t.x)}" y1="${round(t.y)}" x2="${round(b.x)}" y2="${round(b.y)}" ` +
     `stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 
-  // A zero-length opt-in rule has no direction to orient chevrons against.
-  if (chevronsFollowGrainline && t.x === b.x && t.y === b.y) return line;
-  const arrows = grainlineChevronPoints(gl, chevronSize);
+  if (chevronsFollowGrainline) {
+    const geometry = grainlineChevronGeometry(gl, chevronSize);
+    // A zero-length opt-in rule has no direction to orient chevrons against.
+    if (!geometry) return line;
+
+    const chevronUp =
+      `<path d="M ${round(geometry.topLeft.x)} ${round(geometry.topLeft.y)} L ${round(t.x)} ${round(t.y)} ` +
+      `L ${round(geometry.topRight.x)} ${round(geometry.topRight.y)}" fill="none" stroke="${stroke}" ` +
+      `stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
+
+    const chevronDown =
+      `<path d="M ${round(geometry.bottomLeft.x)} ${round(geometry.bottomLeft.y)} L ${round(b.x)} ${round(b.y)} ` +
+      `L ${round(geometry.bottomRight.x)} ${round(geometry.bottomRight.y)}" fill="none" stroke="${stroke}" ` +
+      `stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
+
+    return line + chevronUp + chevronDown;
+  }
+
+  const c = chevronSize;
+  const cx = (t.x + b.x) / 2;
 
   const chevronUp =
-    `<path d="M ${round(arrows.top[0].x)} ${round(arrows.top[0].y)} L ${round(t.x)} ${round(t.y)} ` +
-    `L ${round(arrows.top[2].x)} ${round(arrows.top[2].y)}" fill="none" stroke="${stroke}" ` +
+    `<path d="M ${round(cx - c)} ${round(t.y + c)} L ${round(cx)} ${round(t.y)} ` +
+    `L ${round(cx + c)} ${round(t.y + c)}" fill="none" stroke="${stroke}" ` +
     `stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 
   const chevronDown =
-    `<path d="M ${round(arrows.bottom[0].x)} ${round(arrows.bottom[0].y)} L ${round(b.x)} ${round(b.y)} ` +
-    `L ${round(arrows.bottom[2].x)} ${round(arrows.bottom[2].y)}" fill="none" stroke="${stroke}" ` +
+    `<path d="M ${round(cx - c)} ${round(b.y - c)} L ${round(cx)} ${round(b.y)} ` +
+    `L ${round(cx + c)} ${round(b.y - c)}" fill="none" stroke="${stroke}" ` +
     `stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
 
   return line + chevronUp + chevronDown;

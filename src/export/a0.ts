@@ -22,7 +22,7 @@ import { PieceNotches } from "../drafting/tshirt-notches";
 import { flattenPiece, polylineBounds, FlatPiece } from "./layout";
 import { nestPieces } from "./nesting";
 import { pt, assemblePdf, exportPdf, polylinePath, PageSize } from "./pdf";
-import { resolveNotch, resolveGrainline, grainlineChevronPoints } from "../render/notch";
+import { resolveNotch, resolveGrainline } from "../render/notch";
 import { calibrationPdfOps, CALIBRATION_CM } from "./calibration";
 import { FOLD_EPS } from "./unfold";
 import {
@@ -107,13 +107,17 @@ function marksForTiledA0Piece(piece: Piece, notches: readonly PieceNotches[]): P
       });
   });
   const grainline = resolveGrainline(piece, table.grainline);
-  const arrows = grainlineChevronPoints(grainline, 0.8);
+  const centerX = (grainline.top.x + grainline.bottom.x) / 2;
   marks.push(lineMark("placementLine", "a0-grainline", grainline.top, grainline.bottom));
   marks.push(
-    lineMark("placementLine", "a0-grainline-top-left", arrows.top[0], grainline.top),
-    lineMark("placementLine", "a0-grainline-top-right", grainline.top, arrows.top[2]),
-    lineMark("placementLine", "a0-grainline-bottom-left", arrows.bottom[0], grainline.bottom),
-    lineMark("placementLine", "a0-grainline-bottom-right", grainline.bottom, arrows.bottom[2]),
+    lineMark("placementLine", "a0-grainline-top-left",
+      { x: centerX - 0.8, y: grainline.top.y + 0.8 }, grainline.top),
+    lineMark("placementLine", "a0-grainline-top-right",
+      grainline.top, { x: centerX + 0.8, y: grainline.top.y + 0.8 }),
+    lineMark("placementLine", "a0-grainline-bottom-left",
+      { x: centerX - 0.8, y: grainline.bottom.y - 0.8 }, grainline.bottom),
+    lineMark("placementLine", "a0-grainline-bottom-right",
+      grainline.bottom, { x: centerX + 0.8, y: grainline.bottom.y - 0.8 }),
   );
   return marks;
 }
@@ -217,13 +221,13 @@ function overflowPieceStream(
     const grainline = resolveGrainline(original, table.grainline);
     const top = transformPoint(grainline.top, transform);
     const bottom = transformPoint(grainline.bottom, transform);
-    const arrows = grainlineChevronPoints({ top, bottom }, 0.8);
+    const gcx = (top.x + bottom.x) / 2;
     lines.push("0.5 w");
     lines.push(lineOps(top.x, top.y, bottom.x, bottom.y, page.height));
-    for (const arrow of [arrows.top, arrows.bottom]) {
-      lines.push(lineOps(arrow[0].x, arrow[0].y, arrow[1].x, arrow[1].y, page.height));
-      lines.push(lineOps(arrow[1].x, arrow[1].y, arrow[2].x, arrow[2].y, page.height));
-    }
+    lines.push(lineOps(gcx - 0.8, top.y + 0.8, gcx, top.y, page.height));
+    lines.push(lineOps(gcx, top.y, gcx + 0.8, top.y + 0.8, page.height));
+    lines.push(lineOps(gcx - 0.8, bottom.y - 0.8, gcx, bottom.y, page.height));
+    lines.push(lineOps(gcx, bottom.y, gcx + 0.8, bottom.y - 0.8, page.height));
   }
 
   if (original.onFold) {
@@ -362,13 +366,13 @@ export function exportA0Pdf(
         ));
       }
       const gl = resolveGrainline(original, table.grainline);
-      const arrows = grainlineChevronPoints(gl, 0.8);
+      const gcx = (gl.top.x + gl.bottom.x) / 2 + dx;
       lines.push("0.5 w");
       lines.push(lineOps(gl.top.x + dx, gl.top.y + dy, gl.bottom.x + dx, gl.bottom.y + dy, ph));
-      for (const arrow of [arrows.top, arrows.bottom]) {
-        lines.push(lineOps(arrow[0].x + dx, arrow[0].y + dy, arrow[1].x + dx, arrow[1].y + dy, ph));
-        lines.push(lineOps(arrow[1].x + dx, arrow[1].y + dy, arrow[2].x + dx, arrow[2].y + dy, ph));
-      }
+      lines.push(lineOps(gcx - 0.8, gl.top.y + dy + 0.8, gcx, gl.top.y + dy, ph));
+      lines.push(lineOps(gcx, gl.top.y + dy, gcx + 0.8, gl.top.y + dy + 0.8, ph));
+      lines.push(lineOps(gcx - 0.8, gl.bottom.y + dy - 0.8, gcx, gl.bottom.y + dy, ph));
+      lines.push(lineOps(gcx, gl.bottom.y + dy, gcx + 0.8, gl.bottom.y + dy - 0.8, ph));
     }
 
     // A kept fold, marked unmistakably: dash-dot line down the fold edge + label.

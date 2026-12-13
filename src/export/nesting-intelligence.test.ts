@@ -26,11 +26,7 @@ describe("buffer contract", () => {
     expect(bufferError(12.5)).toBeNull();
   });
   it("rejects non-finite and out-of-range entries with the control bounds", () => {
-    expect(bufferError(NaN)).toContain("finite");
-    expect(bufferError(Infinity)).toContain("finite");
-    expect(bufferError("10")).toContain("finite");
-    expect(bufferError(-1)).toContain("0–50");
-    expect(bufferError(51)).toContain("0–50");
+    for (const entry of [NaN, Infinity, "10", -1, 51]) expect(bufferError(entry)).toContain("from 0 to 50");
   });
 });
 
@@ -121,8 +117,8 @@ describe("fitResult", () => {
 
 describe("napNoticeText", () => {
   it("states the no-rotation assumption either way", () => {
-    expect(napNoticeText(true)).toContain("never rotate");
-    expect(napNoticeText(false)).toContain("no rotation");
+    expect(napNoticeText(true)).toContain("never turned");
+    expect(napNoticeText(false)).toContain("kept upright");
     expect(napNoticeText(true)).not.toBe(napNoticeText(false));
   });
 });

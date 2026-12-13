@@ -64,6 +64,8 @@ const removeNativeWindowListener = window.removeEventListener.bind(window);
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -125,6 +127,8 @@ afterEach(() => {
 describe("bundled local artwork library (Slice 203)", () => {
   const toStyleStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
+    // The artwork form lives on every garment but the Tee, which places logos instead.
+    if (root.querySelector("#current-garment")!.textContent === "Tee") clickId(root, "garment-fitted");
     clickId(root, "journey-step-fit");
     const library = root.querySelector<HTMLDetailsElement>("details.artwork-library")!;
     const styleHost = root.querySelector<HTMLElement>("#style-host")!;
@@ -206,12 +210,12 @@ describe("bundled local artwork library (Slice 203)", () => {
 
     const target = root.querySelector<HTMLSelectElement>("#surface-library-target")!;
     target.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(root.querySelector("#surface-library-action-status")!.textContent).toContain("Choose a reference to stage");
+    expect(root.querySelector("#surface-library-action-status")!.textContent).toContain("Choose an image");
     const unavailableTarget = root.querySelector<HTMLButtonElement>("[data-artwork-apply-id]")!;
     unavailableTarget.dispatchEvent(new Event("click", { bubbles: true }));
     unavailableTarget.disabled = false;
     unavailableTarget.click();
-    expect(root.querySelector("#surface-library-action-status")!.textContent).toContain("Choose an existing placement");
+    expect(root.querySelector("#surface-library-action-status")!.textContent).toContain("Choose a placement above");
     const unknownStage = document.createElement("button");
     unknownStage.dataset.artworkStageId = "builtin-met-999999";
     root.querySelector("#style-host")!.append(unknownStage);
@@ -225,6 +229,71 @@ describe("bundled local artwork library (Slice 203)", () => {
     root.querySelector("#style-host")!.append(unknownApply);
     unknownApply.click();
     expect(localStorage.getItem("patternworks_save_v1")).toBe(before);
+  });
+
+  it("announces a library add once, through the library line or the toast when the library is closed", () => {
+    localStorage.clear();
+    const assets = memoryArtworkStore();
+    const root = mount({ artworkAssetStore: assets.store });
+    toStyleStep(root);
+    const record = ARTWORK_CATALOG[0]!;
+    const toast = (): HTMLElement => root.querySelector<HTMLElement>("#persist-status")!;
+    const line = (): string => root.querySelector("#surface-library-action-status")!.textContent!;
+    const stage = (name: string): void => {
+      root.querySelector<HTMLButtonElement>(`[data-artwork-stage-id="${record.assetId}"]`)!.click();
+      root.querySelector<HTMLInputElement>("#surface-new-id")!.value = name;
+      root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
+      toast().textContent = "";
+    };
+
+    stage("open-library");
+    clickId(root, "surface-add");
+    expect(line()).toBe(`${record.title} added. Save to keep it.`);
+    expect(toast().textContent).toBe("");
+
+    stage("closed-library");
+    const library = root.querySelector<HTMLDetailsElement>("details.artwork-library")!;
+    library.open = false;
+    library.dispatchEvent(new Event("toggle", { bubbles: true }));
+    // Closing redraws the panel, so the form is filled again; the staged image is kept.
+    root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "closed-library";
+    root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
+    expect(root.querySelector("#surface-library-action-status")).toBeNull();
+    clickId(root, "surface-add");
+    expect(toast().textContent).toBe("Added. Save to keep it.");
+    expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(2);
+  });
+
+  it("announces a library attach once, through the library line or the toast when the library is closed", () => {
+    localStorage.clear();
+    const assets = memoryArtworkStore();
+    const root = mount({ artworkAssetStore: assets.store });
+    toStyleStep(root);
+    const record = ARTWORK_CATALOG[0]!;
+    const toast = (): HTMLElement => root.querySelector<HTMLElement>("#persist-status")!;
+    root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "chest";
+    root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
+    clickId(root, "surface-add");
+    const target = root.querySelector<HTMLSelectElement>("#surface-library-target")!;
+    target.value = "0";
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+
+    toast().textContent = "";
+    root.querySelector<HTMLButtonElement>(`[data-artwork-apply-id="${record.assetId}"]`)!.click();
+    expect(root.querySelector("#surface-library-action-status")!.textContent)
+      .toBe(`Attached ${record.title} to chest. Its size and position did not change.`);
+    expect(toast().textContent).toBe("");
+
+    const library = root.querySelector<HTMLDetailsElement>("details.artwork-library")!;
+    library.open = false;
+    library.dispatchEvent(new Event("toggle", { bubbles: true }));
+    expect(root.querySelector("#surface-library-action-status")).toBeNull();
+    // A closed library draws no cards, so the action is driven through the host's delegate.
+    const apply = document.createElement("button");
+    apply.dataset.artworkApplyId = record.assetId;
+    root.querySelector("#style-host")!.append(apply);
+    apply.click();
+    expect(toast().textContent).toBe("Attached. Save to keep it.");
   });
 
   it("stages a bundled item, saves its stable ID, and reloads its preview without imported storage", async () => {
@@ -244,7 +313,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       record.use.suggestedPlacementWidthCm.maximum * record.image.heightPx / record.image.widthPx,
       2,
     );
-    expect(root.querySelector("#surface-new-file-status")!.textContent).toContain("bundled reference");
+    expect(root.querySelector("#surface-new-file-status")!.textContent).toContain("Selected image");
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
     expect(assets.store.put).not.toHaveBeenCalled();
     expect(assets.store.get).not.toHaveBeenCalled();
@@ -256,7 +325,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     const preview = root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!;
     expect(preview.src).toBe(record.image.localImageUrl);
     expect(preview.alt).toBe(`Bundled artwork reference: ${record.title}`);
-    expect(root.querySelector("[data-surface-asset-status]")!.textContent).toContain("not the imported-artwork store");
+    expect(root.querySelector("[data-surface-asset-status]")!.textContent).toContain("built-in image");
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="sourceName"]')!.value).toContain(record.title);
     expect(assets.store.put).not.toHaveBeenCalled();
     expect(assets.store.get).not.toHaveBeenCalled();
@@ -268,7 +337,7 @@ describe("bundled local artwork library (Slice 203)", () => {
 
     clickId(root, "save-pattern");
     const saved = savedDesign();
-    const savedSurface = (saved.surface as Record<string, { placements: Array<Record<string, unknown>> }>)["tee/Classic tee"]!;
+    const savedSurface = (saved.surface as Record<string, { placements: Array<Record<string, unknown>> }>)["fitted/Fitted tee"]!;
     expect(savedSurface.placements[0]!.assetId).toBe(record.assetId);
     expect(savedSurface.placements[0]!.sourcePxWidth).toBe(record.image.widthPx);
     expect(savedSurface.placements[0]!.sourcePxHeight).toBe(record.image.heightPx);
@@ -276,7 +345,7 @@ describe("bundled local artwork library (Slice 203)", () => {
 
     const reloaded = document.createElement("div");
     mountApp(reloaded, { artworkAssetStore: assets.store });
-    await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("Bundled reference:"));
+    await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("built-in image"));
     const reloadedPreview = reloaded.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!;
     expect(reloadedPreview.dataset.assetId).toBe(record.assetId);
     expect(reloadedPreview.src).toBe(record.image.localImageUrl);
@@ -284,7 +353,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     expect(assets.store.get).not.toHaveBeenCalled();
 
     reloadedPreview.onerror?.(new Event("error"));
-    expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("Bundled preview unavailable");
+    expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("could not be shown");
     expect(reloadedPreview.hidden).toBe(true);
     const previewFailure = reloaded.querySelector("[data-surface-asset-status]")!.textContent;
     reloadedPreview.remove();
@@ -292,7 +361,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toBe(previewFailure);
 
     const staleDesign = savedDesign() as { surface: Record<string, { placements: Array<Record<string, unknown>> }> };
-    staleDesign.surface["tee/Classic tee"]!.placements[0]!.assetId = "builtin-met-999999";
+    staleDesign.surface["fitted/Fitted tee"]!.placements[0]!.assetId = "builtin-met-999999";
     localStorage.setItem("patternworks_save_v1", JSON.stringify(staleDesign));
     const missingReference = document.createElement("div");
     mountApp(missingReference, { artworkAssetStore: assets.store });
@@ -318,7 +387,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     clickId(root, "save-pattern");
     const saved = savedDesign();
     const savedSurface = (saved.surface as Record<string, { placements: Array<Record<string, unknown>> }>)
-      ["tee/Classic tee"]!;
+      ["fitted/Fitted tee"]!;
     expect(savedSurface.placements[0]!.assetId).toBe("builtin-cma-109638");
     expect(savedSurface.placements[0]!.sourceName).toContain("Cleveland Museum of Art record 1928.269");
     expect(JSON.stringify(savedSurface)).not.toContain("openaccess-cdn.clevelandart.org");
@@ -513,13 +582,13 @@ describe("bundled local artwork library (Slice 203)", () => {
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="sourcePxWidth"]')!.value).toBe(String(record.image.widthPx));
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="sourcePxHeight"]')!.value).toBe(String(record.image.heightPx));
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="sourceName"]')!.value).toContain(record.title);
-    expect(root.querySelector("#surface-library-action-status")!.textContent).toContain("were preserved");
+    expect(root.querySelector("#surface-library-action-status")!.textContent).toContain("did not change");
     expect(assets.store.get).not.toHaveBeenCalled();
     expect(assets.store.put).not.toHaveBeenCalled();
 
     clickId(root, "save-pattern");
     const saved = savedDesign();
-    const placement = (saved.surface as Record<string, { placements: Array<Record<string, unknown>> }>)["tee/Classic tee"]!.placements[0]!;
+    const placement = (saved.surface as Record<string, { placements: Array<Record<string, unknown>> }>)["fitted/Fitted tee"]!.placements[0]!;
     expect(placement).toMatchObject({
       id: "existing-placement", kind: "patch", pieceRole: "front", widthCm: 18.75, heightCm: 12.5,
       assetId: record.assetId, sourcePxWidth: record.image.widthPx, sourcePxHeight: record.image.heightPx,
@@ -757,7 +826,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     document.body.append(root);
     try {
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-skirt");
       await vi.waitFor(() => expect(root.querySelector("#current-garment")?.textContent).toBe("Skirt"));
       const recipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
@@ -890,7 +959,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root = document.createElement("div");
       document.body.append(root);
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-skirt");
       await vi.waitFor(() => expect(root!.querySelector("#current-garment")?.textContent).toBe(recipe.label));
       clickId(root, "journey-guided");
@@ -935,7 +1004,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     let reopenedRoot: HTMLDivElement | null = null;
     try {
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-woven-shirt");
       await vi.waitFor(() => expect(root.querySelector("#current-garment")?.textContent).toBe("Woven shirt"));
       clickId(root, "journey-guided");
@@ -996,8 +1065,8 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(root.querySelector<HTMLButtonElement>("#garment-tee")!.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#garment-woven-shirt")!.disabled).toBe(false);
       expect(root.querySelector<HTMLButtonElement>("#nest-marker")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLButtonElement>("#export-techpack")!.title).toContain("approve a grade plan");
-      expect(root.querySelector<HTMLButtonElement>("#export-projector")!.title).toContain("approve a grade plan");
+      expect(root.querySelector<HTMLButtonElement>("#export-techpack")!.title).toContain("approved");
+      expect(root.querySelector<HTMLButtonElement>("#export-projector")!.title).toContain("approved");
       expect(await workflow.loadMeasurementCapture("woven-shirt")).toMatchObject({
         styleId: workflow.snapshot.activeStyle.id,
         session: { styleId: workflow.snapshot.activeStyle.id },
@@ -1012,8 +1081,8 @@ describe("bundled local artwork library (Slice 203)", () => {
       clickId(root, "view-check");
       const customCheckText = root.querySelector("#canvas-host")?.textContent ?? "";
       expect(customCheckText).not.toContain("Size run grows in order");
-      expect(customCheckText).toContain("Single custom size");
-      expect(customCheckText).toContain("whole-run Tech Pack, Projector, and Marker outputs are not generated in this step");
+      expect(customCheckText).toContain("size plan");
+      expect(customCheckText).not.toContain("not generated in this step");
       clickId(root, "journey-next");
       await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("output"));
       clickId(root, "save-pattern");
@@ -1024,7 +1093,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       const freeze = manager.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       expect(freeze.disabled).toBe(true);
       expect(manager.querySelector("#project-freeze-guidance")?.textContent)
-        .toContain("Whole-run output capture is unavailable until you review and approve a grade plan.");
+        .toContain("To keep a copy, approve your size plan first.");
       expect(workflow.snapshot.exportManifests).toHaveLength(0);
       freeze.removeAttribute("disabled");
       freeze.click();
@@ -1037,13 +1106,13 @@ describe("bundled local artwork library (Slice 203)", () => {
       for (const id of ["#export-cad-dxf", "#export-dxf-source-package"]) {
         const button = root.querySelector<HTMLButtonElement>(id)!;
         expect(button.disabled).toBe(true);
-        expect(button.title).toContain("registered recipe sizes");
+        expect(button.title).toContain("standard sizes only");
       }
       const cadButton = root.querySelector<HTMLButtonElement>("#export-cad-dxf")!;
       cadButton.disabled = false; // Exercise the handler's stale/programmatic custom-size guard.
       cadButton.click();
-      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent)
-        .toContain("CAD package export currently requires a registered recipe size."));
+      await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-cad-dxf"]')?.textContent)
+        .toContain("standard sizes only"));
       selectedSvgButton.click();
       await vi.waitFor(() => expect(saveFile).toHaveBeenCalledOnce());
       expect(saveFile.mock.calls[0]![0]).toBe("woven-shirt-One size.svg");
@@ -1058,12 +1127,12 @@ describe("bundled local artwork library (Slice 203)", () => {
       document.body.append(reopenedRoot);
       mountApp(reopenedRoot, { projectWorkflow: workflow });
       expect(reopenedRoot.querySelector<HTMLButtonElement>("#nest-marker")!.disabled).toBe(true);
-      expect(reopenedRoot.querySelector<HTMLButtonElement>("#nest-marker")!.title).toContain("approve a grade plan");
-      expect(reopenedRoot.querySelector("#canvas-host")?.textContent).toContain("Create and approve a grade plan before generating a size run.");
+      expect(reopenedRoot.querySelector<HTMLButtonElement>("#nest-marker")!.title).toContain("Approve your size plan");
+      expect(reopenedRoot.querySelector("#canvas-host")?.textContent).toContain("Create and approve a size plan first.");
       reopenedRoot.querySelector<HTMLButtonElement>("#load-pattern")!.click();
       await vi.waitFor(() => expect(reopenedRoot?.querySelector("#persist-status")?.textContent).toContain("Loaded"));
       clickId(reopenedRoot, "view-nest");
-      expect(reopenedRoot.querySelector("#canvas-host")?.textContent).toContain("Create and approve a grade plan before generating a size run.");
+      expect(reopenedRoot.querySelector("#canvas-host")?.textContent).toContain("Create and approve a size plan first.");
       clickId(reopenedRoot, "view-spec");
       const customSpec = reopenedRoot.querySelector("#canvas-host table");
       expect(customSpec?.querySelector("tr")?.textContent).toContain("One size");
@@ -1129,7 +1198,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
       expect(workflow.snapshot.exportManifests).toHaveLength(1);
     } finally {
@@ -1174,7 +1243,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
       expect(workflow.snapshot.exportManifests).toHaveLength(1);
       const manifest = workflow.snapshot.exportManifests[0]!;
@@ -1330,7 +1399,7 @@ describe("bundled local artwork library (Slice 203)", () => {
 
       mountApp(root, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
       reachExportStage(root);
       const exportedTechPacks = new Map<string, string>();
       const saveTechPack = vi.fn(async (filename: string, content: string) => {
@@ -1364,7 +1433,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 20_000 });
       freeze.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent ?? "")
-        .toMatch(/^Frozen \d+ outputs for revision [0-9a-f]{8} · SHA-256 [0-9a-f]{12}\.$/),
+        .toMatch(/^Copy kept: \d+ files\.$/),
         { timeout: 60_000 });
 
       await vi.waitFor(() => expect(workflow.snapshot.exportManifests).toHaveLength(1), { timeout: 60_000 });
@@ -1453,7 +1522,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       ).toBe(false), { timeout: 20_000 });
 
       expect(root.querySelector<HTMLElement>("#starter-origin-status")?.hidden).toBe(false);
-      expect(root.querySelector<HTMLElement>("#starter-origin-status")?.textContent).toContain("Starting design:");
+      expect(root.querySelector<HTMLElement>("#starter-origin-status")?.textContent).toContain("Started from");
       const action = (name: string): HTMLButtonElement => root.querySelector<HTMLButtonElement>(`[data-grade-plan-action="${name}"]`)!;
       const edit = (selector: string, value: string): void => {
         const input = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
@@ -1479,17 +1548,17 @@ describe("bundled local artwork library (Slice 203)", () => {
       };
       const failedDraftSave = vi.spyOn(workflow, "saveGradePlan").mockRejectedValueOnce("synthetic non-Error grade-plan failure");
       action("save-draft").click();
-      await vi.waitFor(() => expect(root.textContent).toContain("The grade-plan action could not be completed."));
+      await vi.waitFor(() => expect(root.textContent).toContain("That size plan step did not finish"));
       failedDraftSave.mockRestore();
       basis().add(new Option("Unsupported", "unsupported"));
       basis().value = "unsupported";
       basis().dispatchEvent(new Event("change", { bubbles: true }));
       action("save-draft").click();
-      await vi.waitFor(() => expect(root.textContent).toContain("Choose a supported grade-plan basis."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Choose a size plan basis from the list."));
       fillPlanMetadata();
       edit("[data-grade-plan-base-size]", "");
       action("save-draft").click();
-      await vi.waitFor(() => expect(root.textContent).toContain("Name the plan’s base size."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Name the base size."));
       fillPlanMetadata();
       edit("[data-grade-plan-sizes]", "S\ns\nL");
       action("save-draft").click();
@@ -1501,7 +1570,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       const invalidDelta = root.querySelector<HTMLInputElement>('[data-grade-plan-delta]:not([readonly])')!;
       Object.defineProperty(invalidDelta, "value", { configurable: true, get: () => "1e309" });
       action("save-draft").click();
-      await vi.waitFor(() => expect(root.textContent).toContain("Each size change must be a finite number."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Each size change must be a number."));
 
       const exception = root.querySelector<HTMLInputElement>("[data-grade-plan-exception]")!;
       exception.checked = true;
@@ -1520,18 +1589,18 @@ describe("bundled local artwork library (Slice 203)", () => {
         status: root.querySelector(".grade-plan-status")?.textContent,
       }).toEqual({ disabled: false, issues: null, status: "Draft — not reviewed" }));
       action("review").click();
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Reviewed; approval still required"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Reviewed. Approve it to use it"));
       action("approve").click();
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved grade-plan record"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved size plan"));
       expect((await workflow.loadGradePlan("tee"))?.status).toBe("approved");
       expect(root.querySelector<HTMLButtonElement>("#nest-marker")?.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#nest-marker")?.title)
-        .toContain("approved run must pass geometry and exact POM checks");
+        .toContain("Every size must be ready first");
 
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       root.querySelector<HTMLDetailsElement>(".project-manager-details")!.open = true;
       await vi.waitFor(() => expect(root.querySelector("#project-freeze-guidance")?.textContent)
-        .toContain("leaves a required drafting input unresolved"));
+        .toContain("still needs a value"));
       expect(freeze.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#export-techpack")!.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#export-projector")!.disabled).toBe(true);
@@ -1556,9 +1625,9 @@ describe("bundled local artwork library (Slice 203)", () => {
         status: root.querySelector(".grade-plan-status")?.textContent,
       }).toEqual({ disabled: false, issues: null, status: "Draft — not reviewed" }));
       action("review").click();
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Reviewed; approval still required"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Reviewed. Approve it to use it"));
       action("approve").click();
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved grade-plan record"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved size plan"));
 
       const storedPlan = (await workflow.loadGradePlan("tee"))!;
       const binding = {
@@ -1584,7 +1653,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       mismatchPlan = await workflow.saveGradePlan(mismatchPlan);
       mountApp(root, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
       reachExportStage(root);
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>("#export-techpack")?.disabled).toBe(true));
       expect(root.querySelector<HTMLButtonElement>("#export-projector")?.disabled).toBe(true);
@@ -1594,13 +1663,13 @@ describe("bundled local artwork library (Slice 203)", () => {
       chestDuringVerification.dispatchEvent(new Event("input", { bubbles: true }));
       clickId(root, "view-nest");
       expect(root.querySelector("#canvas-host [role='status']")?.textContent)
-        .toContain("Saved semantic edits need review before the graded run can be generated.");
+        .toContain("Review your pattern edits first.");
       const restoredChest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
       restoredChest.value = approvedChest;
       restoredChest.dispatchEvent(new Event("input", { bubbles: true }));
       mountApp(root, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
       reachExportStage(root);
       await vi.waitFor(() => expect(
         [...root.querySelector<HTMLSelectElement>("#export-size")!.options].map((option) => option.value),
@@ -1632,7 +1701,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       await workflow.saveGradePlan(resetPlan);
       mountApp(root, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
       reachExportStage(root);
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>("#export-techpack")?.disabled).toBe(false));
       expect(root.querySelector<HTMLButtonElement>("#export-projector")?.disabled).toBe(false);
@@ -1645,7 +1714,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.querySelector<HTMLDetailsElement>(".project-manager-details")!.open = true;
       await vi.waitFor(() => expect(baseSizeFreeze.disabled).toBe(false));
       baseSizeFreeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       exportSize = root.querySelector<HTMLSelectElement>("#export-size")!;
@@ -1662,9 +1731,9 @@ describe("bundled local artwork library (Slice 203)", () => {
       action("save-draft").click();
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Draft — not reviewed"), { timeout: 20_000 });
       action("review").click();
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Reviewed; approval still required"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Reviewed. Approve it to use it"));
       action("approve").click();
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved grade-plan record"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved size plan"));
       exportSize.value = "S";
       exportSize.dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
@@ -1690,7 +1759,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(workflow.snapshot.activeStyle.id).toBe(editorSnapshot.activeStyle.id);
       failedFreshnessRead.mockRestore();
       delete window.electronAPI;
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved grade-plan record"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved size plan"));
       exportSize = root.querySelector<HTMLSelectElement>("#export-size")!;
       exportSize.value = "M";
       exportSize.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1716,7 +1785,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       staleRevisionRead.mockRestore();
       delete window.electronAPI;
       await vi.waitFor(() => expect(revisionPlanLoads).toHaveBeenCalledTimes(revisionPlanLoadCount + 1));
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved grade-plan record"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved size plan"));
       revisionPlanLoads.mockRestore();
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>("#export-techpack")?.disabled).toBe(false));
 
@@ -1732,7 +1801,7 @@ describe("bundled local artwork library (Slice 203)", () => {
         .toContain("changed in another tab"));
       expect(stalePlanDownload).not.toHaveBeenCalled();
       await vi.waitFor(() => expect(stalePlanRead).toHaveBeenCalledTimes(stalePlanReadCount + 2), { timeout: 20_000 });
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved grade-plan record"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Approved size plan"));
       stalePlanRead.mockRestore();
       delete window.electronAPI;
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>("#export-techpack")?.disabled).toBe(false));
@@ -1751,7 +1820,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       missingProjectRead.mockRestore();
       delete window.electronAPI;
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"));
+        .toBe("Approved size plan"));
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>("#export-projector")?.disabled).toBe(false),
         { timeout: 20_000 });
       exportSize = root.querySelector<HTMLSelectElement>("#export-size")!;
@@ -1787,7 +1856,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       const freezeButton = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freezeButton.disabled).toBe(false));
       freezeButton.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       clickId(root, "view-fabric");
@@ -1814,7 +1883,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       await vi.waitFor(() => expect(editedFreezeButton.disabled).toBe(false));
       editedFreezeButton.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
-        .toContain("Save the current style before freezing outputs."));
+        .toContain("Save your style first."));
 
       const reopenedRoot = document.createElement("div");
       document.body.append(reopenedRoot);
@@ -1822,17 +1891,26 @@ describe("bundled local artwork library (Slice 203)", () => {
         .mockImplementation(() => new Promise<string>(() => undefined));
       mountApp(reopenedRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(reopenedRoot.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
       expect(reopenedRoot.querySelector<HTMLSelectElement>("#export-size")?.value).toBe("__one-size__");
       clickId(reopenedRoot, "view-nest");
       await vi.waitFor(() => expect(reopenedRoot.querySelector("#canvas-host")?.textContent)
-        .toContain("The current grade-plan base could not be verified."));
+        .toContain("The size plan's base could not be checked. Refresh it."));
       expect(reopenedRoot.querySelector<HTMLButtonElement>("#export-techpack")?.disabled).toBe(true);
       pendingSemanticFingerprint.mockRestore();
       reopenedRoot.remove();
-      mountApp(root, { projectWorkflow: workflow });
+      // The Tee places a logo: its image is stored, checked and measured here.
+      mountApp(root, {
+        projectWorkflow: workflow,
+        artworkAssetStore: memoryArtworkStore().store,
+        inspectArtworkFile: async (file) => ({ name: file.name, mimeType: "image/svg+xml", blob: file }),
+        measureArtwork: async (blob) => ({
+          drawable: blob, vector: true, warnings: [],
+          ink: { x: 0, y: 0, w: 200, h: 100, unitsW: 200, unitsH: 100, method: "test" },
+        }),
+      });
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
 
       edit("[data-grade-plan-range]", "Edited after approval");
       action("save-draft").click();
@@ -1857,13 +1935,13 @@ describe("bundled local artwork library (Slice 203)", () => {
         measurements: { ...activeDesign.measurements, chest: activeDesign.measurements.chest + 1 },
       });
       clickId(root, "view-check");
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Stale — approval cannot be used"));
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent).toBe("Out of date. Refresh and approve again"));
       action("refresh").click();
       expect(root.querySelector<HTMLElement>("#grade-plan-refresh-confirm")!.hidden).toBe(false);
       const beforeRefresh = (await workflow.loadGradePlan("tee"))!;
       expect(beforeRefresh.basis).toMatchObject({ kind: "population-source", population: "Named digital population" });
       action("confirm-refresh").click();
-      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Compatible saved rules were kept as a draft. Review every size and approve again before graded output."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Rules that still apply were kept as a draft. Review every size and approve again before exporting all sizes."));
 
       const afterRefresh = (await workflow.loadGradePlan("tee"))!;
       expect(afterRefresh.basis).toEqual(beforeRefresh.basis);
@@ -1876,20 +1954,22 @@ describe("bundled local artwork library (Slice 203)", () => {
       }).toEqual({ disabled: false, issues: null, status: "Draft — not reviewed" }));
       action("review").click();
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Reviewed; approval still required"));
+        .toBe("Reviewed. Approve it to use it"));
       action("approve").click();
       await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"));
+        .toBe("Approved size plan"));
       reachExportStage(root);
       const gradedSize = root.querySelector<HTMLSelectElement>("#export-size")!;
       expect([...gradedSize.options].map((option) => option.value)).toContain("S");
 
-      root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "unsaved-approved-surface";
-      root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
-      root.querySelector<HTMLInputElement>("#surface-new-width")!.value = "10";
-      root.querySelector<HTMLInputElement>("#surface-new-height")!.value = "6";
-      clickId(root, "surface-add");
-      await vi.waitFor(() => expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(1));
+      const picker = root.querySelector<HTMLInputElement>("#logo-file")!;
+      Object.defineProperty(picker, "files", { configurable: true, value: [new File(["<svg/>"], "mark.svg", { type: "image/svg+xml" })] });
+      clickId(root, "logo-add");
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(root.querySelector("#logo-place")).not.toBeNull());
+      root.querySelector<HTMLInputElement>("#logo-new-width")!.value = "10";
+      clickId(root, "logo-place");
+      await vi.waitFor(() => expect(root.querySelector("#style-artwork summary")!.textContent).toBe("Artwork (1 placed)"));
 
       expect([...gradedSize.options].map((option) => option.value)).toEqual(["__one-size__"]);
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(false);
@@ -1897,16 +1977,16 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(root.querySelector<HTMLButtonElement>("#export-projector")!.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#nest-marker")!.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#export-techpack")!.title)
-        .toBe("Save the style, then refresh, review, and approve its grade plan before exporting graded sizes or whole-run files.");
+        .toBe("Save the style, then review and approve your size plan to export all sizes.");
 
       clickId(root, "view-check");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")?.hidden).toBe(false);
       expect(root.querySelector<HTMLElement>("[data-grade-plan-required]")?.textContent)
-        .toContain("Save the style, then refresh, review, and approve its grade plan before exporting graded sizes or whole-run files.");
+        .toContain("Save the style, then review and approve your size plan to export all sizes.");
       expect(root.querySelector(".grade-plan-run-review")?.textContent)
-        .toContain("Save the style, then refresh, review, and approve its grade plan before exporting graded sizes or whole-run files.");
+        .toContain("Save the style, then refresh, review and approve its size plan.");
       expect(root.querySelector(".grade-plan-run-review")?.textContent)
-        .not.toContain("Every declared size passes geometry and exact POM reconciliation.");
+        .not.toContain("— ready");
       expect(root.querySelector(".grade-plan-run-size summary")?.textContent)
         .toContain("blocked — save the current style first");
 
@@ -1921,7 +2001,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       reachExportStage(root);
       // Load restores approved-size choices, but saved semantic edits still
       // block whole-run files until their source has been reviewed.
-      const semanticBlocker = "Saved semantic edits need review before the graded run can be generated.";
+      const semanticBlocker = "Review your pattern edits first.";
       for (const id of ["#export-techpack", "#export-projector"]) {
         const output = root.querySelector<HTMLButtonElement>(id)!;
         expect(output.disabled).toBe(true);
@@ -1999,9 +2079,9 @@ describe("bundled local artwork library (Slice 203)", () => {
       };
 
       forceAction("refresh");
-      await vi.waitFor(() => expect(root.textContent).toContain("There is no grade plan to refresh."));
+      await vi.waitFor(() => expect(root.textContent).toContain("There is no size plan to refresh."));
       forceAction("review");
-      await vi.waitFor(() => expect(root.textContent).toContain("Create a grade plan first."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Create a size plan first."));
       forceAction("approve");
       await vi.waitFor(() => expect(root.textContent).toContain("Save and review your current edits before approval."));
       const createFailure = vi.spyOn(gradePlan, "createGradePlanDraft").mockReturnValueOnce({ ok: false, errors: ["synthetic grade-plan creation failure"] });
@@ -2013,10 +2093,10 @@ describe("bundled local artwork library (Slice 203)", () => {
 
       root.querySelector<HTMLSelectElement>("[data-grade-plan-basis]")!.remove();
       forceAction("save-draft");
-      await vi.waitFor(() => expect(root.textContent).toContain("The grade-plan form changed before it could be saved."));
+      await vi.waitFor(() => expect(root.textContent).toContain("The size plan form changed before it could be saved."));
 
       forceAction("create");
-      await vi.waitFor(() => expect(root.textContent).toContain("A grade plan already exists for this style."));
+      await vi.waitFor(() => expect(root.textContent).toContain("A size plan already exists for this style."));
       const freshFailure = vi.spyOn(gradePlan, "refreshGradePlanDraft").mockReturnValueOnce({ ok: false, errors: ["synthetic refreshed-base failure"] });
       forceAction("refresh");
       forceAction("confirm-refresh");
@@ -2024,19 +2104,19 @@ describe("bundled local artwork library (Slice 203)", () => {
       freshFailure.mockRestore();
 
       forceAction("confirm-refresh");
-      await vi.waitFor(() => expect(root.textContent).toContain("The style or grade plan changed. Reopen refresh and review the current base."));
+      await vi.waitFor(() => expect(root.textContent).toContain("The style or size plan changed. Reopen refresh and check the current base."));
       forceAction("refresh");
       forceAction("confirm-refresh");
-      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Compatible saved rules were kept as a draft. Review every size and approve again before graded output."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Base refreshed. Rules that still apply were kept as a draft. Review every size and approve again before exporting all sizes."));
       forceAction("approve");
-      await vi.waitFor(() => expect(root.textContent).toContain("Review the complete plan before approval."));
+      await vi.waitFor(() => expect(root.textContent).toContain("Review the plan before you approve it."));
 
       const review = root.querySelector<HTMLButtonElement>('[data-grade-plan-action="review"]')!;
       expect(review.disabled).toBe(true);
       review.disabled = false;
       review.click();
       await vi.waitFor(() => expect(root.textContent)
-        .toContain("Choose a named population/source or an explicit user-authored digital rule."));
+        .toContain("Choose what the plan is based on: a named population and source, or your own rule."));
 
 
       const range = root.querySelector<HTMLTextAreaElement>("[data-grade-plan-range]")!;
@@ -2098,7 +2178,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       await switchStyle(baseStyleId);
       const failedLoad = vi.spyOn(workflow, "loadGradePlan").mockRejectedValueOnce("synthetic non-Error plan load failure");
       await switchStyle(customStyleId);
-      await vi.waitFor(() => expect(root.textContent).toContain("The grade plan could not be loaded."));
+      await vi.waitFor(() => expect(root.textContent).toContain("The size plan could not be loaded."));
       failedLoad.mockRestore();
 
       await switchStyle(baseStyleId);
@@ -2138,7 +2218,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       rejectLoad("discard the prior mount's delayed failure");
       await new Promise((resolve) => setTimeout(resolve, 0));
       staleMountSpy.mockRestore();
-      expect(root.textContent).not.toContain("The grade plan could not be loaded.");
+      expect(root.textContent).not.toContain("The size plan could not be loaded.");
     } finally {
       workflow.close();
       replacementRoot?.remove();
@@ -2200,7 +2280,7 @@ describe("bundled local artwork library (Slice 203)", () => {
 
       mountApp(root, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(root.textContent)
-        .toContain("Save a measurement capture for this style before creating a grade plan."), { timeout: 10_000 });
+        .toContain("Save your guided measurements in this style before creating a size plan."), { timeout: 10_000 });
       expect(root.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(true);
       const unavailableAction = document.createElement("button");
       unavailableAction.dataset.gradePlanAction = "create";
@@ -2423,14 +2503,14 @@ describe("bundled local artwork library (Slice 203)", () => {
       mountApp(root, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')).not.toBeNull());
       expect(root.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')!.disabled).toBe(true);
-      expect(root.textContent).toContain("Verifying the saved pattern before creating grade-plan targets…");
+      expect(root.textContent).toContain("Checking your pattern edits before creating a size plan…");
       expect(contextSpy).not.toHaveBeenCalled();
 
       replacementRoot = document.createElement("div");
       document.body.append(replacementRoot);
       mountApp(replacementRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(replacementRoot!.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')).not.toBeNull());
-      expect(replacementRoot.textContent).toContain("Verifying the saved pattern before creating grade-plan targets…");
+      expect(replacementRoot.textContent).toContain("Checking your pattern edits before creating a size plan…");
       resolveDelayedPlan(null);
       await replacementPlanLoad;
       await replacementCaptureLoad;
@@ -2478,9 +2558,9 @@ describe("bundled local artwork library (Slice 203)", () => {
       document.body.append(rebaseRoot);
       mountApp(rebaseRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(rebaseRoot!.textContent)
-        .toContain("Review or rebase the saved pattern before creating grade-plan targets."), { timeout: 60_000 });
+        .toContain("Review your pattern edits before creating a size plan."), { timeout: 60_000 });
       expect(rebaseRoot.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')!.disabled).toBe(true);
-      expect(rebaseRoot.textContent).toContain("The source pattern or its reviewed inputs changed.");
+      expect(rebaseRoot.textContent).toContain("The pattern changed after you edited it.");
 
       await workflow.saveActiveDesign({ ...workflow.snapshot.activeStyle.design, semanticEdits: semanticDocument });
       fingerprintSpy.mockRejectedValueOnce("synthetic source verification failure");
@@ -2488,7 +2568,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       document.body.append(failedRoot);
       mountApp(failedRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(failedRoot!.textContent)
-        .toContain("SHA-256 source verification is unavailable."));
+        .toContain("Your edits could not be checked on this device."));
       expect(failedRoot.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')!.disabled).toBe(true);
     } finally {
       restoreMocks.forEach((restore) => restore());
@@ -2519,7 +2599,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     document.body.append(root);
     try {
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "journey-guided");
       await vi.waitFor(() => expect(root.querySelector(".measurement-capture-panel__field")).not.toBeNull());
       for (const definition of getCaptureFieldDefinitions("tee")) {
@@ -2531,7 +2611,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       clickId(root, "journey-next");
       await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#project-persistence-state")?.dataset.state).toBe("failed"), { timeout: 20_000 });
       expect(root.querySelector("#project-persistence-state")?.textContent)
-        .toBe("The custom one-size style could not be saved.");
+        .toBe("Your custom style could not be saved.");
       expect(workflow.snapshot.styles).toHaveLength(1);
     } finally {
       workflow.close();
@@ -2612,6 +2692,8 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(refreshed?.getAttribute("data-view-kind")).toBe("BACK_FLAT");
 
       clickId(root, "garment-polo");
+      // The edit is unsaved, so the switch waits for an explicit choice.
+      clickId(root, "switch-confirm-save");
       clickId(root, "view-flat");
       const poloFlat = root.querySelector<SVGSVGElement>("[data-technical-flat-svg] svg");
       expect(poloFlat?.getAttribute("data-recipe-id")).toBe("polo");

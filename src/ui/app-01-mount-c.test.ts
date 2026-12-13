@@ -88,14 +88,15 @@ describe("mountApp", () => {
     localStorage.clear();
     const first = mount();
     const chest = first.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    chest.value = "";
+    // A valid edit is what reaches recovery; blank or half-typed text never does (M1).
+    chest.value = "101";
     chest.dispatchEvent(new Event("input"));
     const recovery = JSON.parse(localStorage.getItem("patternworks_recovery_v1")!);
     delete recovery.rawOptions.tee;
     localStorage.setItem("patternworks_recovery_v1", JSON.stringify(recovery));
     const recovered = mount();
     recovered.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
-    expect(recovered.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("");
+    expect(recovered.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("101");
   });
 
   it("preserves an incomplete recipe option through recovery", () => {
@@ -118,7 +119,8 @@ describe("mountApp", () => {
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "9999";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector("#canvas-host")!.textContent).toContain("Draft paused");
+    chest.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector("#canvas-host")!.textContent).toContain("Fix the highlighted values");
     expect(root.querySelector("#inspection-title")!.textContent).toBe("Schematic silhouette");
   });
 
@@ -132,7 +134,7 @@ describe("mountApp", () => {
     option.dispatchEvent(new Event("input", { bubbles: true }));
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
     expect(root.querySelectorAll("input[data-editor-coordinate]").length).toBeGreaterThan(0);
-    expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent).toContain("registered size run");
+    expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent).toContain("type its position");
   });
 
   it("opens field history immediately when the app has no project workflow", () => {
@@ -140,7 +142,7 @@ describe("mountApp", () => {
     const root = mount();
     root.querySelector<HTMLButtonElement>('button[data-open-field-history="body.chest-girth"]')!.click();
     expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.open).toBe(true);
-    expect(root.querySelector("#field-history-dialog")?.textContent).toContain("No value history is recorded");
+    expect(root.querySelector("#field-history-dialog")?.textContent).toContain("No history yet");
   });
 
   it("selects the conventional front role for recipes without an explicit Edit role", () => {
@@ -162,8 +164,9 @@ describe("mountApp", () => {
       reachExportStage(root);
       clickId(root, "export-svg");
       await vi.waitFor(() => expect(saveFile).toHaveBeenCalledOnce(), { timeout: 20_000 });
-      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent)
-        .toContain("Export canceled"), { timeout: 20_000 });
+      // S1347: the Tee reports the outcome beside the button that was pressed.
+      await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-svg"]')?.textContent)
+        .toBe("Not saved: tee-M.svg. Press the button again and choose a location."), { timeout: 20_000 });
       expect(root.querySelector("#journey-celebration")).toBeNull();
     } finally {
       delete window.electronAPI;
@@ -186,7 +189,7 @@ describe("mountApp", () => {
       chest.dispatchEvent(new Event("input", { bubbles: true }));
       finishWrite({ saved: true });
       await Promise.resolve();
-      expect(root.querySelector("#persist-status")!.textContent).toContain("earlier design");
+      expect(root.querySelector("#persist-status")!.textContent).toContain("while it was saving");
       expect(root.querySelector("#journey-celebration")).toBeNull();
     } finally {
       delete window.electronAPI;
@@ -204,7 +207,8 @@ describe("mountApp", () => {
       clickId(root, "export-svg");
       expect(saveFile).toHaveBeenCalledOnce();
       await Promise.resolve();
-      expect(root.querySelector("#persist-status")!.textContent).toContain("Export failed");
+      expect(root.querySelector('[data-export-result="export-svg"]')!.textContent)
+        .toBe("Not saved: tee-M.svg. Check the destination, then press the button again.");
       expect(root.querySelector("#journey-celebration")).toBeNull();
     } finally {
       delete window.electronAPI;
@@ -219,8 +223,8 @@ describe("mountApp", () => {
       const root = mount();
       reachExportStage(root);
       clickId(root, "export-svg");
-      expect(root.querySelector("#persist-status")!.textContent)
-        .toContain("the browser could not start the download");
+      expect(root.querySelector('[data-export-result="export-svg"]')!.textContent)
+        .toBe("The browser did not start tee-M.svg. Press the button to try again.");
       expect(root.querySelector("#journey-celebration")).toBeNull();
     } finally {
       URL.createObjectURL = previousCreate;
@@ -252,7 +256,7 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     document.body.append(root);
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     const valuesBefore = [...root.querySelectorAll<HTMLInputElement>("input[data-field], input[data-option]")]
       .map((input) => [input.dataset.field ?? input.dataset.option, input.value]);
 
@@ -306,7 +310,12 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     document.body.append(root);
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
+    // On Garment a piece is only selected; past it, activating one opens its fields.
+    clickId(root, "journey-next");
+    clickId(root, "journey-step-fit");
+    // Style opens on the garment; the pattern pieces are one choice away.
+    clickId(root, "assembled-preview-toggle");
     const piece = root.querySelector<SVGGElement>("#analysis-host svg g.pattern-block-control[data-pattern-piece-index='2']")!;
     expect(piece.getAttribute("role")).toBe("button");
     expect(piece.getAttribute("tabindex")).toBe("0");
@@ -329,7 +338,7 @@ describe("mountApp", () => {
   it("explains option-only blocks without navigating to an unrelated measurement", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "garment-polo");
     const valuesBefore = [...root.querySelectorAll<HTMLInputElement>("input[data-field], input[data-option]")]
       .map((input) => [input.dataset.field ?? input.dataset.option, input.value]);
@@ -339,7 +348,7 @@ describe("mountApp", () => {
     clickId(root, "view-pattern");
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="button placket"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
-    expect(root.querySelector<HTMLElement>("#pattern-measurement-feedback")!.textContent).toContain("Front closure options");
+    expect(root.querySelector<HTMLElement>("#pattern-measurement-feedback")!.textContent).toContain("Front closure settings");
     expect(root.querySelector<HTMLElement>("#pattern-measurement-navigation")!.hidden).toBe(true);
     expect(root.querySelectorAll(".pattern-measurement-match")).toHaveLength(0);
     expect(root.querySelectorAll(".pattern-measurement-match-badge")).toHaveLength(0);
@@ -353,10 +362,10 @@ describe("mountApp", () => {
     try {
       localStorage.clear();
       const root = mount();
-      clickId(root, "welcome-skip");
+      root.querySelector<HTMLElement>("#welcome-skip")?.click();
       root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.click();
       expect(root.querySelector<HTMLElement>("#pattern-measurement-feedback")!.textContent)
-        .toContain("No reviewed measurement mapping is recorded for front.");
+        .toContain("No measurement is linked to front.");
       expect(root.querySelector<HTMLElement>("#pattern-measurement-navigation")!.hidden).toBe(true);
     } finally {
       mutablePatternMeasurementMap.tee.front = original;
@@ -367,7 +376,7 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     document.body.append(root);
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "garment-polo");
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="outer collar stand"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
@@ -396,7 +405,7 @@ describe("mountApp", () => {
     try {
       localStorage.clear();
       const root = mount();
-      clickId(root, "welcome-skip");
+      root.querySelector<HTMLElement>("#welcome-skip")?.click();
       clickId(root, "garment-polo");
       root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="button placket"]')!.click();
       expect(root.querySelector<HTMLElement>("#pattern-measurement-feedback")!.textContent)
@@ -413,7 +422,7 @@ describe("mountApp", () => {
     try {
       localStorage.clear();
       const root = mount();
-      clickId(root, "welcome-skip");
+      root.querySelector<HTMLElement>("#welcome-skip")?.click();
       root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.click();
       expect(root.querySelector<HTMLElement>("#pattern-measurement-feedback")!.textContent)
         .toContain("No editable measurement page is available for front in this garment.");
@@ -503,10 +512,13 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    // Two committed edits: on the Tee, uncommitted keystrokes share one Undo step.
     chest.value = "101";
     chest.dispatchEvent(new Event("input"));
+    chest.dispatchEvent(new Event("change"));
     chest.value = "102";
     chest.dispatchEvent(new Event("input"));
+    chest.dispatchEvent(new Event("change"));
     root.querySelector<HTMLButtonElement>("#undo-pattern")!.click();
     expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("101");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true }));
@@ -575,7 +587,7 @@ describe("mountApp", () => {
       registered!("svg");
       registered!("techpack");
       registered!("unknown");
-      expect(root.querySelector("#persist-status")!.textContent).toContain("Review Style and the current digital checks");
+      expect(root.querySelector("#persist-status")!.textContent).toContain("Confirm your style and checks first");
     } finally {
       delete window.electronAPI;
     }
@@ -619,13 +631,14 @@ describe("mountApp", () => {
     target.value = "Oversized tee";
     target.dispatchEvent(new Event("change", { bubbles: true }));
     expect(viewBox(root)).toBe(before);
-    expect(root.querySelector("#style-host")!.innerHTML).toContain("To reach Oversized tee");
+    expect(root.querySelector("#style-fit-host")!.innerHTML).toContain("To match, change:");
+    expect(root.querySelector('[data-style-target="Oversized tee"]')!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("uses fit and material cards without bypassing the native state controls", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "journey-step-fit");
     root.querySelector<HTMLButtonElement>('[data-style-target="Classic tee"]')!.click();
     root.querySelector<HTMLButtonElement>('[data-style-target="Oversized tee"]')!.click();
@@ -643,13 +656,13 @@ describe("mountApp", () => {
   it("surfaces a material mismatch when a woven garment gets an explicit knit choice", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "journey-step-start");
     clickId(root, "garment-woven-shirt");
     clickId(root, "journey-step-fit");
     root.querySelector<HTMLButtonElement>('[data-material-option="Cotton jersey"]')!.click();
     expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value).toBe("Cotton jersey");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("stable woven material");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("does not stretch");
     expect(root.querySelector<HTMLButtonElement>('[data-material-option="Cotton jersey"]')!.getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -659,24 +672,13 @@ describe("mountApp", () => {
     clickId(root, "journey-step-start");
     clickId(root, "garment-woven-shirt");
     expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value).toBe("Cotton woven");
-    expect(root.querySelector("#guidance-host")!.textContent).not.toContain("stable woven material");
+    expect(root.querySelector("#guidance-host")!.textContent).not.toContain("does not stretch");
     root.querySelector<HTMLButtonElement>('[data-material-option="Cotton jersey"]')!.click();
     clickId(root, "garment-tee");
     expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value).toBe("Cotton jersey");
     clickId(root, "garment-woven-shirt");
     expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value).toBe("Cotton jersey");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("stable woven material");
-  });
-
-  it("shows a fabric-stretch ease note and updates it when fabric changes", () => {
-    localStorage.clear();
-    const root = mount();
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("Cotton jersey preset assumes 25% stretch");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("Draft allowance estimate:");
-    const stretch = root.querySelector<HTMLSelectElement>("#stretch-select")!;
-    stretch.value = "Spandex blend";
-    stretch.dispatchEvent(new Event("change"));
-    expect(root.querySelector("#guidance-host")!.innerHTML).toContain("negative ease");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("does not stretch");
   });
 
   it("confirms Export only after Electron confirms the reviewed write", async () => {
@@ -688,11 +690,11 @@ describe("mountApp", () => {
       reachExportStage(root);
       clickId(root, "export-svg");
       await Promise.resolve();
-      expect(root.querySelector("#journey-host")!.textContent).toContain("Current stage: 5 Export");
+      expect(root.querySelector("#journey-host")!.textContent).toContain("Current stage: Export");
       expect(root.querySelector("#journey-step-output")!.getAttribute("aria-current")).toBe("step");
       expect(root.querySelector("#readiness-host")!.textContent).toContain("5 of 5");
-      expect(root.querySelector("#journey-celebration")!.textContent).toContain("Files exported");
-      clickId(root, "celebrate-dismiss");
+      // S1347: the Tee confirms at the control; no card to dismiss.
+      expect(root.querySelector('[data-export-result="export-svg"]')!.textContent).toBe("Saved: tee-M.svg");
       expect(root.querySelector("#journey-celebration")).toBeNull();
     } finally {
       delete window.electronAPI;
@@ -707,7 +709,7 @@ describe("mountApp", () => {
     stretch.value = "Spandex blend";
     stretch.dispatchEvent(new Event("change"));
     expect(root.querySelector("#stretch-host")!.textContent).toContain("Material / stretch");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("stable woven material");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("does not stretch");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
   });
 
@@ -805,10 +807,11 @@ describe("mountApp", () => {
       expect(stage(root)).toBe("refine");
       const firstField = getCaptureFieldDefinitions("tee")[0]!;
       expect(root.querySelector("#journey-blocker")!.textContent)
-        .toBe(`${measurementHelp.measurementHelpFor("tee", firstField.id)!.label} needs an explicit value or a selected digital preset.`);
+        .toBe(`Add a reading for ${measurementHelp.measurementHelpFor("tee", firstField.id)!.label}, or use the starting value.`);
       expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(true);
       const correction = root.querySelector<HTMLButtonElement>("#journey-correction")!;
-      expect(correction.textContent).toBe("Review in Measure");
+      // The Tee's band names the one field it points at.
+      expect(correction.textContent).toBe(`Go to ${measurementHelp.measurementHelpFor("tee", firstField.id)!.label}`);
       expect(correction.dataset.correctionField).toBe(firstField.id);
 
       // Direct DOM dispatch cannot reach Export or write any file.
@@ -902,25 +905,26 @@ describe("mountApp", () => {
     const diagnostic = root.querySelector<HTMLElement>('[data-editor-validation="invalid"]');
     expect(diagnostic).not.toBeNull();
     expect(diagnostic?.getAttribute("role")).toBe("alert");
-    expect(diagnostic?.textContent).toContain("Saved edit is blocked");
-    expect(diagnostic?.textContent).toContain("dependent outputs and exports are paused");
+    expect(diagnostic?.textContent).toContain("Edit needs a fix");
+    expect(diagnostic?.textContent).toContain("Your files are paused");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
     clickId(root, "view-nest");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Graded nesting is paused.");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("Review your pattern edits to see the layout");
     clickId(root, "view-fabric");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Fabric nesting is paused.");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("Review your pattern edits to see the layout");
     clickId(root, "nest-single");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Fabric nesting is paused.");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("Review your pattern edits to see the layout");
     clickId(root, "view-check");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Checks are paused");
+    // S1347: the Tee's checks live in the panel beside the drawing.
+    expect(root.querySelector("#output-panel")?.textContent).toContain("need review before checks can run");
     clickId(root, "view-spec");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Graded specifications are paused.");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("see these measurements");
     clickId(root, "view-pattern");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Pattern output is paused for this size.");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("Review your pattern edits to see this size");
     clickId(root, "view-flat");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Technical flat withheld.");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("DRAFT_FAILED");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("The technical drawing cannot be shown.");
+    expect(root.querySelector("#canvas-host")?.textContent).not.toContain("DRAFT_FAILED");
 
     clickId(root, "view-edit");
     root.querySelector<HTMLButtonElement>("#editor-reset")!.click();
@@ -935,9 +939,10 @@ describe("mountApp", () => {
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "9999";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
+    chest.dispatchEvent(new Event("change", { bubbles: true }));
 
     expect(root.querySelector("#canvas-host")?.textContent)
-      .toContain("correct the flagged inputs before the Edit preview or its geometry checks can be evaluated");
+      .toContain("Fix the highlighted values");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
     expect(root.querySelector('[data-editor-validation="valid"]')).toBeNull();
     expect(root.querySelector('[data-editor-validation="invalid"]')).toBeNull();
@@ -963,7 +968,7 @@ describe("mountApp", () => {
     current.value = "";
     current.dispatchEvent(new Event("change", { bubbles: true }));
     expect(current.getAttribute("aria-invalid")).toBe("true");
-    expect(current.validationMessage).toContain("finite coordinate");
+    expect(current.validationMessage).toContain("Enter a number in cm");
 
     const unknown = document.createElement("input");
     unknown.type = "number";
@@ -1007,7 +1012,7 @@ describe("mountApp", () => {
 
       // Miss: click empty margin (>2 cm from any handle) selects nothing.
       host.dispatchEvent(new MouseEvent("mousedown", { clientX: 0.5, clientY: 0.5, bubbles: true }));
-      expect(host.innerHTML).not.toContain('stroke="#FFFFFF"');
+      expect(host.querySelector('circle[r="1.4"]')).toBeNull(); // no selection ring
 
       // A press and release with no movement remains an explicit no-op.
       host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
@@ -1017,7 +1022,7 @@ describe("mountApp", () => {
       const before = host.innerHTML;
       // Hit: grab the vertex, drag it +6 cm, release.
       host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      expect(host.innerHTML).toContain('stroke="#FFFFFF"'); // selection ring shows
+      expect(host.querySelector('circle[r="1.4"]')!.getAttribute("stroke")).toBe("#221b18"); // selection ring shows
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 6, clientY: sy + 6 }));
       const dragged = host.innerHTML;
       expect(dragged).not.toBe(before); // the outline changed
@@ -1036,9 +1041,12 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     root.querySelector<HTMLButtonElement>("#view-check")!.dispatchEvent(new Event("click"));
-    const html = root.querySelector("#canvas-host")!.innerHTML;
-    expect(html).toContain("Digital checks pass");
-    expect(html).toContain("Shoulder seam");
+    // S1347: the Tee's verdict and check rows are in the panel; the drawing stays on the canvas.
+    const panel = root.querySelector("#output-panel")!;
+    expect(panel.textContent).toContain("Pattern shape checks: 7 of 7 pass");
+    expect(panel.textContent).toContain("Shoulder seam");
+    expect(root.querySelector("#output-verdict")!.textContent).not.toBe("");
+    expect(root.querySelector("#analysis-host svg")).not.toBeNull();
     root.querySelector<HTMLButtonElement>("#view-pattern")!.dispatchEvent(new Event("click"));
     expect(root.querySelector("#canvas-host")!.innerHTML).not.toContain("Digital checks pass");
   });

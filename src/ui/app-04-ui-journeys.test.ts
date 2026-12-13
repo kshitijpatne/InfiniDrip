@@ -19,9 +19,11 @@ import { applyTutorialFoundation } from "./enhancements/foundation/tutorial-foun
 
 import { DEFAULT_WORKSPACE, saveToStorage } from "./persist";
 
+// This file specifies the text-card tour, now the fallback of uiq_canvas_tour.
+// The spotlight tour that replaced it is covered in app-canvas-first.test.ts.
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
-  mountApp(root, options);
+  mountApp(root, { uiqCanvasTourEnabled: false, ...options });
   mountedRoots.add(root);
   return root;
 }
@@ -104,6 +106,7 @@ describe("guided journey", () => {
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = v;
     chest.dispatchEvent(new Event("input"));
+    chest.dispatchEvent(new Event("change"));
   };
   const hidden = (root: HTMLElement, sel: string): boolean =>
     root.querySelector<HTMLElement>(sel)!.style.display === "none";
@@ -140,7 +143,7 @@ describe("guided journey", () => {
   });
 
   it("mounts UIQ guidance inside Design readiness without replacing stage navigation", () => {
-    const root = mount();
+    const root = mount({ uiqGuidanceEnabled: true });
     const readiness = root.querySelector<HTMLDetailsElement>("#readiness-details")!;
     readiness.open = true;
 
@@ -169,7 +172,7 @@ describe("guided journey", () => {
   });
 
   it("mounts the UIQ-04 material panel as a collapsed, read-only view of existing state", () => {
-    const root = mount();
+    const root = mount({ uiqMaterialEnabled: true });
     document.body.append(root);
     const disclosure = root.querySelector<HTMLDetailsElement>("#material-clarity-details")!;
     expect(disclosure.hidden).toBe(true);
@@ -187,11 +190,8 @@ describe("guided journey", () => {
     expect(panel.textContent).toContain(`${selectedPreset.name} (${selectedPreset.family}) — Known preset.`);
     expect(panel.querySelector(".uiq-material-compatibility-label")?.textContent).toBe("Unknown");
     expect(panel.querySelector(".uiq-material-compatibility-detail")?.textContent)
-      .toBe("The app has no separate fabric/material compatibility assessment.");
-    const existingEaseNote = root.querySelector<HTMLElement>(
-      '#guidance-host [data-guidance-field="ease"] > span:nth-child(2)',
-    )?.textContent;
-    expect(panel.querySelector(".uiq-material-ease-guidance")?.textContent).toBe(existingEaseNote);
+      .toBe("");
+    expect(panel.querySelector(".uiq-material-ease-guidance")?.textContent).toBe("Ease guidance unavailable.");
 
     const reviewFabric = panel.querySelector<HTMLButtonElement>(".uiq-material-review-fabric")!;
     reviewFabric.click();
@@ -223,7 +223,7 @@ describe("guided journey", () => {
   });
 
   it("updates the same UIQ material panel when existing material or appearance state changes", () => {
-    const root = mount();
+    const root = mount({ uiqMaterialEnabled: true });
     clickId(root, "journey-step-fit");
     const panel = root.querySelector<HTMLElement>("#material-clarity-host .uiq-material")!;
     const reviewButton = panel.querySelector<HTMLButtonElement>(".uiq-material-review-fabric")!;
@@ -240,9 +240,30 @@ describe("guided journey", () => {
     root.remove();
   });
 
-  it("routes UIQ blocker review through existing correction focus without changing the input", () => {
-    const root = mount();
+  it("routes the Tee's Check blocker to its field without changing the input", () => {
+    const root = mount({ uiqGuidanceEnabled: true });
     document.body.append(root);
+    clickId(root, "journey-step-measure");
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    chest.value = "0";
+    chest.dispatchEvent(new Event("input", { bubbles: true }));
+    // Out of range and still being typed it is not applied; committed on blur it is the refusal Check names.
+    chest.dispatchEvent(new Event("change", { bubbles: true }));
+    clickId(root, "journey-step-refine");
+    const fix = root.querySelector<HTMLButtonElement>('[data-output-blocker="0"]')!;
+    expect(fix.textContent).toBe("Fix chest");
+    fix.click();
+
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
+    expect(document.activeElement).toBe(chest);
+    expect(chest.value).toBe("0");
+    root.remove();
+  });
+
+  it("routes UIQ blocker review through existing correction focus without changing the input", () => {
+    const root = mount({ uiqGuidanceEnabled: true });
+    document.body.append(root);
+    clickId(root, "garment-polo");
     clickId(root, "journey-step-measure");
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "0";
@@ -267,7 +288,7 @@ describe("guided journey", () => {
   });
 
   it("routes recipe-field guidance into guided capture and tolerates a stale capture target", () => {
-    const root = mount();
+    const root = mount({ uiqGuidanceEnabled: true });
     document.body.append(root);
     clickId(root, "journey-next");
     const editorChest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
@@ -277,8 +298,9 @@ describe("guided journey", () => {
     clickId(root, "journey-step-refine");
     root.querySelector<HTMLDetailsElement>("#readiness-details")!.open = true;
 
-    const findChestAction = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>(".uiq-guidance-correction")!;
-    expect(findChestAction()?.closest(".uiq-guidance")?.textContent).toContain("Chest: enter 60–160.");
+    const findChestAction = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>('[data-output-blocker="0"]')!;
+    expect(findChestAction().textContent).toBe("Fix guided readings");
+    expect(root.querySelector("#output-panel")!.textContent).toContain("Add a reading for Chest, or use the starting value.");
     findChestAction().click();
     const captureChest = root.querySelector<HTMLInputElement>(
       '[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]',
@@ -302,7 +324,7 @@ describe("guided journey", () => {
   });
 
   it("routes a blocker without a field to its existing stage", () => {
-    const root = mount();
+    const root = mount({ uiqGuidanceEnabled: true });
     clickId(root, "journey-step-refine");
     const correction = root.querySelector<HTMLButtonElement>(".uiq-guidance-correction")!;
     expect(correction).toBeTruthy();
@@ -313,7 +335,7 @@ describe("guided journey", () => {
 
   it("opens the first run on the approved non-modal Welcome without hiding Garment", () => {
     const root = mount();
-    expect(root.querySelector("#tutorial-panel")?.textContent).toContain("fits your design intent");
+    expect(root.querySelector("#tutorial-panel")?.textContent).toContain("sewing pattern");
     expect(root.querySelector("#tutorial-panel")?.getAttribute("role")).toBe("region");
     expect(root.querySelector("#tutorial-panel")?.classList.contains("uiq-foundation-panel")).toBe(true);
     expect(root.querySelector("#tutorial-title")?.textContent).toBe("Welcome");
@@ -336,7 +358,7 @@ describe("guided journey", () => {
     expect(root.querySelectorAll("#infini-shell h1")).toHaveLength(1);
     expect(welcome?.querySelector("#tutorial-title")?.textContent).toBe("Welcome");
     expect(welcome?.querySelector("#tutorial-panel")?.textContent)
-      .toContain("Nothing has been sewn or fit-tested");
+      .not.toMatch(/fit-tested|physical fit/);
     expect(welcome?.querySelector<HTMLButtonElement>("#welcome-start")?.textContent)
       .toBe("Start the tour");
     expect(welcome?.querySelector<HTMLButtonElement>("#welcome-skip")?.textContent)
@@ -406,12 +428,16 @@ describe("guided journey", () => {
     expect(root.querySelector("#tutorial-title")!.textContent).toContain("Choose what to design");
     expect(root.querySelector("#garment-toggle-host")!.classList.contains("tutorial-target")).toBe(true);
     expect(hidden(root, "#controls-panel")).toBe(true);
-    expect(root.querySelector<HTMLButtonElement>("#garment-tee")!.getAttribute("aria-pressed")).toBe("true");
+    // The chooser claims nothing until the person chooses or moves on.
+    expect(root.querySelector<HTMLButtonElement>("#garment-tee")!.getAttribute("aria-pressed")).toBe("false");
     expect(root.querySelector<HTMLHeadingElement>("#tutorial-title")!.getAttribute("tabindex")).toBe("-1");
     expect(root.querySelector("#tutorial-announcement")!.textContent).toBe("Step 1 of 5");
     expect(root.querySelector<HTMLButtonElement>("#journey-next")!.textContent).toBe("Continue to Measure");
     jclick(root, "journey-next");
+    expect(root.querySelector<HTMLButtonElement>("#garment-tee")!.getAttribute("aria-pressed")).toBe("true");
     expect(hidden(root, "#controls-panel")).toBe(false);
+    // Measure keeps the pattern as the default drawing; Body is one click away.
+    jclick(root, "view-body");
     expect(root.querySelector("#canvas-host")!.innerHTML).toContain("(circ)");
     expect(hidden(root, "#view-body")).toBe(false);
     expect(root.querySelector<HTMLElement>("#advanced-views")!.hidden).toBe(false);
@@ -448,7 +474,7 @@ describe("guided journey", () => {
     });
     const reloaded = mount();
     expect(reloaded.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
-    expect(reloaded.querySelector("#tutorial-title")!.textContent).toContain("Review measurements");
+    expect(reloaded.querySelector("#tutorial-title")!.textContent).toContain("Check your measurements");
     expect(reloaded.querySelector("#controls-panel")!.classList.contains("tutorial-target")).toBe(true);
   });
 
@@ -486,7 +512,9 @@ describe("guided journey", () => {
     expect(root.querySelector("#journey-celebration")).toBeNull();
     expect(journeyHtml()).toContain("4 of 5");
     expect(journeyHtml()).not.toContain("✓Files exported");
-    expect(root.querySelector("#persist-status")!.textContent).toContain("Download started");
+    // S1347: the Tee says it once, beside the button, naming the file.
+    expect(root.querySelector('[data-export-result="export-svg"]')!.textContent).toBe("Download started: tee-M.svg");
+    expect(root.querySelector("#persist-status")!.textContent).toBe("");
   });
 
   it("never celebrates green while a measurement is implausible", () => {
@@ -533,14 +561,16 @@ describe("guided journey", () => {
     setChest(root, "160");
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     expect(chest.value).toBe("160");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("Chest");
+    expect(root.querySelector("#error-chest")!.textContent).toContain("Chest is 160 cm");
     jclick(root, "journey-next"); // invalid values stay visible; Style is still explained
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("fit");
     expect(root.querySelector("#tutorial-title")!.textContent).toContain("Shape the design");
     expect(chest.value).toBe("160");
     jclick(root, "journey-next"); // Check is visible, Export remains gated
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("refine");
-    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("check");
+    // S1347: the Tee keeps the pattern drawn and puts the checks in the panel beside it.
+    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
+    expect(root.querySelector<HTMLElement>("#output-panel")!.hidden).toBe(false);
     expect(root.querySelector<HTMLDetailsElement>("#guidance-details")!.open).toBe(true);
     expect(root.querySelector<HTMLDetailsElement>("#readiness-details")!.open).toBe(true);
     expect(hidden(root, "#export-host")).toBe(true);
@@ -550,7 +580,7 @@ describe("guided journey", () => {
     expect(chest.value).toBe("160");
     jclick(root, "journey-correction");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
-    expect(root.querySelector("#tutorial-title")!.textContent).toContain("Review measurements");
+    expect(root.querySelector("#tutorial-title")!.textContent).toContain("Check your measurements");
     expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("160");
   });
 
@@ -602,7 +632,8 @@ describe("guided journey", () => {
     expect(root.querySelector("#tutorial-replay")?.textContent).toBe("Take the tour");
     expect(root.querySelector("#tutorial-title")?.textContent).toBe("Need a quick guide?");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("refine");
-    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("check");
+    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
+    expect(root.querySelector<HTMLElement>("#output-panel")!.hidden).toBe(false);
     expect(hidden(root, "#export-host")).toBe(true);
   });
 
@@ -625,13 +656,14 @@ describe("guided journey", () => {
     expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
     jclick(root, "journey-step-measure");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
-    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("body");
+    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
     jclick(root, "journey-step-fit");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("fit");
-    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("body");
+    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
     jclick(root, "journey-step-refine");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("refine");
-    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("check");
+    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
+    expect(root.querySelector<HTMLElement>("#output-panel")!.hidden).toBe(false);
     expect(root.querySelector<HTMLButtonElement>("#journey-step-output")!.disabled).toBe(true);
   });
 
@@ -643,7 +675,7 @@ describe("guided journey", () => {
       JSON.stringify({ v: 1, step: "done", exported: true }));
     const restored = mount();
     expect(restored.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
-    expect(restored.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("body");
+    expect(restored.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
     expect(restored.querySelector<HTMLButtonElement>("#journey-step-output")!.disabled).toBe(true);
     expect(restored.querySelector("#readiness-host")!.textContent).not.toContain("5 of 5");
   });
@@ -651,7 +683,8 @@ describe("guided journey", () => {
   it("keeps the Slice-30 hover spotlight alive inside the journey", () => {
     const root = mount();
     jclick(root, "welcome-start");
-    jclick(root, "journey-next"); // Measure renders the body view
+    jclick(root, "journey-next");
+    jclick(root, "view-body");
     root.querySelector<HTMLElement>('[data-dim-row="chest"]')!
       .dispatchEvent(new Event("mouseenter"));
     const groups = [...root.querySelectorAll<SVGGElement>("#canvas-host [data-edge]")];
@@ -822,7 +855,7 @@ describe("switching to the trouser recipe (Slice 100)", () => {
     angle.value = "99";
     angle.dispatchEvent(new Event("input"));
     expect(angle.getAttribute("aria-invalid")).toBe("true");
-    expect(root.querySelector("#canvas-host")!.textContent).toContain("Draft paused");
+    expect(root.querySelector("#canvas-host")!.textContent).toContain("Fix the highlighted values");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
     angle.value = "58";
@@ -831,7 +864,7 @@ describe("switching to the trouser recipe (Slice 100)", () => {
     const material = root.querySelector<HTMLSelectElement>("#stretch-select")!;
     material.value = "Cotton jersey";
     material.dispatchEvent(new Event("change"));
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("stable woven material");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("does not stretch");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
     material.value = "Cotton woven";
@@ -906,7 +939,7 @@ describe("CREWNECK activation (Slice 1114)", () => {
 
     const material = root.querySelector<HTMLSelectElement>("#stretch-select")!;
     expect(material.value).toBe("Stable sweatshirt knit (10% width seed)");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("10% width seed");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("must stretch about");
     expect(root.querySelector("#guidance-host")!.textContent).not.toContain("negative ease");
 
     const cuffDepth = root.querySelector<HTMLInputElement>('input[data-option="cuffDepth"]')!;
@@ -938,7 +971,7 @@ describe("CREWNECK activation (Slice 1114)", () => {
     clickId(root, "assembled-preview-toggle");
     expect(root.querySelector<HTMLElement>("#garment-host")!.hidden).toBe(false);
     expect(root.querySelector("#garment-host [data-crewneck-legend-background]")).not.toBeNull();
-    expect(root.querySelector("#garment-host")!.textContent).toContain("SCHEMATIC ONLY");
+    expect(root.querySelector("#garment-host")!.textContent).toContain("This sketch does not change with your measurements.");
   });
 });
 
@@ -954,7 +987,7 @@ describe("HOODIE activation (S1137)", () => {
       expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value)
         .toBe("Stable sweatshirt knit (10% width seed)");
       expect(root.querySelector("#guidance-host")!.textContent)
-        .toContain("Hoodie geometry is independent of the selected material");
+        .toContain("Fabric choice does not change this pattern");
     } finally {
       root.remove();
       localStorage.clear();
@@ -1011,7 +1044,7 @@ describe("HOODIE activation (S1137)", () => {
       expect(root.querySelector<HTMLElement>("#garment-host")!.hidden).toBe(false);
       expect(root.querySelector('#garment-host svg[data-garment="hoodie"] [data-source-role="hoodOuterLeft"]')).not.toBeNull();
       expect(root.querySelector('#garment-host svg[data-garment="hoodie"] [data-source-role="hoodLiningRight"]')).not.toBeNull();
-      expect(root.querySelector("#garment-host")!.textContent).toContain("SCHEMATIC ONLY");
+      expect(root.querySelector("#garment-host")!.textContent).toContain("This sketch does not change with your measurements.");
 
       clickId(root, "garment-tee");
       clickId(root, "load-pattern");
@@ -1044,8 +1077,8 @@ describe("JOGGER activation (Slice 1119)", () => {
       expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')).toBeNull();
       expect(root.querySelectorAll('input[data-option]')).toHaveLength(15);
       expect(root.querySelector<HTMLSelectElement>("#stretch-select")!.value).toBe("Cotton jersey");
-      expect(root.querySelector("#guidance-host")!.textContent).toContain("Jogger is a knit-only P0");
-      expect(root.querySelector("#guidance-host")!.textContent).toContain("does not model stretch/recovery");
+      expect(root.querySelector("#guidance-host")!.textContent).toContain("Drafted for knit fabric");
+      expect(root.querySelector("#guidance-host")!.textContent).toContain("Drafted for knit fabric");
 
       clickId(root, "view-body");
       expect(root.querySelectorAll("#analysis-host svg")).toHaveLength(2);
@@ -1085,21 +1118,23 @@ describe("JOGGER activation (Slice 1119)", () => {
   });
 
   it("retains explicit woven material and invalid option input with actionable Jogger guidance", () => {
-    const root = mount();
+    const root = mount({ uiqMaterialEnabled: true });
     try {
       const material = root.querySelector<HTMLSelectElement>("#stretch-select")!;
       material.value = "Cotton woven";
       material.dispatchEvent(new Event("change", { bubbles: true }));
       clickId(root, "garment-jogger");
+      // The material choice is unsaved, so the switch waits for an explicit choice.
+      clickId(root, "switch-confirm-save");
       expect(material.value).toBe("Cotton woven");
-      expect(root.querySelector("#guidance-host")!.textContent).toContain("Jogger P0 is drafted for knit material");
+      expect(root.querySelector("#guidance-host")!.textContent).toContain("These joggers are drafted for knit fabric");
 
       const casing = root.querySelector<HTMLInputElement>('input[data-option="waistbandDepth"]')!;
       casing.value = "2";
       casing.dispatchEvent(new Event("input", { bubbles: true }));
       expect(casing.value).toBe("2");
-      expect(root.querySelector("#guidance-host")!.textContent).toContain("below the declared elastic/drawcord channel need");
-      expect(root.querySelector("#guidance-host")!.textContent).toContain("increase casing depth or reduce elastic width/drawcord cut width");
+      expect(root.querySelector("#guidance-host")!.textContent).toContain("is too shallow for the elastic and drawcord");
+      expect(root.querySelector("#guidance-host")!.textContent).toContain("Increase Casing depth to at least");
     } finally {
       root.remove();
       localStorage.clear();
@@ -1114,7 +1149,7 @@ describe("JOGGER activation (Slice 1119)", () => {
         clickId(root, `garment-${garment}`);
         material.value = "Cotton jersey";
         material.dispatchEvent(new Event("change", { bubbles: true }));
-        expect(root.querySelector("#guidance-host")!.textContent).toContain("stable woven material");
+        expect(root.querySelector("#guidance-host")!.textContent).toContain("does not stretch");
       }
 
       clickId(root, "garment-skirt");

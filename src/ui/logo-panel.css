@@ -1,0 +1,70 @@
+.logo-panel { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; }
+.logo-panel > div[data-block] { display: contents; }
+.logo-panel p { margin: 0; font-size: 12.5px; line-height: 1.4; }
+.logo-panel .logo-name { font-weight: 700; overflow-wrap: anywhere; }
+.logo-panel .logo-note { color: var(--ui-ink-2); }
+.logo-panel .logo-warn { color: var(--ui-warn); }
+.logo-panel .logo-error { color: var(--ui-error); }
+.logo-panel .logo-error:empty { display: none; }
+.logo-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.logo-field input, .logo-field select {
+  width: 110px; min-height: 32px; padding: 4px 8px; font: inherit; color: var(--ui-ink);
+  background: var(--ui-field); border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+}
+.logo-field select { width: 60%; }
+.logo-field input[aria-invalid="true"] { border-color: var(--ui-error); }
+.logo-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.logo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.logo-actions button, .logo-kept button, .logo-problem button {
+  min-height: 32px; padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ui-ink);
+  background: var(--ui-raised); border: 1px solid var(--ui-rule-strong); border-radius: 6px; cursor: pointer;
+}
+.logo-new { display: flex; flex-direction: column; gap: 6px; }
+.logo-new img { max-width: 120px; max-height: 80px; object-fit: contain; align-self: flex-start; background: #fff; border: 1px solid var(--ui-rule); }
+.logo-kept { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ui-ink-2); }
+.logo-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* One reason and its fixes, over the foot of the drawing so nothing moves. */
+.logo-problem {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px;
+  background: var(--ui-error-tint); border: 1px solid var(--ui-error); border-radius: 8px;
+}
+.logo-problem p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ui-error); }
+#infini-shell #canvas-host > .logo-problem { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3; }
+/* Where only the fields are shown it stays at their foot, however far they are scrolled. */
+#studio-inspector > .logo-problem { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 12px 0 var(--ui-raised); }
+
+/* The logo on the garment figure. Light halos keep numbers readable on any fabric. */
+.logo-mark { cursor: move; touch-action: none; }
+/* The frame stroke shows focus; a box around the whole group would hide the garment. */
+#infini-shell .logo-mark:focus, #infini-shell .logo-mark:focus-visible { outline: none !important; }
+.logo-frame { fill: transparent; stroke: none; vector-effect: non-scaling-stroke; }
+.logo-mark.logo-selected .logo-frame { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 3; }
+.logo-mark:focus-visible .logo-frame { stroke: #ffd54f; stroke-width: 3; }
+.logo-mark .logo-frame.logo-bad { stroke: #ff5a4f; stroke-width: 2.5; stroke-dasharray: 6 3; }
+.logo-frame.logo-empty { fill: rgba(128, 128, 128, 0.65); }
+.logo-handle { fill: #fff; stroke: #1f1a18; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
+.logo-handle[data-logo-handle="ne"], .logo-handle[data-logo-handle="sw"] { cursor: nesw-resize; }
+.logo-origin { fill: #fff; stroke: #1f1a18; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.logo-line { fill: none; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.logo-halo { fill: none; stroke: rgba(0, 0, 0, 0.75); stroke-width: 3.5; vector-effect: non-scaling-stroke; }
+.logo-prompt { cursor: pointer; }
+#infini-shell .logo-prompt:focus, #infini-shell .logo-prompt:focus-visible { outline: none !important; }
+.logo-prompt-frame { fill: rgba(0, 0, 0, 0.18); stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+.logo-prompt:hover .logo-prompt-frame { fill: rgba(0, 0, 0, 0.32); }
+.logo-prompt:focus-visible .logo-prompt-frame { stroke: #ffd54f; stroke-width: 3; }
+.logo-prompt-text {
+  font: 700 2.5px system-ui, sans-serif; fill: #fff; stroke: rgba(0, 0, 0, 0.75); stroke-width: 0.55;
+  paint-order: stroke; pointer-events: none;
+}
+.logo-conflict { stroke: #ff5a4f; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.logo-dim {
+  font: 700 1.9px system-ui, sans-serif; fill: #fff; stroke: rgba(0, 0, 0, 0.75); stroke-width: 0.45;
+  paint-order: stroke; pointer-events: none;
+}
+/* At one-pane widths the pane button holds the foot of the drawing; sit above it. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #canvas-host > .logo-problem { bottom: 64px; }
+}
+@media (min-width: 900px) and (max-width: 1199px) and (min-aspect-ratio: 6/5) {
+  [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"][data-tee-dock] #canvas-host > .logo-problem { bottom: 8px; }
+}

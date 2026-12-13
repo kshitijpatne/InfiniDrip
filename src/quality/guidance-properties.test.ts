@@ -26,7 +26,7 @@ describe("EPIC 10 — invalid-input guidance properties (Slice 141)", () => {
     const jeans = GARMENTS.find((recipe) => recipe.name === "jeans")!;
     const measurements: Measurements = { ...STANDARD_M, waist: Number.NaN };
     const notes = guide(jeans, measurements, {});
-    expect(notes.some(({ field, text }) => field === "waist" && text.includes("finite"))).toBe(true);
+    expect(notes.some(({ field, text }) => field === "waist" && text.includes("enter a number"))).toBe(true);
   });
 
   it("applyChange never clamps: the stored value is always exactly the typed number (or NaN for unparsable text)", () => {
@@ -57,8 +57,9 @@ describe("EPIC 10 — invalid-input guidance properties (Slice 141)", () => {
         const error = inputError(value, field);
         expect(error).not.toBeNull();
         expect(error).toContain(field.label);
-        expect(error).toContain(String(field.min));
-        expect(error).toContain(String(field.max));
+        const plain = error!.replace(/\u2212/g, "-");
+        expect(plain).toContain(String(field.min));
+        expect(plain).toContain(String(field.max));
       }),
       { seed: 1411511, numRuns: 60 },
     );
@@ -136,6 +137,6 @@ describe("EPIC 10 — invalid-input guidance properties (Slice 141)", () => {
     const field = FIELD_BY_ID.get("ease")!;
     const applied = applyChange(STANDARD_M, field, "9999");
     expect(applied.ease).toBe(9999);
-    expect(inputError(applied.ease, field)).toBe(`${field.label}: enter ${field.min}–${field.max}.`);
+    expect(inputError(applied.ease, field)).toBe(`${field.label}: enter a number from \u2212${-field.min} to ${field.max}.`);
   });
 });

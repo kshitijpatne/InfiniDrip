@@ -777,7 +777,7 @@ describe("deserialize (errors)", () => {
     const r = deserialize(JSON.stringify({ v: 3, measurements: bad, fabric: FABRIC }));
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.error).toContain("chest");
+    expect(r.error).toContain("Chest");
   });
 
   it("rejects a non-numeric measurement value", () => {
@@ -785,7 +785,7 @@ describe("deserialize (errors)", () => {
     const r = deserialize(JSON.stringify({ v: 3, measurements: bad, fabric: FABRIC }));
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.error).toContain("ease");
+    expect(r.error).toContain("Ease");
   });
 });
 

@@ -11,7 +11,7 @@
 // the existing ignored-guidance behavior untouched.
 
 import type { Note } from "./note";
-import { placementError, type ArtworkPlacement } from "../surface/placement";
+import { placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
 import { surfaceList, type SurfaceBook } from "../surface/store";
 import {
   artworkBounds,
@@ -55,7 +55,7 @@ const displayId = (item: unknown, index: number): string => {
 export function surfaceGuidance(
   book: SurfaceBook,
   key: string,
-  styleLabel: string,
+  _styleLabel: string,
   frames?: PieceFrameSet,
 ): Note[] {
   const notes: Note[] = [];
@@ -65,11 +65,11 @@ export function surfaceGuidance(
       notes.push({
         level: "warn",
         field: surfaceErrorField(error, index),
-        text: `Artwork '${displayId(item, index)}' on ${styleLabel}: ${error}`,
+        text: `Artwork "${displayId(item, index)}": ${placementErrorText(error)}`,
       });
       return;
     }
-    if (frames) notes.push(...surfaceFrameNotes(item, index, styleLabel, frames));
+    if (frames) notes.push(...surfaceFrameNotes(item, index, frames));
   });
   return notes;
 }
@@ -86,7 +86,6 @@ export const FULL_COVERAGE_RATIO = 1;
 function surfaceFrameNotes(
   item: ArtworkPlacement,
   index: number,
-  styleLabel: string,
   frames: PieceFrameSet,
 ): Note[] {
   const frame = resolvePieceFrame(frames, item.pieceRole);
@@ -94,11 +93,10 @@ function surfaceFrameNotes(
     return [{
       level: "warn",
       field: `surface-${index}-pieceRole`,
-      text: `Artwork '${displayId(item, index)}' on ${styleLabel} names piece role ` +
-        `'${item.pieceRole}' which is not in the current block. ` +
+      text: `Artwork "${displayId(item, index)}" is set on a piece this garment does not have. ` +
         (frames.roles.length === 0
-          ? "No roles are available."
-          : `Pick one of: ${frames.roles.join(", ")}.`),
+          ? "There is no piece to put it on."
+          : `Choose one of: ${frames.roles.join(", ")}.`),
     }];
   }
   const notes: Note[] = [];
@@ -112,8 +110,8 @@ function surfaceFrameNotes(
     notes.push({
       level: "warn",
       field: `surface-${index}-${!centreInsideX ? "dx" : !centreInsideY ? "dy" : "scale"}`,
-      text: `Artwork '${displayId(item, index)}' on ${styleLabel} extends beyond ` +
-        `the ${frame.role} piece. Shrink it or move it toward the piece centre.`,
+      text: `Artwork "${displayId(item, index)}" runs past the edge of the ${frame.role} piece. ` +
+        `Make it smaller or move it toward the middle.`,
     });
   }
   const resolution = artworkResolution(item);
@@ -125,9 +123,8 @@ function surfaceFrameNotes(
       notes.push({
         level: "warn",
         field: `surface-${index}-${resolutionField}`,
-        text: `Artwork '${displayId(item, index)}' on ${styleLabel} prints at ` +
-          `about ${Math.floor(floor)} px/cm, below the ${MIN_PRINT_PX_PER_CM} px/cm ` +
-          `floor for clean print. Use a higher-resolution source.`,
+        text: `Artwork "${displayId(item, index)}" may print blurry at this size (${Math.floor(floor)} px/cm; ` +
+          `aim for at least ${MIN_PRINT_PX_PER_CM}). Use a larger image or print it smaller.`,
       });
     }
   }
@@ -136,8 +133,8 @@ function surfaceFrameNotes(
     notes.push({
       level: "warn",
       field: `surface-${index}-scale`,
-      text: `Artwork '${displayId(item, index)}' on ${styleLabel} covers about ` +
-        `${Math.round(ratio * 100)}% of the ${frame.role} piece. Confirm full-coverage print intent.`,
+      text: `Artwork "${displayId(item, index)}" covers about ${Math.round(ratio * 100)}% of the ${frame.role} piece. ` +
+        `If you meant an all-over print, check it before cutting.`,
     });
   }
   return notes;

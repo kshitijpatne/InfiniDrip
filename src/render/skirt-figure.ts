@@ -29,14 +29,15 @@ import { skirtHemAdjustmentQuarterCm, skirtHemWidthQuarterCm, isGatheredSkirtPro
   isWrapSkirtProfile, wrapSkirtOptions, wrapSkirtProblem,
   isCircleSkirtProfile, circleSkirtProblem, circleSkirtOptions } from "../drafting/skirt";
 import { pieceBounds, pieceToPath } from "./shape";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 import { lowerCroquisFigure, lowerCroquisFlareCommand } from "./croquis";
 import type { LowerCroquisAnchors } from "./croquis";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 const FONT = 'font-family="system-ui, sans-serif"';
 
-function txt(x: number, y: number, s: string, anchor = "middle", size = 3): string {
+function txt(T: CanvasPalette, x: number, y: number, s: string, anchor = "middle", size = 3): string {
   return `<text x="${round(x)}" y="${round(y)}" fill="${T.label}" font-size="${size}" ` +
     `${FONT} text-anchor="${anchor}">${s}</text>`;
 }
@@ -44,27 +45,27 @@ function line(x1: number, y1: number, x2: number, y2: number, color: string, opa
   return `<line x1="${round(x1)}" y1="${round(y1)}" x2="${round(x2)}" y2="${round(y2)}" ` +
     `stroke="${color}" stroke-width="0.8" stroke-opacity="${opacity}" vector-effect="non-scaling-stroke"/>`;
 }
-function dimH(xa: number, xb: number, y: number, label: string): string {
+function dimH(T: CanvasPalette, xa: number, xb: number, y: number, label: string): string {
   return line(xa, y, xb, y, T.marker) +
     line(xa, y - 1.2, xa, y + 1.2, T.marker) +
     line(xb, y - 1.2, xb, y + 1.2, T.marker) +
-    txt((xa + xb) / 2, y - 1.8, label);
+    txt(T, (xa + xb) / 2, y - 1.8, label);
 }
 // A vertical dimension line with end caps and a label to one side:
 // side = 1 puts the label to the right of the line, side = -1 to the left.
-function dimV(x: number, ya: number, yb: number, label: string, side: 1 | -1): string {
+function dimV(T: CanvasPalette, x: number, ya: number, yb: number, label: string, side: 1 | -1): string {
   return line(x, ya, x, yb, T.marker) +
     line(x - 1.2, ya, x + 1.2, ya, T.marker) +
     line(x - 1.2, yb, x + 1.2, yb, T.marker) +
-    txt(x + side * 1.8, (ya + yb) / 2, label, side === 1 ? "start" : "end");
+    txt(T, x + side * 1.8, (ya + yb) / 2, label, side === 1 ? "start" : "end");
 }
-function seg(x1: number, y1: number, x2: number, y2: number, width: number): string {
+function seg(T: CanvasPalette, x1: number, y1: number, x2: number, y2: number, width: number): string {
   return `<line x1="${round(x1)}" y1="${round(y1)}" x2="${round(x2)}" y2="${round(y2)}" ` +
     `stroke="${T.line}" stroke-width="${width}" stroke-linecap="round" ` +
     `vector-effect="non-scaling-stroke"/>`;
 }
 // The curved sibling of `seg`: an outline overlay that follows a path, not a chord.
-function curveSeg(d: string, width: number): string {
+function curveSeg(T: CanvasPalette, d: string, width: number): string {
   return `<path d="${d}" fill="none" stroke="${T.line}" stroke-width="${width}" ` +
     `stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
 }
@@ -88,7 +89,7 @@ function skirtPanelPath(waistHalf: number, hipHalf: number, hemHalf: number, len
   ].join(" ");
 }
 
-function renderPanel(waistHalf: number, hipHalf: number, hemHalf: number, len: number, hipDrop: number, fabric: string,
+function renderPanel(T: CanvasPalette, waistHalf: number, hipHalf: number, hemHalf: number, len: number, hipDrop: number, fabric: string,
                      cx: number, top: number, label: string): string {
   const path = `<path d="${skirtPanelPath(waistHalf, hipHalf, hemHalf, len, hipDrop)}" data-edge="ease" fill="${fabric}" ` +
     `stroke="${T.line}" stroke-width="1.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
@@ -99,7 +100,7 @@ function renderPanel(waistHalf: number, hipHalf: number, hemHalf: number, len: n
   return group + tag;
 }
 
-function renderGatheredPanel(waistHalf: number, hipHalf: number, hemHalf: number, len: number, hipDrop: number,
+function renderGatheredPanel(T: CanvasPalette, waistHalf: number, hipHalf: number, hemHalf: number, len: number, hipDrop: number,
   casingDepthCm: number, fabric: string, cx: number, top: number, label: string): string {
   const path = `<path d="${skirtPanelPath(waistHalf, hipHalf, hemHalf, len, hipDrop)}" data-part="gathered-skirt" fill="${fabric}" ` +
     `stroke="${T.line}" stroke-width="1.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
@@ -118,7 +119,7 @@ function renderGatheredPanel(waistHalf: number, hipHalf: number, hemHalf: number
   return group + tag;
 }
 
-function renderBoxPleatGuides(m: Measurements, options: GarmentOptions): string {
+function renderBoxPleatGuides(T: CanvasPalette, m: Measurements, options: GarmentOptions): string {
   return boxPleatGuideGroups(m, options).flatMap((group) => [-1, 1].flatMap((side) => {
     const marks = [
       { x: group.leftFoldX, part: "box-pleat-fold", dash: "2 1" },
@@ -134,7 +135,7 @@ function renderBoxPleatGuides(m: Measurements, options: GarmentOptions): string 
   })).join("");
 }
 
-function renderWrapSkirtGarment(m: Measurements, fabric: string, options: GarmentOptions): string {
+function renderWrapSkirtGarment(T: CanvasPalette, m: Measurements, fabric: string, options: GarmentOptions): string {
   const settings = wrapSkirtOptions(options);
   const { waistHalf, hipHalf } = skirtWidths(m);
   const top = 14;
@@ -161,8 +162,8 @@ function renderWrapSkirtGarment(m: Measurements, fabric: string, options: Garmen
     `<line data-part="wrap-skirt-underlap-edge" x1="${round(settings.frontOverlapCm)}" y1="0" ` +
     `x2="${round(settings.frontOverlapCm)}" y2="${round(m.length)}" stroke="${T.marker}" ` +
     `stroke-width="0.75" stroke-dasharray="2 1.5" vector-effect="non-scaling-stroke"/>` +
-    `</g>` + txt(margin + frontWidth / 2, top - 3, "FRONT · OPEN OVERLAP", "middle", 2.6);
-  const back = renderPanel(waistHalf, hipHalf, hipHalf, m.length, m.hipDepth, fabric, backCenter, top, "BACK");
+    `</g>` + txt(T, margin + frontWidth / 2, top - 3, "FRONT · OPEN OVERLAP", "middle", 2.6);
+  const back = renderPanel(T, waistHalf, hipHalf, hipHalf, m.length, m.hipDepth, fabric, backCenter, top, "BACK");
   const heading = `<text data-part="wrap-skirt-summary" x="${round(width / 2)}" y="5" fill="${T.label}" ` +
     `font-size="2.5" ${FONT} text-anchor="middle">DIGITAL WRAP SKIRT · overlap ${settings.frontOverlapCm} cm · ` +
     `facing ${settings.overlapFacingWidthCm} cm · side-opening path retained</text>`;
@@ -171,7 +172,7 @@ function renderWrapSkirtGarment(m: Measurements, fabric: string, options: Garmen
     `height="${round(height)}" fill="${T.background}"/>${heading}${front}${back}</svg>`;
 }
 
-function renderCircleSkirtGarment(m: Measurements, fabric: string, options: GarmentOptions): string {
+function renderCircleSkirtGarment(T: CanvasPalette, m: Measurements, fabric: string, options: GarmentOptions): string {
   const { fullnessPercent } = circleSkirtOptions(options);
   const block = draftSkirt(m, options);
   const front = block.roles.front!;
@@ -204,7 +205,7 @@ function renderCircleSkirtGarment(m: Measurements, fabric: string, options: Garm
     `</g>` +
     `<path data-part="circle-skirt-side-opening" d="${sidePath(frontSide, frontX)}" fill="none" stroke="${T.marker}" ` +
     `stroke-width="0.8" stroke-dasharray="2 1.5" vector-effect="non-scaling-stroke"/>` +
-    txt(margin + bounds.width / 2, top - 5, "FRONT");
+    txt(T, margin + bounds.width / 2, top - 5, "FRONT");
   const backGroup = `<g data-part="circle-skirt-back-group" transform="translate(${round(backX)} ${round(panelY)})">` +
     `<path data-part="circle-skirt-back" d="${pieceToPath(back)}" fill="${fabric}" stroke="${T.line}" ` +
     `stroke-width="1.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
@@ -212,14 +213,14 @@ function renderCircleSkirtGarment(m: Measurements, fabric: string, options: Garm
     `stroke="${T.line}" stroke-width="0.9" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></g>` +
     `<path data-part="circle-skirt-side-opening" d="${sidePath(backSide, backX)}" fill="none" stroke="${T.marker}" ` +
     `stroke-width="0.8" stroke-dasharray="2 1.5" vector-effect="non-scaling-stroke"/>` +
-    txt(margin + bounds.width + gap + bounds.width / 2, top - 5, "BACK");
-  const openingNote = txt(width / 2, height - 2, "Dashed edge marks a digital side-opening path; no zipper hardware is specified.", "middle", 2.2);
+    txt(T, margin + bounds.width + gap + bounds.width / 2, top - 5, "BACK");
+  const openingNote = txt(T, width / 2, height - 2, "Dashed edge marks a digital side-opening path; no zipper hardware is specified.", "middle", 2.2);
   return `<svg viewBox="0 0 ${round(width)} ${round(height)}" width="100%" xmlns="http://www.w3.org/2000/svg" ` +
     `style="background:${T.background};border-radius:8px"><rect x="0" y="0" width="${round(width)}" ` +
     `height="${round(height)}" fill="${T.background}"/>${heading}${frontGroup}${backGroup}${openingNote}</svg>`;
 }
 
-function renderTieredPanel(waistHalf: number, hipHalf: number, lowerCutHalfWidths: readonly number[], len: number,
+function renderTieredPanel(T: CanvasPalette, waistHalf: number, hipHalf: number, lowerCutHalfWidths: readonly number[], len: number,
   hipDrop: number, fabric: string, cx: number, top: number, label: string): string {
   const lowerLength = (len - hipDrop) / lowerCutHalfWidths.length;
   const right: { width: number; y: number }[] = [{ width: waistHalf, y: 0 }, { width: hipHalf, y: hipDrop }];
@@ -257,24 +258,25 @@ function renderTieredPanel(waistHalf: number, hipHalf: number, lowerCutHalfWidth
 }
 
 /** The assembled skirt: front and back panels side by side, in fabric colour. */
-export function renderSkirtGarment(m: Measurements, fabric: string, options: GarmentOptions = {}): string {
+export function renderSkirtGarment(m: Measurements, fabric: string, options: GarmentOptions = {}, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   if (isCircleSkirtProfile(options)) {
     const problem = circleSkirtProblem(m, options);
     if (problem) {
       return `<svg viewBox="0 0 100 24" width="100%" xmlns="http://www.w3.org/2000/svg" ` +
         `style="background:${T.background};border-radius:8px"><text data-part="circle-skirt-preview-paused" ` +
-        `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>Circle-skirt preview paused. See the correction in Guidance.</text></svg>`;
+        `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>This circle skirt cannot be drawn yet.</text></svg>`;
     }
-    return renderCircleSkirtGarment(m, fabric, options);
+    return renderCircleSkirtGarment(T, m, fabric, options);
   }
   if (isWrapSkirtProfile(options)) {
     const problem = wrapSkirtProblem(m, options);
     if (problem) {
       return `<svg viewBox="0 0 100 24" width="100%" xmlns="http://www.w3.org/2000/svg" ` +
         `style="background:${T.background};border-radius:8px"><text data-part="wrap-skirt-preview-paused" ` +
-        `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>Wrap-skirt preview paused. See the correction in Guidance.</text></svg>`;
+        `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>This wrap skirt cannot be drawn yet.</text></svg>`;
     }
-    return renderWrapSkirtGarment(m, fabric, options);
+    return renderWrapSkirtGarment(T, m, fabric, options);
   }
   const tiered = isTieredSkirtProfile(options);
   if (tiered) {
@@ -282,13 +284,13 @@ export function renderSkirtGarment(m: Measurements, fabric: string, options: Gar
     if (problem) {
       return `<svg viewBox="0 0 100 24" width="100%" xmlns="http://www.w3.org/2000/svg" ` +
         `style="background:${T.background};border-radius:8px"><text data-part="tiered-skirt-preview-paused" ` +
-        `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>Tiered-skirt preview paused. See the correction in Guidance.</text></svg>`;
+        `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>These tiers cannot be drawn yet.</text></svg>`;
     }
   }
   if (isBoxPleatedSkirtProfile(options) && boxPleatGuideProblem(m, options)) {
     return `<svg viewBox="0 0 100 24" width="100%" xmlns="http://www.w3.org/2000/svg" ` +
       `style="background:${T.background};border-radius:8px"><text data-part="box-pleat-preview-paused" ` +
-      `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>Pleat-guide preview paused. See the correction in Guidance.</text></svg>`;
+      `x="4" y="14" fill="${T.label}" font-size="3.2" ${FONT}>These pleat guides cannot be drawn yet.</text></svg>`;
   }
   const { hipHalf } = skirtWidths(m);
   const gathered = isGatheredSkirtProfile(options);
@@ -322,16 +324,16 @@ export function renderSkirtGarment(m: Measurements, fabric: string, options: Gar
       `gather ratio ${tieredOptions.gatherRatio.toFixed(2)}</text>`
     : "";
   const panelContent = tieredOptions
-    ? renderTieredPanel(waistHalf, hipHalf, tierWidths, len, hipDrop, fabric, frontCx, top, "FRONT")
-      + renderTieredPanel(waistHalf, hipHalf, tierWidths, len, hipDrop, fabric, backCx, top, "BACK")
+    ? renderTieredPanel(T, waistHalf, hipHalf, tierWidths, len, hipDrop, fabric, frontCx, top, "FRONT")
+      + renderTieredPanel(T, waistHalf, hipHalf, tierWidths, len, hipDrop, fabric, backCx, top, "BACK")
     : gathered
-    ? renderGatheredPanel(waistHalf, hipHalf, hemHalf, len, hipDrop, casingDepthCm, fabric, frontCx, top, "FRONT")
-      + renderGatheredPanel(waistHalf, hipHalf, hemHalf, len, hipDrop, casingDepthCm, fabric, backCx, top, "BACK")
-    : renderPanel(waistHalf, hipHalf, hemHalf, len, hipDrop, fabric, frontCx, top, "FRONT")
-      + renderPanel(waistHalf, hipHalf, hemHalf, len, hipDrop, fabric, backCx, top, "BACK");
+    ? renderGatheredPanel(T, waistHalf, hipHalf, hemHalf, len, hipDrop, casingDepthCm, fabric, frontCx, top, "FRONT")
+      + renderGatheredPanel(T, waistHalf, hipHalf, hemHalf, len, hipDrop, casingDepthCm, fabric, backCx, top, "BACK")
+    : renderPanel(T, waistHalf, hipHalf, hemHalf, len, hipDrop, fabric, frontCx, top, "FRONT")
+      + renderPanel(T, waistHalf, hipHalf, hemHalf, len, hipDrop, fabric, backCx, top, "BACK");
   const pleatGuides = boxPleated
-    ? `<g data-part="box-pleat-guides-front" transform="translate(${round(frontCx)} ${round(top)})">${renderBoxPleatGuides(m, options)}</g>`
-      + `<g data-part="box-pleat-guides-back" transform="translate(${round(backCx)} ${round(top)})">${renderBoxPleatGuides(m, options)}</g>`
+    ? `<g data-part="box-pleat-guides-front" transform="translate(${round(frontCx)} ${round(top)})">${renderBoxPleatGuides(T, m, options)}</g>`
+      + `<g data-part="box-pleat-guides-back" transform="translate(${round(backCx)} ${round(top)})">${renderBoxPleatGuides(T, m, options)}</g>`
     : "";
 
   return `<svg viewBox="0 0 ${round(width)} ${round(height)}" width="100%" ` +
@@ -371,7 +373,8 @@ function clothPath(f: LowerCroquisAnchors, out: number, hemAdjustmentQuarterCm: 
 }
 
 /** The skirt body view: an annotated lower-body figure, measurement-honest. */
-export function renderSkirtBody(m: Measurements, options: GarmentOptions = {}): string {
+export function renderSkirtBody(m: Measurements, options: GarmentOptions = {}, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   const croquis = lowerCroquisFigure(m);
   const f = croquis.anchors;
   const hemAdjustmentQuarterCm = skirtHemAdjustmentQuarterCm(options);
@@ -395,28 +398,28 @@ export function renderSkirtBody(m: Measurements, options: GarmentOptions = {}): 
   const leftDimX = -(widest + 6);
   const dim = (field: string, s: string): string => `<g data-dim="${field}">${s}</g>`;
   const dims =
-    dim("waist", dimH(-f.waistHalf, f.waistHalf, -6, `Waist ${m.waist} (circ)`)) +
+    dim("waist", dimH(T, -f.waistHalf, f.waistHalf, -6, `Waist ${m.waist} (circ)`)) +
     // The hip dim sits just ABOVE the hip line, offset so it never doubles the
     // hipDepth edge. It cannot collide with the waist dim (fixed at y = -6, and
     // hipDepth is never below 10), and below the line it would land on the crotch
     // whenever hipDepth is shallow.
-    dim("hip", dimH(-f.hipHalf, f.hipHalf, f.hipY - 2.5, `Hip ${m.hip} (circ)`)) +
-    dim("hipDepth", dimV(leftDimX, 0, f.hipY, `Hip depth ${m.hipDepth}`, -1)) +
-    dim("length", dimV(rightDimX, 0, f.length, `Length ${m.length}`, 1));
+    dim("hip", dimH(T, -f.hipHalf, f.hipHalf, f.hipY - 2.5, `Hip ${m.hip} (circ)`)) +
+    dim("hipDepth", dimV(T, leftDimX, 0, f.hipY, `Hip depth ${m.hipDepth}`, -1)) +
+    dim("length", dimV(T, rightDimX, 0, f.length, `Length ${m.length}`, 1));
 
   // measurement → the outline segments it shapes (no overlap, so a hover is
   // unambiguous):  waist → the waist edge,  hip → the two flare seams,
   // hipDepth → the hip line,  length → the hem.
   const edge = (field: string, s: string): string => `<g data-edge="${field}">${s}</g>`;
   const flareOverlay = (sx: 1 | -1): string => {
-    return curveSeg(`M ${pt([sx * f.waistHalf, 0])} ${lowerCroquisFlareCommand(
+    return curveSeg(T, `M ${pt([sx * f.waistHalf, 0])} ${lowerCroquisFlareCommand(
       f.waistHalf, f.hipHalf, f.hipY, sx)}`, 1.4);
   };
   const edges =
-    edge("waist", seg(-f.waistHalf, 0, f.waistHalf, 0, 1.4)) +
+    edge("waist", seg(T, -f.waistHalf, 0, f.waistHalf, 0, 1.4)) +
     edge("hip", flareOverlay(1) + flareOverlay(-1)) +
-    edge("hipDepth", seg(-f.hipHalf, f.hipY, f.hipHalf, f.hipY, 1.4)) +
-    edge("length", seg(-hemClothHalf, f.length, hemClothHalf, f.length, 1.4));
+    edge("hipDepth", seg(T, -f.hipHalf, f.hipY, f.hipHalf, f.hipY, 1.4)) +
+    edge("length", seg(T, -hemClothHalf, f.length, hemClothHalf, f.length, 1.4));
 
   const minX = leftDimX - 26;
   const maxX = rightDimX + 26;

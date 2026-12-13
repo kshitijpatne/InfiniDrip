@@ -13,6 +13,7 @@ import { Edge, Piece, edgeLength, pieceEdge, edgeStart, edgeEnd } from "./piece"
 import { Block, rolePiece } from "./block";
 import { CheckResult, squareCorner } from "../guidance/check";
 import { Note } from "../guidance/note";
+import { signed } from "../guidance/wording";
 import { GradeRule } from "./grading";
 import { Pom, spanX, spanY, PointRef } from "./pom";
 import { PieceNotches } from "./tshirt-notches";
@@ -29,7 +30,7 @@ export const SKIRT_A_LINE_HEM_SWEEP_OPTION: GarmentOption = {
   id: SKIRT_A_LINE_HEM_SWEEP_OPTION_ID,
   label: "Additional hem sweep (whole garment)",
   unit: "cm",
-  help: "Adds width at the hem while keeping the waist and hip unchanged. This is an editable software geometry choice, not a physical pattern standard.",
+  help: "Adds width at the hem. Waist and hip stay the same.",
   group: "Hem",
   appliesToStarterEntryId: SKIRT_A_LINE_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -45,7 +46,7 @@ export const SKIRT_PENCIL_HEM_TAPER_OPTION: GarmentOption = {
   id: SKIRT_PENCIL_HEM_TAPER_OPTION_ID,
   label: "Hem taper (whole garment)",
   unit: "cm",
-  help: "Narrows the digital hem from the hip while keeping the waist and hip unchanged. This is a software geometry choice, not a physical pattern standard.",
+  help: "Narrows the hem below the hip. Waist and hip stay the same.",
   group: "Hem",
   appliesToStarterEntryId: SKIRT_PENCIL_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -62,7 +63,7 @@ export const SKIRT_GATHER_RATIO_OPTION: GarmentOption = {
   id: SKIRT_GATHER_RATIO_OPTION_ID,
   label: "Waist gathering ratio (software setting)",
   unit: "ratio",
-  help: "Sets the digital cut-waist width before gathering; the measured waist remains the gathered-to reference and ease affects hip width only. The range is a software choice, not a physical standard or fabric-specific gathering recommendation.",
+  help: "Sets how much wider the waist edge is cut before gathering. Ease changes the hip only.",
   group: "Waist finish",
   appliesToStarterEntryId: SKIRT_GATHERED_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -75,7 +76,7 @@ export const SKIRT_CASING_DEPTH_OPTION: GarmentOption = {
   id: SKIRT_CASING_DEPTH_OPTION_ID,
   label: "Casing depth (software setting)",
   unit: "cm",
-  help: "Sets the digital fold-to-stitch guide depth. Elastic width and physical casing compatibility are unspecified.",
+  help: "Sets the casing depth from the top fold to the stitching line. Check your elastic fits it.",
   group: "Waist finish",
   appliesToStarterEntryId: SKIRT_GATHERED_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -92,7 +93,7 @@ export const SKIRT_BOX_PLEAT_COUNT_OPTION: GarmentOption = {
   id: SKIRT_BOX_PLEAT_COUNT_OPTION_ID,
   label: "Box-pleat guide groups (whole garment)",
   unit: "groups",
-  help: "Sets illustrative fold/roll/placement guide groups over the existing Skirt outline. This does not add cut fullness or define a sewn pleat.",
+  help: "Sets how many pleat guide groups are marked. It does not add fabric for the pleats.",
   group: "Pleat guide",
   appliesToStarterEntryId: SKIRT_BOX_PLEAT_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -105,7 +106,7 @@ export const SKIRT_BOX_PLEAT_SPACING_OPTION: GarmentOption = {
   id: SKIRT_BOX_PLEAT_SPACING_OPTION_ID,
   label: "Guide-line spacing",
   unit: "cm",
-  help: "Controls the separation of digital pleat-guide lines only; it is not pleat intake, fabric width or sewn depth.",
+  help: "Sets the gap between pleat guide lines. It does not change the cut width.",
   group: "Pleat guide",
   appliesToStarterEntryId: SKIRT_BOX_PLEAT_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -122,7 +123,7 @@ export const SKIRT_TIER_COUNT_OPTION: GarmentOption = {
   id: SKIRT_TIER_COUNT_OPTION_ID,
   label: "Total skirt tiers (software setting)",
   unit: "tiers",
-  help: "Selects 2–4 total digital panels including the shaped upper tier. The count is a software construction choice, not a physical standard.",
+  help: "Sets the number of tiers, including the shaped top one.",
   group: "Tier construction",
   appliesToStarterEntryId: SKIRT_TIERED_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -135,7 +136,7 @@ export const SKIRT_TIER_GATHER_RATIO_OPTION: GarmentOption = {
   id: SKIRT_TIER_GATHER_RATIO_OPTION_ID,
   label: "Gathered join ratio (software setting)",
   unit: "ratio",
-  help: "Sets each lower tier's cut edge relative to the previous panel's seam edge. This 1.25 or 1.50 ratio is an InfiniDrip software choice, not a fabric-specific or sewing standard.",
+  help: "Sets how much longer each tier's top edge is cut than the edge it gathers onto.",
   group: "Tier construction",
   appliesToStarterEntryId: SKIRT_TIERED_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -152,7 +153,7 @@ export const SKIRT_WRAP_OVERLAP_OPTION: GarmentOption = {
   id: SKIRT_WRAP_OVERLAP_OPTION_ID,
   label: "Front overlap width (software setting)",
   unit: "cm",
-  help: "Adds a digital extension at the open center-front edge. This is an InfiniDrip setting, not a physical coverage or fit guarantee.",
+  help: "Sets how far the front wraps over.",
   group: "Wrap front",
   appliesToStarterEntryId: SKIRT_WRAP_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -165,7 +166,7 @@ export const SKIRT_WRAP_FACING_WIDTH_OPTION: GarmentOption = {
   id: SKIRT_WRAP_FACING_WIDTH_OPTION_ID,
   label: "Overlap facing width (software setting)",
   unit: "cm",
-  help: "Sets the separate digital facing width along the open overlap edge. This is not a physical finishing or seam-allowance standard.",
+  help: "Sets the width of the facing along the wrap edge.",
   group: "Wrap front",
   appliesToStarterEntryId: SKIRT_WRAP_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -184,7 +185,7 @@ export const SKIRT_CIRCLE_FULLNESS_OPTION: GarmentOption = {
   id: SKIRT_CIRCLE_FULLNESS_OPTION_ID,
   label: "Circle fullness (software setting)",
   unit: "%",
-  help: "Sets the modeled annular-sector fullness at 25, 50, 75 or 100 percent. This is an InfiniDrip geometry choice, not a construction or fit standard.",
+  help: "Sets how full the circle is: 25, 50, 75 or 100%.",
   group: "Circle geometry",
   appliesToStarterEntryId: SKIRT_CIRCLE_ENTRY_ID,
   preserveInvalidWhenRestored: true,
@@ -467,7 +468,8 @@ export function isGatheredSkirtProfile(options: GarmentOptions = {}): boolean {
 function gatheredSkirtOption(options: GarmentOptions, id: string, fallback: number): number {
   const value = options[id] ?? fallback;
   if (!Number.isFinite(value)) {
-    throw new RangeError(`K03 ${id} must be finite; enter a supported value to restore the digital draft`);
+    const label = id === SKIRT_GATHER_RATIO_OPTION_ID ? "Waist gathering ratio" : "Casing depth";
+    throw new RangeError(`${label}: enter a number.`);
   }
   return value;
 }
@@ -1479,7 +1481,7 @@ export function draftSkirt(m: Measurements, options: GarmentOptions = {}): Block
   if (isGatheredSkirtProfile(options)) {
     if (Object.prototype.hasOwnProperty.call(options, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID)
         || Object.prototype.hasOwnProperty.call(options, SKIRT_PENCIL_HEM_TAPER_OPTION_ID)) {
-      throw new Error("K03 gathered construction cannot combine with a hem sweep or taper profile");
+      throw new Error("A gathered skirt cannot also flare or taper. Choose one skirt style.");
     }
     return composeBlock(SKIRT_GATHERED_GRAMMAR, m, options);
   }
@@ -1534,6 +1536,73 @@ export function skirtPanelChecks(b: Block): CheckResult[] {
 
 // ── guidance (recipe-owned) ───────────────────────────────────────────────────
 
+const SKIRT_STYLE_CLASH = "Saved settings from another skirt style clash with this one. Choose plain Skirt, then this style again.";
+
+/** Screen wording for a skirt draft problem. The problem string itself stays as
+ *  it is: it is thrown by the drafter and read to find the control to open. */
+export function skirtProblemText(problem: string): string {
+  const overlap = /front overlap \((.+) cm\) must be smaller than the (.+) cm/.exec(problem);
+  if (overlap) {
+    return `The wrap overlaps more than the whole front. Reduce Front overlap width below ${overlap[2]} cm or add ease.`;
+  }
+  const pleats = /^The (\d+) box-pleat guide groups at (.+) cm spacing/.exec(problem);
+  if (pleats) {
+    return `${pleats[1]} pleat guide groups spaced ${pleats[2]} cm apart overlap or cross the fold. ` +
+      `Use fewer groups, closer spacing or more ease.`;
+  }
+  const texts: readonly (readonly [string, string])[] = [
+    ["cannot be combined", SKIRT_STYLE_CLASH],
+    ["circle fullness must be", "Circle fullness: choose 25, 50, 75 or 100%."],
+    ["Circle fullness is invalid", "Circle fullness: choose 25, 50, 75 or 100%."],
+    ["front overlap must be", "Front overlap width: choose from 10 to 40 cm in steps of 5."],
+    ["facing width must be", "Overlap facing width: choose from 3 to 8 cm in steps of 0.5."],
+    ["overlap settings are invalid", "The wrap settings cannot be read. Check Front overlap width and Overlap facing width."],
+    ["K06 needs positive", "The wrap skirt cannot be drawn. Check Waist, Hip and Ease."],
+    ["K06 hip depth", "Hip depth must be more than 0 cm."],
+    ["K06 skirt length", "The side opening has to run below the hip. Lengthen the skirt or reduce Hip depth."],
+    ["K07 waist must be finite", "Enter a number for Waist so the circle skirt can be drawn."],
+    ["K07 ease must be finite", "Enter a number for Ease so the circle skirt can be drawn."],
+    ["K07 length must be finite", "Enter a number for Length so the circle skirt can be drawn."],
+    ["plus ease must remain finite", "Waist and Ease are too large to draw a circle skirt."],
+    ["plus ease must stay positive", "The waist closes up. Check Waist and Ease."],
+    ["K07 skirt length", "Length must be more than 0 cm."],
+    ["derived circle radii", "The circle skirt cannot be drawn. Check Waist, Ease and Length."],
+    ["tier count must be", "Total skirt tiers: choose 2, 3 or 4."],
+    ["gathered join ratio must be", "Gathered join ratio: choose 1.25 or 1.5."],
+    ["tier settings are invalid", "The tier settings cannot be read. Choose them again."],
+    ["K05 needs positive", "The tiers cannot be drawn. Check Waist, Hip and Ease."],
+    ["K05 hip depth", "Hip depth must be more than 0 cm."],
+    ["K05 total skirt length", "The tiers need length below the hip. Lengthen the skirt or reduce Hip depth."],
+    ["guide groups must be", "Choose 4, 8 or 12 pleat guide groups."],
+    ["guide spacing must be", "Guide-line spacing: choose from 1 to 4 cm in steps of 0.5."],
+    ["guides need a positive", "The pleat guides cannot be drawn. Check Waist, Ease and Length."],
+  ];
+  return texts.find(([part]) => problem.includes(part))?.[1] ?? problem;
+}
+
+/** What the ease number does to a skirt. A value from 2 to 12 cm needs no note. */
+function skirtEaseNote(ease: number, area: "waist" | "hip" | "waist and hip"): Note | null {
+  const e = Math.abs(ease);
+  if (ease < 2) {
+    const effect = ease < 0
+      ? `At ${signed(ease)} cm ease, the skirt is ${e} cm smaller than the body around the ${area}. ` +
+        `It may pull unless the fabric stretches enough.`
+      : ease === 0
+        ? `At 0 cm ease, the skirt measures the same as the body around the ${area}, with no extra room.`
+        : `At ${e} cm ease, the skirt is only ${e} cm larger than the body around the ${area}, so it has very little room.`;
+    return { field: "ease", level: "warn", text: `${effect} For this skirt, start with 2–12 cm of ease.` };
+  }
+  if (ease > 12) {
+    return {
+      field: "ease",
+      level: "info",
+      text: `At ${e} cm ease, the skirt is ${e} cm larger than the body around the ${area}, giving a looser shape. ` +
+        `For a closer shape, try 2–12 cm of ease.`,
+    };
+  }
+  return null;
+}
+
 /** Skirt-specific advice: the waist must be smaller than the hip, the hem must
  *  clear the hip line, and a sane ease. */
 export function skirtGuidance(_b: Block, m: Measurements, options: GarmentOptions = {}): Note[] {
@@ -1543,24 +1612,19 @@ export function skirtGuidance(_b: Block, m: Measurements, options: GarmentOption
     if (problem) {
       const field = problem.includes("fullness") ? `option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}`
         : problem.includes("length") ? "length" : problem.includes("ease") ? "ease" : "waist";
-      notes.push({ field, level: "warn", text: problem });
+      notes.push({ field, level: "warn", text: skirtProblemText(problem) });
       return notes;
     }
-    if (m.ease < 2) {
-      notes.push({ field: "ease", level: "warn", text: `Ease is ${m.ease} cm — below the 2 cm software check threshold. Increase the digital value to at least 2 cm; physical fit, comfort and wear remain unvalidated.` });
-    } else if (m.ease > 12) {
-      notes.push({ field: "ease", level: "info", text: `Ease is ${m.ease} cm — above the 12 cm software review threshold. Adjust the digital value if unintended; physical fit, comfort and wear remain unvalidated.` });
-    } else {
-      notes.push({ field: "ease", level: "ok", text: `Ease is ${m.ease} cm — inside the 2–12 cm software check range; physical fit, comfort and wear remain unvalidated.` });
-    }
+    const circleEase = skirtEaseNote(m.ease, "waist");
+    if (circleEase) notes.push(circleEase);
     return notes;
   }
   if (m.waist >= m.hip) {
     notes.push({
       field: "waist",
       level: "warn",
-      text: `Waist (${m.waist} cm) is not smaller than the hip (${m.hip} cm) — a skirt needs ` +
-            `the hip to be the wider of the two.`,
+      text: `The waist (${m.waist} cm) is as wide as the hip (${m.hip} cm) or wider, so this skirt cannot be shaped. ` +
+            `Check Waist and Hip.`,
     });
   }
   // The draft puts the hip point at hipDepth and the hem at length. If the hem is
@@ -1570,18 +1634,12 @@ export function skirtGuidance(_b: Block, m: Measurements, options: GarmentOption
     notes.push({
       field: "length",
       level: "warn",
-      text: `Length (${m.length} cm) does not clear the hip depth (${m.hipDepth} cm) — the hem ` +
-            `would sit at or above the fullest hip, so the side seam has nowhere to run. ` +
-            `Lengthen the skirt or reduce the hip depth.`,
+      text: `The hem (${m.length} cm) sits at or above the fullest part of the hip (${m.hipDepth} cm down). ` +
+            `Lengthen the skirt or reduce Hip depth.`,
     });
   }
-  if (m.ease < 2) {
-    notes.push({ field: "ease", level: "warn", text: `Ease is ${m.ease} cm — below the 2 cm software check threshold. Increase the digital value to at least 2 cm; physical fit, comfort, and wear remain unvalidated.` });
-  } else if (m.ease > 12) {
-    notes.push({ field: "ease", level: "info", text: `Ease is ${m.ease} cm — above the 12 cm software review threshold. Adjust the digital value if this is not intended; physical fit, comfort, and wear remain unvalidated.` });
-  } else {
-    notes.push({ field: "ease", level: "ok", text: `Ease is ${m.ease} cm — inside the 2–12 cm software check range; physical fit, comfort, and wear remain unvalidated.` });
-  }
+  const easeNote = skirtEaseNote(m.ease, isGatheredSkirtProfile(options) ? "hip" : "waist and hip");
+  if (easeNote) notes.push(easeNote);
   return notes;
 }
 

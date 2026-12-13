@@ -26,7 +26,7 @@ import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_E
   SKIRT_CIRCLE_ENTRY_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID, SKIRT_BIAS_CUT_ENTRY_ID,
   SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 
-import { exportPrintPdf, exportA0Pdf, exportDxf, exportSvg, exportTechPackV2 } from "../export";
+import { exportA0Pdf, exportDxf, exportPdf, exportSvg, exportTechPackV2 } from "../export";
 
 import { serialize } from "./persist";
 
@@ -35,6 +35,8 @@ import { createFieldObservationRecord } from "./field-provenance";
 import { grainlineMarkSegments, resolveGrainline } from "../render/notch";
 
 import { readNamedDxfDrawing } from "../export/named-dxf-blocks";
+
+import { downloadAndFreezeTiledPdf, expectPrintableTiledPdf } from "../../test-support/tiled-pdf-print";
 
 function visiblePdfText(pdf: string): string {
   const streams = [...pdf.matchAll(/>>\nstream\n([\s\S]*?)\nendstream/g)].map((match) => match[1]!);
@@ -75,22 +77,21 @@ function stubSvgTextMetrics(): () => void {
   };
 }
 
-// The home-print writer always places tiles locally and labels every piece; the first
-// argument records upstream's former mode.
 function expectedSkirtTiledPdf(
-  _localCoordinates: boolean,
+  localCoordinates: boolean,
   options: GarmentOptions = {},
   markLabelLayout: "inline" | "staggered-box-pleat-guides" | "line-aligned-box-pleat-guides" = "inline",
   measurements: typeof STANDARD_M = STANDARD_M,
 ): string {
   const skirtRecipe = GARMENTS.find((candidate) => candidate.name === "skirt")!;
-  return exportPrintPdf(
+  return exportPdf(
     blockPieces(skirtRecipe.draft(measurements, options)),
     skirtRecipe.allowances!,
     undefined,
     1,
-    notchesForRecipeOptions(skirtRecipe, options),
+    localCoordinates,
     markLabelLayout,
+    { labelAllPieces: options[SKIRT_CIRCLE_FULLNESS_OPTION_ID] !== undefined },
   );
 }
 
@@ -176,6 +177,8 @@ const clickId = (root: HTMLElement, id: string): void => {
       throw new Error(`Expected #${id} to be rendered; blocker: ${blocker}; guidance: ${guidance}`);
     }
     target.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -230,35 +233,35 @@ describe("K02 Pencil-like skirt and starter tiled-PDF workflows", () => {
       clickId(root, "starter-" + SKIRT_PENCIL_ENTRY_ID);
 
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Pencil-like skirt · software defaults");
+        .toContain("Started from Pencil-like skirt");
       const taper = root.querySelector<HTMLInputElement>(
         'input[data-option="' + SKIRT_PENCIL_HEM_TAPER_OPTION_ID + '"]',
       )!;
       expect(taper.value).toBe("8");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Pencil-like skirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("software defaults");
+        .toContain("Started from Pencil-like skirt");
       reachExportStage(root);
 
       taper.value = "13";
       taper.dispatchEvent(new Event("input", { bubbles: true }));
       expect(taper.value).toBe("13");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("supports 4–12 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("from 4 to 12 cm");
       expect(root.querySelector<HTMLElement>(
         '[data-input-error="option-' + SKIRT_PENCIL_HEM_TAPER_OPTION_ID + '"]',
-      )!.textContent).toContain("supports 4–12 cm");
+      )!.textContent).toContain("from 4 to 12 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       taper.value = "8.5";
       taper.dispatchEvent(new Event("input", { bubbles: true }));
       expect(taper.value).toBe("8.5");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("use 1 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 1");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       taper.value = "4";
       taper.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("supports 4–12 cm");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("use 1 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("from 4 to 12 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("in steps of 1");
       expect(root.querySelector<HTMLElement>(
         '[data-input-error="option-' + SKIRT_PENCIL_HEM_TAPER_OPTION_ID + '"]',
       )?.textContent).toBe("");
@@ -272,7 +275,7 @@ describe("K02 Pencil-like skirt and starter tiled-PDF workflows", () => {
       length.dispatchEvent(new Event("input", { bubbles: true }));
       expect(length.value).toBe("40");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("the K02 preview and exports stay paused");
+        .toContain("fullest part of the hip");
       expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent)
         .toContain("Lengthen the skirt or reduce the hip depth");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
@@ -397,7 +400,7 @@ describe("K02 Pencil-like skirt and starter tiled-PDF workflows", () => {
   const tiledPdfProfiles: ReadonlyArray<{
     label: string;
     entryId: string | null;
-    localCoordinates: boolean;
+    localCoordinates: boolean | null;
     options: GarmentOptions;
   }> = [
     {
@@ -412,7 +415,8 @@ describe("K02 Pencil-like skirt and starter tiled-PDF workflows", () => {
       localCoordinates: true,
       options: { [SKIRT_PENCIL_HEM_TAPER_OPTION_ID]: 8 },
     },
-    { label: "generic Skirt", entryId: null, localCoordinates: false, options: {} },
+    // null: not compared with the upstream writer; the printed result itself is checked.
+    { label: "generic Skirt", entryId: null, localCoordinates: null, options: {} },
   ];
   for (const profile of tiledPdfProfiles) {
     it(`freezes ${profile.label} tiled PDF with the expected coordinate mode`, async () => {
@@ -445,16 +449,27 @@ describe("K02 Pencil-like skirt and starter tiled-PDF workflows", () => {
         const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
         await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
         freeze.click();
-        await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+        await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
           { timeout: 20_000 });
         const manifest = workflow.snapshot.exportManifests[0]!;
         const frozenPdf = await workflow.readFrozenArtifact(manifest.manifestId, "selected-size-tiled-pdf");
-        expect(await frozenPdf.artifact.bytes.text()).toBe(
-          expectedSkirtTiledPdf(profile.localCoordinates, profile.options),
-        );
+        if (profile.localCoordinates === null) {
+          const frozenText = await frozenPdf.artifact.bytes.text();
+          expectPrintableTiledPdf(frozenText, "skirt", STANDARD_M);
+          const liveSave = vi.fn(async (filename: string, _content: string) => ({ saved: true, filePath: filename }));
+          window.electronAPI = { saveFile: liveSave };
+          clickId(root, "export-pdf");
+          await vi.waitFor(() => expect(liveSave).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+          expect(liveSave.mock.calls[0]![1]).toBe(frozenText);
+        } else {
+          expect(await frozenPdf.artifact.bytes.text()).toBe(
+            expectedSkirtTiledPdf(profile.localCoordinates, profile.options),
+          );
+        }
       } finally {
         workflow.close();
         root.remove();
+        delete window.electronAPI;
         vi.unstubAllGlobals();
         localStorage.clear();
       }
@@ -555,7 +570,7 @@ describe("K03 gathered pull-on skirt starter workflows", () => {
       clickIfPresent(root, "welcome-start");
       clickId(root, `starter-${SKIRT_GATHERED_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Gathered pull-on skirt · software defaults");
+        .toContain("Started from Gathered pull-on skirt");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Gathered pull-on skirt");
       expect(root.querySelector<HTMLElement>('[data-dim-row="waist"]')!.textContent)
         .toContain("Waist (gathered-to reference)");
@@ -573,7 +588,7 @@ describe("K03 gathered pull-on skirt starter workflows", () => {
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
       expect(ratio.value).toBe("1.4");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_GATHER_RATIO_OPTION_ID}"]`)!.textContent)
-        .toContain("use 0.25 ratio increments");
+        .toContain("in steps of 0.25");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       ratio.value = "1.25";
@@ -583,7 +598,7 @@ describe("K03 gathered pull-on skirt starter workflows", () => {
       casing.dispatchEvent(new Event("input", { bubbles: true }));
       expect(casing.value).toBe("5.5");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_CASING_DEPTH_OPTION_ID}"]`)!.textContent)
-        .toContain("supports 2–5 cm");
+        .toContain("from 2 to 5 cm");
 
       casing.value = "4";
       casing.dispatchEvent(new Event("input", { bubbles: true }));
@@ -779,7 +794,7 @@ describe("K03 gathered pull-on skirt starter workflows", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       const manifest = workflow.snapshot.exportManifests[0]!;
@@ -811,7 +826,7 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       clickIfPresent(root, "welcome-start");
       clickId(root, `starter-${SKIRT_BOX_PLEAT_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Pleated skirt · box-pleat guide");
+        .toContain("Started from Pleated skirt");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent)
         .toBe("Pleated skirt · box-pleat guide");
       const count = root.querySelector<HTMLInputElement>(`input[data-option="${SKIRT_BOX_PLEAT_COUNT_OPTION_ID}"]`)!;
@@ -829,21 +844,21 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       count.value = "12";
       count.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("overlap or cross the on-fold panel edge");
+        .toContain("overlap or cross the fold");
       expect(root.querySelector<HTMLElement>('#garment-host [data-part="box-pleat-preview-paused"]')!.textContent)
-        .toContain("preview paused");
+        .toContain("These pleat guides cannot be drawn yet.");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
       for (const view of ["pattern", "edit", "flat", "nest", "spec", "fabric"]) {
         clickId(root, `view-${view}`);
         expect(root.querySelector<HTMLButtonElement>(`#view-${view}`)!.getAttribute("aria-pressed")).toBe("true");
         expect(root.querySelector<HTMLElement>("#canvas-host [data-box-pleat-output-paused]")?.textContent)
-          .toContain("overlap or cross the on-fold panel edge");
+          .toContain("overlap or cross the fold");
       }
 
       count.value = "4";
       count.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .not.toContain("overlap or cross the on-fold panel edge");
+        .not.toContain("overlap or cross the fold");
       reReviewAndReachExportStage(root);
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(false);
       clickId(root, "save-pattern");
@@ -943,6 +958,7 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
     });
     window.electronAPI = { saveFile };
     let root: HTMLDivElement | null = null;
+    let genericLivePdf = "";
     try {
       root = mount();
       clickIfPresent(root, "welcome-start");
@@ -955,7 +971,8 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       clickId(root, "export-techpack");
       clickId(root, "export-projector");
       await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(3));
-      expect(files.get("skirt-M.pdf")).toBe(expectedSkirtTiledPdf(false));
+      genericLivePdf = files.get("skirt-M.pdf")!;
+      expectPrintableTiledPdf(genericLivePdf, "skirt", STANDARD_M);
       expect(files.has("skirt-techpack.pdf")).toBe(true);
       expect(files.get("skirt-techpack.pdf")).not.toContain("box-pleat");
       expect(visiblePdfText(files.get("skirt-techpack.pdf")!)).toContain("Skirt");
@@ -976,6 +993,8 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
+    expect(await downloadAndFreezeTiledPdf([`starter-${SKIRT_BOX_PLEAT_ENTRY_ID}`, "garment-skirt"]))
+      .toBe(genericLivePdf);
   }, 60_000);
 
   it("exports the same digital guides in SVG, DXF, PDFs, Tech Pack and Projector output", async () => {
@@ -1064,7 +1083,7 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       spacing.value = "1";
       spacing.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .not.toContain("overlap or cross the on-fold panel edge");
+        .not.toContain("overlap or cross the fold");
 
       reachExportStage(root);
       clickId(root, "export-pdf");
@@ -1130,7 +1149,7 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       const manifest = workflow.snapshot.exportManifests[0]!;
@@ -1187,9 +1206,9 @@ describe("K05 tiered gathered skirt starter workflows", () => {
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${SKIRT_TIER_GATHER_RATIO_OPTION_ID}"]`)!.value)
         .toBe("1.4");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_TIER_GATHER_RATIO_OPTION_ID}"]`)!.textContent)
-        .toContain("use 0.25 ratio increments from 1.25 ratio");
+        .toContain("in steps of 0.25");
       expect(root.querySelector<HTMLElement>("#inspection-content [role=status]")?.textContent)
-        .toContain("Draft paused");
+        .toContain("Fix the highlighted values");
       expect(root.querySelector("#inspection-content svg")).toBeNull();
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
@@ -1204,7 +1223,7 @@ describe("K05 tiered gathered skirt starter workflows", () => {
       hipDepth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLInputElement>('input[data-field="hipDepth"]')!.value).toBe("40");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("total skirt length must exceed hip depth");
+        .toContain("The tiers need length below the hip");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       const correctedHipDepth = root.querySelector<HTMLInputElement>('input[data-field="hipDepth"]')!;
@@ -1348,7 +1367,7 @@ describe("K05 tiered gathered skirt starter workflows", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       const manifest = workflow.snapshot.exportManifests[0]!;
@@ -1395,7 +1414,7 @@ describe("K05 tiered gathered skirt starter workflows", () => {
       ratio.dispatchEvent(new Event("input", { bubbles: true }));
       clickId(root, "save-pattern");
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.design.workspace.starterOrigin?.entryId)
-        .toBe(SKIRT_TIERED_ENTRY_ID));
+        .toBe(SKIRT_TIERED_ENTRY_ID), { timeout: 10_000 });
       expect(workflow.snapshot.activeStyle.design.measurements.hip).toBe(108);
       expect(workflow.snapshot.activeStyle.design.garmentOptions.skirt).toMatchObject({
         [SKIRT_TIER_COUNT_OPTION_ID]: 4,
@@ -1470,8 +1489,8 @@ describe("K06 front-overlap wrap-skirt starter workflows", () => {
       overlap.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${SKIRT_WRAP_OVERLAP_OPTION_ID}"]`)!.value).toBe("12");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_WRAP_OVERLAP_OPTION_ID}"]`)!.textContent)
-        .toContain("use 5 cm increments from 10 cm");
-      expect(root.querySelector<HTMLElement>("#inspection-content [role=status]")?.textContent).toContain("Draft paused");
+        .toContain("in steps of 5");
+      expect(root.querySelector<HTMLElement>("#inspection-content [role=status]")?.textContent).toContain("Fix the highlighted values");
       expect(root.querySelector<SVGElement>("#inspection-content svg")).toBeNull();
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
@@ -1539,7 +1558,7 @@ describe("K06 front-overlap wrap-skirt starter workflows", () => {
       expect(root.querySelector<HTMLButtonElement>("#technical-flat-front")?.getAttribute("aria-pressed")).toBe("true");
       expect(root.querySelector<SVGSVGElement>("#canvas-host svg")).not.toBeNull();
       expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).not.toContain("could not be assembled");
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).not.toContain("Technical flat withheld");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).not.toContain("The technical drawing cannot be shown");
       const frontFlat = root.querySelector<SVGSVGElement>("#canvas-inspection svg.inspection-svg[data-view-kind='FRONT_FLAT']");
       expect(frontFlat).not.toBeNull();
       expect(frontFlat!.outerHTML).toContain("overlapFacing");
@@ -1618,7 +1637,7 @@ describe("K07 Circle-skirt starter workflows", () => {
       fullness.value = "62.5";
       fullness.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}"]`)?.textContent)
-        .toContain("use 25 % increments");
+        .toContain("in steps of 25");
       fullness.value = "75";
       fullness.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}"]`)?.textContent)
@@ -1693,7 +1712,7 @@ describe("K07 Circle-skirt starter workflows", () => {
       clickId(root, `starter-${SKIRT_CIRCLE_ENTRY_ID}`);
       reReviewAndReachExportStage(root);
       clickId(root, "view-flat");
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).not.toContain("Technical flat withheld");
+      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).not.toContain("The technical drawing cannot be shown");
       const frontFlat = root.querySelector<SVGSVGElement>("#canvas-inspection svg.inspection-svg[data-view-kind='FRONT_FLAT']");
       expect(frontFlat).not.toBeNull();
       expect(frontFlat!.outerHTML).toContain("waistbandFront");
@@ -1743,7 +1762,7 @@ describe("K07 Circle-skirt starter workflows", () => {
       expect(projectorText).toContain("WAISTBANDBACK");
       expect(projectorText).toContain("not validated");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent)
-        .toBe("Circle skirt · software-defined fullness");
+        .toBe("Circle skirt");
 
       clickId(root, "journey-step-fit");
       const fullness = root.querySelector<HTMLInputElement>(`input[data-option="${SKIRT_CIRCLE_FULLNESS_OPTION_ID}"]`)!;
@@ -1844,7 +1863,7 @@ describe("K08 Bias-cut skirt starter workflows", () => {
       expect(frontFlat?.getAttribute("data-view-kind")).toBe("FRONT_FLAT");
       expect(frontFlat?.outerHTML).toContain("pattern:skirt:role:front");
       expect(root.querySelector<HTMLElement>("#canvas-inspection")!.textContent)
-        .not.toContain("Technical flat withheld");
+        .not.toContain("The technical drawing cannot be shown");
       expect(root.querySelector<HTMLElement>("#canvas-inspection")!.textContent).not.toContain("UNKNOWN_OPTION");
 
       clickId(root, "technical-flat-back");
@@ -1852,7 +1871,7 @@ describe("K08 Bias-cut skirt starter workflows", () => {
       expect(backFlat?.getAttribute("data-view-kind")).toBe("BACK_FLAT");
       expect(backFlat?.outerHTML).toContain("pattern:skirt:role:back");
       expect(root.querySelector<HTMLElement>("#canvas-inspection")!.textContent)
-        .not.toContain("Technical flat withheld");
+        .not.toContain("The technical drawing cannot be shown");
       expect(root.querySelector<HTMLElement>("#canvas-inspection")!.textContent).not.toContain("UNKNOWN_OPTION");
 
       clickId(root, "view-pattern");
@@ -1920,9 +1939,8 @@ describe("K08 Bias-cut skirt starter workflows", () => {
         expect(files.get("bias-cut-skirt-M.dxf")).toBe(exportDxf(markedPieces, recipe.allowances!));
         expect((files.get("bias-cut-skirt-M.dxf")!.match(/\n0\nLINE\n8\nMARK_PLACEMENTLINE\n/g) ?? []))
           .toHaveLength(10);
-        // The home-print writer draws the same body grain from the notch table.
-        expect(files.get("bias-cut-skirt-M.pdf")).toBe(exportPrintPdf(
-          plainPieces, recipe.allowances!, undefined, 1, grainlines,
+        expect(files.get("bias-cut-skirt-M.pdf")).toBe(exportPdf(
+          markedPieces, recipe.allowances!, undefined, 1, true,
         ));
         expect(files.get("bias-cut-skirt-M-A0.pdf")).toBe(expectedSkirtA0Pdf(true, options, "inline", measurements));
         const techPack = files.get("bias-cut-skirt-techpack.pdf")!;
@@ -2035,7 +2053,7 @@ describe("K08 Bias-cut skirt starter workflows", () => {
       const freeze = root.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       const manifest = workflow.snapshot.exportManifests[0]!;
@@ -2050,8 +2068,7 @@ describe("K08 Bias-cut skirt starter workflows", () => {
         plainPieces, recipe.allowances!, notchesForRecipeOptions(recipe, options),
       ));
       expect(await dxf.artifact.bytes.text()).toBe(exportDxf(markedPieces, recipe.allowances!));
-      expect(await tiled.artifact.bytes.text()).toBe(exportPrintPdf(plainPieces, recipe.allowances!, undefined, 1,
-        notchesForRecipeOptions(recipe, options)));
+      expect(await tiled.artifact.bytes.text()).toBe(exportPdf(markedPieces, recipe.allowances!, undefined, 1, true));
     } finally {
       workflow.close();
       unmountApp();

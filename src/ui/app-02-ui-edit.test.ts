@@ -116,7 +116,7 @@ describe("garment toggle", () => {
     expect(host(root)).not.toContain("Dart legs equal");
     pick(root, "#garment-fitted");
     expect(host(root)).toContain("Dart legs equal");
-    expect(host(root)).toContain("Digital checks pass"); // the fitted block is sewable
+    expect(host(root)).not.toContain("Fix the failed checks"); // the fitted block is sewable
   });
 
   it("re-snapshots the freeform editor when the garment changes", () => {
@@ -191,6 +191,8 @@ describe("fitted graded dart clearance", () => {
     expect(marker.disabled).toBe(true);
 
     clickId(root, "garment-tee");
+    // The edit is unsaved, so the switch waits for an explicit choice.
+    clickId(root, "switch-confirm-save");
     expect(root.querySelector<HTMLButtonElement>("#nest-marker")!.disabled).toBe(false);
     root.remove();
     localStorage.clear();
@@ -239,7 +241,7 @@ describe("FITTED custom one-size guidance", () => {
     document.body.append(root);
     try {
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "welcome-start");
+      root.querySelector<HTMLElement>("#welcome-start")?.click();
       clickId(root, "garment-fitted");
       await vi.waitFor(() => expect(root.querySelector("#current-garment")?.textContent).toBe("Darted tee"));
       clickId(root, "journey-guided");
@@ -268,8 +270,9 @@ describe("FITTED custom one-size guidance", () => {
       }
 
       expect(root.querySelector("#guidance-host")?.textContent)
-        .toContain("The upper bust-dart mouth reaches the underarm line.");
-      expect(root.querySelector("#guidance-details summary")?.textContent).toContain("to review");
+        .toContain("The bust dart reaches the underarm.");
+      // S1347 DZ-15: the fitted tee's list holds what its slots do not say.
+      expect(root.querySelector("#guidance-details summary")?.textContent).toMatch(/^More suggestions \(\d+\)$/);
       expect(root.querySelector<HTMLButtonElement>("#export-techpack")!.disabled).toBe(true);
     } finally {
       workflow.close();
@@ -369,7 +372,7 @@ describe("semantic Edit view", () => {
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     expect(root.querySelector("#dart-shoulder")).toBeNull();
     expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent)
-      .toContain("Dart transfer and seam truing are unavailable");
+      .toContain("type its position in cm");
   });
 
   it("resolves only pieces present in the current semantic draft", () => {
@@ -456,12 +459,12 @@ describe("semantic Edit view", () => {
       clickId(root, "view-edit");
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="failed"]')).not.toBeNull());
       expect(root.querySelector('[data-editor-validation="failed"]')?.textContent).toContain(expected);
-      expect(root.querySelector("#canvas-host")?.textContent).toContain("Source unavailable");
+      expect(root.querySelector("#canvas-host")?.textContent).toContain("Pattern unavailable");
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")?.disabled).toBe(true);
     };
     try {
       await checkFailure(new Error("hash provider unavailable"), "hash provider unavailable");
-      await checkFailure("hash provider unavailable", "SHA-256 source verification is unavailable.");
+      await checkFailure("hash provider unavailable", "Your edits could not be checked on this device.");
     } finally {
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
@@ -548,7 +551,7 @@ describe("semantic Edit view", () => {
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="checking"]')).not.toBeNull());
       root.querySelector<HTMLButtonElement>("#editor-rebase")!.click();
       expect(root.querySelector("[data-editor-feedback]")?.textContent)
-        .toContain("Rebase is waiting for source verification.");
+        .toContain("Your edits are still being checked");
     } finally {
       resolveDigest(new ArrayBuffer(32));
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
@@ -559,7 +562,7 @@ describe("semantic Edit view", () => {
     const recipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
     for (const [failure, expected] of [
       [new Error("test recipe source failure"), "test recipe source failure"],
-      ["non-Error recipe source failure", "could not be generated"],
+      ["non-Error recipe source failure", "cannot be drawn"],
     ] as const) {
       localStorage.clear();
       const root = mount();
@@ -567,7 +570,7 @@ describe("semantic Edit view", () => {
       try {
         clickId(root, "view-edit");
         await vi.waitFor(() => expect(root.querySelector("[data-semantic-source-unavailable]")).not.toBeNull());
-        expect(root.querySelector("#canvas-host")?.textContent).toContain("could not be generated");
+        expect(root.querySelector("#canvas-host")?.textContent).toContain("cannot be drawn");
         expect(root.querySelector("#canvas-host")?.textContent).toContain(expected);
       } finally {
         draftSpy.mockRestore();
@@ -600,6 +603,8 @@ describe("semantic Edit view", () => {
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
 
     clickId(root, "garment-tee");
+    // Saved pattern edits are cleared only after an explicit choice.
+    clickId(root, "switch-confirm-save");
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     expect(root.querySelector<HTMLButtonElement>("#editor-reset")!.disabled).toBe(true);
   }, 15_000);
@@ -652,7 +657,7 @@ describe("semantic Edit view", () => {
       host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 1, clientY: sy + 1 }));
       window.dispatchEvent(new MouseEvent("mouseup"));
-      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("movement was not finite");
+      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("The edit could not be saved");
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
     } finally {
       Element.prototype.getBoundingClientRect = original;
@@ -736,7 +741,7 @@ describe("semantic Edit view", () => {
       chest.value = String(Number(chest.value) + 1);
       chest.dispatchEvent(new Event("input", { bubbles: true }));
       window.dispatchEvent(new MouseEvent("mouseup"));
-      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("Editing is paused");
+      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("Editing waits");
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
     } finally {
       Element.prototype.getBoundingClientRect = original;
@@ -764,7 +769,7 @@ describe("semantic Edit view", () => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 1, clientY: sy + 1 }));
       window.dispatchEvent(new MouseEvent("mouseup"));
       expect(moveSpy).toHaveBeenCalledOnce();
-      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("anchor could not be resolved");
+      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("could not be moved");
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
     } finally {
       moveSpy.mockRestore();
@@ -838,7 +843,7 @@ describe("semantic Edit view", () => {
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
       root.querySelector<HTMLButtonElement>("#editor-rebase")!.click();
       expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull();
-      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("changed meaning");
+      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("means something different");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
     } finally {
       draftSpy.mockRestore();

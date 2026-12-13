@@ -215,7 +215,7 @@ describe("C03 field definitions and append-only observations", () => {
     expect(getFieldDefinition("hoodie", "neckDrop", "measurement")).toBeUndefined();
     expect(getFieldDefinition("hoodie", "neckWidthEase", "measurement")).toBeUndefined();
     expect(options.find(({ inputKey }) => inputKey === "hoodHeight")?.meaning)
-      .toContain("no head measurement is used");
+      .toContain("same for every size");
   });
 
   it("distinguishes body, finished-garment, pattern, and style-control meanings from C03", () => {
@@ -238,29 +238,29 @@ describe("C03 field definitions and append-only observations", () => {
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Target finished thigh girth",
-      captureBoundary: expect.stringContaining("not a wearer thigh capture"),
+      captureBoundary: expect.stringContaining("not your thigh measurement"),
     });
     expect(getFieldDefinition("jeans", "knee")).toMatchObject({
       semanticId: "target.jeans-finished-knee-transition-girth",
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Target finished knee-transition girth",
-      captureBoundary: expect.stringContaining("not a wearer knee landmark"),
+      captureBoundary: expect.stringContaining("not your knee measurement"),
     });
     expect(getFieldDefinition("jeans", "inseam")).toMatchObject({
       semanticId: "target.jeans-crotch-to-hem",
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Crotch-to-hem target",
-      captureBoundary: expect.stringContaining("not a wearer body inseam"),
+      captureBoundary: expect.stringContaining("not your body's inseam"),
     });
     expect(getFieldDefinition("shorts", "thigh")).toMatchObject({
       semanticId: "target.shorts-finished-thigh-girth",
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Target finished thigh girth",
-      meaning: expect.stringContaining("finished shorts thigh-girth target"),
-      captureBoundary: expect.stringContaining("not a wearer thigh capture"),
+      meaning: expect.stringContaining("finished width you want around each leg"),
+      captureBoundary: expect.stringContaining("not your thigh measurement"),
     });
     expect(getFieldDefinition("shorts", "knee")).toBeUndefined();
     expect(getFieldDefinition("tee", "ease")?.semanticKind).toBe("STYLE_CONTROL");
@@ -273,11 +273,9 @@ describe("C03 field definitions and append-only observations", () => {
     expect(shoulder).toMatchObject({
       semanticKind: "BODY_MEASURE",
       label: "Shoulder width (biacromial breadth)",
-      meaning: expect.stringContaining("lateral borders of the left and right acromial processes"),
-      captureBoundary: expect.stringContaining("do not record who took them"),
+      meaning: expect.stringContaining("outer tips of the shoulder bones"),
+      captureBoundary: expect.stringContaining("does not check who took"),
     });
-    expect(shoulder?.captureBoundary).toContain("not verified by the app");
-    expect(shoulder?.captureBoundary).toContain("Self-measure reliability and garment fit are not established");
   });
 
   it("keeps starter-bound controls out of generic custom-size capture", () => {
@@ -673,7 +671,7 @@ describe("C03 field definitions and append-only observations", () => {
       expect(definitions).toHaveLength(1);
       expect(definitions[0]).toMatchObject({
         inputKind: "option", inputKey: "finishChoice", unit: "cm",
-        meaning: expect.stringContaining("construction/design choice"),
+        meaning: expect.stringContaining("design setting"),
       });
       const source = styleFor();
       const sparseStyle = {

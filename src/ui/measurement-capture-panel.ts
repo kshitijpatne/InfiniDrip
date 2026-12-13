@@ -6,6 +6,7 @@
  */
 import type { FieldDefinition, FieldSemanticKind } from "./field-provenance";
 import type { CaptureFieldState, CaptureMeasurer, MeasurementCaptureReading } from "./measurement-capture";
+import { screenLabel } from "../guidance/wording";
 
 /** A recorded reading; `MeasurementCaptureReading` values can be passed directly. */
 export type CapturePanelReading = Pick<MeasurementCaptureReading,
@@ -117,7 +118,7 @@ const STATE_LABELS: Readonly<Record<string, string>> = {
 const PROVENANCE_LABELS: Readonly<Record<string, string>> = {
   USER_CAPTURED: "Entered by you as a body input",
   USER_SELECTED: "Chosen by you as a target",
-  PRESET: "Digital preset — not a measurement of the wearer",
+  PRESET: "Starting value, not your measurement",
 };
 
 const EVIDENCE_LABELS: Readonly<Record<string, string>> = {
@@ -140,7 +141,7 @@ const FALLBACK = {
   state: "Status unavailable — review this field",
   meaning: "No explanation is available for this field yet.",
   currentUse: "How the current draft uses this value has not been described yet.",
-  sourceCaveat: "No source or qualification note is available for this field. A value is recorded as entered and is not confirmed.",
+  sourceCaveat: "No source note for this field. Your value is recorded as entered.",
   correction: "Review this field before continuing.",
   empty: "No measurement fields are available for this garment.",
   provenance: "Source type not specified",
@@ -148,8 +149,8 @@ const FALLBACK = {
   measurer: "not specified",
 } as const;
 
-const PRESET_NOTICE = "Digital starting value — not a measurement of the wearer. It stays labeled as a preset after you use it.";
-const NEVER_AVERAGED = "Readings are kept separate and are never averaged. The draft uses only the reading you select.";
+const PRESET_NOTICE = "This is not your measurement. It stays labeled as a starting value.";
+const NEVER_AVERAGED = "Readings are kept separately; the pattern uses the one you pick.";
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
@@ -249,10 +250,10 @@ function presetMarkup(field: CapturePanelField, base: string): string {
   const value = field.preset.valueText !== null && field.preset.valueText.trim() !== ""
     ? `: ${escapeHtml(field.preset.valueText)}` : "";
   return `<div class="${C}__preset">` +
-    `<p id="${base}-preset" class="${C}__preset-details"><strong>Digital preset</strong> — ` +
+    `<p id="${base}-preset" class="${C}__preset-details"><strong>Starting value</strong> — ` +
     `${escapeHtml(field.preset.label)}${value}. ${PRESET_NOTICE}</p>` +
     `<button id="${base}-preset-accept" type="button" data-action="capture-accept-preset" data-field-id="${escapeHtml(field.fieldId)}" ` +
-    `aria-describedby="${base}-preset">Use digital preset value</button></div>`;
+    `aria-describedby="${base}-preset">Use starting value</button></div>`;
 }
 
 function optionalCaptureDetailsMarkup(field: CapturePanelField, base: string): string {
@@ -300,7 +301,7 @@ function aboutMarkup(field: CapturePanelField, base: string, label: string): str
 
 function fieldMarkup(field: CapturePanelField, prefix: string, index: number): string {
   const base = `${prefix}-f${index + 1}-${idToken(field.fieldId, "field")}`;
-  const label = escapeHtml(supplied(field.label, `Measurement field ${index + 1}`));
+  const label = escapeHtml(screenLabel(supplied(field.label, `Measurement field ${index + 1}`)));
   const fieldId = escapeHtml(field.fieldId);
   const resolved = field.state === "resolved";
   const invalid = field.state === "invalid";

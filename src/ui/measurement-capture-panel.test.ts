@@ -286,7 +286,7 @@ describe("measurement capture panel", () => {
     expect(root.querySelector(".measurement-capture-panel__use")!.textContent)
       .toBe("How the draft uses it: How the current draft uses this value has not been described yet.");
     expect(root.querySelector(".measurement-capture-panel__caveat")!.textContent).toBe(
-      "Source and limits: No source or qualification note is available for this field. A value is recorded as entered and is not confirmed.");
+      "Source and limits: No source note for this field. Your value is recorded as entered.");
     expect(root.querySelector(".measurement-capture-panel__guardrail")).toBeNull();
     expect(root.querySelector(".measurement-capture-panel__correction")!.textContent).toBe("To resolve: Review this field before continuing.");
     expect(root.querySelector(".measurement-capture-panel__reading-details")!.textContent).toBe(
@@ -370,7 +370,7 @@ describe("measurement capture panel", () => {
     const ambiguous = mount(model({ fields: [field({ state: "ambiguous", readings, selectedReadingId: null })] }));
     const text = ambiguous.textContent!;
     expect(text).not.toContain("31");
-    expect(text).toContain("Readings are kept separate and are never averaged. The draft uses only the reading you select.");
+    expect(text).toContain("Readings are kept separately; the pattern uses the one you pick.");
     expect([...ambiguous.querySelectorAll("button[aria-pressed]")].map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
     expect(ambiguous.querySelector(".measurement-capture-panel__selected")).toBeNull();
     expect([...ambiguous.querySelectorAll(".measurement-capture-panel__reading-summary")].map((node) => node.textContent))
@@ -471,15 +471,15 @@ describe("measurement capture panel", () => {
     const button = withValue.querySelector<HTMLButtonElement>('[data-action="capture-accept-preset"]')!;
     expect(button.type).toBe("button");
     expect(button.dataset.fieldId).toBe("body.chest-girth");
-    expect(button.textContent).toBe("Use digital preset value");
+    expect(button.textContent).toBe("Use starting value");
     const details = document.getElementById(button.getAttribute("aria-describedby")!)!;
-    expect(details.textContent).toBe("Digital preset — Standard M digital preset: 100 cm. " +
-      "Digital starting value — not a measurement of the wearer. It stays labeled as a preset after you use it.");
+    expect(details.textContent).toBe("Starting value — Standard M digital preset: 100 cm. " +
+      "This is not your measurement. It stays labeled as a starting value.");
 
     for (const valueText of [null, "  "]) {
       mount(model({ fields: [field({ preset: { label: "Standard M digital preset", valueText } })] }));
       expect(document.querySelector(".measurement-capture-panel__preset-details")!.textContent)
-        .toMatch(/^Digital preset — Standard M digital preset\. Digital starting value/);
+        .toMatch(/^Starting value — Standard M digital preset\. This is not your measurement/);
     }
 
     const none = mount(model());
@@ -491,7 +491,7 @@ describe("measurement capture panel", () => {
       readings: [reading({ provenance: "PRESET", sourceLabel: "Standard M digital preset; not measured wearer data", captureMethod: null, capturedAt: null, measurer: null })],
     })] }));
     expect(accepted.querySelector(".measurement-capture-panel__reading-details")!.textContent)
-      .toBe("Digital preset — not a measurement of the wearer · Unconfirmed · Source: Standard M digital preset; not measured wearer data");
+      .toBe("Starting value, not your measurement · Unconfirmed · Source: Standard M digital preset; not measured wearer data");
   });
 
   it("escapes every dynamic string and attribute", () => {
@@ -611,7 +611,7 @@ describe("measurement capture panel", () => {
     const invalid = fieldItem(mount(toPanel(session3)), chestId);
     expect(invalid.dataset.state).toBe("invalid");
     expect(invalid.querySelector(".measurement-capture-panel__correction")!.textContent)
-      .toBe("To resolve: Enter a finite numeric value; the original text stays visible.");
+      .toBe("To resolve: Enter a number; your text stays here.");
     expect(invalid.querySelector(`[data-reading-id="${R2}"] .measurement-capture-panel__selected`)).not.toBeNull();
   });
 
@@ -692,7 +692,7 @@ describe("measurement capture panel", () => {
     }));
     const item = root.querySelector("li.measurement-capture-panel__field")!;
     expect(item.querySelectorAll("li.measurement-capture-panel__reading")).toHaveLength(2);
-    expect(item.querySelector(".measurement-capture-panel__never-averaged")!.textContent).toContain("never averaged");
+    expect(item.querySelector(".measurement-capture-panel__never-averaged")!.textContent).toContain("kept separately");
     expect(item.querySelector(`[data-reading-id="${R2}"] .measurement-capture-panel__reading-details`)!.textContent)
       .toContain("Conflicting evidence");
     const error = item.querySelector(".measurement-capture-panel__draft-error")!;

@@ -104,12 +104,12 @@ describe("Tee V-neck option", () => {
     expect(notes[0]).toMatchObject({
       field: "option-teeVNeckDropCm",
       level: "warn",
-      text: "The front V drops below the underarm; reduce the V drop or increase armhole depth.",
+      text: expect.stringContaining("Front V-neck drop"),
     });
     expect(notes[1]).toMatchObject({
       field: "shoulderWidth",
       level: "warn",
-      text: "The front V reaches the shoulder seam; review the shoulder width or neckline placement.",
+      text: expect.stringContaining("shoulder seam"),
     });
     expect(active[TEE_V_NECK_DROP_OPTION_ID]).toBe(15);
   });
@@ -133,12 +133,12 @@ describe("Tee Scoop-neck option", () => {
     expect(notes[0]).toMatchObject({
       field: "option-teeScoopNeckDropCm",
       level: "warn",
-      text: "The front Scoop drops below the underarm; reduce its extra depth or increase armhole depth.",
+      text: expect.stringContaining("Front Scoop extra depth"),
     });
     expect(notes[1]).toMatchObject({
       field: "shoulderWidth",
       level: "warn",
-      text: "The front Scoop reaches the shoulder seam; review shoulder width or neckline placement.",
+      text: expect.stringContaining("shoulder seam"),
     });
     expect(active[TEE_SCOOP_NECK_DROP_OPTION_ID]).toBe(15);
   });
@@ -154,12 +154,12 @@ describe("Tee Scoop-neck option", () => {
       {
         field: "option-teeVNeckDropCm",
         level: "warn",
-        text: "Both V and Scoop neckline options are active. Reset one option; while they conflict, the preview uses crew. Both entered values are preserved.",
+        text: expect.stringContaining("both on"),
       },
       {
         field: "option-teeScoopNeckDropCm",
         level: "warn",
-        text: "Both V and Scoop neckline options are active. Reset one option; while they conflict, the preview uses crew. Both entered values are preserved.",
+        text: expect.stringContaining("both on"),
       },
     ]);
     expect(conflicting).toEqual({ teeVNeckDropCm: 7, teeScoopNeckDropCm: 5 });

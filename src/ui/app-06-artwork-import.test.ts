@@ -130,6 +130,8 @@ afterEach(() => {
 describe("safe local artwork import and persistence (Slice 200)", () => {
   const toFitStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
+    // The artwork form lives on every garment but the Tee, which places logos instead.
+    if (root.querySelector("#current-garment")!.textContent === "Tee") clickId(root, "garment-fitted");
     clickId(root, "journey-step-fit");
   };
   const newFile = (name = "floral.png"): File => new File(["image"], name, { type: "image/png" });
@@ -152,12 +154,12 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(root.querySelector<HTMLInputElement>('input[data-surface-field="sourceName"]')!.value).toBe("floral.png");
     root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
     const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
-    expect(saved.surface["tee/Classic tee"].placements[0].assetId).toBe(assetId);
+    expect(saved.surface["fitted/Fitted tee"].placements[0].assetId).toBe(assetId);
     expect(JSON.stringify(saved)).not.toContain("already validated test artwork");
 
     const reloaded = document.createElement("div");
     mountApp(reloaded, { artworkAssetStore: assets.store, inspectArtworkFile: inspector });
-    await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("Stored locally: floral.png"));
+    await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("floral.png"));
     expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).not.toContain("missing");
     expect(inspector).toHaveBeenCalledOnce();
   }, 30_000);
@@ -191,7 +193,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       const reloaded = document.createElement("div");
       mountApp(reloaded);
       await vi.waitFor(() => expect(getArtworkAsset).toHaveBeenCalledOnce());
-      await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("Stored locally"));
+      await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("floral.png"));
     } finally {
       delete window.electronAPI;
     }
@@ -209,7 +211,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       setFileInput(root.querySelector<HTMLInputElement>("#surface-new-file")!, newFile());
       await vi.waitFor(() => expect(root.querySelector("#surface-new-file-status")!.textContent).toContain("Ready:"));
       root.querySelector<HTMLButtonElement>("#surface-add")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#surface-form-error")!.textContent).toContain("Desktop artwork storage is unavailable"));
+      await vi.waitFor(() => expect(root.querySelector("#surface-form-error")!.textContent).toContain("could not be stored"));
       expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
     } finally {
       delete window.electronAPI;
@@ -313,14 +315,14 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     const emptyAssets = memoryArtworkStore();
     const second = document.createElement("div");
     mountApp(second, { artworkAssetStore: emptyAssets.store, inspectArtworkFile: async (file) => inspectedArtwork(file) });
-    await vi.waitFor(() => expect(second.querySelector("[data-surface-asset-status]")!.textContent).toContain("image is missing"));
+    await vi.waitFor(() => expect(second.querySelector("[data-surface-asset-status]")!.textContent).toContain("Image missing"));
     const restoreInput = second.querySelector<HTMLInputElement>('[data-surface-asset-file="0"]')!;
     const chooseRestore = vi.fn();
     Object.defineProperty(restoreInput, "click", { configurable: true, value: chooseRestore });
     second.querySelector<HTMLButtonElement>('button[data-surface-asset-choose="0"]')!.click();
     expect(chooseRestore).toHaveBeenCalledOnce();
     setFileInput(restoreInput, newFile("restored.png"));
-    await vi.waitFor(() => expect(second.querySelector("[data-surface-asset-status]")!.textContent).toContain("Stored locally: restored.png"));
+    await vi.waitFor(() => expect(second.querySelector("[data-surface-asset-status]")!.textContent).toContain("restored.png"));
   }, 15_000);
 
   it("rejects a file clearly and blocks creation without changing design or storage", async () => {
@@ -409,7 +411,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     setFileInput(input, newFile("storage-fail.png"));
     await vi.waitFor(() => expect(root.querySelector("#surface-new-file-status")!.textContent).toContain("Ready:"));
     root.querySelector<HTMLButtonElement>("#surface-add")!.click();
-    await vi.waitFor(() => expect(root.querySelector("#surface-form-error")!.textContent).toContain("save failed"));
+    await vi.waitFor(() => expect(root.querySelector("#surface-form-error")!.textContent).toContain("could not be stored"));
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
   });
 
@@ -504,7 +506,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     setFileInput(input, newFile("older.png"));
     expect(root.querySelector("[data-surface-asset-status]")!.textContent).toContain("Checking older.png");
     setFileInput(input, newFile("newer.png"));
-    await vi.waitFor(() => expect(root.querySelector("[data-surface-asset-status]")!.textContent).toContain("Stored locally: newer.png"));
+    await vi.waitFor(() => expect(root.querySelector("[data-surface-asset-status]")!.textContent).toContain("newer.png"));
     older.resolve(inspectedArtwork(newFile("older.png")));
     await Promise.resolve();
     await Promise.resolve();
@@ -531,7 +533,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     try {
       const noPreview = document.createElement("div");
       mountApp(noPreview, { artworkAssetStore: assets.store });
-      await vi.waitFor(() => expect(noPreview.querySelector("[data-surface-asset-status]")!.textContent).toContain("preview is unavailable"));
+      await vi.waitFor(() => expect(noPreview.querySelector("[data-surface-asset-status]")!.textContent).toContain("cannot show a preview"));
     } finally {
       if (previous) Object.defineProperty(URL, "createObjectURL", previous);
       else Reflect.deleteProperty(URL, "createObjectURL");
@@ -540,12 +542,12 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     vi.spyOn(assets.store, "get").mockRejectedValue("storage permission denied");
     const storageError = document.createElement("div");
     mountApp(storageError, { artworkAssetStore: assets.store });
-    await vi.waitFor(() => expect(storageError.querySelector("[data-surface-asset-status]")!.textContent).toContain("unknown error"));
+    await vi.waitFor(() => expect(storageError.querySelector("[data-surface-asset-status]")!.textContent).toContain("Artwork storage is unavailable"));
 
     vi.mocked(assets.store.get).mockRejectedValue(new Error("local profile permission denied"));
     const detailedStorageError = document.createElement("div");
     mountApp(detailedStorageError, { artworkAssetStore: assets.store });
-    await vi.waitFor(() => expect(detailedStorageError.querySelector("[data-surface-asset-status]")!.textContent).toContain("local profile permission denied"));
+    await vi.waitFor(() => expect(detailedStorageError.querySelector("[data-surface-asset-status]")!.textContent).toContain("Artwork storage is unavailable"));
   }, 60_000);
 
   it("blocks duplicate placement saves while a validated image is still being written", async () => {

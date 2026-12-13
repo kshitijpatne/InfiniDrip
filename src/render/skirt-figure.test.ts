@@ -158,8 +158,7 @@ describe("K06 front-overlap wrap-skirt preview", () => {
       [SKIRT_WRAP_OVERLAP_OPTION_ID]: 50,
       [SKIRT_WRAP_FACING_WIDTH_OPTION_ID]: 5,
     }));
-    expect(doc.querySelector('[data-part="wrap-skirt-preview-paused"]')?.textContent)
-      .toContain("Wrap-skirt preview paused");
+    expect(doc.querySelector('[data-part="wrap-skirt-preview-paused"]')).not.toBeNull();
     expect(doc.querySelector('[data-part="wrap-skirt-front"]')).toBeNull();
     expect(doc.querySelector('[data-part="wrap-skirt-facing"]')).toBeNull();
   });
@@ -182,8 +181,7 @@ describe("K07 Circle-skirt preview", () => {
       [SKIRT_CIRCLE_FULLNESS_OPTION_ID]: 75,
       [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20,
     }));
-    expect(doc.querySelector('[data-part="circle-skirt-preview-paused"]')?.textContent)
-      .toContain("Circle-skirt preview paused");
+    expect(doc.querySelector('[data-part="circle-skirt-preview-paused"]')).not.toBeNull();
     expect(doc.querySelector('[data-part="circle-skirt-front"]')).toBeNull();
   });
 });
@@ -518,8 +516,7 @@ describe("rendered K04 box-pleat guide view", () => {
       [SKIRT_BOX_PLEAT_COUNT_OPTION_ID]: 12,
       [SKIRT_BOX_PLEAT_SPACING_OPTION_ID]: 3,
     }));
-    expect(paused.querySelector('[data-part="box-pleat-preview-paused"]')?.textContent)
-      .toContain("preview paused");
+    expect(paused.querySelector('[data-part="box-pleat-preview-paused"]')).not.toBeNull();
     expect(paused.querySelector('path[data-edge="ease"]')).toBeNull();
   });
 
@@ -562,8 +559,7 @@ describe("rendered K05 tiered gathered skirt view", () => {
       [SKIRT_TIER_COUNT_OPTION_ID]: 5,
       [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.25,
     }));
-    expect(paused.querySelector('[data-part="tiered-skirt-preview-paused"]')?.textContent)
-      .toContain("preview paused");
+    expect(paused.querySelector('[data-part="tiered-skirt-preview-paused"]')).not.toBeNull();
     expect(paused.querySelector('path[data-part="tiered-skirt"]')).toBeNull();
   });
 });

@@ -17,6 +17,7 @@
 
 import { Measurements } from "../drafting";
 import type { Note } from "./note";
+import { signed } from "./wording";
 
 interface Bound {
   readonly min: number;
@@ -38,7 +39,7 @@ export const MEASUREMENT_BOUNDS: Partial<Record<keyof Measurements, Bound>> = {
   inseam: { min: 55, max: 105, label: "Finished inseam" },
   bicep: { min: 20, max: 55, label: "Bicep" },
   length: { min: 45, max: 95, label: "Length" },
-  armholeDepth: { min: 15, max: 35, label: "Armhole depth" },
+  armholeDepth: { min: 15, max: 35, label: "Target underarm drop" },
   sleeveLength: { min: 5, max: 70, label: "Sleeve length" },
   // Slice 63: TANK-RESEARCH.md found sourced strap widths from ~12cm
   // (spaghetti-adjacent) to ~19cm (classic tank) at STANDARD_M's shoulder
@@ -81,9 +82,8 @@ export function plausibilityChecks(
     return {
       level: "warn" as const,
       field: key,
-      text: `${b.label} (${m[key]} cm) is outside the app's broad plausibility range ` +
-            `(${b.min}–${b.max} cm). Confirm the field and unit; correct only a confirmed entry error. ` +
-            `Unusual values can be valid—this is not a fit standard.`,
+      text: `${b.label} is ${signed(m[key])} cm, outside the usual adult range of ` +
+            `${signed(b.min)} to ${b.max} cm. Check the number and unit.`,
     };
   });
 }
@@ -101,11 +101,11 @@ interface Ratio {
 // chest. Ratios are of/per, centred on STANDARD_M, with a generous band.
 export const RATIO_BOUNDS: readonly Ratio[] = [
   { of: "shoulderWidth", per: "chest", min: 0.36, max: 0.54,
-    text: "Shoulder width and chest look out of proportion" },
+    text: "Shoulder width looks out of proportion with Chest" },
   { of: "length", per: "chest", min: 0.52, max: 0.90,
-    text: "Body length and chest look out of proportion" },
+    text: "Length looks out of proportion with Chest" },
   { of: "bicep", per: "chest", min: 0.28, max: 0.50,
-    text: "Bicep and chest look out of proportion" },
+    text: "Bicep looks out of proportion with Chest" },
 ];
 
 /** Warn when two measurements are implausible relative to each other — SCOPED to
@@ -122,9 +122,7 @@ export function coherenceChecks(
       return [{
         level: "warn" as const,
         field: r.of,
-        text: `${r.text} (ratio ${ratio.toFixed(2)}, app check ${r.min}–${r.max}). ` +
-              `Check both values and units; ` +
-              `correct only confirmed entry errors. Verified unusual proportions can be valid.`,
+        text: `${r.text}. Check both measurements.`,
       }];
     }
     return [];

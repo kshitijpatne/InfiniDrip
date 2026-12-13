@@ -286,17 +286,17 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
       recipeId: recipe.name, approved: false, wholeRunReady: false, sizes: [],
     });
     expect(evaluateGradePlanRun(recipe, style.design.measurements, {}, plan, null).issues[0])
-      .toContain("base could not be verified");
+      .toContain("base could not be checked");
     const changed = { ...context, targets: context.targets.map((target, index) => index === 0
       ? { ...target, baseValue: target.baseValue + 1 } : target) };
     expect(evaluateGradePlanRun(recipe, style.design.measurements, {}, plan, changed).issues.join(" "))
-      .toContain("target catalog or base values changed");
+      .toContain("base values changed");
     const missingTarget = { ...context, targets: context.targets.slice(1) };
     expect(evaluateGradePlanRun(recipe, style.design.measurements, {}, plan, missingTarget).issues.join(" "))
-      .toContain("target catalog or base values changed");
+      .toContain("base values changed");
     const wrongRecipe = { ...recipe, name: "different-recipe" } as typeof recipe;
     expect(evaluateGradePlanRun(wrongRecipe, style.design.measurements, {}, plan, context).issues.join(" "))
-      .toContain("not current and approved");
+      .toContain("approve the size plan");
   });
 
   it("requires exact raw POM equality and reports the target, generated value, and difference", async () => {
@@ -310,13 +310,13 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     expect(result.wholeRunReady).toBe(false);
     const pom = result.sizes[0]!.poms.find((entry) => entry.targetId === firstPom.targetId)!;
     expect(pom).toMatchObject({ expected: firstPom.baseValue + 0.01, difference: expect.any(Number), matches: false });
-    expect(result.sizes[0]!.issues.join(" ")).toContain("target");
+    expect(result.sizes[0]!.issues.join(" ")).toContain("planned");
     if (recipe.name === "tee" && firstPom.label === "Body chest (finished)") {
       expect(pom.displayLabel).toBe("Modeled chest circumference");
-      expect(result.sizes[0]!.issues.join(" ")).toContain("Modeled chest circumference at S");
+      expect(result.sizes[0]!.issues.join(" ")).toContain("Modeled chest circumference for size S");
       expect(result.sizes[0]!.issues.join(" ")).not.toContain("Body chest (finished) at S");
       const rendered = gradePlanRunMarkup(result);
-      expect(rendered).toContain("Modeled chest circumference at S");
+      expect(rendered).toContain("Modeled chest circumference for size S");
       expect(rendered).not.toContain("Body chest (finished) at S");
     }
   });
@@ -340,7 +340,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
 
     const result = evaluateGradePlanRun(recipe, style.design.measurements, {}, plan, context);
     const small = result.sizes.find((size) => size.label === "S")!;
-    expect(small.issues.join(" ")).toContain("Shoulder width and chest look out of proportion");
+    expect(small.issues.join(" ")).toContain("Shoulder width looks out of proportion with Chest");
     expect(small.ready).toBe(false);
     expect(result.wholeRunReady).toBe(false);
   });
@@ -367,7 +367,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     plan = unwrap(approveGradePlan(plan, context.targets.map((target) => target.targetId), context.binding, T4));
     const invalid = evaluateGradePlanRun(recipe, style.design.measurements, {}, plan, context).sizes[0]!;
     expect(invalid.block).toBeNull();
-    expect(invalid.issues.join(" ")).toContain("outside the supported");
+    expect(invalid.issues.join(" ")).toContain("must be from");
 
     let exceptionPlan = unwrap(configureGradePlan(original, {
       basis: original.basis!, declaredRange: original.declaredRange, baseSizeLabel: original.baseSizeLabel,
@@ -379,7 +379,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     exceptionPlan = unwrap(reviewGradePlan(exceptionPlan, context.targets.map((target) => target.targetId), context.binding, T4));
     exceptionPlan = unwrap(approveGradePlan(exceptionPlan, context.targets.map((target) => target.targetId), context.binding, T4));
     expect(evaluateGradePlanRun(recipe, style.design.measurements, {}, exceptionPlan, context).sizes[0]!.issues.join(" "))
-      .toContain("leaves a required drafting input unresolved");
+      .toContain("still needs a value");
   });
 
   it("identifies POM not-applicable exceptions and permits only that output row with its reason", async () => {
@@ -409,7 +409,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     optionPlan = unwrap(reviewGradePlan(optionPlan, context.targets.map((target) => target.targetId), context.binding, T4));
     optionPlan = unwrap(approveGradePlan(optionPlan, context.targets.map((target) => target.targetId), context.binding, T4));
     expect(evaluateGradePlanRun(recipe, style.design.measurements, style.design.garmentOptions[recipe.name]!, optionPlan, context)
-      .sizes[0]!.issues.join(" ")).toContain("range or increment");
+      .sizes[0]!.issues.join(" ")).toContain("allowed range or step");
 
     const tee = await fixture();
     const throwing = { ...tee.recipe, draft: () => { throw new Error("draft failed"); } };
@@ -436,7 +436,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     const invalidStation = evaluateGradePlanRun(woven.recipe, woven.style.design.measurements,
       woven.style.design.garmentOptions[woven.recipe.name] ?? {}, invalidStationPlan, woven.context);
     expect(invalidStation.wholeRunReady).toBe(false);
-    expect(invalidStation.sizes[0]!.issues.join(" ")).toContain("hip station");
+    expect(invalidStation.sizes[0]!.issues.join(" ")).toContain("hip line");
 
     const tee = await fixture();
     const malformedStitches = {
@@ -456,7 +456,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     const notchResult = evaluateGradePlanRun(missingNotches, tee.style.design.measurements,
       tee.style.design.garmentOptions.tee ?? {}, tee.plan, tee.context);
     expect(notchResult.wholeRunReady).toBe(false);
-    expect(notchResult.sizes[0]!.issues.join(" ")).toContain("missing notches");
+    expect(notchResult.sizes[0]!.issues.join(" ")).toContain("missing its notches");
   });
 
   it("blocks absent or unsupported target rows and reports POM measurement failures", async () => {
@@ -465,11 +465,11 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     const recipeWithoutPom = { ...tee.recipe, poms: tee.recipe.poms.filter((pom) =>
       `pom.${tee.recipe.name}.${encodeURIComponent(pom.label)}` !== firstPom.targetId) };
     const missingPom = evaluateGradePlanRun(recipeWithoutPom, tee.style.design.measurements, {}, tee.plan, tee.context);
-    expect(missingPom.sizes[0]!.issues.join(" ")).toContain("no computable target and drafted POM");
+    expect(missingPom.sizes[0]!.issues.join(" ")).toContain("cannot be calculated");
 
     const unsupportedMeasurement = { ...tee.recipe, fields: tee.recipe.fields.filter((field) => field !== "chest") };
     expect(evaluateGradePlanRun(unsupportedMeasurement, tee.style.design.measurements, {}, tee.plan, tee.context)
-      .sizes[0]!.issues.join(" ")).toContain("not a current input");
+      .sizes[0]!.issues.join(" ")).toContain("no longer uses");
 
     const throwingPom = { ...tee.recipe, poms: tee.recipe.poms.map((pom, index) => index === 0
       ? { ...pom, measure: () => { throw new Error("POM unavailable"); } } : pom) };
@@ -477,11 +477,11 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
       .sizes[0]!.issues.join(" ")).toContain("POM unavailable");
     const nonErrorDraft = { ...tee.recipe, draft: () => { throw "draft unavailable"; } };
     expect(evaluateGradePlanRun(nonErrorDraft, tee.style.design.measurements, {}, tee.plan, tee.context)
-      .sizes[0]!.issues.join(" ")).toContain("drafting failed");
+      .sizes[0]!.issues.join(" ")).toContain("cannot be drawn");
     const nonErrorPom = { ...tee.recipe, poms: tee.recipe.poms.map((pom, index) => index === 0
       ? { ...pom, measure: () => { throw "POM unavailable"; } } : pom) };
     expect(evaluateGradePlanRun(nonErrorPom, tee.style.design.measurements, {}, tee.plan, tee.context)
-      .sizes[0]!.issues.join(" ")).toContain("POM could not be measured");
+      .sizes[0]!.issues.join(" ")).toContain("could not be measured");
 
     const measurement = tee.plan.targets.find((target) => target.targetId === "measurement.chest")!;
     const infinitePlan = { ...tee.plan, targets: tee.plan.targets.map((target) => target.targetId === measurement.targetId
@@ -489,7 +489,7 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     const infiniteContext = { ...tee.context, targets: tee.context.targets.map((target) => target.targetId === measurement.targetId
       ? { ...target, baseValue: Number.POSITIVE_INFINITY } : target) };
     expect(evaluateGradePlanRun(tee.recipe, tee.style.design.measurements, {}, infinitePlan, infiniteContext)
-      .sizes[0]!.issues.join(" ")).toContain("is not finite");
+      .sizes[0]!.issues.join(" ")).toContain("cannot be calculated");
 
     const woven = await fixture("woven-shirt");
     const option = woven.plan.targets.find((target) => target.kind === "option")!;
@@ -499,10 +499,10 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     const unsupportedContext = { ...woven.context, targets: woven.context.targets.map((target) => target.targetId === option.targetId
       ? { ...target, targetId: renamedOptionId } : target) };
     expect(evaluateGradePlanRun(woven.recipe, woven.style.design.measurements, {}, unsupportedPlan, unsupportedContext)
-      .sizes[0]!.issues.join(" ")).toContain("not a current control");
+      .sizes[0]!.issues.join(" ")).toContain("no longer has a");
     const invalidIncrement = { ...woven.recipe, options: woven.recipe.options!.map((entry) => entry.id === option.targetId.slice(`option.${woven.recipe.name}.`.length)
       ? { ...entry, step: 0 } : entry) };
     expect(evaluateGradePlanRun(invalidIncrement, woven.style.design.measurements, {}, woven.plan, woven.context)
-      .sizes[0]!.issues.join(" ")).toContain("range or increment");
+      .sizes[0]!.issues.join(" ")).toContain("allowed range or step");
   });
 });

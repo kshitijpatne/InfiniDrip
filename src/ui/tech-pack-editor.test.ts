@@ -362,17 +362,17 @@ describe("tech-pack editor renderer", () => {
     const recordDetails = html.slice(disclosureStart, disclosureEnd);
     expect(recordDetails).toContain(`number 1, id ${REVISION_ID}`);
     expect(recordDetails).toContain(`Created ${NOW}; updated ${NOW}.`);
-    expect(recordDetails).toContain("State DRAFT.");
+    expect(recordDetails).toContain("Status: Draft.");
     expect(recordDetails).toContain('data-t01-approval-scope="empty"');
     expect(recordDetails).not.toMatch(/<details[^>]*\sopen(?:\s|>)/);
     expect(html.indexOf('data-t01-cover="true"')).toBeGreaterThan(disclosureEnd);
-    expect(html).toContain("Editable draft values only.");
+    expect(html).toContain("Save the specification to keep your changes.");
   });
 
   it("marks a revision-less draft explicitly instead of inventing a revision", () => {
     const html = renderTechPackEditor({ record: emptyRecord(), recipeLabel: "Tank" });
     expect(html).toContain('data-t01-revision="none"');
-    expect(html).toContain("No immutable revision yet.");
+    expect(html).toContain("Not saved as a version yet.");
     expect(html).not.toContain(REVISION_ID);
   });
 
@@ -494,6 +494,50 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain('data-t01-assignment-field="materialId"');
     expect(html).toContain('value="Navy"');
     expect(html).toContain('data-t01-empty="assignments"');
+  });
+
+  it("says a touched empty cover value plainly, keeping the stored reason (S1347 FIX3)", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    const touched = { ...record, cover: { ...record.cover, styleName: { ...record.cover.styleName, evidenceStatus: "CONFLICT" as const } } };
+    const html = renderTechPackEditor({ record: touched, recipeLabel: "Tee" });
+    // S2 in COVER-STATES.md: empty, not yet sourced, sources disagree. One note naming every step.
+    expect(html).toContain(">No style name has been entered for this style yet. Type it in, choose where it came from in Source, " +
+      "add the details it asks for, change Evidence status from Sources disagree to what you found in its source, evidence and validation details, " +
+      "then set Validation status to Valid.</p>");
+    expect(html.replace(/data-t01-[a-z-]+="[^"]*"|value="[^"]*"/g, "")).not.toMatch(/T01 cover value|source style record/);
+    expect(touched.cover.styleName.unresolvedReason).toBe("No sourced T01 cover value exists in the source style record.");
+    expect(html).toContain('data-t01-unresolved-reason="No sourced T01 cover value exists in the source style record."');
+  });
+
+  it("says an entered, sourced cover value is not marked valid yet and names that one control (S1347 FIX5, FIX6 row S5)", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    const entered = { ...record.cover.styleName, value: "Test style", provenance: "USER_CAPTURED" as const, capturedBy: "Local user", capturedAt: NOW, method: "Typed" };
+    const html = renderTechPackEditor({ record: { ...record, cover: { ...record.cover, styleName: entered } }, recipeLabel: "Tee" });
+    expect(html).toContain(">This style name is entered but not marked valid yet. Set Validation status to Valid in its source, evidence and validation details.</p>");
+    expect(html).not.toContain("No style name has been entered");
+    expect(html).toContain('data-t01-unresolved-reason="No sourced T01 cover value exists in the source style record."');
+    expect(html).toContain("<summary>Source, evidence and validation details</summary>");
+
+    const valid = renderTechPackEditor({ record: { ...record, cover: { ...record.cover, styleName: { ...entered, validationStatus: "VALID" } } }, recipeLabel: "Tee" });
+    expect(valid).not.toContain("This style name is entered but not marked valid yet.");
+    expect(valid.slice(valid.indexOf('data-t01-field="cover.styleName"')).split('data-t01-field="')[1]).not.toContain('data-t01-unknown="true"');
+  });
+
+  it("says a typed value with no source has no source yet, in one note with the whole path (S1347 FIX6 rows D6, D10)", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    const typed = { ...record.cover.baseSizeId, value: "M" };
+    const html = renderTechPackEditor({ record: { ...record, cover: { ...record.cover, baseSizeId: typed } }, recipeLabel: "Tee" });
+    const row = html.slice(html.indexOf('data-t01-field="cover.baseSizeId"')).split('<div class="t01-field" ')[0]!;
+    expect(row).toContain(">This base size has no source yet. Choose where it came from in Source, add the details it asks for, " +
+      "then set Validation status to Valid in its source, evidence and validation details.</p>");
+    expect(row).not.toContain("is entered but not marked valid");
+    expect(row).not.toContain('data-t01-needs="'); // one note, not two
+
+    const noMethod = { ...typed, provenance: "USER_CAPTURED" as const, capturedBy: "Local user", capturedAt: NOW };
+    const html2 = renderTechPackEditor({ record: { ...record, cover: { ...record.cover, baseSizeId: noMethod } }, recipeLabel: "Tee" });
+    const row2 = html2.slice(html2.indexOf('data-t01-field="cover.baseSizeId"')).split('<div class="t01-field" ')[0]!;
+    expect(row2).toContain(">This base size still needs its Method. Say how you got it in Method, then set Validation status to Valid in its source, evidence and validation details.</p>");
+    expect(row2).not.toContain('data-t01-needs="');
   });
 
   it("keeps unresolved values explicit with their reason and next action", () => {
@@ -619,8 +663,6 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain(`data-t01-inherited-revision="${INHERITED_REVISION}"`);
     expect(html).toContain('data-t01-inherited-provenance="USER_SELECTED"');
     expect(html).toContain('data-t01-inherited-source="source-style"');
-    expect(html).toContain('data-t01-confidence="NOT_ASSESSED"');
-    expect(html).toContain("Confidence not assessed");
     expect(html).toContain('data-t01-unit="gsm"');
   });
 
@@ -691,15 +733,15 @@ describe("tech-pack editor renderer", () => {
   it("states empty collections explicitly instead of hiding them", () => {
     const html = renderTechPackEditor({ record: emptyRecord(), recipeLabel: "Tee" });
     expect(html).toContain('data-t01-empty="materials"');
-    expect(html).toContain("No materials recorded yet.");
+    expect(html).toContain("No materials yet.");
     expect(html).toContain('data-t01-action="add-fabric"');
     expect(html).toContain('data-t01-action="add-trim"');
     expect(html).toContain('data-t01-empty="bomRows"');
-    expect(html).toContain("No BOM rows recorded yet.");
+    expect(html).toContain("No BOM rows yet.");
     expect(html).toContain('<select data-t01-new-bom-material disabled><option value="" selected>Choose a material</option></select>');
     expect(html).toContain('<button type="button" data-t01-action="add-bom-row" disabled>Add BOM row</button>');
     expect(html).toContain('data-t01-empty="colorways"');
-    expect(html).toContain("No colorways recorded yet.");
+    expect(html).toContain("No colorways yet.");
     expect(html).toContain('data-t01-action="add-colorway"');
   });
 
@@ -744,7 +786,7 @@ describe("tech-pack editor renderer", () => {
   it("renders review approval scope, actor, and time without actions", () => {
     const html = renderTechPackEditor({ record: reviewedRecord(), recipeLabel: "Tee" });
     expect(html).toContain('data-t01-approval-state="REVIEW"');
-    expect(html).toContain("State REVIEW.");
+    expect(html).toContain("Status: In review.");
     expect(html).toContain('data-t01-approval-changed-by="reviewer"');
     expect(html).toContain(`data-t01-approval-changed-at="${NOW}"`);
     expect(html).toContain('data-t01-approval-scope="listed"');
@@ -757,7 +799,7 @@ describe("tech-pack editor renderer", () => {
 
   it("renders frozen approval scope with its manifest reference", () => {
     const html = renderTechPackEditor({ record: frozenRecord(), recipeLabel: "Tee" });
-    expect(html).toContain("State FROZEN_FOR_SHARE.");
+    expect(html).toContain("Status: Fixed copy for sharing.");
     expect(html).toContain(`data-t01-approval-manifest="${MANIFEST_ID}"`);
     expect(html).toContain('<li data-t01-approval-scope-field="material.name">material.name</li>');
   });
@@ -770,8 +812,8 @@ describe("tech-pack editor renderer", () => {
     expect(html).toContain("<h3>Materials</h3>");
     expect(html).toContain("<h3>Bill of materials</h3>");
     expect(html).toContain("<h3>Colorways</h3>");
-    expect(html).toContain("<h3>Style and revision</h3>");
-    expect(html).toContain("<h4>Scoped approval</h4>");
+    expect(html).toContain("<h3>Style and version</h3>");
+    expect(html).toContain("<h4>Approval</h4>");
     expect(html).toContain('role="note"');
     const labels = html.match(/<label>/g) ?? [];
     expect(labels.length).toBeGreaterThan(10);
@@ -915,7 +957,7 @@ describe("tech-pack editor value entry and source requirements", () => {
 
   it("states the draft boundary without renderer wording or repeated totals disclaimers", () => {
     const html = renderTechPackEditor({ record: fullRecord(), recipeLabel: "Tee" });
-    expect(html).toContain('<p class="t01-boundary">Editable draft values only. Save the tech-pack revision to keep them.</p>');
+    expect(html).toContain('<p class="t01-boundary">Save the specification to keep your changes.</p>');
     expect(html).not.toMatch(/renderer|never totaled|nothing is summed/);
   });
 });

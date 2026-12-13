@@ -34,6 +34,8 @@ const viewBox = (root: HTMLElement): string => root.querySelector("#canvas-host 
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -163,7 +165,8 @@ describe("body-view measurement linking", () => {
       const row = root.querySelector<HTMLElement>(`[data-dim-row="option-${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!;
       row.dispatchEvent(new Event("mouseenter"));
       const cue = root.querySelector<HTMLElement>("#spatial-cue-text")!.textContent!;
-      expect(cue).toContain("Back armhole cut-in (digital)");
+      expect(cue).toContain("Back armhole cut-in");
+      expect(cue).not.toContain("(digital)");
       expect(cue).not.toContain("tank racerback back cut in");
     } finally {
       root.remove();
@@ -184,7 +187,7 @@ describe("body-view measurement linking", () => {
       const row = root.querySelector<HTMLElement>(`[data-dim-row="option-${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!;
       row.dispatchEvent(new Event("mouseenter"));
       const cue = root.querySelector<HTMLElement>("#spatial-cue-text")!.textContent!;
-      expect(cue).toContain("tank racerback back cut in cm");
+      expect(cue).toContain("Tank racerback back cut in cm");
       expect(cue).not.toContain(TANK_RACERBACK_BACK_CUT_IN_OPTION_ID);
     } finally {
       (definition as { label: string }).label = originalLabel;
@@ -252,7 +255,7 @@ describe("body-view measurement linking", () => {
   it("offers an honest Assembled route when the active Body view has no target", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "welcome-skip");
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "garment-woven-shirt");
     clickId(root, "view-body");
     const row = root.querySelector<HTMLElement>('[data-dim-row="option-pocketWidth"]')!;
@@ -268,8 +271,28 @@ describe("body-view measurement linking", () => {
     expect(root.querySelector<HTMLElement>("#spatial-cue")!.hidden).toBe(true);
   });
 
-  it("anchors a warning to its visible target and carries a dismissal into Check", () => {
+  it("puts no Tee note over the drawing: an unusual value is said in its field's slot on commit", () => {
     const root = mount();
+    clickId(root, "view-body");
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    chest.value = "150";
+    chest.dispatchEvent(new Event("input"));
+    expect(root.querySelector<HTMLElement>("#error-chest")!.textContent).toBe("");
+    chest.dispatchEvent(new Event("change"));
+    expect(root.querySelector<HTMLElement>("#error-chest")!.textContent).toContain("Chest is 150 cm");
+    expect(root.querySelectorAll(".spatial-guidance-note, .spatial-guidance-more")).toHaveLength(0);
+    clickId(root, "view-check");
+    // It stays a blocker on Check, with its one action and no Dismiss or Restore.
+    const blocker = root.querySelector('#output-body [data-output-kind="blocker"]');
+    expect(blocker).not.toBeNull();
+    expect(blocker!.querySelector("[data-output-dismiss], [data-output-restore]")).toBeNull();
+  });
+
+  it("anchors a blocking warning to its visible target and offers no way to set it aside", () => {
+    // Other garments keep notes beside the drawn part; the Tee and the sleeved tops use their
+    // field slots (S1347 DZ-16), checked at the end.
+    const root = mount();
+    clickId(root, "garment-skirt");
     clickId(root, "view-body");
     const box = (left: number, top: number, width: number, height: number): DOMRect =>
       ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) } as DOMRect);
@@ -282,26 +305,34 @@ describe("body-view measurement linking", () => {
       return box(0, 0, 0, 0);
     });
     vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue(box(420, 250, 24, 180));
-    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    chest.value = "150";
-    chest.dispatchEvent(new Event("input"));
-    expect(root.querySelector<HTMLElement>('.spatial-guidance-note[data-guidance-field="chest"]')).not.toBeNull();
-    root.querySelector<HTMLButtonElement>('#spatial-guidance-host [data-ignore-guidance="chest"]')!.click();
-    expect(root.querySelector('.spatial-guidance-note[data-guidance-field="chest"]')).toBeNull();
-    expect(root.querySelector('[data-guidance-field="chest"][data-guidance-ignored]')).not.toBeNull();
-    const canvasRestore = document.createElement("button");
-    canvasRestore.dataset.restoreGuidance = "chest";
-    root.querySelector("#canvas-host")!.append(canvasRestore);
-    canvasRestore.click();
-    expect(root.querySelector<HTMLElement>('.spatial-guidance-note[data-guidance-field="chest"]')).not.toBeNull();
-    root.querySelector<HTMLButtonElement>('#spatial-guidance-host [data-ignore-guidance="chest"]')!.click();
-    clickId(root, "view-check");
-    expect(root.querySelector('[data-ignored-guidance-field="chest"]')).not.toBeNull();
-    root.querySelector<HTMLButtonElement>('[data-restore-guidance="chest"]')!.click();
-    expect(root.querySelector('[data-ignored-guidance-field="chest"]')).toBeNull();
-    chest.value = "100";
-    chest.dispatchEvent(new Event("input"));
-    expect(root.querySelector('[data-guidance-field="chest"][data-guidance-ignored]')).toBeNull();
+    const waist = root.querySelector<HTMLInputElement>('input[data-field="waist"]')!;
+    waist.value = "130";
+    waist.dispatchEvent(new Event("input"));
+    expect(root.querySelector<HTMLElement>('.spatial-guidance-note[data-guidance-field="waist"]')).not.toBeNull();
+    // A note that blocks files is not offered "Dismiss": setting it aside would not lift the block.
+    expect(root.querySelector('#spatial-guidance-host [data-ignore-guidance="waist"]')).toBeNull();
+    expect(root.querySelector('#guidance-host [data-ignore-guidance="waist"]')).toBeNull();
+    expect(root.querySelector('#guidance-host [data-guidance-focus="waist"]')).not.toBeNull();
+    waist.value = "80";
+    waist.dispatchEvent(new Event("input"));
+    expect(root.querySelector('[data-guidance-field="waist"][data-guidance-ignored]')).toBeNull();
+
+    // S1347 DZ-15/16: the polo says each note once, in its field's slot, with nothing on the canvas.
+    clickId(root, "garment-polo");
+    clickIfPresent(root, "switch-confirm-save");
+    clickId(root, "view-body");
+    const shoulder = root.querySelector<HTMLInputElement>('input[data-field="shoulderWidth"]')!;
+    shoulder.value = "60";
+    shoulder.dispatchEvent(new Event("input"));
+    expect(root.querySelectorAll(".spatial-guidance-note, .spatial-guidance-more")).toHaveLength(0);
+    const slot = root.querySelector<HTMLElement>("#error-shoulderWidth")!;
+    expect(slot.textContent).toMatch(/^On the front and back, the shoulder ends [\d.]+ cm past the side seam, so the armhole has to turn back in\. Set Shoulder width to [\d.]+ cm or less, or Ease to at least \d+ cm\.$/);
+    expect(slot.dataset.level).toBe("warn");
+    // The proportion note waits in More suggestions, and the slot's note is not listed again.
+    const list = root.querySelector<HTMLElement>("#guidance-host")!.textContent!;
+    expect(list).toContain("Shoulder width looks out of proportion with Chest");
+    expect(list).not.toContain("past the side seam");
+    expect(root.querySelector("#guidance-details summary")!.textContent).toMatch(/^More suggestions \(\d+\)$/);
   });
 
   it("handles spatial guidance geometry fallbacks and missing overlay hosts", () => {
@@ -388,7 +419,7 @@ describe("body-view measurement linking", () => {
     stretch.dispatchEvent(new Event("change", { bubbles: true }));
     clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("refine");
-    expect(root.querySelector("#journey-blocker")!.textContent).toContain("stable woven material");
+    expect(root.querySelector("#journey-blocker")!.textContent).toContain("does not stretch");
     clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("refine");
   });
@@ -558,41 +589,51 @@ describe("measurement-plausibility surfacing (Slice 32)", () => {
     const root = mount();
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     expect(chest.style.outline === "" || chest.style.outline === "none").toBe(true);
-    expect(root.querySelector("#guidance-host")!.innerHTML).toContain("Digital checks pass");
+    expect(root.querySelector("#guidance-host")!.innerHTML).not.toContain("to review");
   });
 
   it("amber-outlines an implausible field and clears it when fixed", () => {
     const root = mount();
     setChest(root, "150"); // > 140 ceiling, but under the input's 160 max (no clamp)
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    expect(chest.style.outline).toContain("solid");
-    // a field that is still fine does not get outlined
+    // M2-2: the mark is the data-outside-range state (the stylesheet draws the 2px warn outline), no inline style
+    expect(chest.hasAttribute("data-outside-range")).toBe(true);
+    expect(chest.style.outline).toBe("");
+    // a field that is still fine does not get marked
     const length = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
-    expect(length.style.outline === "" || length.style.outline === "none").toBe(true);
-    // fix it → outline clears
+    expect(length.hasAttribute("data-outside-range")).toBe(false);
+    // fix it → the mark clears
     setChest(root, "100");
-    expect(chest.style.outline === "" || chest.style.outline === "none").toBe(true);
+    expect(chest.hasAttribute("data-outside-range")).toBe(false);
   });
 
-  it("switches the guidance verdict to a review count on an implausible value", () => {
+  it("says an implausible Tee value once, on commit: in its field's slot when shown, else in More suggestions", () => {
     const root = mount();
     setChest(root, "150");
-    expect(root.querySelector("#guidance-host")!.innerHTML).toContain("to review");
-    expect(root.querySelector("#guidance-host")!.innerHTML).not.toContain("Digital checks pass");
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    chest.dispatchEvent(new Event("change"));
+    const sentence = "Chest is 150 cm, outside the usual adult range";
+    const inSlot = root.querySelector("#error-chest")!.textContent!.includes(sentence);
+    const inList = root.querySelector("#guidance-host")!.textContent!.includes(sentence);
+    expect(inSlot !== inList).toBe(true);
+    if (inList) expect(root.querySelector("#guidance-host")!.innerHTML).toContain("to review");
   });
 
   it("withholds the green Ready banner in the check view while implausible", () => {
     const root = mount();
     setChest(root, "150");
     root.querySelector<HTMLButtonElement>("#view-check")!.dispatchEvent(new Event("click"));
-    const html = root.querySelector("#canvas-host")!.innerHTML;
-    expect(html).not.toContain("✓ Digital checks pass");
-    expect(html).toContain("Review the flagged inputs and design guidance");
+    // S1347: the Tee's verdict is the check panel's, and it names what blocks.
+    expect(root.querySelector("#infini-shell")!.textContent).not.toContain("✓ Digital checks pass");
+    expect(root.querySelector("#output-verdict")!.textContent).toMatch(/^✗/);
+    expect(root.querySelector("#output-verdict")!.getAttribute("data-verdict")).toBe("blocked");
+    expect(root.querySelector('#output-body [data-output-kind="blocker"]')!.textContent).toContain("150");
   });
 
   it("stops the style panel reading green while implausible", () => {
     const root = mount();
     setChest(root, "150");
-    expect(root.querySelector("#style-host")!.innerHTML).not.toContain("✓ You're making");
+    expect(root.querySelector("#style-fit-host")!.innerHTML).toContain("Fit direction");
+    expect(root.querySelector("#style-fit-host")!.innerHTML).not.toContain("✓ You're making");
   });
 });

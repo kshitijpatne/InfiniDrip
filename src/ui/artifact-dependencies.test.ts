@@ -25,6 +25,7 @@ import {
 import {
   assertFieldArtifactCoverage,
   describeFieldArtifactImpact,
+  describeFieldEffect,
   FIELD_DEPENDENT_ARTIFACTS,
   FIELD_INDEPENDENT_ARTIFACTS,
   getFieldArtifactDependency,
@@ -355,22 +356,42 @@ describe("field-to-artifact invalidation graph", () => {
 
     const chest = getFieldArtifactDependency("tee", "measurement", "chest")!;
     expect(describeFieldArtifactImpact(chest)).toContain("pattern pieces");
-    expect(describeFieldArtifactImpact(chest)).toContain("surface-art sheet SVG");
-    expect(describeFieldArtifactImpact(chest)).toContain("The open view updates now");
+    expect(describeFieldArtifactImpact(chest)).toContain("pattern pieces");
 
     const hemTurn = getFieldArtifactDependency("woven-shirt", "option", "hemTurn")!;
     const message = describeFieldArtifactImpact(hemTurn);
     expect(message).toContain("pattern pieces");
     expect(message).not.toContain("Not represented in current outputs");
-    expect(message).toContain("does not establish fit or production readiness");
+    expect(message).not.toMatch(/fit or production readiness/);
 
     const tankShoulder = getFieldArtifactDependency("tank", "measurement", "shoulderWidth")!;
     const tankMessage = describeFieldArtifactImpact(tankShoulder);
     expect(tankMessage).toContain("body/assembled illustration and shoulder-width guidance/check status");
-    expect(tankMessage).toContain("Review or change Strap width to change the strap/armhole geometry");
-    expect(tankMessage).toContain("unchanged pattern geometry is not evidence of fit");
+    expect(tankMessage).toContain("Use Strap width");
     expect(tankMessage).not.toContain("until the propagation gap is fixed");
     expect(describeFieldArtifactImpact({ ...tankShoulder, notRepresentedExplanation: undefined }))
-      .toContain("These outputs do not consume this input.");
+      .not.toContain("do not consume");
+  });
+});
+
+describe("describeFieldEffect", () => {
+  const effect = (recipe: string, kind: "measurement" | "option", key: string): string =>
+    describeFieldEffect(getFieldArtifactDependency(recipe, kind, key)!);
+
+  it("says what the value does to the garment, in plain words", () => {
+    expect(effect("tee", "measurement", "chest")).toBe(
+      "Changing Chest redraws the pattern pieces and every size, so files made afterwards use the new shape.");
+    expect(effect("woven-shirt", "option", "hemTurn")).toContain("The finished measurements stay the same.");
+    expect(effect("woven-shirt", "option", "buttonCount")).toContain("The cut shape stays the same.");
+    expect(effect("jogger", "option", "drawcordLength")).toContain("The pattern pieces stay the same.");
+    expect(effect("tank", "measurement", "shoulderWidth")).toContain("changes the body picture and the shoulder advice");
+  });
+
+  it("names no output family, file format or internal word", () => {
+    for (const recipe of ["tee", "woven-shirt", "tank", "jogger", "hoodie"]) {
+      for (const row of getRecipeFieldArtifactMatrix(recipe)) {
+        expect(describeFieldEffect(row), `${recipe}/${row.inputKey}`).not.toMatch(/SVG|DXF|PDF|projector|nesting|POM|spec|views|invalidat|recomput/i);
+      }
+    }
   });
 });

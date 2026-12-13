@@ -13,28 +13,28 @@ export interface StepInfo {
 export const COACHED_STEPS: readonly StepInfo[] = [
   {
     id: "start",
-    label: "1 Garment",
-    hint: "Choose a garment to begin. Your design stays editable as you move through the stages.",
+    label: "Garment",
+    hint: "Choose what to make.",
   },
   {
     id: "measure",
-    label: "2 Measure",
-    hint: "Enter body measurements. The app flags values that need review.",
+    label: "Measure",
+    hint: "Enter body measurements.",
   },
   {
     id: "fit",
-    label: "3 Style",
-    hint: "Choose a fit intent and fabric; this changes digital ease guidance, not physical fit.",
+    label: "Style",
+    hint: "Choose how close or loose it is, and the fabric.",
   },
   {
     id: "refine",
-    label: "4 Check",
-    hint: "Review the pattern and digital checks. Fix flagged inputs before exporting.",
+    label: "Check",
+    hint: "Fix anything listed before you export.",
   },
   {
     id: "output",
-    label: "5 Export",
-    hint: "Choose a size, then export files. Digital checks do not replace physical fit validation.",
+    label: "Export",
+    hint: "Choose a size and download.",
   },
 ];
 
@@ -116,9 +116,9 @@ export function stepView(step: JourneyStep): ViewName {
     case "start":
       return "pattern";
     case "measure":
-      return "body";
     case "fit":
-      return "body";
+      // The garment's own pattern stays the largest surface; Body stays one click away.
+      return "pattern";
     case "refine":
       return "check";
     case "output":
@@ -135,6 +135,8 @@ export interface StageReadiness {
   readonly checksOk: boolean;
   readonly checkReviewed: boolean;
   readonly exported: boolean;
+  /** False until a measurement is actually changed; omitted keeps the validity-only mark. */
+  readonly inputsReviewed?: boolean;
 }
 
 export interface ChecklistItem {
@@ -152,29 +154,29 @@ export function journeyChecklist(readiness: StageReadiness): ChecklistItem[] {
     {
       label: "Garment chosen",
       done: true,
-      next: "Choose a garment in the Garment stage.",
+      next: "Choose a garment.",
     },
     {
       label: "Measurements valid",
       done: readiness.inputsOk,
-      next: "Review flagged inputs in the Measure stage.",
+      next: "Check your measurements.",
     },
     {
       label: "Style reviewed",
       done: readiness.styleReviewed,
-      next: "Review the current choices in the Style stage.",
+      next: "Confirm your style.",
     },
     {
-      label: "Digital checks reviewed",
+      label: "Checks reviewed",
       done: readiness.checksOk && readiness.checkReviewed,
       next: readiness.checksOk
-        ? "Review the design in the Check stage."
-        : "Fix the flagged design issues in the Check stage.",
+        ? "Look over the checks."
+        : "Fix the listed problems.",
     },
     {
-      label: "File confirmed",
+      label: "File downloaded",
       done: readiness.exported,
-      next: "Confirm a file export in the Export stage.",
+      next: "Download a file.",
     },
   ];
 }
@@ -240,11 +242,14 @@ export function journeyBarMarkup(
   const currentIndex = COACHED_STEPS.findIndex((candidate) => candidate.id === displayStep);
   const completed = journeyChecklist(readiness).map((item) => item.done);
   const exportReady = completed[1] && completed[2] && completed[3];
+  // A stage mark records a real action: choosing a garment is not a review, and
+  // valid defaults alone do not mean the measurements were looked at.
+  const marked = [false, completed[1] && readiness.inputsReviewed !== false, ...completed.slice(2)];
 
   const stages = COACHED_STEPS.map((info, index) => {
     const state = index === currentIndex
       ? "active"
-      : completed[index] ? "complete" : "pending";
+      : marked[index] ? "complete" : "pending";
     const current = index === currentIndex ? ' aria-current="step"' : "";
     const disabled = info.id === "output" && !exportReady ? " disabled" : "";
     const status = state === "complete"
@@ -296,7 +301,7 @@ export function checklistMarkup(items: readonly ChecklistItem[]): string {
       `<span class="journey-checklist-mark" aria-hidden="true">${mark}</span>` +
       `<span>${escapeHtml(item.label)}${nextLine}</span></div>`;
   }).join("");
-  return `<section class="journey-checklist" aria-label="Design readiness">` +
+  return `<section class="journey-checklist" aria-label="Progress">` +
     `<div class="journey-checklist-summary">${done} of ${items.length} to an exportable design</div>` +
     rows + `</section>`;
 }
@@ -328,23 +333,23 @@ const TUTORIAL_COPY: Readonly<Record<Exclude<TutorialStep, "welcome">, {
 }>> = {
   garment: {
     title: "Choose what to design.",
-    body: "Choose what you want to design. The app will show its measurements and design choices. You can change this choice later.",
+    body: "Choose what to make. You can change it later.",
   },
   measure: {
-    title: "Review measurements.",
-    body: "Enter or adjust the listed body measurements. Values that need review stay visible with guidance. You can change them later.",
+    title: "Check your measurements.",
+    body: "Enter your measurements. Anything unusual is pointed out.",
   },
   style: {
     title: "Shape the design.",
-    body: "Choose how close or relaxed the digital pattern should be. Change the fabric, color, details, or add a graphic. These editable choices do not test how a sewn garment will fit.",
+    body: "Choose how close or loose it is, then fabric, colour and any graphic.",
   },
   check: {
-    title: "Check the digital draft.",
-    body: "Review the drawing and guidance. If something needs attention, the app identifies it and points to a correction. These checks are not a physical fitting.",
+    title: "Check the pattern.",
+    body: "Anything that stops your files is listed with a Fix button.",
   },
   export: {
-    title: "Choose digital files.",
-    body: "Choose a size, then choose an outline or a file for printing. A reference file can show measurements and notes about putting the garment together. Some downloads cover one size; others include all sizes. A file does not prove physical fit or production readiness.",
+    title: "Download your files.",
+    body: "Choose a size, then download the PDF to print and tape. Other formats and the Tech Pack are underneath.",
   },
 };
 
@@ -377,8 +382,8 @@ export function tutorialMarkup(
   const progress = tutorialProgressLabel(step);
   const title = step === "welcome" ? "Welcome" : TUTORIAL_COPY[step].title;
   const body = step === "welcome"
-    ? `<p class="tutorial-lead">Create a digital sewing pattern that fits your design intent.</p>` +
-      `<p>Your measurements and choices make an editable digital outline of garment pieces and files you can save. Nothing has been sewn or fit-tested, so the files do not confirm physical fit or production readiness.</p>`
+    ? `<p class="tutorial-lead">Make a sewing pattern from your measurements.</p>` +
+      `<p>You get editable pattern pieces and files to print. Sew a test piece before using your good fabric.</p>`
     : `<p>${escapeHtml(TUTORIAL_COPY[step].body)}</p>`;
   const actions = step === "welcome"
     ? `<button id="welcome-start" type="button" class="journey-primary-action">Start the tour</button>` +
@@ -393,17 +398,6 @@ export function tutorialMarkup(
     `<div class="tutorial-actions">${actions}</div>${notice}` +
     `<span id="tutorial-announcement" class="studio-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>` +
     `</section>`;
-}
-
-/** Export confirmation stays digital and does not claim physical validation. */
-export function celebrationMarkup(plausible: boolean): string {
-  const text = plausible
-    ? "✓ Files exported — digital inputs were valid; physical fit still needs validation."
-    : "Files exported — flagged inputs still need review; physical fit still needs validation.";
-  return `<div id="journey-celebration" class="journey-celebration" role="status" aria-live="polite">` +
-    `<span>${text}</span>` +
-    `<button id="celebrate-dismiss" type="button" class="journey-secondary-action">Dismiss</button>` +
-    `</div>`;
 }
 
 // ── Persistence ──────────────────────────────────────────────────────────────

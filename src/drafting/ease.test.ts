@@ -3,7 +3,6 @@ import {
   STRETCH_FABRICS,
   CREWNECK_STABLE_KNIT_PRESET,
   suggestedEase,
-  fabricEaseNote,
   StretchFabric,
 } from "./ease";
 
@@ -43,32 +42,10 @@ describe("suggestedEase", () => {
   });
 });
 
-describe("fabricEaseNote", () => {
-  it("labels a woven's 0% as a preset assumption with a positive draft-allowance estimate", () => {
-    const note = fabricEaseNote(woven, 100);
-    expect(note).toBe("Test woven preset assumes 0% stretch. Draft allowance estimate: 10 cm (positive ease) — " +
-      "check the actual fabric and intended fit before using it.");
-    expect(note).not.toContain("no stretch");
-  });
-
-  it("labels a knit's stretch % as assumed and its negative estimate as unverified", () => {
-    const note = fabricEaseNote(knit, 100);
-    expect(note).toBe("Test knit preset assumes 50% stretch. Draft allowance estimate: -5 cm (negative ease) — " +
-      "check the fabric's actual stretch, recovery and intended fit before using it.");
-  });
-
-  it("states the shipped Cotton jersey preset without a stretch-to-fit promise", () => {
+describe("preset stretch (S1347 DZ-W2)", () => {
+  it("keeps the preset's estimate but offers no fabric note to show it", async () => {
     const jersey = STRETCH_FABRICS.find((f) => f.name === "Cotton jersey")!;
     expect(suggestedEase(jersey, 100)).toBe(-2.5);
-    const note = fabricEaseNote(jersey, 100);
-    expect(note).toBe("Cotton jersey preset assumes 25% stretch. Draft allowance estimate: -2.5 cm (negative ease) — " +
-      "check the fabric's actual stretch, recovery and intended fit before using it.");
-    expect(note).not.toMatch(/stretches to fit|stretches ~|typical/);
-  });
-
-  it("omits the ease direction when the rounded estimate is zero", () => {
-    const flat: StretchFabric = { name: "Flat knit", family: "knit", stretchPercent: 0 };
-    expect(fabricEaseNote(flat, 100)).toBe("Flat knit preset assumes 0% stretch. Draft allowance estimate: 0 cm — " +
-      "check the fabric's actual stretch, recovery and intended fit before using it.");
+    expect(Object.keys(await import("./ease"))).not.toContain("fabricEaseNote");
   });
 });

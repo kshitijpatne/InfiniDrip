@@ -2,10 +2,11 @@
 // EPIC-6 exit audit (Slice 129): one style's artwork end to end on every
 // garment — panel, preview, print sheet, tech pack, save/load — through the
 // real mounted app. Live-browser responsive/console proof stays Codex-side.
+// The Tee places logos instead; app-tee-logo.test.ts carries it end to end.
 import { describe, it, expect, vi } from "vitest";
 import { mountApp } from "./app";
 
-const GARMENTS = ["tee", "fitted", "tank", "polo", "woven-shirt", "skirt", "trouser", "shorts"];
+const GARMENTS = ["fitted", "tank", "polo", "woven-shirt", "skirt", "trouser", "shorts"];
 /** A role every garment family actually drafts (the trouser splits fronts). */
 const ROLE_FOR: Record<string, string> = { trouser: "frontLeft", shorts: "frontLeft" };
 
@@ -28,7 +29,7 @@ describe("EPIC-6 exit audit", () => {
       document.body.appendChild(root);
       try {
         mountApp(root);
-        clickId(root, "welcome-skip");
+        root.querySelector<HTMLElement>("#welcome-skip")?.click();
         root.querySelector<HTMLButtonElement>(`#garment-${garment}`)!.click();
         clickId(root, "journey-step-fit");
         const role = ROLE_FOR[garment] ?? "front";

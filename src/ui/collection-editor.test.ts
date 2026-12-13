@@ -270,12 +270,12 @@ describe("collection editor draft model", () => {
     expect(changed).toMatchObject({ revision: 1, updatedAt: saved.updatedAt });
     const added = prepareCollectionRecordsForSave([emptyCollectionRecord(PROJECT, SKU_ONE, TIME)], [], TIME)[0]!;
     expect(added.revision).toBe(1);
-    expect(() => prepareCollectionRecordsForSave([changed], [saved], "not-a-time")).toThrow("canonical UTC ISO timestamp");
+    expect(() => prepareCollectionRecordsForSave([changed], [saved], "not-a-time")).toThrow("Check this device's clock");
     expect(() => prepareCollectionRecordsForSave(
       [{ ...changed, name: "Beyond supported revisions" }],
       [{ ...saved, revision: Number.MAX_SAFE_INTEGER }],
       TIME,
-    )).toThrow("maximum supported value");
+    )).toThrow("cannot be saved again");
     expect(collectionDraftsAreDirty([changed], [saved])).toBe(true);
     expect(collectionDraftsAreDirty([saved], [saved])).toBe(false);
   });
@@ -300,7 +300,7 @@ describe("collection editor rendering", () => {
     }));
     expect(unsaved).toContain(revisionCaption);
     expect(unsaved).not.toContain("<p>Saved revision ");
-    expect(unsaved).toContain("Edits stay in this local draft until saved.");
+    expect(unsaved).toContain("Changes stay here until you save.");
     expect(unsaved).not.toContain('data-collection-action="save"  disabled');
     expect(draft).toMatchObject({ revision: 1, createdAt: TIME, updatedAt: TIME, name: "Spring draft" });
     expect(saved).toMatchObject({ revision: 1, createdAt: TIME, updatedAt: TIME, name: "Spring" });
@@ -315,7 +315,7 @@ describe("collection editor rendering", () => {
     expect(html).toContain("Ink &amp; &lt;mist&gt;");
     expect(html).toContain("Ink &amp; &lt;deep&gt;");
     expect(html).toContain("Cotton twill");
-    expect(html).toContain("Current pin — saved r1 is the current style head.");
+    expect(html).toContain("Uses the current version, r1.");
     expect(html).toContain("Variant SKU code");
     expect(html).toContain("Size IDs · one per line");
     expect(html).toContain("Save collection changes");
@@ -326,7 +326,7 @@ describe("collection editor rendering", () => {
       styles: [style(REVISION_TWO)],
       styleRevisions: [revision(REVISION), revision(REVISION_TWO, 2)],
     }));
-    expect(stale).toContain("Stale pin — saved r1; current style head r2.");
+    expect(stale).toContain("Uses version r1; the style is now at r2.");
     expect(stale).not.toContain("Invalid source references remain in this draft until deliberately repaired.");
 
     const scenarioInput = editorInput();
@@ -336,7 +336,7 @@ describe("collection editor rendering", () => {
       scenarios: [],
     } as unknown as ProjectRecord;
     const scenarioHtml = renderCollectionEditor({ ...scenarioInput, project: scenarioProject });
-    expect(scenarioHtml).toContain("Current pin — saved r1 is the current style head.");
+    expect(scenarioHtml).toContain("Uses the current version, r1.");
     expect(scenarioHtml).not.toContain("Invalid source references remain in this draft until deliberately repaired.");
   });
 
@@ -351,18 +351,18 @@ describe("collection editor rendering", () => {
     }));
     expect(invalidHtml).toContain("collection.name: enter a name");
     expect(invalidHtml).toContain(`value=\"${MATERIAL}\" selected>Unresolved saved ID`);
-    expect(invalidHtml).toContain("Source style is archived; the saved revision remains available.");
+    expect(invalidHtml).toContain("The style is archived; this version is still available.");
     expect(invalidHtml).not.toContain("Unresolved — choose a project style");
 
     const unresolved = renderCollectionEditor(editorInput({ collections: [collection({
       skus: [sku(SKU_ONE, "TEE-A", MATERIAL), sku(SKU_TWO, "TEE-B", COLORWAY_SOURCE_TWO)],
     })] }));
-    expect(unresolved).toContain("Unresolved — choose a project style and one of its immutable revisions.");
+    expect(unresolved).toContain("Choose a style and one of its saved versions.");
     expect(unresolved).toContain("collections[0].skus[0].colorways[0].sourceColorwayId: not present in the pinned revision");
     expect(unresolved).toContain("Invalid source references remain in this draft until deliberately repaired.");
 
     const archived = renderCollectionEditor(editorInput({ styles: [style(REVISION, TIME)] }));
-    expect(archived).toContain("Source style is archived; the saved revision remains available.");
+    expect(archived).toContain("The style is archived; this version is still available.");
     const disabled = renderCollectionEditor(editorInput({ disabled: true }));
     expect(disabled).toContain(`data-collection-action=\"add-collection\"  disabled`);
   });
@@ -400,7 +400,7 @@ describe("collection editor rendering", () => {
     expect(blankGraphHtml).toContain("No variants in this SKU draft.");
     expect(blankGraphHtml).toContain("Add at least two distinct SKU members to complete this group.");
     expect(blankGraphHtml).toContain(`Unresolved saved ID · ${SKU_THREE}`);
-    expect(blankGraphHtml).toContain("Unresolved — choose a project style and one of its immutable revisions.");
+    expect(blankGraphHtml).toContain("Choose a style and one of its saved versions.");
     expect(blankGraphHtml).toContain("Unnamed colorway ·");
 
     const legacyRevision = { ...revision(), payload: { payloadVersion: 1 } } as unknown as StyleRevisionRecord;
@@ -441,7 +441,7 @@ describe("collection editor rendering", () => {
       collections: [collection()],
       savedCollections: [collection()],
     }));
-    expect(legacyProjectHtml).toContain("Current pin — saved r1 is the current style head.");
+    expect(legacyProjectHtml).toContain("Uses the current version, r1.");
 
     const missingStyleCollection = collection({
       skus: collection().skus.map((item, index) => index === 0

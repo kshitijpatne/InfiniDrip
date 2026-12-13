@@ -29,19 +29,19 @@ describe("Hoodie shape option contract", () => {
     ]);
     expect(HOODIE_SHAPE_OPTION_DEFINITIONS.every((definition) =>
       definition.unit === "cm" && definition.group === "Hood" && definition.help?.length)).toBe(true);
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[0]?.help).toContain("same width ease to the front and back");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[0]?.help).toContain("front and back necklines");
     expect(HOODIE_SHAPE_OPTION_DEFINITIONS[1]?.help).toContain("front neckline only");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[2]?.help).toContain("each left or right hood half's front and back neck edges");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[2]?.help).toContain("outer and lining share the same seam");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[3]?.help).toContain("total paired overlap at center front");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[3]?.help).toContain("split evenly across the left and right hood halves");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[4]?.help).toContain("same authored value is used from XS–XL");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[5]?.help).toContain("same authored value is used from XS–XL");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[6]?.help).toContain("perpendicular depth");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[6]?.help).toContain("zero to remove the casing and both exits");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[2]?.help).toContain("each hood half");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[2]?.help).toContain("neck edges");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[3]?.help).toContain("overlap at center front");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[3]?.help).toContain("hood fronts");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[4]?.help).toContain("same for every size");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[5]?.help).toContain("same for every size");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[6]?.help).toContain("casing depth");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[6]?.help).toContain("At 0 there is no casing");
     expect(HOODIE_SHAPE_OPTION_DEFINITIONS[7]?.help).toContain("not a cut length");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[7]?.help).toContain("unused while the casing width is zero");
-    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[8]?.help).toContain("center-to-center distance");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[7]?.help).toContain("without a casing");
+    expect(HOODIE_SHAPE_OPTION_DEFINITIONS[8]?.help).toContain("distance between the two");
     expect(HOODIE_SHAPE_DEFAULT_OPTIONS).toEqual({
       hoodNecklineWidthEase: 4,
       hoodNecklineFrontDrop: 8,

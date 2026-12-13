@@ -9,27 +9,18 @@
  * than on :root or on .uiq-foundation, so this file is self-contained and
  * never depends on foundation.css being loaded in production.
  *
- * Because every color pair below reuses the exact same hex values already
- * measured in src/ui/enhancements/foundation/foundation.css, the contrast
- * ratios documented there are unchanged by reuse (identical sRGB values
- * produce identical relative luminance):
- *   text  (#edf5fa) on panel (#11273b): 13.83:1
- *   text  (#edf5fa) on bg    (#0a1422): 16.76:1
- *   muted (#bdd1df) on panel (#11273b): 9.69:1
- *   accent(#88d7ef) on panel (#11273b): 9.45:1   (focus outline, needs 3:1)
- *   border(#7ca4bd) on panel (#11273b): 5.74:1   (non-text UI, needs 3:1)
- *   danger(#ffb4b4) on panel (#11273b): 9.03:1
- * Text pairs clear 4.5:1 and the focus accent clears 3:1; the border token does not.
+ * Colors resolve through the --ui-* theme tokens (Light and Warm Dark), whose
+ * contrast ratios are asserted in src/ui/ui-theme.test.ts.
  */
 
 .uiq-guidance {
-  --uiq-bg: #f5efe6;
-  --uiq-panel: #fbf8f3;
-  --uiq-text: #221b18;
-  --uiq-muted: #4f4540;
-  --uiq-accent: #7b1e2c;
-  --uiq-border: #92816d;
-  --uiq-danger: #8c2a12;
+  --uiq-bg: var(--ui-paper, #f5efe6);
+  --uiq-panel: var(--ui-raised, #fbf8f3);
+  --uiq-text: var(--ui-ink, #221b18);
+  --uiq-muted: var(--ui-ink-2, #4f4540);
+  --uiq-accent: var(--ui-wine, #7b1e2c);
+  --uiq-border: var(--ui-rule-strong, #92816d);
+  --uiq-danger: var(--ui-error, #8c2a12);
   --uiq-radius: 10px;
   --uiq-space: 12px;
 
@@ -117,7 +108,7 @@
   padding: 2px 8px;
   border: 1px solid var(--uiq-border);
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -177,7 +168,7 @@
 .uiq-guidance .uiq-guidance-caveat {
   margin: 0;
   color: var(--uiq-muted);
-  font-size: 11px;
+  font-size: 14px;
   font-style: italic;
   overflow-wrap: anywhere;
 }
@@ -251,7 +242,7 @@
   flex: 0 0 auto;
   font-weight: 700;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: 14px;
   letter-spacing: 0.04em;
 }
 

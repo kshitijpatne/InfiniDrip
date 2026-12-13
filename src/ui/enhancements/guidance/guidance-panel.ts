@@ -71,7 +71,7 @@ const VALIDITY_LABEL: Readonly<Record<GuidanceValidityState, string>> = {
 };
 
 const NO_FIT_PREFERENCE = "No fit preference supplied";
-const DIGITAL_CAVEAT = "Digital checks are not physical fit validation.";
+
 const NO_NOTES_TEXT = "No guidance notes supplied.";
 const CORRECTION_LABEL = "Review correction";
 const DETAIL_SUMMARY = "More detail";
@@ -258,10 +258,7 @@ export function mountGuidancePanel(host: HTMLElement, options: GuidancePanelOpti
   validityState.className = "uiq-guidance-validity-state";
   const validityDetail = document.createElement("p");
   validityDetail.className = "uiq-guidance-validity-detail";
-  const caveat = document.createElement("p");
-  caveat.className = "uiq-guidance-caveat";
-  caveat.textContent = DIGITAL_CAVEAT;
-  validitySection.append(validityHeading, validityState, validityDetail, caveat);
+  validitySection.append(validityHeading, validityState, validityDetail);
 
   const notesList = document.createElement("ul");
   notesList.className = "uiq-guidance-notes";

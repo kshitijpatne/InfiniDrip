@@ -8,7 +8,7 @@ describe("T03 operation validation summary", () => {
   it("reports absent operations with an actionable next step", () => {
     const missing = evaluateTechPackOperationRecordSet(null);
     expect(missing.findings[0]).toMatchObject({ status: "ABSENT", path: "operations" });
-    expect(missing.findings[0]?.nextAction).toContain("Decide whether this item applies");
+    expect(missing.findings[0]?.nextAction).toContain("If this applies");
     expect(evaluateTechPackOperationRecordSet({ schemaVersion: 2, recipeId: "tee", operations: [] }).counts.ABSENT).toBe(1);
   });
 
@@ -40,10 +40,10 @@ describe("T03 operation validation summary", () => {
       USER_DECISION: 1,
       ABSENT: 9,
     });
-    expect(result.findings.find((finding) => finding.status === "RECIPE_DEFAULT")?.message).toContain("not source-confirmed");
-    expect(result.findings.find((finding) => finding.status === "ESTIMATE")?.nextAction).toContain("approved source");
+    expect(result.findings.find((finding) => finding.status === "RECIPE_DEFAULT")?.message).toContain("not confirmed by a source");
+    expect(result.findings.find((finding) => finding.status === "ESTIMATE")?.nextAction).toContain("Add a source");
     expect(result.findings.find((finding) => finding.status === "USER_DECISION")?.message).toContain("Fixture decision only");
     expect(result.findings.find((finding) => finding.status === "CONFLICT")?.nextAction).toBe("Reconcile in S773.");
-    expect(result.findings.find((finding) => finding.status === "SOURCE_CONFIRMED")?.nextAction).toContain("S773");
+    expect(result.findings.find((finding) => finding.status === "SOURCE_CONFIRMED")?.nextAction).not.toMatch(/S\d{3}/);
   });
 });

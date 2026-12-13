@@ -39,6 +39,8 @@ import { DEFAULT_WORKSPACE, saveRecoveryToStorage } from "./persist";
 
 import { STARTER_REGISTRY, starterOriginForEntry } from "./starter-registry";
 
+import { downloadAndFreezeTiledPdf, expectPrintableTiledPdf } from "../../test-support/tiled-pdf-print";
+
 import { currentFieldObservation, getCaptureFieldDefinitions, getFieldDefinition } from "./field-provenance";
 
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
@@ -73,6 +75,8 @@ const removeNativeWindowListener = window.removeEventListener.bind(window);
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -108,12 +112,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function expectStarterCard(card: HTMLButtonElement, title: string, review = "pending"): void {
+function expectStarterCard(card: HTMLButtonElement, title: string, _review = "pending"): void {
   expect(card.querySelector(".garment-card-title")!.textContent).toBe(title);
-  expect(card.querySelector(".starter-entry-status")!.textContent).toBe("Digital draft · physical fit unvalidated");
+  expect(card.querySelector(".starter-entry-status")).toBeNull();
   const details = card.parentElement!.querySelector<HTMLDetailsElement>(".starter-entry-limits")!;
   expect(details.open).toBe(false);
-  expect(details.textContent).toContain(`B1 technical review ${review} · physical validation not-validated`);
+  expect(details.textContent).not.toContain("B1 technical review");
 }
 
 describe("EPIC-19 L02 starter binding", () => {
@@ -130,9 +134,9 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Darted tee");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Fitted tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Fitted crew Tee · software defaults");
+      .toContain("Started from Fitted crew Tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review pending; physical validation not performed");
+      .toContain("Started from");
     for (const [field, value] of Object.entries({ chest: "100", shoulderWidth: "45", bicep: "38", length: "70", armholeDepth: "24", sleeveLength: "22", ease: "7" })) {
       expect(root.querySelector<HTMLInputElement>('input[data-field="' + field + '"]')!.value).toBe(value);
     }
@@ -187,12 +191,15 @@ describe("EPIC-19 L02 starter binding", () => {
     const fittedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
 
     clickId(root, "starter-fitted-cropped-tee-digital-v1");
+    // Applying a template stays on Garment; Continue is the explicit step to Measure.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Cropped fitted tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Cropped fitted Tee · software defaults");
+      .toContain("Started from Cropped fitted Tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review pending; physical validation not performed");
+      .toContain("Started from");
     const defaults: Record<string, string> = {
       chest: "100", shoulderWidth: "45", bicep: "38", length: "53",
       armholeDepth: "24", sleeveLength: "22", ease: "7",
@@ -208,7 +215,7 @@ describe("EPIC-19 L02 starter binding", () => {
     }
 
     clickId(root, "journey-next");
-    expect(root.querySelector<HTMLElement>("#style-host")!.textContent).toContain("You're making a Cropped fitted tee.");
+    expect(root.querySelector<HTMLElement>("#style-host")!.textContent).not.toContain("To change to");
     expect(root.querySelector<HTMLElement>("#style-host")!.textContent)
       .not.toContain("flagged inputs or digital checks need review");
     clickId(root, "view-pattern");
@@ -219,7 +226,7 @@ describe("EPIC-19 L02 starter binding", () => {
     length.value = "58";
     length.dispatchEvent(new Event("input", { bubbles: true }));
     expect(length.value).toBe("58");
-    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("40–57 cm");
+    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("from 40 to 57 cm");
     length.value = "54";
     length.dispatchEvent(new Event("input", { bubbles: true }));
     expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toBe("");
@@ -253,7 +260,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="fitted-cropped-tee-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Cropped fitted Tee · software defaults");
+      .toContain("Started from Cropped fitted Tee");
     clickId(reopened, "view-pattern");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(editedSvg);
     root.remove();
@@ -306,9 +313,9 @@ describe("EPIC-19 L02 starter binding", () => {
       const starterId = "tank-high-neck-digital-v1";
       const card = root.querySelector<HTMLButtonElement>(`#starter-${starterId}`)!;
       expectStarterCard(card, "High-neck Tank");
-      expect(card.textContent).toContain("higher round front-neckline Tank draft relative to N01");
+      expect(card.textContent).toContain("High-neck tank.");
       expect(root.querySelector<HTMLElement>(`#starter-limits-${starterId}`)!.textContent)
-        .toContain("No built-up neck, collar, neckband, facing, zipper");
+        .toContain("It has no facing or binding pieces, so finish the neckline your own way.");
       clickId(root, `starter-${starterId}`);
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)).toBeNull();
       expect(root.querySelector<HTMLElement>('[data-dim-row="neckDrop"] > span')?.textContent)
@@ -318,9 +325,9 @@ describe("EPIC-19 L02 starter binding", () => {
 
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Classic tank");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: High-neck Tank · software defaults");
+        .toContain("Started from High-neck Tank");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review pending; physical validation not performed");
+        .toContain("Started from");
       const defaultControls: Record<string, string> = {
         chest: "100", shoulderWidth: "45", length: "70", armholeDepth: "24",
         strapWidth: "8", neckDrop: "0", neckWidthEase: "0", ease: "10",
@@ -333,10 +340,9 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!.step).toBe("0.5");
       const controls = root.querySelector<HTMLElement>(`#starter-limits-${starterId}`)!.textContent;
       expect(controls).toContain("Additional front neckline drop (design input): 0–18 cm");
-      expect(controls).toContain("not-validated");
 
       clickId(root, "journey-next");
-      expect(root.querySelector<HTMLElement>("#style-host")!.textContent).toContain("You're making a Classic tank.");
+      expect(root.querySelector<HTMLElement>("#style-host")!.textContent).not.toContain("To change to");
       clickId(root, "view-pattern");
       const defaultSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
       expect(root.querySelectorAll("#pattern-annotation-key [data-pattern-piece-name]")).toHaveLength(2);
@@ -347,7 +353,7 @@ describe("EPIC-19 L02 starter binding", () => {
       strapWidth.value = "16";
       strapWidth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(strapWidth.value).toBe("16");
-      expect(root.querySelector<HTMLElement>("#error-strapWidth")!.textContent).toContain("0–15 cm");
+      expect(root.querySelector<HTMLElement>("#error-strapWidth")!.textContent).toContain("from 0 to 15 cm");
       strapWidth.value = "8";
       strapWidth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>("#error-strapWidth")!.textContent).toBe("");
@@ -377,9 +383,9 @@ describe("EPIC-19 L02 starter binding", () => {
 
       reopened = mount();
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: High-neck Tank · software defaults");
+        .toContain("Started from High-neck Tank");
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("physical validation not performed");
+        .not.toContain("physical validation");
       expect(reopened.querySelector<HTMLElement>('[data-dim-row="neckDrop"] > span')?.textContent)
         .toContain("Additional front neckline drop");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!.getAttribute("aria-label"))
@@ -443,13 +449,16 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!.getAttribute("aria-label"))
         .toBe("Neck scoop depth");
 
+      // Applying a template stays on Garment; Continue is the explicit step to Measure.
+      expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+      clickId(root, "journey-next");
       expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Tank");
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Classic tank");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Classic scoop Tank · software defaults");
+        .toContain("Started from Classic scoop Tank");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review approved for digital scope; physical validation not performed");
+        .toContain("Started from");
       const defaultControls: Record<string, { value: string; min: string; max: string; step: string }> = {
         chest: { value: "100", min: "60", max: "160", step: "1" },
         shoulderWidth: { value: "45", min: "30", max: "70", step: "0.1" },
@@ -466,11 +475,10 @@ describe("EPIC-19 L02 starter binding", () => {
       }
       const limits = root.querySelector<HTMLElement>(`#starter-limits-${starterId}`)!;
       expect(limits.textContent).toContain("Armhole depth (design input)");
-      expect(limits.textContent).toContain("not a sourced physical wide/narrow standard");
-      expect(limits.textContent).toContain("not a validated N01 grade");
+      expect(limits.textContent).not.toMatch(/validated|physical|N01/);
 
       clickId(root, "journey-next");
-      expect(root.querySelector<HTMLElement>("#style-host")!.textContent).toContain("You're making a Classic tank.");
+      expect(root.querySelector<HTMLElement>("#style-host")!.textContent).not.toContain("To change to");
       expect(root.querySelector<HTMLElement>("#style-host")!.textContent)
         .not.toContain("flagged inputs or digital checks need review");
       clickId(root, "view-pattern");
@@ -484,7 +492,7 @@ describe("EPIC-19 L02 starter binding", () => {
       strapWidth.value = "16";
       strapWidth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(strapWidth.value).toBe("16");
-      expect(root.querySelector<HTMLElement>("#error-strapWidth")!.textContent).toContain("0–15 cm");
+      expect(root.querySelector<HTMLElement>("#error-strapWidth")!.textContent).toContain("from 0 to 15 cm");
       strapWidth.value = "10";
       strapWidth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(strapWidth.value).toBe("10");
@@ -516,7 +524,7 @@ describe("EPIC-19 L02 starter binding", () => {
       reopened = mount();
       expect(reopened.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Classic tank");
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review approved for digital scope; physical validation not performed");
+        .toContain("Started from");
       expect(reopened.querySelector<HTMLElement>('[data-dim-row="neckDrop"] > span')?.textContent)
         .toContain("Neck scoop depth");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!.getAttribute("aria-label"))
@@ -578,16 +586,18 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)).toBeNull();
       const limits = root.querySelector<HTMLElement>(`#starter-limits-${TANK_RACERBACK_ENTRY_ID}`)!.textContent;
       expect(limits).toContain("0–6 cm");
-      expect(limits).toContain("not validated grading for N03");
+      expect(limits).not.toMatch(/validated|N03/);
 
       clickId(root, `starter-${TANK_RACERBACK_ENTRY_ID}`);
+      // These flows run on Measure, which applying a template no longer opens by itself.
+      clickId(root, "journey-next");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Racerback Tank · software defaults");
+        .toContain("Started from Racerback Tank");
       const option = root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!;
       expect([option.getAttribute("aria-label"), option.min, option.max, option.step, option.value])
-        .toEqual(["Back armhole cut-in (digital)", "0", "6", "0.5", "3"]);
+        .toEqual(["Back armhole cut-in", "0", "6", "0.5", "3"]);
       expect(root.querySelector<HTMLElement>(`[data-option-help="option-${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!.textContent)
-        .toContain("not a sewn tolerance or fit result");
+        .toContain("Cuts the back armholes further in.");
       const optionPage = option.closest<HTMLElement>("fieldset[data-control-page]")!;
       expect(optionPage.dataset.controlStage).toBe("fit");
       expect(optionPage.hidden).toBe(true);
@@ -605,7 +615,7 @@ describe("EPIC-19 L02 starter binding", () => {
       optionForEdit.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!.value).toBe("5.25");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!.textContent)
-        .toContain("0.5 cm increments");
+        .toContain("in steps of 0.5");
       const correctedOption = root.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!;
       correctedOption.value = "4.5";
       correctedOption.dispatchEvent(new Event("input", { bubbles: true }));
@@ -632,7 +642,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(reopened.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${TANK_RACERBACK_ENTRY_ID}"]`)!.getAttribute("aria-pressed"))
         .toBe("true");
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review pending; physical validation not performed");
+        .toContain("Started from");
       clickId(reopened, "view-pattern");
       expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(editedSvg);
 
@@ -644,7 +654,7 @@ describe("EPIC-19 L02 starter binding", () => {
       reopenedOption.dispatchEvent(new Event("input", { bubbles: true }));
       expect(reopenedOption.value).toBe("6.5");
       expect(reopened.querySelector<HTMLElement>(`[data-input-error="option-${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!.textContent)
-        .toContain("0–6 cm");
+        .toContain("from 0 to 6 cm");
       expect(reopened.querySelector<HTMLButtonElement>("#export-techpack")!.disabled).toBe(true);
       reopenedOption.value = "4.5";
       reopenedOption.dispatchEvent(new Event("input", { bubbles: true }));
@@ -716,7 +726,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.querySelector<HTMLSelectElement>("#style-target")!.dispatchEvent(new Event("change", { bubbles: true }));
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Fitted Cap-Sleeve Tee");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Fitted Cap-Sleeve Tee · software defaults");
+        .toContain("Started from Fitted Cap-Sleeve Tee");
       const sleeveLength = root.querySelector<HTMLInputElement>('input[data-field="sleeveLength"]')!;
       expect(root.querySelector<HTMLElement>('label[data-dim-row="sleeveLength"]')!.textContent)
         .toContain("Sleeve length below modeled cap base");
@@ -727,7 +737,7 @@ describe("EPIC-19 L02 starter binding", () => {
       sleeveLength.value = "11";
       sleeveLength.dispatchEvent(new Event("input", { bubbles: true }));
       expect(sleeveLength.value).toBe("11");
-      expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toContain("8–10 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toContain("from 8 to 10 cm");
       sleeveLength.value = "10";
       sleeveLength.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toBe("");
@@ -810,10 +820,10 @@ describe("EPIC-19 L02 starter binding", () => {
         const presetDetails = field.querySelector<HTMLElement>(".measurement-capture-panel__preset-details")!;
         const preset = field.querySelector<HTMLButtonElement>('[data-action="capture-accept-preset"]')!;
         if (definition.inputKey === "sleeveLength") {
-          expect(presetDetails.textContent).toContain("F07 sleeve digital preset");
-          expect(presetDetails.textContent).toContain("38 cm below the modeled cap base");
+          expect(presetDetails.textContent).toContain("Sleeve starting value");
+          expect(presetDetails.textContent).toContain("38 cm below the sleeve cap base");
         } else {
-          expect(presetDetails.textContent).toContain("Standard M digital preset");
+          expect(presetDetails.textContent).toContain("Standard M starting value");
         }
         preset.click();
         if (definition.inputKey === "sleeveLength") {
@@ -822,7 +832,7 @@ describe("EPIC-19 L02 starter binding", () => {
             .toContain("“38” cm");
           expect(updatedField.querySelector(".measurement-capture-panel__reading-details")?.textContent)
             .toContain("F07 sleeve software preset; not measured wearer data");
-          expect(updatedField.textContent).toContain("Digital preset — not a measurement of the wearer");
+          expect(updatedField.textContent).toContain("Starting value, not your measurement");
         }
       }
 
@@ -852,7 +862,7 @@ describe("EPIC-19 L02 starter binding", () => {
       const sleeve = getCaptureFieldDefinitions("fitted").find((definition) => definition.inputKey === "sleeveLength")!;
       const field = root.querySelector<HTMLElement>(`[data-field-id="${sleeve.id}"]`)!;
       expect(field.querySelector(".measurement-capture-panel__preset-details")?.textContent)
-        .toContain("Standard M digital preset: 22 cm");
+        .toContain("Standard M starting value: 22 cm");
       field.querySelector<HTMLButtonElement>('[data-action="capture-accept-preset"]')!.click();
       expect(root.querySelector<HTMLInputElement>('input[data-field="sleeveLength"]')!.value).toBe("22");
     } finally {
@@ -873,7 +883,7 @@ describe("EPIC-19 L02 starter binding", () => {
       sleeveLength.dispatchEvent(new Event("input", { bubbles: true }));
       expect(sleeveLength.value).toBe("22");
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')?.textContent)
-        .toContain("34–44 cm");
+        .toContain("from 34 to 44 cm");
     } finally {
       root.remove();
       localStorage.clear();
@@ -899,7 +909,7 @@ describe("EPIC-19 L02 starter binding", () => {
       clickId(root, "starter-fitted-three-quarter-sleeve-tee-digital-v1");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Fitted Three-Quarter-Sleeve Tee");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Fitted Three-Quarter-Sleeve Tee · software defaults");
+        .toContain("Started from Fitted Three-Quarter-Sleeve Tee");
       const sleeveLength = root.querySelector<HTMLInputElement>('input[data-field="sleeveLength"]')!;
       expect(root.querySelector<HTMLElement>('label[data-dim-row="sleeveLength"]')!.textContent)
         .toContain("Sleeve length below modeled cap base");
@@ -909,7 +919,7 @@ describe("EPIC-19 L02 starter binding", () => {
       sleeveLength.value = "45";
       sleeveLength.dispatchEvent(new Event("input", { bubbles: true }));
       expect(sleeveLength.value).toBe("45");
-      expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toContain("34–44 cm");
+      expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toContain("from 34 to 44 cm");
       sleeveLength.value = "40";
       sleeveLength.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toBe("");
@@ -990,7 +1000,7 @@ describe("EPIC-19 L02 starter binding", () => {
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent ?? "")
-        .toMatch(/^Frozen \d+ outputs for revision [0-9a-f]{8} · SHA-256 [0-9a-f]{12}\.$/),
+        .toMatch(/^Copy kept: \d+ files\.$/),
         { timeout: 20_000 });
 
       await vi.waitFor(() => expect(workflow.snapshot.exportManifests).toHaveLength(1), { timeout: 15_000 });
@@ -1018,7 +1028,7 @@ describe("EPIC-19 L02 starter binding", () => {
       await vi.waitFor(() => expect(root.querySelector(fieldSelector)).not.toBeNull());
       const field = root.querySelector<HTMLElement>(fieldSelector)!;
       expect(field.textContent).toContain("Sleeve length below modeled cap base");
-      expect(field.textContent).toContain("F06 digital sleeve-length target from the modeled cap base to the hem");
+      expect(field.textContent).toContain("The sleeve length from the base of the sleeve cap to the hem");
 
       root.querySelector<HTMLButtonElement>('button[data-open-field-history="target.sleeve-cap-to-hem"]')!.click();
       expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent)
@@ -1051,15 +1061,13 @@ describe("EPIC-19 L02 starter binding", () => {
       await vi.waitFor(() => expect(root.querySelector(fieldSelector)).not.toBeNull());
       const field = root.querySelector<HTMLElement>(fieldSelector)!;
       expect(field.textContent).toContain("Additional front neckline drop");
-      expect(field.textContent).toContain("higher round front-neckline Tank profile relative to N01");
-      expect(field.textContent).toContain("No qualified capture procedure or physical fit validation exists");
-      expect(field.textContent).toContain("N02 software guardrail: 0–18 cm in 0.5 cm steps");
+      expect(field.textContent).toContain("Adds depth to this high front neckline.");
+      expect(field.textContent).toContain("This app accepts 0–18 cm in 0.5 cm steps.");
 
       root.querySelector<HTMLButtonElement>('button[data-open-field-history="style.tank-neck-drop"]')!.click();
       const history = root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent!;
       expect(history).toContain("Additional front neckline drop — value source and history");
-      expect(history).toContain("higher round front-neckline Tank profile relative to N01");
-      expect(history).toContain("physical fit validation exists");
+      expect(history).toContain("Adds depth to this high front neckline.");
     } finally {
       root.remove();
       localStorage.clear();
@@ -1089,9 +1097,11 @@ describe("EPIC-19 L02 starter binding", () => {
       const root = mount();
       clickIfPresent(root, "welcome-start");
       clickId(root, "starter-fitted-waist-dart-tee-digital-v1");
+      // These flows run on Measure, which applying a template no longer opens by itself.
+      clickId(root, "journey-next");
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Fitted tee");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Waist-darted fitted Tee · software defaults");
+        .toContain("Started from Waist-darted fitted Tee");
       for (const [field, value] of Object.entries({
         waistDartWaistlineFromHps: "43", waistDartIntake: "2", waistDartLength: "10", waistDartPosition: "45",
       })) {
@@ -1218,13 +1228,15 @@ describe("EPIC-19 L02 starter binding", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       clickId(root, "starter-fitted-princess-tee-digital-v1");
+      // These flows run on Measure, which applying a template no longer opens by itself.
+      clickId(root, "journey-next");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Princess-seam fitted Tee · software defaults");
+        .toContain("Started from Princess-seam fitted Tee");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Princess-seam fitted Tee");
       expect(root.querySelector<HTMLElement>("#g03-route-title")!.textContent)
         .toContain("Review Princess-seam fitted Tee measurements");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review pending; physical validation not performed");
+        .toContain("Started from");
       for (const [option, value] of Object.entries({ princessSeamShaping: "2", princessApexHorizontal: "55",
         princessApexVertical: "28", princessShoulderOrigin: "60" })) {
         expect(root.querySelector<HTMLInputElement>(`input[data-option="${option}"]`)?.value).toBe(value);
@@ -1380,7 +1392,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLElement>("[data-export-format='export-tee-selected-techpack']")!.hidden).toBe(false);
       expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.textContent).toBe("Fitted V-band SVG");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review pending; physical validation not performed");
+        .toContain("Started from");
 
       const vDrop = root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!;
       vDrop.value = "6";
@@ -1424,7 +1436,7 @@ describe("EPIC-19 L02 starter binding", () => {
       const freeze = currentRoot.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       await vi.waitFor(() => expect(freeze.disabled).toBe(false), { timeout: 10_000 });
       freeze.click();
-      await vi.waitFor(() => expect(currentRoot.querySelector("#project-manager-status")?.textContent).toContain("Frozen"),
+      await vi.waitFor(() => expect(currentRoot.querySelector("#project-manager-status")?.textContent).toContain("Copy kept"),
         { timeout: 20_000 });
 
       expect(workflow.snapshot.exportManifests).toHaveLength(1);
@@ -1483,7 +1495,7 @@ describe("EPIC-19 L02 starter binding", () => {
       reachExportStage(root);
       expect(generateBand).toHaveBeenCalled();
       expect(root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.textContent)
-        .toContain("synthetic Fitted Scoop geometry failure");
+        .toContain("The neckband cannot be made with these settings.");
       expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#export-tee-selected-techpack")!.disabled).toBe(true);
 
@@ -1493,7 +1505,7 @@ describe("EPIC-19 L02 starter binding", () => {
       scoopDrop.dispatchEvent(new Event("input", { bubbles: true }));
       reachExportStage(root);
       expect(root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.textContent)
-        .toContain("The selected Fitted Scoop neckband geometry could not be generated.");
+        .toContain("cannot make a band");
       expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
     } finally {
       generateBand.mockRestore();
@@ -1536,9 +1548,8 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLElement>("[data-export-format='export-tee-selected-techpack']")!.hidden).toBe(false);
       expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.textContent).toBe("Fitted Scoop neckband SVG");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Fitted Scoop-neck Tee · software defaults");
-      expect(root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.textContent)
-        .toContain("no graded-size template is supplied");
+        .toContain("Started from Fitted Scoop-neck Tee");
+      expect(root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.hidden).toBe(true);
 
       const scoopDrop = root.querySelector<HTMLInputElement>('input[data-option="teeScoopNeckDropCm"]')!;
       expect(scoopDrop.value).toBe("5");
@@ -1595,7 +1606,7 @@ describe("EPIC-19 L02 starter binding", () => {
       reopenedBandLength.dispatchEvent(new Event("input", { bubbles: true }));
       expect(reopenedBandLength.value).toBe("74");
       expect(reopenedRoot.querySelector<HTMLElement>("#tee-neckband-control-error")!.textContent)
-        .toContain("75–90%");
+        .toContain("75 to 90%");
       expect(reopenedRoot.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
       expect(reopenedRoot.querySelector<HTMLButtonElement>("#export-tee-selected-techpack")!.disabled).toBe(true);
     } finally {
@@ -1608,7 +1619,13 @@ describe("EPIC-19 L02 starter binding", () => {
     }
   }, 45_000);
 
-  it("uses approved synthetic digital grade-plan options in a selected-size Tee Tech Pack", async () => {
+  type PlanTargets = Parameters<typeof gradePlan.updateGradePlanDraft>[0]["targets"];
+  /** A saved, approved S/M digital plan on a custom one-size Tee, remounted at Export. */
+  const withApprovedTeePlan = async (fixture: {
+    readonly exceptionTargetId?: (targets: PlanTargets) => string;
+    readonly smallDelta?: (targetId: string) => number | undefined;
+    readonly surface?: (targetStyle: string) => object;
+  }, run: (outputRoot: HTMLDivElement) => Promise<void>): Promise<void> => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     vi.stubGlobal("Blob", NodeBlob);
@@ -1668,6 +1685,7 @@ describe("EPIC-19 L02 starter binding", () => {
       );
       await workflow.saveActiveDesign({
         ...style.design,
+        ...(fixture.surface?.(style.design.workspace.targetStyle) ?? {}),
         semanticEdits: semanticEditEngine.emptySemanticEditDocument(recipe.name, fingerprint, sourceInputs),
       });
       const capture = await workflow.loadMeasurementCapture("tee");
@@ -1706,10 +1724,13 @@ describe("EPIC-19 L02 starter binding", () => {
           ...target,
           deltas: target.deltas.map((delta) => ({
             ...delta,
-            deltaFromBase: delta.sizeLabel === "S" ? 0 : delta.deltaFromBase,
+            deltaFromBase: delta.sizeLabel !== "S" ? delta.deltaFromBase
+              : target.targetId === fixture.exceptionTargetId?.(plan.targets) ? null : fixture.smallDelta?.(target.targetId) ?? 0,
           })),
         })),
-        exceptions: plan.exceptions,
+        exceptions: fixture.exceptionTargetId
+          ? [{ targetId: fixture.exceptionTargetId(plan.targets), sizeLabel: "S", reason: "Synthetic digital exception" }]
+          : plan.exceptions,
       }, at(2));
       expect(completedDraft.ok).toBe(true);
       if (!completedDraft.ok) throw new Error(completedDraft.errors.join(" "));
@@ -1729,8 +1750,21 @@ describe("EPIC-19 L02 starter binding", () => {
       document.body.append(outputRoot);
       mountApp(outputRoot, { projectWorkflow: workflow });
       await vi.waitFor(() => expect(outputRoot!.querySelector(".grade-plan-status")?.textContent)
-        .toBe("Approved grade-plan record"), { timeout: 20_000 });
+        .toBe("Approved size plan"), { timeout: 20_000 });
       reachExportStage(outputRoot);
+      await run(outputRoot);
+    } finally {
+      workflow.close();
+      setupRoot.remove();
+      outputRoot?.remove();
+      vi.unstubAllGlobals();
+      delete window.electronAPI;
+      localStorage.clear();
+    }
+  };
+
+  it("uses approved synthetic digital grade-plan options in a selected-size Tee Tech Pack", async () => {
+    await withApprovedTeePlan({}, async (outputRoot) => {
       const exportedTechPacks = new Map<string, string>();
       const saveTechPack = vi.fn(async (filename: string, content: string) => {
         exportedTechPacks.set(filename, content);
@@ -1748,15 +1782,117 @@ describe("EPIC-19 L02 starter binding", () => {
       selectedTechPack.click();
       await vi.waitFor(() => expect(exportedTechPacks.has("tee-S-selected-techpack.pdf")).toBe(true), { timeout: 20_000 });
       expect(exportedTechPacks.get("tee-S-selected-techpack.pdf")).toContain("Attach the neckband");
-    } finally {
-      workflow.close();
-      setupRoot.remove();
-      outputRoot?.remove();
-      vi.unstubAllGlobals();
-      delete window.electronAPI;
-      localStorage.clear();
-    }
+    });
   }, 60_000);
+
+  const SINGLE_SIZE_IDS = ["export-pdf", "export-a0", "export-svg", "export-dxf", "export-tee-selected-techpack",
+    "export-tee-neckband"];
+  const SELECTED_FILES = "Blocks: PDF, A0, SVG, DXF, Tech Pack for this size, Neckband SVG.";
+  const reasonOf = (root: HTMLElement): string => root.querySelector("#export-blocked-reason")!.textContent!;
+  /** The words a screen reader gets from the ids a control names. */
+  const describedBy = (root: HTMLElement, id: string): string =>
+    (root.querySelector(`#${id}`)!.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean)
+      .map((target) => root.querySelector(`#${target}`)!.textContent).join(" ");
+  const chooseSize = (root: HTMLElement, label: string): void => {
+    const size = root.querySelector<HTMLSelectElement>("#export-size")!;
+    size.value = label;
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const blockerRows = (root: HTMLElement): string[] => [...root.querySelectorAll('[data-output-kind="blocker"] p')]
+    .map((row) => row.textContent!.replace("✗", "").trim());
+
+  it("names only the single-size files when a size with an exception is picked on a custom Tee", async () => {
+    await withApprovedTeePlan({
+      exceptionTargetId: (targets) => targets.find((target) => target.kind === "pom")!.targetId,
+      surface: (targetStyle) => ({ surface: { [`tee/${targetStyle}`]: { styleName: targetStyle, placements: [{
+        id: "front-print", kind: "print", pieceRole: "front", widthCm: 12, heightCm: 15,
+        transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 }, zOrder: 0, sourceName: "Synthetic print" }] } } }),
+    }, async (root) => {
+      const saved: string[] = [];
+      window.electronAPI = { saveFile: vi.fn(async (filename: string) => {
+        saved.push(filename);
+        return { saved: true, filePath: filename };
+      }) };
+      const button = (id: string): HTMLButtonElement => root.querySelector<HTMLButtonElement>(`#${id}`)!;
+      await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>("#export-size")!.options.length).toBe(3),
+        { timeout: 20_000 });
+      chooseSize(root, "S");
+      await vi.waitFor(() => expect(reasonOf(root)).not.toBe(""), { timeout: 10_000 });
+      // One reason, where the main download was, with the way out; no verdict line or list.
+      const reason = reasonOf(root);
+      expect(reason).toContain("Size S");
+      expect(root.querySelector<HTMLElement>("#output-fix")!.textContent).toBe("Choose another size");
+      expect(root.querySelector<HTMLElement>('[data-export-format="export-pdf"]')!.hidden).toBe(true);
+      expect(root.querySelector("#output-verdict")!.textContent).toBe("");
+      expect(root.querySelector("#output-body")!.textContent).toBe("");
+      expect(root.querySelector<HTMLElement>("#export-other-note")!.hidden).toBe(false);
+      for (const id of SINGLE_SIZE_IDS) {
+        expect([id, button(id).disabled, button(id).title]).toEqual([id, true, reason]);
+        expect(describedBy(root, id)).toContain(reason);
+        expect(root.querySelector(`[data-export-reason="${id}"]`)).toBeNull();
+        // The existing click guard already refused each of these files.
+        button(id).disabled = false;
+        button(id).click();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(saved).toEqual([]);
+      for (const id of ["export-techpack", "export-projector", "export-surface-sheet"]) {
+        expect([id, button(id).disabled]).toEqual([id, false]);
+        button(id).click();
+      }
+      await vi.waitFor(() => expect([...saved].sort())
+        .toEqual(["tee-projector.svg", "tee-surface-sheet.svg", "tee-techpack.pdf"]), { timeout: 30_000 });
+      // The picked size is kept and Check lists what it stops, with the way back to the picker.
+      root.querySelector<HTMLButtonElement>("#journey-back")!.click();
+      expect(blockerRows(root)).toEqual([`${reason} ${SELECTED_FILES}`]);
+      expect(root.querySelector("#output-verdict")!.textContent).toMatch(/^⚠/);
+      expect(root.querySelector<HTMLSelectElement>("#export-size")!.value).toBe("S");
+      root.querySelector<HTMLButtonElement>("[data-output-blocker='0']")!.click();
+      expect((root.querySelector("#infini-shell") as HTMLElement).dataset.stage).toBe("output");
+      expect(document.activeElement).toBe(root.querySelector("#export-size"));
+      // The Export tab and Next both lead back to Export, with the picked size kept.
+      root.querySelector<HTMLButtonElement>("#journey-back")!.click();
+      root.querySelector<HTMLButtonElement>("#journey-step-output")!.click();
+      expect((root.querySelector("#infini-shell") as HTMLElement).dataset.stage).toBe("output");
+      root.querySelector<HTMLButtonElement>("#journey-back")!.click();
+      root.querySelector<HTMLButtonElement>("#journey-next")!.click();
+      expect((root.querySelector("#infini-shell") as HTMLElement).dataset.stage).toBe("output");
+      expect(root.querySelector<HTMLSelectElement>("#export-size")!.value).toBe("S");
+      // The primary action lands on the picker.
+      root.querySelector<HTMLButtonElement>("#output-fix")!.click();
+      expect(document.activeElement).toBe(root.querySelector("#export-size"));
+      // The size list does not call a size ready for files that it cannot make.
+      root.querySelector<HTMLButtonElement>("#journey-back")!.click();
+      expect(root.querySelector("#output-body")!.textContent).not.toMatch(/S — ready/);
+      // The narrow layout's Check view must not read as a pass, or as every file.
+      vi.stubGlobal("innerWidth", 700);
+      root.querySelector<HTMLButtonElement>("#journey-step-refine")!.click();
+      root.querySelector<HTMLButtonElement>("#view-check")!.click();
+      expect(root.querySelector("#canvas-host")!.textContent).toContain("⚠ Some files need a fix first");
+    });
+  }, 90_000);
+
+  it("keeps the all-size problem listed when the picked size and the whole run are both not ready", async () => {
+    await withApprovedTeePlan({
+      smallDelta: (targetId) => targetId.includes("chest") ? -80 : undefined,
+    }, async (root) => {
+      await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>("#export-size")!.options.length).toBe(3),
+        { timeout: 20_000 });
+      chooseSize(root, "S");
+      await vi.waitFor(() => expect(reasonOf(root)).not.toBe(""), { timeout: 10_000 });
+      // The plan is approved here, so its one all-size reason must not call it unapproved.
+      const note = root.querySelector("#export-note-0")!.textContent!;
+      expect(note).toContain("All-size files need every size");
+      expect(note).not.toContain("approved");
+      for (const id of [...SINGLE_SIZE_IDS, "export-techpack", "export-projector"]) {
+        expect([id, root.querySelector<HTMLButtonElement>(`#${id}`)!.disabled]).toEqual([id, true]);
+      }
+      for (const id of ["export-techpack", "export-projector"]) expect(describedBy(root, id)).toContain(note);
+      root.querySelector<HTMLButtonElement>("#journey-back")!.click();
+      expect(blockerRows(root)).toHaveLength(2);
+      expect(blockerRows(root)[1]).toContain("Blocks: Tech Pack for all sizes, Projector.");
+    });
+  }, 90_000);
 
   it("uses the F03 name in guided measurement capture", async () => {
     localStorage.clear();
@@ -1790,7 +1926,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(edit('input[data-option="dartIntake"]', "8").value).toBe("8");
     expect(edit('input[data-option="bustApexVertical"]', "20").value).toBe("20");
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("Move the apex toward the hem or reduce dart intake");
+      .toContain("Move its apex toward the hem or reduce Bust dart intake");
     root.remove(); localStorage.clear();
   });
 
@@ -1844,7 +1980,7 @@ describe("EPIC-19 L02 starter binding", () => {
 
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("set-in");
     expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(patternBeforeRejectedSwitch);
-    expect(root.textContent).toContain("Clear pattern edits before changing Tee construction");
+    expect(root.textContent).toContain("Clear your pattern edits before changing the sleeve construction");
   });
 
   it("clears stale starter provenance on a manual construction change and remembers Raglan across garment navigation", () => {
@@ -1860,6 +1996,8 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.hidden).toBe(true);
 
     clickId(root, "garment-woven-shirt");
+    // The edit is unsaved, so the switch waits for an explicit choice.
+    clickId(root, "switch-confirm-save");
     expect(root.querySelector<HTMLElement>("#tee-construction-controls")!.hidden).toBe(true);
     clickId(root, "garment-tee");
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("raglan");
@@ -1921,23 +2059,26 @@ describe("EPIC-19 L02 starter binding", () => {
     clickIfPresent(root, "welcome-start");
     clickId(root, "starter-tee-classic-custom-v1");
     const guidance = root.querySelector("#guidance-host")!.textContent!;
-    expect(guidance).toContain("generic material selector");
-    expect(guidance).toContain("7 cm ease remains a product choice");
+    // A starting garment carries its own material intent, so no generic fabric paragraph is added.
+    expect(guidance).not.toContain("generic material selector");
     expect(guidance).not.toContain("Cotton jersey stretches");
     expect(guidance).not.toContain("Cotton jersey preset assumes");
     const chestEase = root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!;
     chestEase.value = "7.25";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector<HTMLElement>("#error-option-chestEase")!.textContent).toContain("0.5 cm increments");
+    chestEase.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#error-option-chestEase")!.textContent).toContain("in steps of 0.5");
     const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     ease.value = "7.5";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector<HTMLElement>("#error-ease")!.textContent).toContain("1 cm increments");
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#ease-slot")!.textContent).toContain("in steps of 1");
   });
 
-  it("prints the custom-measurement Tee with the shared home-print placement", async () => {
+  it("prints the whole custom-measurement Tee at true scale, live and frozen", async () => {
     localStorage.clear();
     const files = new Map<string, string>();
+    let livePdf = "";
     window.electronAPI = {
       saveFile: vi.fn(async (filename: string, content: string) => {
         files.set(filename, content);
@@ -1957,16 +2098,16 @@ describe("EPIC-19 L02 starter binding", () => {
       { timeout: 10_000 });
       const pdf = [...files.entries()].find(([name]) =>
         name.endsWith(".pdf") && !name.endsWith("-techpack.pdf") && !name.endsWith("-A0.pdf"))![1];
-      const teeRecipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
-      const expectedPieces = blockPieces(teeRecipe.draft(saved.measurements, saved.garmentOptions.tee));
-      expect(pdf).toBe(exportPrintPdf(expectedPieces, teeRecipe.allowances, undefined, 1,
-        notchesForRecipeOptions(teeRecipe, saved.garmentOptions.tee)));
+      expectPrintableTiledPdf(pdf, "tee", saved.measurements, saved.garmentOptions.tee);
+      livePdf = pdf;
     } finally {
       delete window.electronAPI;
+      unmountApp();
       root.remove();
       localStorage.clear();
     }
-  });
+    expect(await downloadAndFreezeTiledPdf(["starter-tee-classic-custom-v1"])).toBe(livePdf);
+  }, 60_000);
 
   it("keeps starter origin as provenance after Tee style change and preserves it on reopen", () => {
     localStorage.clear();
@@ -1977,30 +2118,31 @@ describe("EPIC-19 L02 starter binding", () => {
     style.value = "Fitted tee";
     style.dispatchEvent(new Event("change", { bubbles: true }));
     const status = root.querySelector<HTMLElement>("#starter-origin-status")!;
-    expect(status.textContent).toContain("Modified from");
+    expect(status.textContent).toContain("then changed for");
     expect(status.textContent).toContain("Fitted tee");
-    expect(status.textContent).toContain("Original B1 status: approved for digital scope");
+    expect(status.textContent).toContain("Started from");
     expect(root.querySelector<HTMLButtonElement>("#starter-tee-classic-custom-v1")!.getAttribute("aria-pressed")).toBe("false");
     const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     ease.value = "5";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector<HTMLElement>("#error-ease")!.textContent).not.toContain("candidate supports");
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#ease-slot")!.textContent).not.toContain("enter a number from");
     clickId(root, "save-pattern");
     const stored = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
     expect(stored.workspace.targetStyle).toBe("Fitted tee");
     expect(stored.workspace.starterOrigin.entryRevision).toBe("2026-10-19.3");
     const reopened = mount();
     expect(reopened.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Fitted tee");
-    expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("Modified from");
+    expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("then changed for");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("Fitted tee");
-    expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("Original B1 status: approved for digital scope");
+    expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("Started from");
     expect(reopened.querySelector<HTMLInputElement>('input[data-field="ease"]')!.value).toBe("5");
     const reopenedStyle = reopened.querySelector<HTMLSelectElement>("#style-target")!;
     reopenedStyle.value = "Classic tee";
     reopenedStyle.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("B1 technical review approved for digital scope");
+    expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent).toContain("Started from");
     expect(reopened.querySelector<HTMLButtonElement>("#starter-tee-classic-custom-v1")!.getAttribute("aria-pressed")).toBe("true");
-    expect(reopened.querySelector<HTMLElement>("#error-ease")!.textContent).toContain("candidate supports");
+    expect(reopened.querySelector<HTMLElement>("#ease-slot")!.textContent).toContain("enter a number from");
   });
   it("flushes pending Tee field history before selecting T06 and records its starter options", async () => {
     localStorage.clear();
@@ -2024,8 +2166,12 @@ describe("EPIC-19 L02 starter binding", () => {
       chest.value = "101";
       chest.dispatchEvent(new Event("input", { bubbles: true }));
       clickId(root, "starter-tee-vneck-digital-v1");
+      // The edit is unsaved, so the switch waits for an explicit choice.
+      clickId(root, "switch-confirm-save");
       await vi.waitFor(() => expect(recordFieldHistory).toHaveBeenCalledTimes(3));
-      await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure"));
+      // Applying a template stays on Garment; Continue is the explicit step.
+      await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#starter-origin-status")!.hidden).toBe(false));
+      expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
       const recordedInputs = recordFieldHistory.mock.calls.map((call) => call[2]);
       expect(recordedInputs).toEqual(expect.arrayContaining([
         expect.objectContaining({
@@ -2054,7 +2200,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLElement>('[data-field-source-current="style.tee.tee-vneck-drop-cm"]')?.textContent)
         .not.toContain("Inherited from another style");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Tee V-neck · software defaults");
+        .toContain("Started from Tee V-neck");
     } finally {
       workflow.close();
       root.remove();
@@ -2087,7 +2233,7 @@ describe("EPIC-19 L02 starter binding", () => {
     const root = mount();
     clickId(root, "recovery-accept");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Raglan · software defaults");
+      .toContain("Started from Tee Raglan");
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("raglan");
     expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Raglan Tee");
     expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("100");

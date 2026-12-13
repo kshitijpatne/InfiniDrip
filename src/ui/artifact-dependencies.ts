@@ -10,7 +10,7 @@ export interface DerivedArtifactGroup {
 /** Output families rebuilt from the active recipe's complete input bundle. */
 export const FIELD_DEPENDENT_ARTIFACTS: readonly DerivedArtifactGroup[] = Object.freeze([
   Object.freeze({ id: "pattern", label: "pattern pieces" }),
-  Object.freeze({ id: "pom-spec", label: "POM/spec values" }),
+  Object.freeze({ id: "pom-spec", label: "measurement values" }),
   Object.freeze({ id: "grade-run", label: "graded measurements and pattern pieces" }),
   Object.freeze({ id: "nesting", label: "single-size/graded nesting" }),
   Object.freeze({ id: "views", label: "pattern/body/assembled/nesting/spec/check/edit views" }),
@@ -90,6 +90,8 @@ export interface FieldArtifactDependency {
   readonly notRepresented: readonly DerivedArtifactGroup[];
   /** Recipe-specific explanation when an input intentionally does not define an output. */
   readonly notRepresentedExplanation?: string;
+  /** Set only for the fields that do not redraw the whole pattern. */
+  readonly effectKind?: "hem" | "marks" | "tech-pack" | "picture";
 }
 
 export function getFieldArtifactDependency(
@@ -143,8 +145,12 @@ export function getFieldArtifactDependency(
     unaffected,
     notRepresented: isPreviewOnlyInput ? TANK_SHOULDER_NOT_REPRESENTED : [],
     ...(isTankShoulderWidth ? {
-      notRepresentedExplanation: "Body shoulder width does not determine the tank pattern's strap width. Review or change Strap width to change the strap/armhole geometry; unchanged pattern geometry is not evidence of fit.",
+      notRepresentedExplanation: "Shoulder width does not change this tank's strap. Use Strap width.",
     } : {}),
+    ...(isWovenHemTurn ? { effectKind: "hem" as const }
+      : isWovenButtonCount || isWovenButtonSpacing ? { effectKind: "marks" as const }
+        : isJoggerDrawcordLength || isHoodieDrawcordLength ? { effectKind: "tech-pack" as const }
+          : isTankShoulderWidth ? { effectKind: "picture" as const } : {}),
   };
 }
 
@@ -174,11 +180,23 @@ export function assertFieldArtifactCoverage(recipes: readonly GarmentRecipe[] = 
   }
 }
 
+/** The line under a value: what changing it does to the garment, in plain words. Most
+ *  fields redraw the whole pattern; the others change one thing and leave the shape alone. */
+export function describeFieldEffect(dependency: FieldArtifactDependency): string {
+  const label = dependency.fieldLabel;
+  switch (dependency.effectKind) {
+    case "hem": return `Changing ${label} changes how much fabric is turned under at the hem, so the cut pieces change. The finished measurements stay the same.`;
+    case "marks": return `Changing ${label} moves the button marks on the pieces. The cut shape stays the same.`;
+    case "tech-pack": return `Changing ${label} changes the drawcord length written in the Tech Pack. The pattern pieces stay the same.`;
+    case "picture": return `Changing ${label} changes the body picture and the shoulder advice.`;
+    default: return `Changing ${label} redraws the pattern pieces and every size, so files made afterwards use the new shape.`;
+  }
+}
+
 export function describeFieldArtifactImpact(dependency: FieldArtifactDependency): string {
   const affected = dependency.affected.map((artifact) => artifact.label).join("; ");
-  const unaffected = dependency.unaffected.map((artifact) => artifact.label).join("; ");
-  const notRepresented = dependency.notRepresented.length === 0
+  const note = dependency.notRepresented.length === 0 || !dependency.notRepresentedExplanation
     ? ""
-    : ` Not represented in current outputs: ${dependency.notRepresented.map((artifact) => artifact.label).join("; ")}. ${dependency.notRepresentedExplanation ?? "These outputs do not consume this input."}`;
-  return `Changing ${dependency.fieldLabel} invalidates for recomputation: ${affected}. The open view updates now; other views and exports rebuild on open/export. Unaffected: ${unaffected}.${notRepresented} This does not establish fit or production readiness.`;
+    : ` ${dependency.notRepresentedExplanation}`;
+  return `Changing ${dependency.fieldLabel} updates ${affected}.${note}`;
 }

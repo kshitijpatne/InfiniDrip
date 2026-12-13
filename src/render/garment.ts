@@ -3,7 +3,8 @@
 // It is a preview of how the pieces read as a garment — not a drape simulation.
 
 import { Measurements, derive, necklineEdge, NecklineParams, NECKLINE_DEFAULT } from "../drafting";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 import { armholePathCommand, necklinePathCommand } from "./neckline-path";
 import { sleevelessArmhole } from "../drafting/armhole";
 import type { ResolvedDart } from "../drafting/dart";
@@ -157,7 +158,7 @@ function armholeSeams(m: Measurements, chestHalf?: number): string {
          seam(-d.shoulderHalf, d.shoulderSlope, -underarmHalf, m.armholeDepth);
 }
 
-function renderOne(m: Measurements, position: "front" | "back", fabric: string,
+function renderOne(T: CanvasPalette, m: Measurements, position: "front" | "back", fabric: string,
                    cx: number, top: number, label: string, hasSleeve: boolean,
                    neckline: NecklineParams, strapWidth?: number, polo?: PoloVisual,
                    shirt?: WovenShirtVisual, frontNeckline: NecklineParams = neckline,
@@ -168,19 +169,33 @@ function renderOne(m: Measurements, position: "front" | "back", fabric: string,
   const seams = hasSleeve ? armholeSeams(m, shirt?.bodyWidths?.chestHalf) : "";
   const poloV2 = polo !== undefined && (polo.collarProfile === "band" || polo.standFrontRise !== undefined || polo.collarPointExtension !== undefined || polo.sideVentDepth !== undefined || polo.backHemDrop !== undefined);
   const group = `<g transform="translate(${round(cx)} ${round(top)})">${path}${seams}` +
-    (polo && (position === "front" || poloV2) ? poloDetails(m, position, frontNeckline, backNeckline, polo) : "") +
+    (polo && (position === "front" || poloV2) ? poloDetails(T, fabric, m, position, frontNeckline, backNeckline, polo) : "") +
     (shirt ? wovenShirtDetails(m, position, shirt) : "") + `</g>`;
   const tag = `<text x="${round(cx)}" y="${round(top - 3)}" fill="${T.label}" ` +
     `font-size="2.6" font-family="system-ui, sans-serif" text-anchor="middle">${label}</text>`;
   return group + tag;
 }
 
+function fabricLuminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const unit = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** Contrast-safe band-collar seam colour: Blueprint keeps line, screen picks by fabric luminance. */
+function bandCollarDetailColor(T: CanvasPalette, fabric: string): string {
+  if (T === BLUEPRINT || !/^#[0-9a-f]{6}$/i.test(fabric)) return T.line;
+  return fabricLuminance(fabric) > 0.2 ? "#221b18" : "#fbf8f3";
+}
+
 /** Flat finished details use the same collar contract on both Polo V2 views. */
-function poloDetails(m: Measurements, position: "front" | "back", frontNeckline: NecklineParams,
-                     backNeckline: NecklineParams, polo: PoloVisual): string {
+function poloDetails(T: CanvasPalette, fabric: string, m: Measurements, position: "front" | "back",
+                     frontNeckline: NecklineParams, backNeckline: NecklineParams, polo: PoloVisual): string {
   const d = derive(m);
   const bodyLength = m.length + (position === "back" ? polo.backHemDrop ?? 0 : 0);
-  const detailColor = polo.collarProfile === "band" ? T.line : "rgba(0,0,0,0.5)";
+  const detailColor = polo.collarProfile === "band" ? bandCollarDetailColor(T, fabric) : "rgba(0,0,0,0.5)";
   return `<g color="${detailColor}">${poloDetailsSvg({
     neckWidthHalf: d.neckWidthHalf, frontNeckDepth: d.frontNeckDepth, backNeckDepth: d.backNeckDepth,
     shoulderHalf: d.shoulderHalf, armholeDepth: m.armholeDepth,
@@ -297,8 +312,10 @@ function wovenBustDartDetails(dart: ResolvedDart): string {
 export function renderGarment(
   m: Measurements, fabric: string, hasSleeve = true,
   frontNeckline: NecklineParams = NECKLINE_DEFAULT, backNeckline: NecklineParams = NECKLINE_DEFAULT,
-  strapWidth?: number, polo?: PoloVisual, shirt?: WovenShirtVisual
+  strapWidth?: number, polo?: PoloVisual, shirt?: WovenShirtVisual,
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const d = derive(m);
   const halfW = hasSleeve ? d.shoulderHalf + m.sleeveLength : Math.max(d.shoulderHalf, d.chestWidthHalf);
   const margin = 6;
@@ -312,7 +329,7 @@ export function renderGarment(
   return `<svg viewBox="0 0 ${round(width)} ${round(height)}" width="100%" ` +
     `xmlns="http://www.w3.org/2000/svg" style="background:${T.background};border-radius:8px">` +
     `<rect x="0" y="0" width="${round(width)}" height="${round(height)}" fill="${T.background}"/>` +
-    renderOne(m, "front", fabric, frontCx, top, "FRONT", hasSleeve, frontNeckline, strapWidth, polo, shirt, frontNeckline, backNeckline) +
-    renderOne(m, "back", fabric, backCx, top, "BACK", hasSleeve, backNeckline, strapWidth, polo, shirt, frontNeckline, backNeckline) +
+    renderOne(T, m, "front", fabric, frontCx, top, "FRONT", hasSleeve, frontNeckline, strapWidth, polo, shirt, frontNeckline, backNeckline) +
+    renderOne(T, m, "back", fabric, backCx, top, "BACK", hasSleeve, backNeckline, strapWidth, polo, shirt, frontNeckline, backNeckline) +
     `</svg>`;
 }

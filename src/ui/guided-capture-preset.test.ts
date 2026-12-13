@@ -21,17 +21,17 @@ function withF07Entry<T>(transform: (entry: StarterEntry) => StarterEntry, run: 
 describe("guided entry capture presets", () => {
   it("uses the F07 sleeve control default with explicit digital-only provenance", () => {
     expect(guidedCapturePresetForEntry(FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID, sleeveDefinition)).toMatchObject({
-      label: "F07 sleeve digital preset",
+      label: "Sleeve starting value",
       value: 38,
-      valueText: "38 cm below the modeled cap base",
+      valueText: "38 cm below the sleeve cap base",
       sourceLabel: "F07 sleeve software preset; not measured wearer data",
-      announcement: expect.stringContaining("It remains a software choice."),
+      announcement: expect.stringContaining("Not your measurement."),
     });
   });
 
   it("preserves the generic Standard M fallback outside F07 sleeve capture", () => {
     expect(guidedCapturePresetForEntry(null, sleeveDefinition)).toMatchObject({
-      label: "Standard M digital preset",
+      label: "Standard M starting value",
       value: 22,
       valueText: "22 cm",
       sourceLabel: "Standard M digital preset; not measured wearer data",

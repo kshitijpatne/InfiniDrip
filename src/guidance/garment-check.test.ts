@@ -33,7 +33,7 @@ describe("garmentReport — the tee", () => {
     const rejected = { ...TEE, draftReview: () => ({ block: null, notes: [] }) };
     const unavailable = garmentReport(rejected, STANDARD_M);
     expect(unavailable.ok).toBe(false);
-    expect(unavailable.checks[0]?.detail).toContain("do not produce a supported draft");
+    expect(unavailable.checks[0]?.detail).toContain("cannot be drawn");
 
     const failing = {
       ...TEE,

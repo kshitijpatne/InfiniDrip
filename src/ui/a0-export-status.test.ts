@@ -13,8 +13,8 @@ describe("A0 export availability copy", () => {
   it("disables A0 when an oversized piece has no opted-in A0 overflow path", () => {
     expect(a0ExportStatus(["trouser back"], false)).toEqual({
       disabled: true,
-      description: "trouser back exceeds a single A0 sheet at true scale. Use the tiled PDF export.",
-      title: "trouser back exceeds A0 at true scale. Use the tiled PDF export.",
+      description: "trouser back is too big for one A0 sheet. Use the tiled PDF.",
+      title: "trouser back is too big for one A0 sheet. Use the tiled PDF.",
     });
   });
 

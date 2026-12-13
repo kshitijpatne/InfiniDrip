@@ -197,10 +197,10 @@ describe("Tee Classic starter registry", () => {
     expect(starterOriginError(starterOriginForEntry(poloEntry))).toBeNull();
     expect(starterControlError(poloEntry.entryId, "buttonCount", 2)).toBeNull();
     expect(starterControlError(poloEntry.entryId, "buttonCount", 3)).toBeNull();
-    expect(starterControlError(poloEntry.entryId, "buttonCount", 1)).toContain("2–3 buttons");
-    expect(starterControlError(poloEntry.entryId, "buttonCount", 4)).toContain("2–3 buttons");
+    expect(starterControlError(poloEntry.entryId, "buttonCount", 1)).toContain("from 2 to 3");
+    expect(starterControlError(poloEntry.entryId, "buttonCount", 4)).toContain("from 2 to 3");
     expect(starterControlError(poloEntry.entryId, "buttonCount", 2.5))
-      .toBe("Front button count: choose 2 or 3 whole buttons.");
+      .toBe("Front button count: choose 2 or 3 buttons.");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
   });
@@ -232,8 +232,8 @@ describe("Tee Classic starter registry", () => {
     expect(starterOriginError(starterOriginForEntry(poloLongSleeveEntry))).toBeNull();
     expect(starterControlError(poloLongSleeveEntry.entryId, "sleeveLength", 45)).toBeNull();
     expect(starterControlError(poloLongSleeveEntry.entryId, "sleeveLength", 70)).toBeNull();
-    expect(starterControlError(poloLongSleeveEntry.entryId, "sleeveLength", 44)).toContain("45–70 cm");
-    expect(starterControlError(poloLongSleeveEntry.entryId, "sleeveLength", 55.5)).toContain("1 cm increments");
+    expect(starterControlError(poloLongSleeveEntry.entryId, "sleeveLength", 44)).toContain("from 45 to 70");
+    expect(starterControlError(poloLongSleeveEntry.entryId, "sleeveLength", 55.5)).toContain("in steps of 1");
   });
 
   it("defines P03 as a Relaxed Polo profile with editable software ease and P01 construction defaults", () => {
@@ -265,10 +265,10 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(POLO_RELAXED_ENTRY_ID)).toBe(poloRelaxedEntry);
     expect(starterOriginError(starterOriginForEntry(poloRelaxedEntry))).toBeNull();
     for (const value of [13, 15, 18]) expect(starterControlError(POLO_RELAXED_ENTRY_ID, "ease", value)).toBeNull();
-    expect(starterControlError(POLO_RELAXED_ENTRY_ID, "ease", 12)).toContain("13–18 cm");
-    expect(starterControlError(POLO_RELAXED_ENTRY_ID, "ease", 19)).toContain("13–18 cm");
+    expect(starterControlError(POLO_RELAXED_ENTRY_ID, "ease", 12)).toContain("from 13 to 18");
+    expect(starterControlError(POLO_RELAXED_ENTRY_ID, "ease", 19)).toContain("from 13 to 18");
     expect(starterControlError(POLO_RELAXED_ENTRY_ID, "length", 78)).toBeNull();
-    expect(starterControlError(POLO_RELAXED_ENTRY_ID, "length", 79)).toContain("59–78 cm");
+    expect(starterControlError(POLO_RELAXED_ENTRY_ID, "length", 79)).toContain("from 59 to 78");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -301,9 +301,9 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(POLO_CROPPED_ENTRY_ID)).toBe(poloCroppedEntry);
     expect(starterOriginError(starterOriginForEntry(poloCroppedEntry))).toBeNull();
     for (const value of [44, 53, 57]) expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", value)).toBeNull();
-    expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", 43)).toContain("44–57 cm");
-    expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", 58)).toContain("44–57 cm");
-    expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", 44.5)).toContain("1 cm increments");
+    expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", 43)).toContain("from 44 to 57");
+    expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", 58)).toContain("from 44 to 57");
+    expect(starterControlError(POLO_CROPPED_ENTRY_ID, "length", 44.5)).toContain("in steps of 1");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -335,8 +335,8 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(POLO_LOW_EASE_ENTRY_ID)).toBe(poloLowEaseEntry);
     expect(starterOriginError(starterOriginForEntry(poloLowEaseEntry))).toBeNull();
     for (const value of [3, 5, 6]) expect(starterControlError(POLO_LOW_EASE_ENTRY_ID, "ease", value)).toBeNull();
-    expect(starterControlError(POLO_LOW_EASE_ENTRY_ID, "ease", 2)).toContain("3–6 cm");
-    expect(starterControlError(POLO_LOW_EASE_ENTRY_ID, "ease", 7)).toContain("3–6 cm");
+    expect(starterControlError(POLO_LOW_EASE_ENTRY_ID, "ease", 2)).toContain("from 3 to 6");
+    expect(starterControlError(POLO_LOW_EASE_ENTRY_ID, "ease", 7)).toContain("from 3 to 6");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -372,10 +372,10 @@ describe("Tee Classic starter registry", () => {
     expect(starterOriginError(starterOriginForEntry(poloLonglineEntry))).toBeNull();
     for (const value of [7, 10, 18]) expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "ease", value)).toBeNull();
     for (const value of [78, 89, 100]) expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "length", value)).toBeNull();
-    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "ease", 6)).toContain("7–18 cm");
-    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "ease", 19)).toContain("7–18 cm");
-    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "length", 77)).toContain("78–100 cm");
-    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "length", 101)).toContain("78–100 cm");
+    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "ease", 6)).toContain("from 7 to 18");
+    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "ease", 19)).toContain("from 7 to 18");
+    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "length", 77)).toContain("from 78 to 100");
+    expect(starterControlError(POLO_LONGLINE_ENTRY_ID, "length", 101)).toContain("from 78 to 100");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -415,10 +415,10 @@ describe("Tee Classic starter registry", () => {
     expect(starterOriginError(starterOriginForEntry(poloZipPlacketEntry))).toBeNull();
     for (const value of [14, 22, 30]) expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketLength", value)).toBeNull();
     for (const value of [2, 3, 4]) expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketWidth", value)).toBeNull();
-    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketLength", 13.5)).toContain("14–30 cm");
-    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketLength", 14.25)).toContain("0.5 cm increments");
-    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketWidth", 4.5)).toContain("2–4 cm");
-    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketWidth", 3.25)).toContain("0.5 cm increments");
+    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketLength", 13.5)).toContain("from 14 to 30");
+    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketLength", 14.25)).toContain("in steps of 0.5");
+    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketWidth", 4.5)).toContain("from 2 to 4");
+    expect(starterControlError(POLO_ZIP_PLACKET_ENTRY_ID, "placketWidth", 3.25)).toContain("in steps of 0.5");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -461,8 +461,8 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(POLO_BAND_COLLAR_ENTRY_ID)).toBe(poloBandCollarEntry);
     expect(starterOriginError(starterOriginForEntry(poloBandCollarEntry))).toBeNull();
     for (const value of [1, 2, 3]) expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "standHeight", value)).toBeNull();
-    expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "standHeight", 1.25)).toContain("0.5 cm increments");
-    expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "standHeight", 3.5)).toContain("1–3 cm");
+    expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "standHeight", 1.25)).toContain("in steps of 0.5");
+    expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "standHeight", 3.5)).toContain("from 1 to 3");
     for (const value of [14, 22, 30]) expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "placketLength", value)).toBeNull();
     for (const value of [2, 3, 4]) expect(starterControlError(POLO_BAND_COLLAR_ENTRY_ID, "placketWidth", value)).toBeNull();
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
@@ -513,8 +513,8 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(tankEntry.entryId)).toBe(tankEntry);
     expect(starterOriginError(starterOriginForEntry(tankEntry))).toBeNull();
     expect(starterControlError(tankEntry.entryId, "strapWidth", 8)).toBeNull();
-    expect(starterControlError(tankEntry.entryId, "strapWidth", 16)).toContain("0–15 cm");
-    expect(starterControlError(tankEntry.entryId, "strapWidth", 8.2)).toContain("0.5 cm increments from 0 cm");
+    expect(starterControlError(tankEntry.entryId, "strapWidth", 16)).toContain("from 0 to 15");
+    expect(starterControlError(tankEntry.entryId, "strapWidth", 8.2)).toContain("in steps of 0.5");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
   });
@@ -586,8 +586,8 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(tankRacerbackEntry.entryId)).toBe(tankRacerbackEntry);
     expect(starterOriginError(starterOriginForEntry(tankRacerbackEntry))).toBeNull();
     for (const value of [0, 3, 6]) expect(starterControlError(tankRacerbackEntry.entryId, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, value)).toBeNull();
-    expect(starterControlError(tankRacerbackEntry.entryId, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, -0.5)).toContain("0–6 cm");
-    expect(starterControlError(tankRacerbackEntry.entryId, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, 5.25)).toContain("0.5 cm increments");
+    expect(starterControlError(tankRacerbackEntry.entryId, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, -0.5)).toContain("from 0 to 6");
+    expect(starterControlError(tankRacerbackEntry.entryId, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, 5.25)).toContain("in steps of 0.5");
     expect(STARTER_REGISTRY.entries.map((candidate) => candidate.entryId).length)
       .toBe(new Set(STARTER_REGISTRY.entries.map((candidate) => candidate.entryId)).size);
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
@@ -625,8 +625,8 @@ describe("Tee Classic starter registry", () => {
     for (const value of [0, 0.5, 1.5]) {
       expect(starterControlError(TANK_N04_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, value)).toBeNull();
     }
-    expect(starterControlError(TANK_N04_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, -0.5)).toContain("0–1.5 cm");
-    expect(starterControlError(TANK_N04_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, 1.25)).toContain("0.5 cm increments");
+    expect(starterControlError(TANK_N04_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, -0.5)).toContain("from 0 to 1.5");
+    expect(starterControlError(TANK_N04_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, 1.25)).toContain("in steps of 0.5");
     expect(tankEntry.supportedControls.find((control) => control.fieldId === TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID)).toBeUndefined();
     expect(tankHighNeckEntry.supportedControls.find((control) => control.fieldId === TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID)).toBeUndefined();
     expect(tankRacerbackEntry.supportedControls.find((control) => control.fieldId === TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID)).toBeUndefined();
@@ -692,9 +692,9 @@ describe("Tee Classic starter registry", () => {
     expect(starterEntryById(TANK_N06_ENTRY_ID)).toBe(tankCroppedEntry);
     expect(starterOriginError(starterOriginForEntry(tankCroppedEntry))).toBeNull();
     expect(starterControlError(TANK_N06_ENTRY_ID, "length", 40)).toBeNull();
-    expect(starterControlError(TANK_N06_ENTRY_ID, "length", 58)).toContain("40–57 cm");
+    expect(starterControlError(TANK_N06_ENTRY_ID, "length", 58)).toContain("from 40 to 57");
     expect(starterControlError(TANK_N06_ENTRY_ID, "ease", 0)).toBeNull();
-    expect(starterControlError(TANK_N06_ENTRY_ID, "ease", 11)).toContain("0–10 cm");
+    expect(starterControlError(TANK_N06_ENTRY_ID, "ease", 11)).toContain("from 0 to 10");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -728,12 +728,12 @@ describe("Tee Classic starter registry", () => {
     expect(starterOriginError(starterOriginForEntry(tankLonglineEntry))).toBeNull();
     expect(starterControlError(TANK_N07_ENTRY_ID, "length", 78)).toBeNull();
     expect(starterControlError(TANK_N07_ENTRY_ID, "length", 100)).toBeNull();
-    expect(starterControlError(TANK_N07_ENTRY_ID, "length", 77)).toContain("78–100 cm");
-    expect(starterControlError(TANK_N07_ENTRY_ID, "length", 101)).toContain("78–100 cm");
+    expect(starterControlError(TANK_N07_ENTRY_ID, "length", 77)).toContain("from 78 to 100");
+    expect(starterControlError(TANK_N07_ENTRY_ID, "length", 101)).toContain("from 78 to 100");
     expect(starterControlError(TANK_N07_ENTRY_ID, "ease", 5)).toBeNull();
     expect(starterControlError(TANK_N07_ENTRY_ID, "ease", 14)).toBeNull();
-    expect(starterControlError(TANK_N07_ENTRY_ID, "ease", 4)).toContain("5–14 cm");
-    expect(starterControlError(TANK_N07_ENTRY_ID, "ease", 15)).toContain("5–14 cm");
+    expect(starterControlError(TANK_N07_ENTRY_ID, "ease", 4)).toContain("from 5 to 14");
+    expect(starterControlError(TANK_N07_ENTRY_ID, "ease", 15)).toContain("from 5 to 14");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -766,8 +766,8 @@ describe("Tee Classic starter registry", () => {
     expect(starterOriginError(starterOriginForEntry(tankShelfLinedEntry))).toBeNull();
     expect(starterControlError(TANK_N08_ENTRY_ID, TANK_N08_SHELF_DROP_OPTION_ID, 2)).toBeNull();
     expect(starterControlError(TANK_N08_ENTRY_ID, TANK_N08_SHELF_DROP_OPTION_ID, 15)).toBeNull();
-    expect(starterControlError(TANK_N08_ENTRY_ID, TANK_N08_SHELF_DROP_OPTION_ID, 1)).toContain("2–15 cm");
-    expect(starterControlError(TANK_N08_ENTRY_ID, TANK_N08_SHELF_DROP_OPTION_ID, 14.5)).toContain("1 cm increments");
+    expect(starterControlError(TANK_N08_ENTRY_ID, TANK_N08_SHELF_DROP_OPTION_ID, 1)).toContain("from 2 to 15");
+    expect(starterControlError(TANK_N08_ENTRY_ID, TANK_N08_SHELF_DROP_OPTION_ID, 14.5)).toContain("in steps of 1");
     expect(STARTER_REGISTRY.catalogRevision).toBe("g18-catalog-v51");
     expect(STARTER_REGISTRY.entries).toHaveLength(57);
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -793,8 +793,8 @@ describe("Tee Classic starter registry", () => {
     expect(fittedEntry.intent.construction).toContain("digital construction check");
     expect(fittedEntry.limits.join(" ")).toContain("not been independently validated for this Fitted starter");
     expect(currentStyles({ ...STANDARD_M, ...fittedEntry.configuration.measurements }, FITTED_STYLES)).toEqual(["Fitted tee"]);
-    expect(starterControlError(fittedEntry.entryId, "bustApexHorizontal", 19)).toContain("20–80 %");
-    expect(starterControlError(fittedEntry.entryId, "bustApexHorizontal", 20.5)).toContain("1 % increments");
+    expect(starterControlError(fittedEntry.entryId, "bustApexHorizontal", 19)).toContain("from 20 to 80");
+    expect(starterControlError(fittedEntry.entryId, "bustApexHorizontal", 20.5)).toContain("in steps of 1");
     expect(starterControlError(fittedEntry.entryId, "bustApexHorizontal", 20)).toBeNull();
     expect(starterOriginError(starterOriginForEntry(fittedEntry))).toBeNull();
     expect(fittedEntry.configuration.options).not.toHaveProperty("waistDartIntake");
@@ -826,8 +826,8 @@ describe("Tee Classic starter registry", () => {
     expect(fittedWaistDartEntry.limits.join(" ")).toContain("B1 technical-design review is pending");
     expect(currentStyles({ ...STANDARD_M, ...fittedWaistDartEntry.configuration.measurements }, FITTED_STYLES))
       .toEqual(["Fitted tee"]);
-    expect(starterControlError(fittedWaistDartEntry.entryId, "waistDartIntake", 6.5)).toContain("0.5–6 cm");
-    expect(starterControlError(fittedWaistDartEntry.entryId, "waistDartPosition", 20.5)).toContain("1 % increments");
+    expect(starterControlError(fittedWaistDartEntry.entryId, "waistDartIntake", 6.5)).toContain("from 0.5 to 6");
+    expect(starterControlError(fittedWaistDartEntry.entryId, "waistDartPosition", 20.5)).toContain("in steps of 1");
     expect(starterControlError(fittedWaistDartEntry.entryId, "waistDartLength", 18)).toBeNull();
     expect(starterOriginError(starterOriginForEntry(fittedWaistDartEntry))).toBeNull();
   });
@@ -855,8 +855,8 @@ describe("Tee Classic starter registry", () => {
     expect(fittedPrincessEntry.intent.construction).toContain("mirrored side-front pieces");
     expect(fittedPrincessEntry.limits.join(" ")).toContain("B1 technical-design review is pending");
     expect(fittedPrincessEntry.limits.join(" ")).toContain("physical-fit, comfort, wear");
-    expect(starterControlError(fittedPrincessEntry.entryId, "princessSeamShaping", 6.5)).toContain("0–6 cm");
-    expect(starterControlError(fittedPrincessEntry.entryId, "princessApexHorizontal", 20.5)).toContain("1 % increments");
+    expect(starterControlError(fittedPrincessEntry.entryId, "princessSeamShaping", 6.5)).toContain("from 0 to 6");
+    expect(starterControlError(fittedPrincessEntry.entryId, "princessApexHorizontal", 20.5)).toContain("in steps of 1");
     expect(starterControlError(fittedPrincessEntry.entryId, "princessShoulderOrigin", 20)).toBeNull();
     expect(starterOriginError(starterOriginForEntry(fittedPrincessEntry))).toBeNull();
   });
@@ -882,8 +882,8 @@ describe("Tee Classic starter registry", () => {
     expect(fittedVneckEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear, material-performance");
     expect(currentStyles({ ...STANDARD_M, ...fittedVneckEntry.configuration.measurements }, FITTED_STYLES))
       .toEqual(["Fitted tee"]);
-    expect(starterControlError(fittedVneckEntry.entryId, "teeVNeckDropCm", 15.5)).toContain("0–15 cm");
-    expect(starterControlError(fittedVneckEntry.entryId, "teeVNeckDropCm", 5.25)).toContain("0.5 cm increments");
+    expect(starterControlError(fittedVneckEntry.entryId, "teeVNeckDropCm", 15.5)).toContain("from 0 to 15");
+    expect(starterControlError(fittedVneckEntry.entryId, "teeVNeckDropCm", 5.25)).toContain("in steps of 0.5");
     expect(starterOriginError(starterOriginForEntry(fittedVneckEntry))).toBeNull();
   });
 
@@ -911,8 +911,8 @@ describe("Tee Classic starter registry", () => {
     expect(fittedScoopEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear, material-performance");
     expect(currentStyles({ ...STANDARD_M, ...fittedScoopEntry.configuration.measurements }, FITTED_STYLES))
       .toEqual(["Fitted tee"]);
-    expect(starterControlError(fittedScoopEntry.entryId, "teeScoopNeckDropCm", 15.5)).toContain("0–15 cm");
-    expect(starterControlError(fittedScoopEntry.entryId, "teeScoopNeckDropCm", 5.25)).toContain("0.5 cm increments");
+    expect(starterControlError(fittedScoopEntry.entryId, "teeScoopNeckDropCm", 15.5)).toContain("from 0 to 15");
+    expect(starterControlError(fittedScoopEntry.entryId, "teeScoopNeckDropCm", 5.25)).toContain("in steps of 0.5");
     expect(starterOriginError(starterOriginForEntry(fittedScoopEntry))).toBeNull();
   });
 
@@ -939,11 +939,11 @@ describe("Tee Classic starter registry", () => {
     expect(fittedCapSleeveEntry.intent.construction).toContain("actual assembled armhole");
     expect(fittedCapSleeveEntry.intent.construction).toContain("separate sleeve-length POM includes cap height");
     expect(fittedCapSleeveEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear");
-    expect(starterControlError(fittedCapSleeveEntry.entryId, "sleeveLength", 7)).toContain("8–10 cm");
-    expect(starterControlError(fittedCapSleeveEntry.entryId, "sleeveLength", 8.5)).toContain("1 cm increments");
+    expect(starterControlError(fittedCapSleeveEntry.entryId, "sleeveLength", 7)).toContain("from 8 to 10");
+    expect(starterControlError(fittedCapSleeveEntry.entryId, "sleeveLength", 8.5)).toContain("in steps of 1");
     expect(starterControlError(fittedCapSleeveEntry.entryId, "sleeveLength", 8)).toBeNull();
-    expect(starterControlError(fittedCapSleeveEntry.entryId, "capSleeveUnderarmTrimCm", 1.6)).toContain("0–1.5 cm");
-    expect(starterControlError(fittedCapSleeveEntry.entryId, "capSleeveUnderarmTrimCm", 0.65)).toContain("0.1 cm increments");
+    expect(starterControlError(fittedCapSleeveEntry.entryId, "capSleeveUnderarmTrimCm", 1.6)).toContain("from 0 to 1.5");
+    expect(starterControlError(fittedCapSleeveEntry.entryId, "capSleeveUnderarmTrimCm", 0.65)).toContain("in steps of 0.1");
     expect(starterControlError(fittedCapSleeveEntry.entryId, "capSleeveUnderarmTrimCm", 1.5)).toBeNull();
     expect(starterOriginError(starterOriginForEntry(fittedCapSleeveEntry))).toBeNull();
   });
@@ -972,8 +972,8 @@ describe("Tee Classic starter registry", () => {
     expect(fittedThreeQuarterSleeveEntry.limits.join(" ")).toContain("software choices");
     expect(fittedThreeQuarterSleeveEntry.limits.join(" ")).toContain("does not locate the wearer's elbow or wrist");
     expect(fittedThreeQuarterSleeveEntry.limits.join(" ")).toContain("No physical-fit, comfort, mobility, wear");
-    expect(starterControlError(fittedThreeQuarterSleeveEntry.entryId, "sleeveLength", 33)).toContain("34–44 cm");
-    expect(starterControlError(fittedThreeQuarterSleeveEntry.entryId, "sleeveLength", 34.5)).toContain("1 cm increments");
+    expect(starterControlError(fittedThreeQuarterSleeveEntry.entryId, "sleeveLength", 33)).toContain("from 34 to 44");
+    expect(starterControlError(fittedThreeQuarterSleeveEntry.entryId, "sleeveLength", 34.5)).toContain("in steps of 1");
     expect(starterControlError(fittedThreeQuarterSleeveEntry.entryId, "sleeveLength", 44)).toBeNull();
     expect(starterOriginError(starterOriginForEntry(fittedThreeQuarterSleeveEntry))).toBeNull();
     expect(STARTER_REGISTRY.entries.filter((candidate) => candidate.catalogKind === "blank")).toHaveLength(56);
@@ -1006,9 +1006,9 @@ describe("Tee Classic starter registry", () => {
     expect(fittedCropEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear");
     expect(currentStyles({ ...STANDARD_M, ...fittedCropEntry.configuration.measurements }, FITTED_STYLES))
       .toEqual(["Cropped fitted tee"]);
-    expect(starterControlError(fittedCropEntry.entryId, "length", 39)).toContain("40–57 cm");
-    expect(starterControlError(fittedCropEntry.entryId, "length", 58)).toContain("40–57 cm");
-    expect(starterControlError(fittedCropEntry.entryId, "length", 52.5)).toContain("1 cm increments");
+    expect(starterControlError(fittedCropEntry.entryId, "length", 39)).toContain("from 40 to 57");
+    expect(starterControlError(fittedCropEntry.entryId, "length", 58)).toContain("from 40 to 57");
+    expect(starterControlError(fittedCropEntry.entryId, "length", 52.5)).toContain("in steps of 1");
     expect(starterControlError(fittedCropEntry.entryId, "length", 40)).toBeNull();
     expect(starterControlError(fittedCropEntry.entryId, "length", 57)).toBeNull();
     expect(starterOriginError(starterOriginForEntry(fittedCropEntry))).toBeNull();
@@ -1073,10 +1073,10 @@ describe("Tee Classic starter registry", () => {
     expect(boxyCropEntry.intent.fit).toContain("not validated fit targets");
     expect(boxyCropEntry.limits.join(" ")).toContain("17 cm ease and 54 cm length are product choices");
     expect(boxyCropEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear, material-performance");
-    expect(starterControlError(boxyCropEntry.entryId, "ease", 12)).toContain("13–30 cm");
-    expect(starterControlError(boxyCropEntry.entryId, "ease", 31)).toContain("13–30 cm");
-    expect(starterControlError(boxyCropEntry.entryId, "length", 39)).toContain("40–57 cm");
-    expect(starterControlError(boxyCropEntry.entryId, "length", 58)).toContain("40–57 cm");
+    expect(starterControlError(boxyCropEntry.entryId, "ease", 12)).toContain("from 13 to 30");
+    expect(starterControlError(boxyCropEntry.entryId, "ease", 31)).toContain("from 13 to 30");
+    expect(starterControlError(boxyCropEntry.entryId, "length", 39)).toContain("from 40 to 57");
+    expect(starterControlError(boxyCropEntry.entryId, "length", 58)).toContain("from 40 to 57");
     expect(starterControlError(boxyCropEntry.entryId, "ease", 18)).toBeNull();
     expect(starterControlError(boxyCropEntry.entryId, "length", 55)).toBeNull();
   });
@@ -1112,10 +1112,10 @@ describe("Tee Classic starter registry", () => {
     expect(cropEntry.limits.join(" ")).toContain("The 7 cm ease and 53 cm length are product choices");
     expect(cropEntry.limits.join(" ")).toContain("not sewn measurements or physical-fit evidence");
     expect(cropEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear, material-performance");
-    expect(starterControlError(cropEntry.entryId, "ease", -1)).toContain("0–12 cm");
-    expect(starterControlError(cropEntry.entryId, "ease", 13)).toContain("0–12 cm");
-    expect(starterControlError(cropEntry.entryId, "length", 39)).toContain("40–57 cm");
-    expect(starterControlError(cropEntry.entryId, "length", 58)).toContain("40–57 cm");
+    expect(starterControlError(cropEntry.entryId, "ease", -1)).toContain("from 0 to 12");
+    expect(starterControlError(cropEntry.entryId, "ease", 13)).toContain("from 0 to 12");
+    expect(starterControlError(cropEntry.entryId, "length", 39)).toContain("from 40 to 57");
+    expect(starterControlError(cropEntry.entryId, "length", 58)).toContain("from 40 to 57");
     expect(starterControlError(cropEntry.entryId, "ease", 8)).toBeNull();
     expect(starterControlError(cropEntry.entryId, "length", 51)).toBeNull();
   });
@@ -1155,10 +1155,10 @@ describe("Tee Classic starter registry", () => {
     expect(longlineEntry.limits.join(" ")).toContain("The 7 cm ease and 80 cm length are product choices");
     expect(longlineEntry.limits.join(" ")).toContain("not sewn measurements or physical-fit evidence");
     expect(longlineEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear, material-performance");
-    expect(starterControlError(longlineEntry.entryId, "ease", 6)).toContain("7–18 cm");
-    expect(starterControlError(longlineEntry.entryId, "ease", 19)).toContain("7–18 cm");
-    expect(starterControlError(longlineEntry.entryId, "length", 77)).toContain("78–100 cm");
-    expect(starterControlError(longlineEntry.entryId, "length", 101)).toContain("78–100 cm");
+    expect(starterControlError(longlineEntry.entryId, "ease", 6)).toContain("from 7 to 18");
+    expect(starterControlError(longlineEntry.entryId, "ease", 19)).toContain("from 7 to 18");
+    expect(starterControlError(longlineEntry.entryId, "length", 77)).toContain("from 78 to 100");
+    expect(starterControlError(longlineEntry.entryId, "length", 101)).toContain("from 78 to 100");
     expect(starterControlError(longlineEntry.entryId, "ease", 18)).toBeNull();
     expect(starterControlError(longlineEntry.entryId, "length", 100)).toBeNull();
   });
@@ -1183,9 +1183,9 @@ describe("Tee Classic starter registry", () => {
     expect(vNeckEntry.intent.construction).toContain("V-neck finish and band construction are unresolved");
     expect(vNeckEntry.limits.join(" ")).toContain("outside the 56 digitally complete count");
     expect(starterEntryById(vNeckEntry.entryId)).toBe(vNeckEntry);
-    expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", -0.5)).toContain("0–15 cm");
-    expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", 15.5)).toContain("0–15 cm");
-    expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", 5.25)).toContain("0.5 cm increments");
+    expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", -0.5)).toContain("from 0 to 15");
+    expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", 15.5)).toContain("from 0 to 15");
+    expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", 5.25)).toContain("in steps of 0.5");
     expect(starterControlError(vNeckEntry.entryId, "teeVNeckDropCm", 7.5)).toBeNull();
   });
 
@@ -1212,9 +1212,9 @@ describe("Tee Classic starter registry", () => {
     expect(scoopEntry.intent.construction).toContain("provisional rectangle derived from the active neckline seamline");
     expect(scoopEntry.limits.join(" ")).toContain("fabric stretch/recovery and physical construction have not been validated");
     expect(scoopEntry.limits.join(" ")).toContain("No physical-fit, comfort, wear, material-performance");
-    expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", -0.5)).toContain("0–15 cm");
-    expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", 15.5)).toContain("0–15 cm");
-    expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", 5.25)).toContain("0.5 cm increments");
+    expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", -0.5)).toContain("from 0 to 15");
+    expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", 15.5)).toContain("from 0 to 15");
+    expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", 5.25)).toContain("in steps of 0.5");
     expect(starterControlError(scoopEntry.entryId, "teeScoopNeckDropCm", 7.5)).toBeNull();
     expect(starterEntryById(scoopEntry.entryId)).toBe(scoopEntry);
   });
@@ -1383,22 +1383,22 @@ describe("Tee Classic starter registry", () => {
 
   it("validates candidate-specific editable control bounds without clamping", () => {
     expect(starterControlError(null, "length", 80)).toBeNull();
-    expect(starterControlError("missing-entry", "length", 70)).toContain("unavailable");
+    expect(starterControlError("missing-entry", "length", 70)).toContain("no longer available");
     expect(starterControlError(entry.entryId, "unsupported", 12)).toBeNull();
-    expect(starterControlError(entry.entryId, "length", Number.NaN)).toContain("finite number");
-    expect(starterControlError(entry.entryId, "length", 58)).toContain("59–74 cm");
-    expect(starterControlError(entry.entryId, "length", 75)).toContain("59–74 cm");
+    expect(starterControlError(entry.entryId, "length", Number.NaN)).toContain("enter a number from 59 to 74");
+    expect(starterControlError(entry.entryId, "length", 58)).toContain("from 59 to 74");
+    expect(starterControlError(entry.entryId, "length", 75)).toContain("from 59 to 74");
     expect(starterControlError(entry.entryId, "length", 70)).toBeNull();
-    expect(starterControlError(entry.entryId, "chestEase", 7.25)).toContain("0.5 cm increments");
-    expect(starterControlError(entry.entryId, "ease", 7.5)).toContain("1 cm increments");
-    expect(starterControlError(blankEntry.entryId, "chest", 59)).toContain("supports 60–160 cm");
+    expect(starterControlError(entry.entryId, "chestEase", 7.25)).toContain("in steps of 0.5");
+    expect(starterControlError(entry.entryId, "ease", 7.5)).toContain("in steps of 1");
+    expect(starterControlError(blankEntry.entryId, "chest", 59)).toContain("from 60 to 160");
     expect(starterControlError(blankEntry.entryId, "chest", 102)).toBeNull();
-    expect(starterControlError(blankEntry.entryId, "shoulderWidth", 45.05)).toContain("0.1 cm increments");
-    expect(starterControlError(blankEntry.entryId, "chestEase", 6.5)).toContain("supports 7–12 cm");
-    expect(starterControlError(relaxedEntry.entryId, "ease", 12)).toContain("supports 13–18 cm");
+    expect(starterControlError(blankEntry.entryId, "shoulderWidth", 45.05)).toContain("in steps of 0.1");
+    expect(starterControlError(blankEntry.entryId, "chestEase", 6.5)).toContain("from 7 to 12");
+    expect(starterControlError(relaxedEntry.entryId, "ease", 12)).toContain("from 13 to 18");
     expect(starterControlError(relaxedEntry.entryId, "ease", 13)).toBeNull();
     expect(starterControlError(relaxedEntry.entryId, "ease", 18)).toBeNull();
-    expect(starterControlError(relaxedEntry.entryId, "ease", 19)).toContain("supports 13–18 cm");
+    expect(starterControlError(relaxedEntry.entryId, "ease", 19)).toContain("from 13 to 18");
   });
 });
 
@@ -1432,7 +1432,7 @@ describe("R08 Cargo trouser starter registry", () => {
     expect(trouserCargoEntry.limits.join(" ")).toContain("No sewn sample");
     expect(starterOriginError(starterOriginForEntry(trouserCargoEntry))).toBeNull();
     expect(starterControlError(TROUSER_CARGO_ENTRY_ID, "cargoPocketWidthCm", 18)).toBeNull();
-    expect(starterControlError(TROUSER_CARGO_ENTRY_ID, "cargoPocketWidthCm", 18.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(TROUSER_CARGO_ENTRY_ID, "cargoPocketWidthCm", 18.25)).toContain("in steps of 0.5");
   });
 });
 
@@ -1513,11 +1513,11 @@ describe("W01 Classic button-front Shirt starter registry", () => {
     const origin = starterOriginForEntry(entry);
     expect(starterOriginError(origin)).toBeNull();
     expect(origin.configurationSnapshot).toEqual(entry.configuration);
-    expect(starterControlError(entry.entryId, "ease", 9)).toContain("supports 10–16 cm");
+    expect(starterControlError(entry.entryId, "ease", 9)).toContain("from 10 to 16");
     expect(starterControlError(entry.entryId, "ease", 13)).toBeNull();
-    expect(starterControlError(entry.entryId, "length", 79)).toContain("supports 62–78 cm");
+    expect(starterControlError(entry.entryId, "length", 79)).toContain("from 62 to 78");
     expect(starterControlError(entry.entryId, "length", 70)).toBeNull();
-    expect(starterControlError(entry.entryId, "buttonCount", 5)).toContain("supports 6–7 buttons");
+    expect(starterControlError(entry.entryId, "buttonCount", 5)).toContain("from 6 to 7");
     expect(starterControlError(entry.entryId, "buttonCount", 7)).toBeNull();
   });
 });
@@ -1599,14 +1599,14 @@ describe("W02 Relaxed button-front Shirt starter registry", () => {
     const origin = starterOriginForEntry(entry);
     expect(starterOriginError(origin)).toBeNull();
     expect(origin.configurationSnapshot).toEqual(entry.configuration);
-    expect(starterControlError(entry.entryId, "ease", 16)).toContain("supports 17–24 cm");
+    expect(starterControlError(entry.entryId, "ease", 16)).toContain("from 17 to 24");
     expect(starterControlError(entry.entryId, "ease", 17)).toBeNull();
     expect(starterControlError(entry.entryId, "ease", 24)).toBeNull();
-    expect(starterControlError(entry.entryId, "ease", 25)).toContain("supports 17–24 cm");
-    expect(starterControlError(entry.entryId, "length", 61)).toContain("supports 62–82 cm");
+    expect(starterControlError(entry.entryId, "ease", 25)).toContain("from 17 to 24");
+    expect(starterControlError(entry.entryId, "length", 61)).toContain("from 62 to 82");
     expect(starterControlError(entry.entryId, "length", 82)).toBeNull();
-    expect(starterControlError(entry.entryId, "length", 83)).toContain("supports 62–82 cm");
-    expect(starterControlError(entry.entryId, "buttonCount", 5)).toContain("supports 6–7 buttons");
+    expect(starterControlError(entry.entryId, "length", 83)).toContain("from 62 to 82");
+    expect(starterControlError(entry.entryId, "buttonCount", 5)).toContain("from 6 to 7");
     expect(starterControlError(entry.entryId, "buttonCount", 7)).toBeNull();
   });
 });
@@ -1657,10 +1657,10 @@ describe("W03 Oversized loose-drop Woven Shirt starter registry", () => {
       .toMatchObject({ label: "Shoulder extension", kind: "option", unit: "cm", min: 2, max: 8, step: 0.5, defaultValue: 4 });
     expect(entry.supportedControls.find((control) => control.fieldId === "shoulderDrop"))
       .toMatchObject({ label: "Shoulder drop", kind: "option", unit: "cm", min: 1, max: 4, step: 0.5, defaultValue: 3 });
-    expect(starterControlError(entry.entryId, "shoulderExtension", 1)).toContain("supports 2–8 cm");
-    expect(starterControlError(entry.entryId, "shoulderExtension", 2.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(entry.entryId, "shoulderExtension", 1)).toContain("from 2 to 8");
+    expect(starterControlError(entry.entryId, "shoulderExtension", 2.25)).toContain("in steps of 0.5");
     expect(starterControlError(entry.entryId, "shoulderExtension", 4)).toBeNull();
-    expect(starterControlError(entry.entryId, "shoulderDrop", 4.5)).toContain("supports 1–4 cm");
+    expect(starterControlError(entry.entryId, "shoulderDrop", 4.5)).toContain("from 1 to 4");
     expect(starterControlError(entry.entryId, "shoulderDrop", 3.5)).toBeNull();
   });
 });
@@ -1709,8 +1709,8 @@ describe("W04 Cropped Boxy Woven Shirt starter registry", () => {
   });
 
   it("keeps W04 profile inputs raw and explains range and increment corrections", () => {
-    expect(starterControlError(entry.entryId, "boxySideProfile", -10)).toContain("supports 0–100 %");
-    expect(starterControlError(entry.entryId, "boxySideProfile", 55)).toContain("use 10 % increments");
+    expect(starterControlError(entry.entryId, "boxySideProfile", -10)).toContain("from 0 to 100");
+    expect(starterControlError(entry.entryId, "boxySideProfile", 55)).toContain("in steps of 10");
     expect(starterControlError(entry.entryId, "boxySideProfile", 50)).toBeNull();
   });
 });
@@ -1763,11 +1763,11 @@ describe("W05 Tunic / Longline Woven Shirt starter registry", () => {
   });
 
   it("reports out-of-range and step errors for the existing longline controls", () => {
-    expect(starterControlError(entry.entryId, "length", 101)).toContain("supports 82–100 cm");
-    expect(starterControlError(entry.entryId, "ease", 9)).toContain("supports 10–24 cm");
-    expect(starterControlError(entry.entryId, "sideVentDepth", 8.5)).toContain("supports 0–8 cm");
-    expect(starterControlError(entry.entryId, "sideVentDepth", 4.25)).toContain("use 0.5 cm increments");
-    expect(starterControlError(entry.entryId, "hemTurn", 1.05)).toContain("use 0.1 cm increments");
+    expect(starterControlError(entry.entryId, "length", 101)).toContain("from 82 to 100");
+    expect(starterControlError(entry.entryId, "ease", 9)).toContain("from 10 to 24");
+    expect(starterControlError(entry.entryId, "sideVentDepth", 8.5)).toContain("from 0 to 8");
+    expect(starterControlError(entry.entryId, "sideVentDepth", 4.25)).toContain("in steps of 0.5");
+    expect(starterControlError(entry.entryId, "hemTurn", 1.05)).toContain("in steps of 0.1");
     expect(starterControlError(entry.entryId, "sideVentDepth", 4.5)).toBeNull();
   });
 });
@@ -1812,9 +1812,9 @@ describe("W06 Camp-collar Woven Shirt starter registry", () => {
   });
 
   it("retains W06 depth errors and permits only the contracted half-centimeter steps", () => {
-    expect(starterControlError(entry.entryId, "campCollarDepth", 3.5)).toContain("supports 4–8 cm");
-    expect(starterControlError(entry.entryId, "campCollarDepth", 8.5)).toContain("supports 4–8 cm");
-    expect(starterControlError(entry.entryId, "campCollarDepth", 6.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(entry.entryId, "campCollarDepth", 3.5)).toContain("from 4 to 8");
+    expect(starterControlError(entry.entryId, "campCollarDepth", 8.5)).toContain("from 4 to 8");
+    expect(starterControlError(entry.entryId, "campCollarDepth", 6.25)).toContain("in steps of 0.5");
     expect(starterControlError(entry.entryId, "campCollarDepth", 4)).toBeNull();
     expect(starterControlError(entry.entryId, "campCollarDepth", 8)).toBeNull();
   });
@@ -1855,9 +1855,9 @@ describe("W07 Band-collar Woven Shirt starter registry", () => {
   });
 
   it("retains W07 range and step errors while allowing both band-height bounds", () => {
-    expect(starterControlError(entry.entryId, "bandCollarHeight", 1)).toContain("supports 1.5–3.5 cm");
-    expect(starterControlError(entry.entryId, "bandCollarHeight", 4)).toContain("supports 1.5–3.5 cm");
-    expect(starterControlError(entry.entryId, "bandCollarHeight", 2.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(entry.entryId, "bandCollarHeight", 1)).toContain("from 1.5 to 3.5");
+    expect(starterControlError(entry.entryId, "bandCollarHeight", 4)).toContain("from 1.5 to 3.5");
+    expect(starterControlError(entry.entryId, "bandCollarHeight", 2.25)).toContain("in steps of 0.5");
     expect(starterControlError(entry.entryId, "bandCollarHeight", 1.5)).toBeNull();
     expect(starterControlError(entry.entryId, "bandCollarHeight", 3.5)).toBeNull();
   });
@@ -1906,16 +1906,16 @@ describe("W08 Darted blouse starter registry", () => {
   });
 
   it("retains unsupported ranges and increments while accepting all contracted dart-control bounds", () => {
-    expect(starterControlError(entry.entryId, "bustDartIntakeCm", 0)).toContain("supports 0.5–8 cm");
-    expect(starterControlError(entry.entryId, "bustDartIntakeCm", 4.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(entry.entryId, "bustDartIntakeCm", 0)).toContain("from 0.5 to 8");
+    expect(starterControlError(entry.entryId, "bustDartIntakeCm", 4.25)).toContain("in steps of 0.5");
     expect(starterControlError(entry.entryId, "bustDartIntakeCm", 0.5)).toBeNull();
     expect(starterControlError(entry.entryId, "bustDartIntakeCm", 8)).toBeNull();
-    expect(starterControlError(entry.entryId, "bustDartTargetAcrossFrontPercent", 19)).toContain("supports 20–80 %");
-    expect(starterControlError(entry.entryId, "bustDartTargetAcrossFrontPercent", 55.5)).toContain("use 1 % increments");
+    expect(starterControlError(entry.entryId, "bustDartTargetAcrossFrontPercent", 19)).toContain("from 20 to 80");
+    expect(starterControlError(entry.entryId, "bustDartTargetAcrossFrontPercent", 55.5)).toContain("in steps of 1");
     expect(starterControlError(entry.entryId, "bustDartTargetAcrossFrontPercent", 20)).toBeNull();
     expect(starterControlError(entry.entryId, "bustDartTargetAcrossFrontPercent", 80)).toBeNull();
-    expect(starterControlError(entry.entryId, "bustDartTargetFromUnderarmToHemPercent", 81)).toContain("supports 20–80 %");
-    expect(starterControlError(entry.entryId, "bustDartTargetFromUnderarmToHemPercent", 28.5)).toContain("use 1 % increments");
+    expect(starterControlError(entry.entryId, "bustDartTargetFromUnderarmToHemPercent", 81)).toContain("from 20 to 80");
+    expect(starterControlError(entry.entryId, "bustDartTargetFromUnderarmToHemPercent", 28.5)).toContain("in steps of 1");
     expect(starterControlError(entry.entryId, "bustDartTargetFromUnderarmToHemPercent", 20)).toBeNull();
     expect(starterControlError(entry.entryId, "bustDartTargetFromUnderarmToHemPercent", 80)).toBeNull();
   });
@@ -1955,9 +1955,9 @@ describe("K01 A-line-like skirt starter registry", () => {
   });
 
   it("keeps the hem-sweep bounds and whole-centimeter step actionable", () => {
-    expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 3)).toContain("supports 4–24 cm");
-    expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 25)).toContain("supports 4–24 cm");
-    expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 12.5)).toContain("use 1 cm increments");
+    expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 3)).toContain("from 4 to 24");
+    expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 25)).toContain("from 4 to 24");
+    expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 12.5)).toContain("in steps of 1");
     expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 4)).toBeNull();
     expect(starterControlError(entry.entryId, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, 24)).toBeNull();
   });
@@ -1996,9 +1996,9 @@ describe("K02 Pencil-like skirt starter registry", () => {
   });
 
   it("keeps the taper range and whole-centimeter step actionable", () => {
-    expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 3)).toContain("supports 4–12 cm");
-    expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 13)).toContain("supports 4–12 cm");
-    expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 8.5)).toContain("use 1 cm increments");
+    expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 3)).toContain("from 4 to 12");
+    expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 13)).toContain("from 4 to 12");
+    expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 8.5)).toContain("in steps of 1");
     expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 4)).toBeNull();
     expect(starterControlError(entry.entryId, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 12)).toBeNull();
     expect(starterControlError(SKIRT_A_LINE_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, 8)).toBeNull();
@@ -2036,12 +2036,12 @@ describe("K03 gathered pull-on skirt starter registry", () => {
   });
 
   it("keeps ratio and casing depth bounds, increments and entry scope actionable", () => {
-    expect(starterControlError(entry.entryId, SKIRT_GATHER_RATIO_OPTION_ID, 1)).toContain("supports 1.25–2 ratio");
-    expect(starterControlError(entry.entryId, SKIRT_GATHER_RATIO_OPTION_ID, 1.4)).toContain("use 0.25 ratio increments");
+    expect(starterControlError(entry.entryId, SKIRT_GATHER_RATIO_OPTION_ID, 1)).toContain("from 1.25 to 2");
+    expect(starterControlError(entry.entryId, SKIRT_GATHER_RATIO_OPTION_ID, 1.4)).toContain("in steps of 0.25");
     expect(starterControlError(entry.entryId, SKIRT_GATHER_RATIO_OPTION_ID, 1.25)).toBeNull();
     expect(starterControlError(entry.entryId, SKIRT_GATHER_RATIO_OPTION_ID, 2)).toBeNull();
-    expect(starterControlError(entry.entryId, SKIRT_CASING_DEPTH_OPTION_ID, 1)).toContain("supports 2–5 cm");
-    expect(starterControlError(entry.entryId, SKIRT_CASING_DEPTH_OPTION_ID, 4.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(entry.entryId, SKIRT_CASING_DEPTH_OPTION_ID, 1)).toContain("from 2 to 5");
+    expect(starterControlError(entry.entryId, SKIRT_CASING_DEPTH_OPTION_ID, 4.25)).toContain("in steps of 0.5");
     expect(starterControlError(entry.entryId, SKIRT_CASING_DEPTH_OPTION_ID, 2)).toBeNull();
     expect(starterControlError(entry.entryId, SKIRT_CASING_DEPTH_OPTION_ID, 5)).toBeNull();
     expect(starterControlError(SKIRT_PENCIL_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, 1.5)).toBeNull();
@@ -2080,9 +2080,9 @@ describe("K04 box-pleat guide skirt starter registry", () => {
 
   it("accepts only the registered guide counts and half-centimetre spacing", () => {
     for (const value of [4, 8, 12]) expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, value)).toBeNull();
-    expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, 6)).toContain("choose 4, 8 or 12 whole groups");
-    expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, 0.5)).toContain("supports 1–4 cm");
-    expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, 2.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, 6)).toContain("choose 4, 8 or 12 groups");
+    expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, 0.5)).toContain("from 1 to 4");
+    expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, 2.25)).toContain("in steps of 0.5");
     expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, 1)).toBeNull();
     expect(starterControlError(entry.entryId, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, 4)).toBeNull();
     expect(starterControlError(SKIRT_GATHERED_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, 4)).toBeNull();
@@ -2117,11 +2117,11 @@ describe("K05 tiered gathered skirt starter registry", () => {
 
   it("accepts only two-to-four total tiers and the 1.25/1.50 gathered software ratios", () => {
     for (const value of [2, 3, 4]) expect(starterControlError(entry.entryId, SKIRT_TIER_COUNT_OPTION_ID, value)).toBeNull();
-    expect(starterControlError(entry.entryId, SKIRT_TIER_COUNT_OPTION_ID, 1)).toContain("supports 2–4 tiers");
-    expect(starterControlError(entry.entryId, SKIRT_TIER_COUNT_OPTION_ID, 2.5)).toContain("whole number of tiers from 2 to 4");
+    expect(starterControlError(entry.entryId, SKIRT_TIER_COUNT_OPTION_ID, 1)).toContain("from 2 to 4");
+    expect(starterControlError(entry.entryId, SKIRT_TIER_COUNT_OPTION_ID, 2.5)).toContain("from 2 to 4 tiers");
     expect(starterControlError(entry.entryId, SKIRT_TIER_GATHER_RATIO_OPTION_ID, 1.25)).toBeNull();
     expect(starterControlError(entry.entryId, SKIRT_TIER_GATHER_RATIO_OPTION_ID, 1.5)).toBeNull();
-    expect(starterControlError(entry.entryId, SKIRT_TIER_GATHER_RATIO_OPTION_ID, 1.4)).toContain("use 0.25 ratio increments");
+    expect(starterControlError(entry.entryId, SKIRT_TIER_GATHER_RATIO_OPTION_ID, 1.4)).toContain("in steps of 0.25");
     expect(starterControlError(SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, 3)).toBeNull();
   });
 });
@@ -2159,11 +2159,11 @@ describe("K06 front-overlap Wrap skirt starter registry", () => {
     for (const value of [10, 15, 20, 25, 30, 35, 40]) {
       expect(starterControlError(entry.entryId, SKIRT_WRAP_OVERLAP_OPTION_ID, value)).toBeNull();
     }
-    expect(starterControlError(entry.entryId, SKIRT_WRAP_OVERLAP_OPTION_ID, 12)).toContain("5 cm increments");
+    expect(starterControlError(entry.entryId, SKIRT_WRAP_OVERLAP_OPTION_ID, 12)).toContain("in steps of 5");
     for (const value of [3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8]) {
       expect(starterControlError(entry.entryId, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, value)).toBeNull();
     }
-    expect(starterControlError(entry.entryId, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, 5.25)).toContain("0.5 cm increments");
+    expect(starterControlError(entry.entryId, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, 5.25)).toContain("in steps of 0.5");
     expect(starterControlError(SKIRT_TIERED_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, 20)).toBeNull();
   });
 });
@@ -2202,9 +2202,9 @@ describe("K07 Circle skirt starter registry", () => {
     for (const value of [25, 50, 75, 100]) {
       expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, value)).toBeNull();
     }
-    expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 24)).toContain("supports 25–100 %");
-    expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 125)).toContain("supports 25–100 %");
-    expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 62.5)).toContain("use 25 % increments");
+    expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 24)).toContain("from 25 to 100");
+    expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 125)).toContain("from 25 to 100");
+    expect(starterControlError(entry.entryId, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 62.5)).toContain("in steps of 25");
     expect(starterControlError(SKIRT_WRAP_ENTRY_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID, 100)).toBeNull();
   });
 });
@@ -2447,7 +2447,7 @@ describe("R04 Barrel-leg trouser starter registry", () => {
     expect(starterEntryById(TROUSER_BARREL_LEG_ENTRY_ID)).toBe(trouserBarrelLegEntry);
     expect(starterOriginError(starterOriginForEntry(trouserBarrelLegEntry))).toBeNull();
     expect(starterControlError(TROUSER_BARREL_LEG_ENTRY_ID, "barrelBowCm", 2)).toBeNull();
-    expect(starterControlError(TROUSER_BARREL_LEG_ENTRY_ID, "barrelBowCm", 4.5)).toContain("0.5–4 cm");
+    expect(starterControlError(TROUSER_BARREL_LEG_ENTRY_ID, "barrelBowCm", 4.5)).toContain("from 0.5 to 4");
     expect(STARTER_REGISTRY.entries.find((candidate) => candidate.entryId === TROUSER_CLASSIC_STRAIGHT_ENTRY_ID)
       ?.supportedControls.some((control) => control.fieldId === "barrelBowCm")).toBe(false);
   });
@@ -2569,8 +2569,8 @@ describe("R07 Elastic-waist pull-on trouser starter registry", () => {
     expect(starterEntryById(TROUSER_ELASTIC_PULLON_ENTRY_ID)).toBe(trouserElasticPullonEntry);
     expect(starterOriginError(starterOriginForEntry(trouserElasticPullonEntry))).toBeNull();
     expect(starterControlError(TROUSER_ELASTIC_PULLON_ENTRY_ID, "waistGatherRatio", 1.25)).toBeNull();
-    expect(starterControlError(TROUSER_ELASTIC_PULLON_ENTRY_ID, "waistGatherRatio", 0.95)).toContain("supports 1–1.8 ratio");
+    expect(starterControlError(TROUSER_ELASTIC_PULLON_ENTRY_ID, "waistGatherRatio", 0.95)).toContain("from 1 to 1.8");
     expect(starterControlError(TROUSER_ELASTIC_PULLON_ENTRY_ID, "casingDepthCm", 4)).toBeNull();
-    expect(starterControlError(TROUSER_ELASTIC_PULLON_ENTRY_ID, "casingDepthCm", 4.25)).toContain("use 0.5 cm increments");
+    expect(starterControlError(TROUSER_ELASTIC_PULLON_ENTRY_ID, "casingDepthCm", 4.25)).toContain("in steps of 0.5");
   });
 });

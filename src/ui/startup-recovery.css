@@ -34,7 +34,7 @@
   border: 1px solid var(--ui-wine);
   border-radius: 7px;
   background: var(--ui-wine);
-  color: #fff;
+  color: var(--ui-on-accent, #ffffff);
   font: bold 16px/1.2 var(--ui-sans);
   cursor: pointer;
 }

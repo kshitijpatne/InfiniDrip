@@ -200,31 +200,31 @@ describe("custom one-size design materialization", () => {
 
   it("rejects unresolved, mismatched, malformed, or wrong-recipe captures", () => {
     const empty = createMeasurementCaptureSession("3f0c6a2e-8d1b-4c5e-9a7f-2b6d8e1c4a90", "tee", TIME, null);
-    expect(() => materializeCustomSizeDesign(seedFor("tee"), empty)).toThrow("Resolve every measurement field");
+    expect(() => materializeCustomSizeDesign(seedFor("tee"), empty)).toThrow("Finish every measurement first");
     expect(() => materializeCustomSizeDesign(seedFor("woven-shirt"), readySession("tee")))
-      .toThrow("captured garment's fresh design seed");
+      .toThrow("starting design");
     expect(() => materializeCustomSizeDesign(seedFor("tee"), { ...readySession("tee"), fields: [] }))
-      .toThrow("saved capture session is malformed");
+      .toThrow("Reload, then try again");
     expect(() => materializeCustomSizeDesign(seedFor("tee"), {
       ...readySession("tee"),
       fields: readySession("tee").fields.map((field, index) => index === 0 ? { ...field, fieldId: "body.unknown" } : field),
-    })).toThrow("saved capture session is malformed");
+    })).toThrow("Reload, then try again");
   });
 
   it("rejects a ready capture if its selected values cannot be materialized", () => {
     const selectedValues = vi.spyOn(measurementCapture, "selectedCaptureValues").mockReturnValue(null);
     try {
       expect(() => materializeCustomSizeDesign(seedFor("tee"), readySession("tee")))
-        .toThrow("selected measurement readings are not ready");
+        .toThrow("Finish every measurement first");
       selectedValues.mockReturnValue({});
       expect(() => materializeCustomSizeDesign(seedFor("tee"), readySession("tee")))
-        .toThrow("missing or invalid");
+        .toThrow("choose a reading first");
       selectedValues.mockReturnValue(Object.fromEntries(
         getCaptureFieldDefinitions("tee").map((definition) => [definition.inputKey,
           definition.inputKey === "chest" ? Number.NaN : definition.defaultValue]),
       ));
       expect(() => materializeCustomSizeDesign(seedFor("tee"), readySession("tee")))
-        .toThrow("missing or invalid");
+        .toThrow("choose a reading first");
     } finally {
       selectedValues.mockRestore();
     }
@@ -234,19 +234,18 @@ describe("custom one-size design materialization", () => {
     const session = readySession("tee");
     expect(requireMatchingCaptureSession(session, "tee")).toBe(session);
     expect(() => requireMatchingCaptureSession(null, "tee"))
-      .toThrow("Reload the active garment's guided capture");
+      .toThrow("Reload your guided measurements");
     expect(() => requireMatchingCaptureSession(session, "skirt"))
-      .toThrow("Reload the active garment's guided capture");
-    expect(() => requireSavedCaptureCopy(null)).toThrow("capture copy could not be reloaded");
+      .toThrow("Reload your guided measurements");
+    expect(() => requireSavedCaptureCopy(null)).toThrow("measurements could not be reloaded");
     const copy = { session, drafts: [] };
     expect(requireSavedCaptureCopy(copy)).toBe(copy);
     expect(customStyleCreationErrorMessage(new Error("database unavailable"))).toBe("database unavailable");
     expect(customStyleCreationErrorMessage("non-Error failure"))
-      .toBe("The custom one-size style could not be saved.");
+      .toBe("Your custom style could not be saved.");
     expect(gradedMarkerAvailabilityTitle(true))
-      .toBe("Graded Marker is unavailable until you review and approve a grade plan.");
-    expect(gradedMarkerAvailabilityTitle(true, true))
-      .toBe("The grade plan is approved; graded Marker output will be added in the next step.");
+      .toBe("Approve your size plan to see a layout for all sizes.");
+    expect(gradedMarkerAvailabilityTitle(true, true)).toBe("Your size plan is approved.");
     expect(gradedMarkerAvailabilityTitle(false)).toBe("Nest every graded size");
   });
 });

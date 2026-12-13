@@ -4,7 +4,7 @@
 
 import { Piece, AllowanceSpec } from "../drafting";
 import { pieceToPath, pieceBounds } from "./shape";
-import { seamAllowancePath } from "./allowance";
+import { seamAllowance, seamAllowancePath } from "./allowance";
 import { BLUEPRINT } from "./theme";
 import { resolveNotch, resolveGrainline, notchSvg, grainlineSvg } from "./notch";
 import { PieceNotches } from "../drafting/tshirt-notches";
@@ -193,6 +193,8 @@ export interface RenderOptions {
   readonly palette?: CanvasPalette;
   /** Small catalog previews omit the measured grid; full canvases keep it. */
   readonly showGrid?: boolean;
+  /** Screen framing only: start the view just above the highest cutting line, leaving out the label band. */
+  readonly trimTop?: boolean;
 }
 
 // Only used when a caller draws pieces with no garment behind them (a bare piece
@@ -211,9 +213,19 @@ export function renderBlueprint(pieces: readonly Piece[], options: RenderOptions
   const label = annotationMode === "external"
     ? "Pattern shapes. Piece names, construction labels, and instructions are listed in the pattern key."
     : "";
-  return `<svg viewBox="0 0 ${round(width)} ${round(height)}" width="100%" ` +
+  const top = options.trimTop
+    ? Math.max(0, Math.min(...placed.flatMap((p) => seamAllowance(p.piece, allowances).map((point) => p.ty + point.y))) - 1)
+    : 0;
+  return `<svg viewBox="0 ${round(top)} ${round(width)} ${round(height - top)}" width="100%" ` +
     `xmlns="http://www.w3.org/2000/svg"${label ? ` aria-label="${label}"` : ""} ` +
     `style="background:${T.background};border-radius:8px">` +
     `<rect x="0" y="0" width="${round(width)}" height="${round(height)}" fill="${T.background}"/>` +
     (options.showGrid === false ? "" : buildGrid(width, height, T)) + body + `</svg>`;
+}
+
+/** Where renderBlueprint puts each piece, in the SVG's own centimetre units.
+ *  Screen overlays use this to sit on a drawn edge; the drawing is unchanged. */
+export function blueprintFrames(pieces: readonly Piece[], layout: "linear" | "polo" = "linear"):
+readonly { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] {
+  return place(pieces, layout).placed.map((p) => ({ name: p.piece.name, x: p.vx, y: p.vy, width: p.w, height: p.h }));
 }

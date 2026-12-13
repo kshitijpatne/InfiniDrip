@@ -158,7 +158,7 @@ describe("repository-backed app workflow", () => {
     root.querySelector<HTMLButtonElement>('button[data-open-field-history="body.chest-girth"]')!.click();
 
     await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#project-persistence-state")?.textContent)
-      .toContain("Pending field history could not be saved"));
+      .toContain("history could not be saved"));
     expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.open).toBe(false);
     expect(chest.value).toBe("104");
   }, 15_000);
@@ -279,7 +279,8 @@ describe("repository-backed app workflow", () => {
       root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!.click();
     }
     await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery).toBeNull(), { timeout: 10_000 });
-    await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent).toBe("Saved in this style"));
+    // The first style was never saved, so its stored design is still the starter.
+    await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent).toBe("Unsaved changes"));
     expect(root.querySelector("#recovery-host")?.textContent).not.toContain("Unfinished draft found");
 
     const chestAfterReload = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
@@ -360,7 +361,7 @@ describe("repository-backed app workflow", () => {
     vi.spyOn(persist, "saveToStorage").mockReturnValueOnce(false);
     root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
     await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent)
-      .toBe("Saved in this style · older single-style copy unavailable"));
+      .toBe("Saved in this style"));
     expect(workflow!.snapshot.activeStyle.design.measurements.chest).toBe(111);
   }, 180_000);
 
@@ -387,7 +388,7 @@ describe("repository-backed app workflow", () => {
     manager.querySelector<HTMLInputElement>("#project-style-name")!.value = "Should not exist";
     manager.querySelector<HTMLButtonElement>("[data-project-action='create']")!.click();
     await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent)
-      .toContain("Default style is invalid: broken default"));
+      .toContain("This garment could not be opened"));
     expect(workflow.snapshot.styles).toHaveLength(1);
     expect(workflow.snapshot.activeStyle.id).toBe(FIRST_STYLE_ID);
   }, 15_000);
@@ -417,7 +418,10 @@ describe("repository-backed app workflow", () => {
       manager.querySelector<HTMLDetailsElement>(".project-manager-details")!.open = true;
       let freeze = manager.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
       expect(freeze.disabled).toBe(true);
-      expect(manager.querySelector("#project-freeze-guidance")?.textContent).toContain("Review Style and Check");
+      // S1347: the Tee's refused Freeze names the first thing that blocks it and offers the way there.
+      expect(manager.querySelector("#project-freeze-guidance")?.textContent)
+        .toMatch(/^To keep a copy: /);
+      expect(manager.querySelector("[data-project-show-checks]")).not.toBeNull();
 
       // Exercise the guarded app callback even though the user-facing button is disabled.
       freeze.removeAttribute("disabled");
@@ -435,7 +439,7 @@ describe("repository-backed app workflow", () => {
         expect(freeze.disabled).toBe(false);
       });
       freeze.click();
-      await vi.waitFor(() => expect(manager.querySelector("#project-manager-status")?.textContent).toContain("Frozen 7 outputs"), { timeout: 60_000 });
+      await vi.waitFor(() => expect(manager.querySelector("#project-manager-status")?.textContent).toContain("Copy kept: 7 files"), { timeout: 60_000 });
 
       const manifest = workflow.snapshot.exportManifests[0]!;
       expect(manifest.artifacts.map((artifact) => artifact.artifactId)).toEqual(FROZEN_ARTIFACT_IDS);
@@ -453,7 +457,7 @@ describe("repository-backed app workflow", () => {
         `[data-project-action='download-frozen'][data-manifest-id='${manifest.manifestId}'][data-artifact-id='selected-size-svg']`,
       )!.click();
       await vi.waitFor(() => expect(saveFile).toHaveBeenCalledOnce());
-      await vi.waitFor(() => expect(manager.querySelector("#project-manager-status")?.textContent).toContain("Downloaded stored bytes"));
+      await vi.waitFor(() => expect(manager.querySelector("#project-manager-status")?.textContent).toContain("Downloaded tee-M.svg."));
       const [filename, content] = saveFile.mock.calls[0]!;
       expect(filename).toBe(selectedSvg.displayName);
       expect(content).toBe(await selectedSvg.bytes.text());
@@ -505,7 +509,7 @@ describe("repository-backed app workflow", () => {
     openHistory().click();
     const dialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
     await vi.waitFor(() => expect(dialog.textContent).toContain("raw “9999” · canonical 9999 cm"));
-    expect(dialog.textContent).toContain("This record does not establish fit or production validity.");
+    expect(dialog.textContent).not.toMatch(/confidence|production validity/);
     root.querySelector<HTMLButtonElement>("button[data-close-field-history]")!.click();
     expect(dialog.open).toBe(false);
 
@@ -564,11 +568,13 @@ describe("repository-backed app workflow", () => {
     root = document.createElement("div");
     document.body.append(root);
     mountApp(root, { projectWorkflow: workflow, artworkAssetStore: assets });
+    root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
+    await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent).toBe("Saved in this style"));
 
     root.querySelector<HTMLInputElement>('input[data-field="chest"]')!
       .dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#project-persistence-state")?.textContent)
-      .toContain("Saved in this style · field history recorded"));
+      .toContain("Saved in this style · change history recorded"));
     expect(root.querySelector<HTMLElement>("#project-persistence-state")?.dataset.state).toBe("saved");
     expect(currentFieldObservation(
       workflow.snapshot.fieldObservations.find((record) => record.styleId === FIRST_STYLE_ID),
@@ -661,7 +667,7 @@ describe("repository-backed app workflow", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(root.querySelector<HTMLElement>("#project-persistence-state")?.textContent)
-      .not.toContain("field history recorded");
+      .not.toContain("change history recorded");
 
     const secondEdit = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     secondEdit.value = "110";
@@ -796,7 +802,7 @@ describe("repository-backed app workflow", () => {
       .toContain("style recovery saved"), { interval: 10, timeout: 10_000 });
     failPendingHistoryWriteBefore("#save-pattern", Object.assign(new Error("another tab saved"), { code: "conflict" }));
     await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#project-persistence-state")?.textContent)
-      .toContain("Stale project · reload before recording field history."));
+      .toContain("Stale project · reload before recording change history."));
   }, 120_000);
 
   it("keeps the source summary usable if a loaded style has no field-history record", async () => {
@@ -816,10 +822,12 @@ describe("repository-backed app workflow", () => {
     root = document.createElement("div");
     document.body.append(root);
     mountApp(root, { projectWorkflow: workflow, artworkAssetStore: assets });
+    root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
+    await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent).toBe("Saved in this style"));
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#project-persistence-state")?.textContent)
-      .toContain("field history recorded"));
+      .toContain("change history recorded"));
 
     chest.value = "101";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
@@ -832,7 +840,7 @@ describe("repository-backed app workflow", () => {
     chest.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(root!.querySelector(
       'button[data-open-field-history="body.chest-girth"]',
-    )?.parentElement?.textContent).toContain("No value history recorded for this recipe field yet."));
+    )?.parentElement?.textContent).toContain("No history yet."));
   }, 15_000);
 
   it("reports a non-Error timer failure and blocks a pending recipe switch", async () => {
@@ -861,8 +869,10 @@ describe("repository-backed app workflow", () => {
     const clearTimeoutSpy = vi.spyOn(window, "clearTimeout").mockImplementationOnce(() => { throw "timer failure"; });
     try {
       root.querySelector<HTMLButtonElement>("#garment-trouser")!.click();
+      // The edit is unsaved, so the switch waits for an explicit choice.
+      root.querySelector<HTMLButtonElement>("#switch-confirm-save")!.click();
       await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#persist-status")?.textContent)
-        .toContain("Pending field history could not be saved."));
+        .toContain("history could not be saved."));
       expect(root.querySelector<HTMLButtonElement>("#garment-tee")!.getAttribute("aria-pressed")).toBe("true");
     } finally {
       clearTimeoutSpy.mockRestore();
@@ -893,7 +903,7 @@ describe("repository-backed app workflow", () => {
     try {
       root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
       await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#persist-status")?.textContent)
-        .toContain("Pending field history could not be saved."));
+        .toContain("history could not be saved."));
       expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(100);
       expect(chest.value).toBe("101");
     } finally {
@@ -925,7 +935,7 @@ describe("repository-backed app workflow", () => {
     try {
       root.querySelector<HTMLButtonElement>("#load-pattern")!.click();
       await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#persist-status")?.textContent)
-        .toContain("Pending field history could not be saved."));
+        .toContain("history could not be saved."));
       expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(100);
       expect(chest.value).toBe("101");
     } finally {

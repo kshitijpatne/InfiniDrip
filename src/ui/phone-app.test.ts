@@ -174,13 +174,13 @@ describe("phone review mounted by the app", () => {
       expect(view.review().getAttribute("aria-busy")).toBe("true");
       expect(view.importButton().disabled).toBe(true);
       expect(view.download(newer.manifestId, "selected-size-svg")!.disabled).toBe(true);
-      await vi.waitFor(() => expect(view.status()).toBe("Verifying frozen output bytes…"));
+      await vi.waitFor(() => expect(view.status()).toBe("Checking the kept file…"));
       view.importButton().click();
       expect(packageClicks()).toBe(0);
 
       expect(saveFile.mock.calls[0]).toEqual(["older-pattern.svg", '<svg data-capture="older" data-artifact="selected-size-svg"/>']);
       save.resolve({ saved: true, filePath: "older-pattern.svg" });
-      await vi.waitFor(() => expect(view.status()).toBe("Downloaded stored bytes for older-pattern.svg."));
+      await vi.waitFor(() => expect(view.status()).toBe("Downloaded older-pattern.svg."));
       expect(root.inert).toBe(false);
       expect(view.review().getAttribute("aria-busy")).toBe("false");
       expect(view.importButton().disabled).toBe(false);
@@ -256,7 +256,7 @@ describe("phone review mounted by the app", () => {
     const root = mount({ projectWorkflow: workflow }); document.body.append(root);
     try {
       clickId(root, "view-check");
-      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")!.textContent).toBe("Stale — approval cannot be used"), { timeout: 15_000 });
+      await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")!.textContent).toBe("Out of date. Refresh and approve again"), { timeout: 15_000 });
       const prior = await workflow.loadGradePlan("tee");
       const panel = root.querySelector<HTMLElement>("#grade-plan-refresh-confirm")!;
       root.querySelector<HTMLButtonElement>('[data-grade-plan-action="refresh"]')!.click();

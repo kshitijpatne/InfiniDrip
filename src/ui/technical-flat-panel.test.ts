@@ -3,7 +3,7 @@ import { GARMENTS, STANDARD_M, defaultGarmentOptions } from "../drafting";
 import type { TechnicalFlatMeasureText } from "../render/technical-flat-svg";
 import { SKIRT_GATHERED_ENTRY_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID,
   SKIRT_BOX_PLEAT_SPACING_OPTION_ID } from "../drafting/skirt";
-import { technicalFlatIssueList, technicalFlatPanelMarkup } from "./technical-flat-panel";
+import { flatMessageText, flatPartText, technicalFlatIssueList, technicalFlatPanelMarkup } from "./technical-flat-panel";
 import { WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID } from "./starter-registry";
 
 // Tee sleeve contours are correctly held by the current source map. Use Tank,
@@ -44,7 +44,7 @@ describe("technicalFlatPanelMarkup", () => {
       expect(markup).toContain("data-technical-flat-svg");
       expect(markup).toContain(`pattern:skirt:mark:${roleId}:casingFold`);
       expect(markup).toContain(`pattern:skirt:mark:${roleId}:casingStitchGuide`);
-      expect(markup).not.toContain("Technical flat withheld");
+      expect(markup).not.toContain("technical drawing cannot be shown");
       expect(markup).not.toContain("data-technical-flat-issues");
     }
   });
@@ -72,7 +72,7 @@ describe("technicalFlatPanelMarkup", () => {
       expect(markup).toContain(`pattern:skirt:mark:${roleId}:boxPleat1LeftFold`);
       expect(markup).toContain(`pattern:skirt:mark:${roleId}:boxPleat1Roll`);
       expect(markup).toContain(`pattern:skirt:mark:${roleId}:boxPleat1RightPlacement`);
-      expect(markup).not.toContain("Technical flat withheld");
+      expect(markup).not.toContain("technical drawing cannot be shown");
     }
   });
 
@@ -88,7 +88,7 @@ describe("technicalFlatPanelMarkup", () => {
     expect(markup).toContain("data-technical-flat-svg");
     expect(markup).toContain("pattern:fitted:mark:front:waistDartUpperLeg");
     expect(markup).toContain("pattern:fitted:mark:front:waistDartLowerLeg");
-    expect(markup).not.toContain("Technical flat withheld");
+    expect(markup).not.toContain("technical drawing cannot be shown");
   });
 
   it("withholds F02-only controls when a generic Fitted draft has no matching origin", () => {
@@ -125,7 +125,7 @@ describe("technicalFlatPanelMarkup", () => {
     expect(markup).toContain("pattern:woven-shirt:dart:front:bustDartUpper:bustDartLower");
     expect(markup).toContain("pattern:woven-shirt:mark:front:bustDartUpperLeg");
     expect(markup).toContain("pattern:woven-shirt:mark:front:bustDartLowerLeg");
-    expect(markup).not.toContain("Technical flat withheld");
+    expect(markup).not.toContain("technical drawing cannot be shown");
   });
 
   it("validates W03 technical-flat options against its active style", () => {
@@ -134,12 +134,12 @@ describe("technicalFlatPanelMarkup", () => {
     const options = defaultGarmentOptions(woven.options ?? [], undefined, style);
     const active = technicalFlatPanelMarkup({ ...base, recipe: woven, rawOptions: options, style,
       sizeReady: false, block: null, revisionId: "live-w03-42", kind: "FRONT_FLAT" });
-    expect(active).toContain("Review or rebase the current pattern edits");
-    expect(active).not.toContain("Correct the listed supported options");
+    expect(active).toContain("Review your pattern edits");
+    expect(active).not.toContain("Fix the listed problems");
 
     const inactive = technicalFlatPanelMarkup({ ...base, recipe: woven, rawOptions: options,
       sizeReady: false, block: null, revisionId: "live-woven-generic-42", kind: "FRONT_FLAT" });
-    expect(inactive).toContain("Correct the listed supported options");
+    expect(inactive).toContain("Fix the listed problems");
     expect(inactive).toContain("Shoulder extension is inactive for the selected style");
   });
 
@@ -148,9 +148,9 @@ describe("technicalFlatPanelMarkup", () => {
       stage: "geometry", sourceId: "pattern:sample:role:panel:edge:waist",
       message: "Visible FRONT_FLAT is withheld because edge “panel.waist” is unresolved: add its source map.",
     }]);
-    expect(markup).toContain("pattern:sample:role:panel:edge:waist");
-    expect(markup).toContain("edge “panel.waist” is unresolved: add its source map");
-    expect(markup).not.toContain("Affected source edges:");
+    expect(markup).toContain("Affects the waist of the panel.");
+    expect(markup).toContain("because an edge is unresolved: add its source map");
+    expect(markup).not.toMatch(/pattern:sample|FRONT_FLAT|geometry ·/);
   });
 
   it("groups repeated edge diagnostics from one source role into a readable row", () => {
@@ -160,10 +160,10 @@ describe("technicalFlatPanelMarkup", () => {
       { stage: "geometry", sourceId: "pattern:sample:role:panel:edge:side",
         message: "Visible FRONT_FLAT is withheld because edge “panel.side” is unresolved: add its source map." },
     ]);
-    expect(markup.match(/Affected source edges:/gu)).toHaveLength(1);
-    expect(markup).toContain("edge “one of the listed source edges”");
-    expect(markup).toContain("pattern:sample:role:panel:edge:waist");
-    expect(markup).toContain("pattern:sample:role:panel:edge:side");
+    expect(markup.match(/Affects /gu)).toHaveLength(1);
+    expect(markup.match(/<li>/gu)).toHaveLength(1);
+    expect(markup).toContain("the waist of the panel; the side of the panel");
+    expect(markup).not.toContain("pattern:sample");
   });
 
   it("renders a measured front or back face with a revision-bound status", () => {
@@ -184,24 +184,24 @@ describe("technicalFlatPanelMarkup", () => {
     const option = polo.options!.find((candidate) => candidate.step > 0 && candidate.min < candidate.max)!;
     const markup = technicalFlatPanelMarkup({ ...base, kind: "FRONT_FLAT", recipe: polo,
       rawOptions: { ...options, [option.id]: option.min + option.step / 2 }, block: null });
-    expect(markup).toContain("OPTION_OFF_STEP");
-    expect(markup).toContain("declared step value");
-    expect(markup).toContain("Technical flat withheld");
+    expect(markup).not.toContain("OPTION_OFF_STEP");
+    expect(markup).toContain("in steps of");
+    expect(markup).toContain("technical drawing cannot be shown");
   });
 
   it("withholds unready or unavailable selected sizes", () => {
     expect(technicalFlatPanelMarkup({ ...base, kind: "FRONT_FLAT", sizeReady: false, block: null }))
-      .toContain("Review or rebase");
+      .toContain("cannot be shown");
     expect(technicalFlatPanelMarkup({ ...base, kind: "BACK_FLAT", block: null }))
-      .toContain("selected pattern size is unavailable");
+      .toContain("Choose an available size");
   });
 
   it("surfaces missing mapped source roles without showing a partial face", () => {
     const broken = { ...block, roles: { ...block.roles, front: undefined } } as unknown as typeof block;
     const markup = technicalFlatPanelMarkup({ ...base, kind: "FRONT_FLAT", block: broken });
-    expect(markup).toContain("no partial face is shown");
-    expect(markup).toContain("geometry");
+    expect(markup).toContain("Fix the problems below");
     expect(markup).toContain("absent from the exact drafted block");
+    expect(markup).not.toMatch(/geometry ·|pattern:/);
   });
 
   it("renders the accepted Woven projection and its detached band detail", () => {
@@ -211,7 +211,7 @@ describe("technicalFlatPanelMarkup", () => {
       kind: "FRONT_FLAT" });
     expect(markup).toContain("data-technical-flat-svg");
     expect(markup).toContain("pattern:woven-shirt:role:front");
-    expect(markup).not.toContain("Technical flat withheld");
+    expect(markup).not.toContain("technical drawing cannot be shown");
     expect(markup).not.toContain("Woven source still lacks a front/back sleeve-cap boundary");
   });
 
@@ -223,15 +223,15 @@ describe("technicalFlatPanelMarkup", () => {
     expect(markup).toContain("data-technical-flat-svg");
     expect(markup).toContain("pattern:polo:role:outerStand");
     expect(markup).toContain("pattern:polo:role:upperCollar");
-    expect(markup).not.toContain("Technical flat withheld");
+    expect(markup).not.toContain("technical drawing cannot be shown");
     expect(markup).not.toContain("has no authored front/back split landmark");
   });
 
   it("withholds geometry when browser measured text overlaps", () => {
     const excessiveText: TechnicalFlatMeasureText = (text, size) => ({ widthCm: text.length * size * 20, ascentCm: size, descentCm: size });
     const markup = technicalFlatPanelMarkup({ ...base, kind: "BACK_FLAT", measureText: excessiveText });
-    expect(markup).toContain("measured drawing is unreadable or incomplete");
-    expect(markup).toContain("INVALID_FONT_METRICS");
+    expect(markup).toContain("cannot be read");
+    expect(markup).not.toContain("INVALID_FONT_METRICS");
   });
 
   it("escapes revision and recipe labels and provides source fallbacks in issue rows", () => {
@@ -239,5 +239,26 @@ describe("technicalFlatPanelMarkup", () => {
     const markup = technicalFlatPanelMarkup({ ...base, recipe: hostile, revisionId: 'live-<draft>&"', kind: "FRONT_FLAT" });
     expect(markup).toContain("Tank &lt;sample&gt; &amp; &#39;fit&#39;");
     expect(markup).toContain("data-technical-flat-revision=\"live-&lt;draft&gt;&amp;&quot;\"");
+  });
+});
+
+describe("drawing faults in words", () => {
+  it("names the piece, seam or mark a source id points at", () => {
+    expect(flatPartText("pattern:tee:role:frontLeft:edge:sideSeam")).toBe("the side seam of the front left");
+    expect(flatPartText("pattern:tee:role:sleeve")).toBe("the sleeve");
+    expect(flatPartText("pattern:tee:mark:front:waistDartUpperLeg")).toBe("the waist dart upper leg mark on the front");
+    expect(flatPartText("pom.chest")).toBeUndefined();
+  });
+
+  it("says ids, view codes and internal words plainly", () => {
+    const text = flatMessageText("Visible FRONT_FLAT needs the same-revision POM “front.sideSeam” and one source POMs set.");
+    expect(text).toBe("Visible front view needs the measurement the side seam of the front and one source measurements set.");
+    expect(text).not.toMatch(/FRONT_FLAT|POM|“|same-revision/);
+  });
+
+  it("prints no code, stage or id for a fault that names no part", () => {
+    const markup = technicalFlatIssueList([{ code: "DRAFT_FAILED", message: "The recipe rejected these values." }]);
+    expect(markup).toContain("The recipe rejected these values.");
+    expect(markup).not.toContain("DRAFT_FAILED");
   });
 });

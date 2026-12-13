@@ -3,7 +3,7 @@ import type { GarmentRecipe } from "../drafting/recipe";
 import { pomsForRecipeOptions } from "../drafting/recipe";
 import type { Block } from "../drafting/block";
 import type { ArtworkPlacement } from "../surface/placement";
-import { UI_THEME } from "./ui-theme";
+import { UI_INLINE } from "./ui-theme";
 import { validateTechnicalFlatOptions } from "../render/technical-flat-options";
 import { compileTechnicalFlatLiveView, type TechnicalFlatLiveIssue } from "../render/technical-flat-live";
 import { renderTechnicalFlatSvg, type TechnicalFlatMeasureText, type TechnicalFlatSvgIssue } from "../render/technical-flat-svg";
@@ -30,52 +30,62 @@ export interface TechnicalFlatPanelInput {
 
 export type TechnicalFlatPanelIssue = TechnicalFlatLiveIssue | TechnicalFlatSvgIssue | { readonly code: string; readonly message: string };
 
-interface GroupedEdgeIssue {
-  readonly issue: TechnicalFlatLiveIssue;
-  readonly sourcePrefix: string;
-  readonly edgeIds: string[];
-}
-
 function escapeUiText(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
 
+/** An id as words: "frontLeft" is "front left"; dots, dashes and colons become spaces. */
+const idWords = (id: string): string =>
+  id.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._:-]+/g, " ").trim().toLowerCase();
+
+/** The piece, seam or mark a source id points at, in words; undefined when it names none. */
+export function flatPartText(sourceId: string): string | undefined {
+  const edge = /^pattern:[^:]+:role:([^:]+):edge:(.+)$/.exec(sourceId);
+  if (edge) return `the ${idWords(edge[2]!)} of the ${idWords(edge[1]!)}`;
+  const mark = /^pattern:[^:]+:mark:([^:]+):(.+)$/.exec(sourceId);
+  if (mark) return `the ${idWords(mark[2]!)} mark on the ${idWords(mark[1]!)}`;
+  const role = /^pattern:[^:]+:role:([^:]+)$/.exec(sourceId);
+  return role ? `the ${idWords(role[1]!)}` : undefined;
+}
+
+/** A fault message with its ids and internal words said plainly. */
+export function flatMessageText(message: string): string {
+  const named = (id: string): string => {
+    const [role, ...rest] = id.split(".");
+    return rest.length > 0 ? `the ${idWords(rest.join("."))} of the ${idWords(role!)}` : idWords(id);
+  };
+  return message
+    .replace(/\b(?:edge|role) “([^”]+)”/g, (_all, id: string) => named(id))
+    .replace(/“([^”]+)”/g, (_all, id: string) => named(id))
+    .replace(/\bFRONT_FLAT\b/g, "front view")
+    .replace(/\bBACK_FLAT\b/g, "back view")
+    .replace(/\bsame-revision /g, "")
+    .replace(/\bPOMs\b/g, "measurements")
+    .replace(/\bPOM\b/g, "measurement");
+}
+
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The faults that stop a drawing, one line each: which part or seam, then what is wrong. */
 export function technicalFlatIssueList(issues: readonly TechnicalFlatPanelIssue[]): string {
-  const rows: Array<TechnicalFlatPanelIssue | GroupedEdgeIssue> = [];
-  const grouped = new Map<string, GroupedEdgeIssue>();
+  const rows: Array<{ message: string; part: string | undefined; parts: string[] }> = [];
+  const grouped = new Map<string, { message: string; parts: string[] }>();
   for (const issue of issues) {
-    if (!("stage" in issue) || issue.stage !== "geometry") {
-      rows.push(issue);
-      continue;
-    }
-    const edge = issue.sourceId.match(/^(pattern:[^:]+:role:[^:]+):edge:(.+)$/);
-    if (!edge) {
-      rows.push(issue);
-      continue;
-    }
-    const [, sourcePrefix] = edge;
-    const normalizedMessage = issue.message.replace(/edge “[^”]+”/, "edge “one of the listed source edges”");
-    const key = `${issue.stage}\u0000${sourcePrefix}\u0000${normalizedMessage}`;
+    const source = "sourceId" in issue ? issue.sourceId : "entityId" in issue ? issue.entityId : undefined;
+    const part = source === undefined ? undefined : flatPartText(source);
+    const edge = source !== undefined && "stage" in issue && issue.stage === "geometry" && /:edge:/.test(source);
+    const message = flatMessageText(edge ? issue.message.replace(/edge “[^”]+”/, "an edge") : issue.message);
+    if (!edge || part === undefined) { rows.push({ message, part, parts: [] }); continue; }
+    const key = message;
     const existing = grouped.get(key);
-    if (existing) {
-      existing.edgeIds.push(issue.sourceId);
-    } else {
-      const entry: GroupedEdgeIssue = { issue, sourcePrefix, edgeIds: [issue.sourceId] };
-      grouped.set(key, entry);
-      rows.push(entry);
-    }
+    if (existing) existing.parts.push(part);
+    else { const entry = { message, parts: [part] }; grouped.set(key, entry); rows.push({ message, part: undefined, parts: entry.parts }); }
   }
-  return `<ul data-technical-flat-issues role="status" aria-label="Technical flat guidance" style="margin:8px 0;padding-left:22px;color:${UI_THEME.warn}">` +
+  return `<ul data-technical-flat-issues role="status" aria-label="Problems with the drawing" style="margin:8px 0;padding-left:22px;color:${UI_INLINE.warn}">` +
     rows.map((row) => {
-      if ("issue" in row && row.edgeIds.length > 1) {
-        const message = row.issue.message.replace(/edge “[^”]+”/, "edge “one of the listed source edges”");
-        const affected = ` Affected source edges: ${row.edgeIds.join(", ")}.`;
-        return `<li><strong>${escapeUiText(row.issue.stage)} · ${escapeUiText(row.sourcePrefix)}:</strong> ${escapeUiText(message + affected)}</li>`;
-      }
-      const issue = "issue" in row ? row.issue : row;
-      const label = "stage" in issue ? issue.stage : issue.code;
-      const source = "sourceId" in issue ? issue.sourceId : "entityId" in issue ? issue.entityId : undefined;
-      return `<li><strong>${escapeUiText(label)}${source ? ` · ${escapeUiText(source)}` : ""}:</strong> ${escapeUiText(issue.message)}</li>`;
+      const where = row.parts.length > 0 ? ` Affects ${[...new Set(row.parts)].join("; ")}.` : "";
+      const lead = row.part !== undefined ? `<strong>${escapeUiText(sentence(row.part))}:</strong> ` : "";
+      return `<li>${lead}${escapeUiText(sentence(row.message) + where)}</li>`;
     }).join("") + "</ul>";
 }
 
@@ -86,21 +96,21 @@ export function technicalFlatPanelMarkup(input: TechnicalFlatPanelInput): string
     input.recipe, input.measurements, input.rawOptions, input.revisionId, input.starterEntryId, input.style,
   );
   if (checked.issues.length > 0) {
-    return faceControls + '<p role="status">Technical flat withheld. Correct the listed supported options or pattern source.</p>' +
+    return faceControls + '<p role="status">The technical drawing cannot be shown. Fix the listed problems.</p>' +
       technicalFlatIssueList(checked.issues);
   }
   if (!input.sizeReady) {
-    return faceControls + '<p role="status">Technical flat withheld. Review or rebase the current pattern edits before viewing this revision.</p>';
+    return faceControls + '<p role="status">The technical drawing cannot be shown. Review your pattern edits.</p>';
   }
   if (input.block === null) {
-    return faceControls + '<p role="status">Technical flat withheld because the selected pattern size is unavailable.</p>';
+    return faceControls + '<p role="status">The technical drawing cannot be shown. Choose an available size.</p>';
   }
 
   const liveRecipe = { ...input.recipe, poms: pomsForRecipeOptions(input.recipe, checked.options!) };
   const live = compileTechnicalFlatLiveView({ recipe: liveRecipe, block: input.block, revisionId: input.revisionId,
     kind: input.kind, placements: input.placements, colorHex: input.colorHex, texture: input.texture, shine: input.shine });
   if (!live.view || live.issues.length > 0) {
-    return faceControls + '<p role="status">Technical flat withheld. Resolve the source or assembly issues below; no partial face is shown.</p>' +
+    return faceControls + '<p role="status">The technical drawing cannot be shown. Fix the problems below.</p>' +
       technicalFlatIssueList(live.issues);
   }
 
@@ -113,5 +123,5 @@ export function technicalFlatPanelMarkup(input: TechnicalFlatPanelInput): string
     "This view updates from the current pattern; it is not a saved style history record.</p></details>";
   return `<div class="technical-flat-header" role="group" aria-label="Technical flat controls and status">${faceControls}${status}</div>` + (rendered.svg
     ? `<div data-technical-flat-svg data-revision-id="${escapeUiText(input.revisionId)}">${rendered.svg}</div>${flatReadingMarkup(live.view)}`
-    : '<p role="status">Technical flat withheld because the measured drawing is unreadable or incomplete.</p>' + technicalFlatIssueList(rendered.issues));
+    : '<p role="status">The technical drawing cannot be shown: part of it cannot be read.</p>' + technicalFlatIssueList(rendered.issues));
 }

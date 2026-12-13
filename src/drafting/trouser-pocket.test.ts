@@ -345,6 +345,6 @@ describe("trouser pocket component", () => {
     const narrow = { ...STANDARD_M, waist: 40 };
     const narrowBlock = draftTrouserWithPockets(narrow, crossingOptions);
     expect(trouserGuidance(narrowBlock, narrow, crossingOptions).some((note) =>
-      note.field === "option-frontPleatOffsetCm" && note.text.includes("reaches the side waist"))).toBe(true);
+      note.field === "option-frontPleatOffsetCm" && note.text.includes("side of the waist"))).toBe(true);
   });
 });

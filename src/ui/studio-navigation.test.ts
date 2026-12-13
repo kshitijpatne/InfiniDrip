@@ -94,7 +94,7 @@ describe("mountStudioNavigation", () => {
     navButton(root, "design").focus();
     navButton(root, "catalog").click();
     expect(document.activeElement).toBe(navButton(root, "design"));
-    expect($(root, "#studio-navigation-status").textContent).toContain("Select 1 Garment in the design steps");
+    expect($(root, "#studio-navigation-status").textContent).toContain("Select Garment in the design steps");
     navButton(root, "design").click();
     expect($(root, "#studio-navigation-status").textContent).toBe("");
     controller.dispose();
@@ -206,7 +206,7 @@ describe("mountStudioNavigation", () => {
     $(noCatalog, "#garment-toggle-host").remove();
     const withoutCatalog = mountStudioNavigation(noCatalog);
     navButton(noCatalog, "catalog").click();
-    expect($(noCatalog, "#studio-navigation-status").textContent).toContain("1 Garment");
+    expect($(noCatalog, "#studio-navigation-status").textContent).toContain("Garment step");
     withoutCatalog.dispose();
   });
 });

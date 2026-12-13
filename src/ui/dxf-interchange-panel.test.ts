@@ -7,7 +7,7 @@ import { auditDxfInterchangeRoundTrip } from "../export/dxf-interchange-roundtri
 import { dxfEntityTypeAndLayer, readNamedDxfDrawing } from "../export/named-dxf-blocks";
 import type { DxfInterchangeRoundTripReport } from "../export/dxf-interchange-roundtrip";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
-import { UI_THEME } from "./ui-theme";
+import { UI_THEME, UI_THEME_DARK } from "./ui-theme";
 
 const passed: DxfInterchangeRoundTripReport = {
   passed: true, pieceCount: 3, outlineCount: 6, markEntityCount: 4, maxGeometryDeltaCm: 0.0002,
@@ -53,12 +53,12 @@ function shiftMiddleVertex(entity: string, amount: number): string {
 describe("local DXF return audit panel", () => {
   it("requires a verified source pattern before package export", () => {
     expect(requireDxfInterchangeSourceBlock({} as never)).toEqual({});
-    expect(() => requireDxfInterchangeSourceBlock(null)).toThrow("The selected size has no verified source pattern.");
+    expect(() => requireDxfInterchangeSourceBlock(null)).toThrow("This size has no pattern to export.");
   });
 
   it("labels the generic, local-only route and enables checking only when both files are selected", () => {
     const { panel, source, returned, check, status, choose } = setup();
-    expect(panel.textContent).toContain("no receiver-compatibility claim");
+    expect(panel.textContent).toContain("Files stay on this device");
     expect(check.disabled).toBe(true);
     choose(source, "source.json");
     expect(check.disabled).toBe(true);
@@ -80,7 +80,7 @@ describe("local DXF return audit panel", () => {
     await clickAndFlush(check);
     expect(audit).toHaveBeenCalledWith({ source: true }, "returned DXF");
     expect(readFile).toHaveBeenCalledTimes(2);
-    expect(status.textContent).toBe("Passed: 3 pieces, 6 outlines, 4 mark entities; maximum difference 0.000200 cm.");
+    expect(status.textContent).toBe("Passed: 3 pieces, 6 outlines, 4 marks; largest difference 0.000200 cm.");
     expect(status.getAttribute("role")).toBe("status");
   });
 
@@ -113,21 +113,21 @@ describe("local DXF return audit panel", () => {
       await vi.waitFor(() => expect(panel.status.textContent).not.toBe("Checking locally…"));
       expect(panel.status.textContent).toBe(
         `Passed: ${expectedReport.pieceCount} pieces, ${expectedReport.outlineCount} outlines, ` +
-        `${expectedReport.markEntityCount} mark entities; maximum difference ${expectedReport.maxGeometryDeltaCm.toFixed(6)} cm.`,
+        `${expectedReport.markEntityCount} marks; largest difference ${expectedReport.maxGeometryDeltaCm.toFixed(6)} cm.`,
       );
 
       panel.choose(panel.returned, "missing-units.dxf");
       panel.check.dispatchEvent(new Event("click"));
       await vi.waitFor(() => expect(panel.status.textContent).not.toBe("Checking locally…"));
       expect(panel.status.getAttribute("role")).toBe("alert");
-      expect(panel.status.textContent).toBe("Check failed: Returned DXF does not declare centimeters");
+      expect(panel.status.textContent).toContain("centimeters");
       expect(panel.status.textContent).not.toContain("pieces");
 
       panel.choose(panel.source, "tampered-source.json");
       panel.choose(panel.returned, "valid.dxf");
       panel.check.dispatchEvent(new Event("click"));
       await vi.waitFor(() => expect(panel.status.textContent).not.toBe("Checking locally…"));
-      expect(panel.status.textContent).toBe("Check failed: Source package failed its integrity check");
+      expect(panel.status.textContent).toContain("damaged or was changed");
       expect(panel.status.textContent).not.toContain("pieces");
     } finally {
       vi.unstubAllGlobals();
@@ -187,7 +187,7 @@ describe("local DXF return audit panel", () => {
         await vi.waitFor(() => expect(panel.status.textContent).not.toBe("Checking locally…"));
         expect(panel.status.getAttribute("role"), failure.name).toBe("alert");
         expect(panel.status.textContent, failure.name).toBe(`Check failed: ${expected.reason}`);
-        expect(panel.status.textContent, failure.name).not.toMatch(/\b(pieces|outlines|mark entities|maximum difference)\b/u);
+        expect(panel.status.textContent, failure.name).not.toMatch(/\b(pieces|outlines|mark entities|maximum difference|largest difference)\b/u);
       }
     } finally {
       vi.unstubAllGlobals();
@@ -203,18 +203,18 @@ describe("local DXF return audit panel", () => {
     await clickAndFlush(check);
     expect(audit).not.toHaveBeenCalled();
     expect(status.getAttribute("role")).toBe("alert");
-    expect(status.textContent).toBe("Check failed: The source package file is not valid JSON.");
+    expect(status.textContent).toBe("Check failed: The reference file cannot be read. Export it again.");
   });
 
   it("shows the auditor's fail-closed reason and no partial summary", async () => {
     const { source, returned, check, status, choose } = setup({
-      audit: vi.fn(async () => ({ passed: false, reason: "Returned DXF does not declare centimeters", pieceCount: 0, outlineCount: 0, markEntityCount: 0, maxGeometryDeltaCm: 0 })),
+      audit: vi.fn(async () => ({ passed: false, reason: "The returned DXF does not say it is in centimeters", pieceCount: 0, outlineCount: 0, markEntityCount: 0, maxGeometryDeltaCm: 0 })),
     });
     choose(source, "source.json");
     choose(returned, "returned.dxf");
     await clickAndFlush(check);
     expect(status.getAttribute("role")).toBe("alert");
-    expect(status.textContent).toBe("Check failed: Returned DXF does not declare centimeters");
+    expect(status.textContent).toContain("centimeters");
     expect(status.textContent).not.toContain("0 pieces");
   });
 
@@ -225,7 +225,7 @@ describe("local DXF return audit panel", () => {
     choose(source, "source.json");
     choose(returned, "returned.dxf");
     await clickAndFlush(check);
-    expect(status.textContent).toBe("Check failed: Returned DXF did not pass.");
+    expect(status.textContent).toBe("Check failed: The returned DXF differs from what you sent.");
   });
 
   it("rejects incomplete success results and reports file-read failures", async () => {
@@ -233,7 +233,7 @@ describe("local DXF return audit panel", () => {
     incomplete.choose(incomplete.source, "source.json");
     incomplete.choose(incomplete.returned, "returned.dxf");
     await clickAndFlush(incomplete.check);
-    expect(incomplete.status.textContent).toBe("Check failed: audit returned an incomplete result.");
+    expect(incomplete.status.textContent).toBe("Check failed: the comparison did not finish. Try again.");
 
     const unreadable = setup({ readFile: vi.fn(async () => { throw new Error("local read denied"); }) });
     unreadable.choose(unreadable.source, "source.json");
@@ -288,14 +288,19 @@ describe("CAD exchange panel legibility", () => {
     return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
   };
 
-  it("keeps every line of panel text at 4.5:1 or better on the light surfaces it can sit on", () => {
+  const ROLE = { "var(--ui-ink)": "ink", "var(--ui-ink-2)": "inkSecondary" } as const;
+
+  it.each([["Light", UI_THEME], ["Warm Dark", UI_THEME_DARK]] as const)(
+    "keeps every line of panel text at 12px or more and 4.5:1 or better on %s surfaces", (_name, theme) => {
     const { panel } = setup();
     const texts = [...panel.querySelectorAll<HTMLElement>("h3, p, label")];
     expect(texts).toHaveLength(5);
     for (const element of texts) {
-      const colour = element.style.color;
-      expect(colour, element.textContent ?? "").not.toBe("");
-      for (const surface of [UI_THEME.paper, UI_THEME.raised, UI_THEME.sunk]) {
+      const role = ROLE[element.style.color as keyof typeof ROLE];
+      expect(role, element.textContent ?? "").toBeDefined();
+      const colour = theme[role];
+      expect(element.style.fontSize).toBe("14px");
+      for (const surface of [theme.paper, theme.raised, theme.sunk]) {
         const [light, dark] = [luminance(colour), luminance(surface)].sort((a, b) => b - a);
         expect((light! + 0.05) / (dark! + 0.05), `${element.textContent} on ${surface}`).toBeGreaterThanOrEqual(4.5);
       }

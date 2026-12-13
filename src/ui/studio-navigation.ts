@@ -70,7 +70,7 @@ export function mountStudioNavigation(root: HTMLElement, options: StudioNavigati
     } else if (route === "catalog") {
       options.onCatalog?.();
       if (!catalogShown()) {
-        status.textContent = "The garment catalog belongs to step 1 Garment. Select 1 Garment in the design steps to change the garment.";
+        status.textContent = "The garment catalog belongs to the Garment step. Select Garment in the design steps to change the garment.";
         return;
       }
       (searchReady ? search! : catalog!.querySelector<HTMLElement>("[aria-pressed=\"true\"], button"))?.focus();

@@ -177,7 +177,7 @@ describe("T03 pattern reference inventory and reconciliation", () => {
     const ordinaryError = deriveTechPackPatternInventory({ name: "tee", draft: () => { throw new Error("bad draft"); } }, STANDARD_M, {});
     expect(ordinaryError.findings[0]?.message).toContain("bad draft");
     const unknownError = deriveTechPackPatternInventory({ name: "tee", draft: () => { throw "bad draft"; } }, STANDARD_M, {});
-    expect(unknownError.findings[0]?.message).toContain("unknown error");
+    expect(unknownError.findings[0]?.message).toContain("could not be drawn");
     const malformed = deriveTechPackPatternInventory({ name: "tee", draft: () => ({ roles: null, stitches: [] } as unknown as Block) }, STANDARD_M, {});
     expect(malformed.findings[0]?.status).toBe("DRAFT_ERROR");
   });
@@ -223,8 +223,8 @@ describe("T03 pattern reference inventory and reconciliation", () => {
       bomRow(null, { unresolvedReason: null, nextAction: null }),
       bomRow(null, { provenance: "USER_CAPTURED", unresolvedReason: null, nextAction: null }),
     ]), inventory, null);
-    expect(unresolvedFallbacks.findings[0]?.message).toContain("no resolved pattern component");
-    expect(unresolvedFallbacks.findings[0]?.nextAction).toContain("Enter a pattern component ID");
+    expect(unresolvedFallbacks.findings[0]?.message).toContain("has no pattern piece yet");
+    expect(unresolvedFallbacks.findings[0]?.nextAction).toContain("Enter a piece ID");
   });
 
   it("rejects normalized-role ambiguity and malformed or invalid seam targets", () => {
@@ -256,8 +256,8 @@ describe("T03 pattern reference inventory and reconciliation", () => {
     expect(malformedBomValues.findings.find((item) => item.message.includes("Conflicting with a source"))?.status).toBe("CONFLICT");
     expect(malformedBomValues.findings.find((item) => item.code === "BOM_COMPONENT_CONFLICT")?.message)
       .toContain("marked as conflicting");
-    expect(malformedBomValues.findings.find((item) => item.message.includes("marked invalid"))?.message)
-      .toContain("marked invalid");
+    expect(malformedBomValues.findings.find((item) => item.message.includes("marked as wrong"))?.message)
+      .toContain("marked as wrong");
     const duplicateSeams = deriveSample([SIDE_STITCH, SIDE_STITCH]);
     const seamAmbiguity = reconcileTechPackReferences(record(), duplicateSeams,
       operationSet([operation(operationValue(["front"]), operationValue([duplicateSeams.seams[0]!.id]))]));

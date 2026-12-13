@@ -50,7 +50,7 @@ async function staleApprovedPlanWorkflow(name: string, now: string): Promise<Wor
 async function mountStaleCheck(workflow: Workflow): Promise<HTMLElement> {
   const root = mount({ projectWorkflow: workflow }); document.body.append(root);
   clickId(root, "view-check");
-  await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")!.textContent).toBe("Stale — approval cannot be used"), { timeout: 15000 });
+  await vi.waitFor(() => expect(root.querySelector(".grade-plan-status")!.textContent).toBe("Out of date. Refresh and approve again"), { timeout: 15000 });
   return root;
 }
 
@@ -74,7 +74,7 @@ describe("C2 planning recovery", () => {
       expect(panel.hidden).toBe(true); expect(await workflow.loadGradePlan("tee")).toEqual(prior);
       expect(document.activeElement).toBe(action("refresh"));
       action("refresh").click(); action("confirm-refresh").click();
-      await vi.waitFor(() => expect(root!.textContent).toContain("Compatible saved rules were kept as a draft"));
+      await vi.waitFor(() => expect(root!.textContent).toContain("Rules that still apply were kept as a draft"));
       const refreshed = (await workflow.loadGradePlan("tee"))!;
       expect(refreshed).toMatchObject({ status: "draft", reviewedAt: null, approvedAt: null,
         basis: prior!.basis, sizes: prior!.sizes, declaredRange: prior!.declaredRange, baseSizeLabel: "M" });
@@ -140,16 +140,16 @@ describe("C2 planning recovery", () => {
       expect(root.querySelector("#grade-plan-refresh-confirm:not([hidden])")).toBeNull();
       expect(root.querySelector("[inert]")).toBeNull();
       // The rejected request redraws and the panel reloads against the new head.
-      await vi.waitFor(() => expect(root!.querySelector(".grade-plan-status")!.textContent).toBe("Stale — approval cannot be used"), { timeout: 15000 });
+      await vi.waitFor(() => expect(root!.querySelector(".grade-plan-status")!.textContent).toBe("Out of date. Refresh and approve again"), { timeout: 15000 });
       expect(root.querySelector("[data-grade-plan-message]")!.textContent)
-        .toBe("The style or grade plan changed. Reopen refresh and review the current base.");
+        .toBe("The style or size plan changed. Reopen refresh and check the current base.");
       expect(save).not.toHaveBeenCalled();
       expect(await workflow.loadGradePlan("tee")).toEqual(prior);
 
       // A confirmation with no open request explains itself and changes nothing.
       gradeAction(root, "confirm-refresh").click();
       await vi.waitFor(() => expect(root!.querySelector("[data-grade-plan-message]")!.textContent)
-        .toBe("The style or grade plan changed. Reopen refresh and review the current base."));
+        .toBe("The style or size plan changed. Reopen refresh and check the current base."));
       expect(save).not.toHaveBeenCalled();
       expect(await workflow.loadGradePlan("tee")).toEqual(prior);
 
@@ -157,7 +157,7 @@ describe("C2 planning recovery", () => {
       gradeAction(root, "refresh").click();
       const confirm = gradeAction(root, "confirm-refresh");
       confirm.click(); confirm.click();
-      await vi.waitFor(() => expect(root!.textContent).toContain("Compatible saved rules were kept as a draft"));
+      await vi.waitFor(() => expect(root!.textContent).toContain("Rules that still apply were kept as a draft"));
       expect(save).toHaveBeenCalledTimes(1);
       const refreshed = (await workflow.loadGradePlan("tee"))!;
       expect(refreshed).toMatchObject({ status: "draft", revision: prior.revision + 1, approvedAt: null,
@@ -199,7 +199,7 @@ describe("C2 planning recovery", () => {
       width().value = "0"; width().dispatchEvent(new Event("input"));
       const analysis = root.querySelector<HTMLElement>("#analysis-host")!;
       expect(analysis.querySelector("svg")).toBeNull();
-      expect(analysis.textContent).toContain("Fabric width: enter a finite number above 0 cm. Invalid width is not saved.");
+      expect(analysis.textContent).toContain("Fabric width: enter a number above 0 cm.");
       expect(root.querySelector("#nest-planned")!.textContent).toContain("Planned length unavailable");
       clickId(root, "nest-marker");
       expect(width().value).toBe("0"); expect(root.querySelector("#analysis-host svg")).toBeNull();

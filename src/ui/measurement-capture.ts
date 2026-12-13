@@ -241,31 +241,31 @@ export function selectCaptureReading(
 
 export function assessCaptureField(field: MeasurementCaptureField, recipeId: string): CaptureFieldAssessment {
   if (field.readings.length === 0) return {
-    state: "missing", issue: "missing", correction: "Enter a value or explicitly accept the named digital preset.",
+    state: "missing", issue: "missing", correction: "Enter a value, or use the starting value.",
   };
   if (field.selectedReadingId === null) return {
-    state: "ambiguous", issue: "ambiguous", correction: "Choose one recorded value or add another reading.",
+    state: "ambiguous", issue: "ambiguous", correction: "Choose a reading.",
   };
   const selected = field.readings.find((reading) => reading.id === field.selectedReadingId);
   const definition = getCaptureFieldDefinitions(recipeId).find((candidate) => candidate.id === field.fieldId);
   if (!selected || !definition) return {
-    state: "invalid", issue: "unsupported-field", correction: "Reload this garment's current field list before continuing.",
+    state: "invalid", issue: "unsupported-field", correction: "Reload the page and try again.",
   };
   if (selected.evidenceStatus === "CONFLICT") return {
     state: "invalid", issue: "conflicting-evidence",
-    correction: "Add a new reading and deliberately select it; earlier conflicting readings stay recorded.",
+    correction: "These readings disagree. Add a new reading and choose it.",
   };
   if (selected.canonicalValue === null) return selected.rawValue.trim() === ""
-    ? { state: "invalid", issue: "blank", correction: "Enter a numeric value; the original text stays visible." }
-    : { state: "invalid", issue: "not-numeric", correction: "Enter a finite numeric value; the original text stays visible." };
+    ? { state: "invalid", issue: "blank", correction: "Enter a number." }
+    : { state: "invalid", issue: "not-numeric", correction: "Enter a number; your text stays here." };
   if (!valueIsWithinGuardrails(selected.canonicalValue, definition)) {
     const skirtMaxiConflict = definition.recipeId === "skirt" && definition.inputKey === "length"
       && selected.canonicalValue > definition.max && selected.canonicalValue <= 120;
     return {
       state: "invalid", issue: "outside-guardrail",
       correction: skirtMaxiConflict
-        ? `Choose ${definition.min}–${definition.max} ${definition.unit} in this route. The Maxi style label extends to 120 ${definition.unit}, but its ${definition.max}–120 range is unavailable because the shared control stops at ${definition.max}; the value is not changed automatically.`
-        : `Choose a value from ${definition.min} to ${definition.max} ${definition.unit}; this is a software guardrail, not an industry limit.`,
+        ? `Lengths above ${definition.max} ${definition.unit} are not available yet. Choose ${definition.min}–${definition.max} ${definition.unit}.`
+        : `Choose a value from ${definition.min} to ${definition.max} ${definition.unit}.`,
     };
   }
   return { state: "resolved", issue: null, correction: null };

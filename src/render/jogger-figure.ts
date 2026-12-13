@@ -9,7 +9,8 @@ import type { JoggerOptions } from "../drafting/jogger-contract";
 import type { PatternMark } from "../drafting/pattern-mark";
 import { pieceBounds, pieceToPath } from "./shape";
 import { JOGGER_CASING_MARK_LABEL_OFFSETS, patternMarksSvg } from "./pattern-mark";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 type Position = "front" | "back";
 const MARGIN = 8;
@@ -30,7 +31,7 @@ function omitMarkLabel(mark: PatternMark): PatternMark {
 }
 
 
-function edgePath(piece: Piece, edgeName: string): string {
+function edgePath(T: CanvasPalette, piece: Piece, edgeName: string): string {
   const edge = pieceEdge(piece, edgeName);
   if (edge.kind === "line") {
     return '<path d="M ' + round(edge.start.x) + ' ' + round(edge.start.y) + ' L ' +
@@ -49,7 +50,7 @@ function edgeGroup(field: string, content: string): string {
   return '<g data-edge="' + field + '">' + content + "</g>";
 }
 
-function lineBetween(piece: Piece, first: string, second: string, secondAt: "start" | "end"): string {
+function lineBetween(T: CanvasPalette, piece: Piece, first: string, second: string, secondAt: "start" | "end"): string {
   const firstPoint = edgeEnd(pieceEdge(piece, first));
   const secondEdge = pieceEdge(piece, second);
   const secondPoint = secondAt === "start" ? edgeStart(secondEdge) : edgeEnd(secondEdge);
@@ -59,11 +60,12 @@ function lineBetween(piece: Piece, first: string, second: string, secondAt: "sta
 }
 
 function measurementOverlays(
+  T: CanvasPalette,
   block: Block, position: Position, cx: number, top: number,
 ): string {
   const roles = panelRoles(position);
   const pieces = roles.map((roleId) => sourcePiece(block, roleId));
-  const paired = (name: string): string => pieces.map((piece) => edgePath(piece, name)).join("");
+  const paired = (name: string): string => pieces.map((piece) => edgePath(T, piece, name)).join("");
   const center = position === "front" ? "centerFront" : "centerBack";
   const leftHip = edgeEnd(pieceEdge(pieces[0]!, "sideUpper"));
   const rightHip = edgeEnd(pieceEdge(pieces[1]!, "sideUpper"));
@@ -71,14 +73,14 @@ function measurementOverlays(
     '" x2="' + round(rightHip.x) + '" y2="' + round(rightHip.y) +
     '" stroke="' + T.line + '" stroke-width="1.1" vector-effect="non-scaling-stroke"/>';
   const thigh = pieces.map((piece) =>
-    lineBetween(piece, "sideHipToThigh", "innerThighToCrotch", "start"),
+    lineBetween(T, piece, "sideHipToThigh", "innerThighToCrotch", "start"),
   ).join("");
   const knee = pieces.map((piece) =>
-    lineBetween(piece, "sideThighToKnee", "inseamLower", "end"),
+    lineBetween(T, piece, "sideThighToKnee", "inseamLower", "end"),
   ).join("");
   const inseamNames = ["inseamLower", "inseamUpper", "innerThighToCrotch"];
   const inseam = pieces.map((piece) =>
-    inseamNames.map((name) => edgePath(piece, name)).join(""),
+    inseamNames.map((name) => edgePath(T, piece, name)).join(""),
   ).join("");
   return '<g transform="translate(' + round(cx) + ' ' + round(top) + ')">' +
     edgeGroup("waist", paired("waist")) +
@@ -91,7 +93,7 @@ function measurementOverlays(
     "</g>";
 }
 
-function panelPair(block: Block, position: Position, color: string, cx: number, top: number): string {
+function panelPair(T: CanvasPalette, block: Block, position: Position, color: string, cx: number, top: number): string {
   const roles = panelRoles(position);
   const panels = roles.map((roleId) => {
     const piece = sourcePiece(block, roleId);
@@ -104,10 +106,10 @@ function panelPair(block: Block, position: Position, color: string, cx: number, 
       patternMarksSvg(pocketMarks, { stroke: T.marker, width: 0.8, pointSize: 0.55, labelSize: 1.1 }) +
       '</g>';
   }).join("");
-  return panels + measurementOverlays(block, position, cx, top);
+  return panels + measurementOverlays(T, block, position, cx, top);
 }
 
-function svgShell(viewBox: string, label: string, body: string): string {
+function svgShell(T: CanvasPalette, viewBox: string, label: string, body: string): string {
   return `<svg data-garment="jogger" aria-label="${label}" viewBox="${viewBox}" width="100%" ` +
     `xmlns="http://www.w3.org/2000/svg" style="background:${T.background};border-radius:8px">` +
     `<rect x="${viewBox.split(" ")[0]}" y="${viewBox.split(" ")[1]}" ` +
@@ -117,7 +119,9 @@ function svgShell(viewBox: string, label: string, body: string): string {
 /** One front or back lower-body Body view built from its two live draft panels. */
 export function renderJoggerBody(
   m: Measurements, rawOptions: Partial<JoggerOptions> = {}, position: Position = "front",
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftJogger(m, rawOptions);
   const pieces = panelRoles(position).map((roleId) => sourcePiece(block, roleId));
   const bounds = pieces.map(pieceBounds);
@@ -127,16 +131,17 @@ export function renderJoggerBody(
   const maxY = Math.max(...bounds.map((bound) => bound.minY + bound.height)) + MARGIN;
   const body = `<text x="0" y="${round(minY + 3)}" fill="${T.label}" font-size="2.8" ` +
     `font-family="system-ui, sans-serif" text-anchor="middle">${position.toUpperCase()} BODY</text>` +
-    panelPair(block, position, T.cloth, 0, 0);
-  return svgShell(`${round(minX)} ${round(minY)} ${round(maxX - minX)} ${round(maxY - minY)}`,
+    panelPair(T, block, position, T.cloth, 0, 0);
+  return svgShell(T, `${round(minX)} ${round(minY)} ${round(maxX - minX)} ${round(maxY - minY)}`,
     `Jogger ${position} body figure`, body);
 }
 
 /** Side-by-side front/back lower-body Body views. */
-export function renderJoggerBodyPair(m: Measurements, rawOptions: Partial<JoggerOptions> = {}): string {
+export function renderJoggerBodyPair(m: Measurements, rawOptions: Partial<JoggerOptions> = {}, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   return `<div style="display:flex;gap:8px;width:100%">` +
-    `<div style="flex:1;min-width:0">${renderJoggerBody(m, rawOptions, "front")}</div>` +
-    `<div style="flex:1;min-width:0">${renderJoggerBody(m, rawOptions, "back")}</div></div>`;
+    `<div style="flex:1;min-width:0">${renderJoggerBody(m, rawOptions, "front", T)}</div>` +
+    `<div style="flex:1;min-width:0">${renderJoggerBody(m, rawOptions, "back", T)}</div></div>`;
 }
 
 function boundsFor(block: Block, roleId: string) {
@@ -155,6 +160,7 @@ function withoutLabels(piece: ReturnType<typeof sourcePiece>): PatternMark[] {
 }
 
 function component(
+  T: CanvasPalette,
   piece: ReturnType<typeof sourcePiece>, roleId: string, targetX: number, targetY: number,
   color: string, label: string,
 ): string {
@@ -177,7 +183,9 @@ function component(
 /** Flat assembled Jogger view plus identifiable source-scale casing and pocket details. */
 export function renderJoggerGarment(
   m: Measurements, fabric: string, rawOptions: Partial<JoggerOptions> = {},
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftJogger(m, rawOptions);
   const half = maximumPanelHalf(block);
   const mainWidth = MARGIN * 2 + half * 4 + GAP;
@@ -204,9 +212,9 @@ export function renderJoggerGarment(
     `font-family="system-ui, sans-serif" text-anchor="middle">FRONT</text>` +
     `<text x="${round(backCx)}" y="8" fill="${T.label}" font-size="2.8" ` +
     `font-family="system-ui, sans-serif" text-anchor="middle">BACK</text>` +
-    panelPair(block, "front", fabric, frontCx, top) + panelPair(block, "back", fabric, backCx, top) +
-    component(band, "waistband", (width - bandBounds.width) / 2, detailsY, fabric, "WAISTBAND CASING") +
-    component(leftBag, "pocketBagLeft", (width - bagRowWidth) / 2, bagRowY, fabric, "LEFT POCKET BAG") +
-    component(rightBag, "pocketBagRight", (width - bagRowWidth) / 2 + leftBounds.width + GAP, bagRowY, fabric, "RIGHT POCKET BAG");
-  return svgShell(`0 0 ${round(width)} ${round(height)}`, "Jogger assembled lower-body view", body);
+    panelPair(T, block, "front", fabric, frontCx, top) + panelPair(T, block, "back", fabric, backCx, top) +
+    component(T, band, "waistband", (width - bandBounds.width) / 2, detailsY, fabric, "WAISTBAND CASING") +
+    component(T, leftBag, "pocketBagLeft", (width - bagRowWidth) / 2, bagRowY, fabric, "LEFT POCKET BAG") +
+    component(T, rightBag, "pocketBagRight", (width - bagRowWidth) / 2 + leftBounds.width + GAP, bagRowY, fabric, "RIGHT POCKET BAG");
+  return svgShell(T, `0 0 ${round(width)} ${round(height)}`, "Jogger assembled lower-body view", body);
 }

@@ -2,6 +2,8 @@ import type { LoadedProject, ProjectRepositoryError } from "./project-repository
 import { projectCollections, projectScenarios, isCustomOneSizeStyle } from "./project-records";
 import type { RecoveryPayload, SavedDesign, StyleRecord } from "./project-records";
 import { GARMENTS, garmentForConstruction, garmentOptionsForStyle } from "../drafting";
+import { SHARE_UNCHECKED_NOTE } from "./check-export";
+import { plainRecordText, projectErrorText } from "./screen-errors";
 import { ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
 import { storeArtworkFile, type ArtworkAssetStore } from "../surface/artwork-store";
 import type { InspectedArtworkFile } from "../surface/artwork-file";
@@ -31,6 +33,7 @@ import type {
   TechPackFieldValue,
   TechPackMaterial,
   TechPackRecord,
+  TechPackRecordProblem,
   TechPackSemanticKind,
 } from "./tech-pack-records";
 import { isUserOrigin, missingSourceDetails, renderTechPackEditor } from "./tech-pack-editor";
@@ -129,9 +132,16 @@ export interface ProjectManagerOptions {
   readonly hasPendingFieldObservations?: () => boolean;
   readonly artworkStore?: ArtworkAssetStore;
   readonly inspectAsset?: (file: File) => Promise<InspectedArtworkFile>;
+  /** Validates a backup's artwork, which is restored with its own bytes. */
+  readonly inspectPackagedAsset?: (file: File) => Promise<InspectedArtworkFile>;
   readonly savePackage?: (filename: string, blob: Blob) => Promise<boolean>;
   readonly canFreezeOutputs?: () => boolean;
   readonly getFreezeBlocker?: () => string | null;
+  /** Offers the way from a refused Freeze to the list of what blocks it. */
+  readonly offersChecks?: () => boolean;
+  readonly showChecks?: () => void;
+  /** Offered beside a saved specification: back to the Export it was opened from. */
+  readonly backToExport?: () => void;
   readonly getFrozenOutputSet?: () => {
     readonly artifacts: readonly FrozenArtifactInput[];
     readonly selectedSizes: readonly { readonly sizeId: string; readonly label: string }[];
@@ -168,7 +178,7 @@ function escapeHtml(value: string): string {
 
 function constructionErrorMessage(error: string): string {
   if (error === "T03 record set has missing or unknown fields.") {
-    return "Construction details have missing or unrecognized fields. Add required fields and remove extra fields.";
+    return "Some construction details are missing or not recognized. Add the required ones and remove any extra ones.";
   }
   if (error === "T03 record set does not match the expected recipe.") {
     return "Construction details belong to a different garment.";
@@ -191,6 +201,8 @@ function neighbor(ids: readonly string[], id: string): string | undefined {
 function errorMessage(error: unknown): string {
   const repositoryError = error as Partial<ProjectRepositoryError> | null;
   if (repositoryError?.code === "conflict") return "This project changed in another tab. Reload it before continuing.";
+  const reworded = projectErrorText(error);
+  if (reworded) return reworded;
   if (error instanceof Error && error.message) return error.message;
   return "The style change failed. The saved project was left unchanged.";
 }
@@ -484,7 +496,7 @@ const PROJECT_TASKS: readonly {
 }[] = [
   { task: "project", label: "Project and styles", destinations: [
     { id: "project-index-title", label: "Projects on this device" },
-    { id: "revision-history-title", label: "Revision history" },
+    { id: "revision-history-title", label: "Saved versions" },
   ] },
   { task: "planning", label: "Brand and planning", destinations: [
     { id: "project-destination-brand", label: "Brand profile" },
@@ -493,10 +505,30 @@ const PROJECT_TASKS: readonly {
   ] },
   { task: "specification", label: "Technical specification", destinations: [
     { id: "project-destination-cover", label: "Cover and materials" },
-    { id: "project-destination-pom", label: "Measurements (POM)" },
+    { id: "project-destination-pom", label: "Measurements" },
     { id: "project-destination-construction", label: "Construction" },
   ] },
 ];
+
+function openEnclosingDetails(element: Element): void {
+  for (let details = element.closest("details"); details; details = details.parentElement?.closest("details") ?? null) {
+    details.open = true;
+  }
+}
+
+/** The one entry a rejected field's message is about, as the editor names it. */
+function refusedProperty(field: TechPackField<TechPackFieldValue>, error: string): string {
+  const unrecorded = (["capturedBy", "capturedAt", "method"] as const).find((key) => field[key] === null);
+  if (/capture time must/.test(error)) return "capturedAt";
+  if (/actor/.test(error)) return unrecorded ?? "capturedAt";
+  if (/rule/.test(error)) return field.ruleId === null ? "ruleId" : "ruleVersion";
+  if (/source/i.test(error)) return field.sourceRef === null ? "sourceRef" : unrecorded ?? "sourceRef";
+  if (/unit/.test(error)) return "unit";
+  if (/evidence status|Conflicting evidence/.test(error)) return "evidenceStatus";
+  if (/reason and next action/.test(error)) return field.unresolvedReason === null ? "unresolvedReason" : "nextAction";
+  if (/validation status|marked valid/.test(error)) return "validationStatus";
+  return "value";
+}
 
 function projectDestination(id: string, label: string, content: string): string {
   return `<section class="project-destination" id="${id}" tabindex="-1" aria-label="${label}">${content}</section>`;
@@ -516,6 +548,8 @@ export function recoveryPayloadOrNull(loaded: LoadedProject): RecoveryPayload | 
 
 export class ProjectManager {
   private message: string;
+  /** The last specification save succeeded; its confirmation offers the way back to Export. */
+  private savedSpecification = false;
   private busy = false;
   private controller: AbortController | null = null;
   private progressState: ProjectPackageProgress | null = null;
@@ -593,7 +627,11 @@ export class ProjectManager {
         }
         else if (this.updateCollectionFieldDraft(target)) this.updateCollectionEditorControls();
         else if (this.updateBrandProfileFieldDraft(target)) this.updateBrandProfileControls();
-        else if (target.dataset.t01Input === "true") this.updateTechPackFromControl(target);
+        else if (target.dataset.t01Input === "true") {
+          // A refused mark belongs to the words that were refused.
+          target.removeAttribute("aria-invalid");
+          this.updateTechPackFromControl(target);
+        }
         else if (target.dataset.t02Input) this.updateT02TechPackFromControl(target);
         else if (target.dataset.t03Input === "operations" && target instanceof HTMLTextAreaElement) this.updateT03TechPackFromControl(target);
         this.updateTaskStates();
@@ -604,6 +642,15 @@ export class ProjectManager {
       if (taskLink) {
         event.preventDefault();
         this.selectTask(taskLink.dataset.projectTask as ProjectTask, taskLink.dataset.projectTaskTarget);
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest("[data-project-show-checks]")) {
+        this.options.showChecks?.();
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest("[data-project-back-to-export]")) {
+        this.savedSpecification = false;
+        this.options.backToExport?.();
         return;
       }
       if (event.target instanceof Element && event.target.closest("[data-project-task-return]")) {
@@ -1203,13 +1250,13 @@ export class ProjectManager {
   }
 
   private brandProfileApplyBlockedReason(): string | null {
-    if (this.brandProfileIsDirty()) return "Save or discard Brand Profile edits before applying a saved palette color.";
+    if (this.brandProfileIsDirty()) return "Save or discard your brand profile edits before applying a color.";
     const assetKey = JSON.stringify(this.brandProfileDraft.artworkAssetIds);
     if (assetKey !== this.brandProfileAssetStatusKey || this.brandProfileMissingIds === null) {
       return "Wait for local artwork references to finish checking.";
     }
-    if (this.brandProfileMissingIds.length > 0) return "Resolve or remove missing local artwork references before applying a color.";
-    if (!this.savedBrandProfile()) return "Save a Brand Profile color before applying it to Tech Pack.";
+    if (this.brandProfileMissingIds.length > 0) return "Replace or remove the missing artwork before applying a color.";
+    if (!this.savedBrandProfile()) return "Save a brand profile color first.";
     return null;
   }
 
@@ -1219,11 +1266,11 @@ export class ProjectManager {
     const color = this.savedBrandProfile()?.colors.find((item) => item.id === this.selectedBrandProfileColorId);
     const assignment = this.brandProfileAssignmentChoices(this.currentTechPackRecord())
       .find((item) => item.id === this.selectedBrandProfileAssignmentId);
-    if (!color || !assignment) return "Choose a saved Brand Profile color and an existing Tech Pack colorway assignment to compare.";
+    if (!color || !assignment) return "Choose a saved color and a colorway row to compare.";
     if (assignment.color?.trim().toLowerCase() === color.hex.toLowerCase()) {
-      return `${color.name} already matches ${assignment.fieldId}.`;
+      return `${color.name} already matches this colorway row.`;
     }
-    return `${color.name} (${color.hex}) differs from ${assignment.fieldId} (${assignment.color ?? "empty"}). Apply will update this pending field only.`;
+    return `${color.name} (${color.hex}) differs from this colorway row (${assignment.color ?? "empty"}). Apply changes only this row; save afterwards to keep it.`;
   }
 
   private updateBrandProfileControls(): void {
@@ -1456,12 +1503,12 @@ export class ProjectManager {
     const before = this.currentTechPackRecord();
     const assignment = this.brandProfileAssignmentChoices(before).find((item) => item.id === this.selectedBrandProfileAssignmentId);
     if (!profile || !color || !before || !assignment) {
-      this.message = "Choose an available saved profile color and Tech Pack assignment before applying.";
+      this.message = "Choose a saved color and a colorway row first.";
       this.render();
       return;
     }
     if (assignment.color?.trim().toLowerCase() === color.hex.toLowerCase()) {
-      this.message = `${color.name} already matches ${assignment.fieldId}; the Tech Pack draft is unchanged.`;
+      this.message = `${color.name} already matches. Nothing changed.`;
       this.render();
       return;
     }
@@ -1469,14 +1516,14 @@ export class ProjectManager {
       const missingIds = await this.missingBrandProfileAssets(profile);
       this.brandProfileAssetStatusKey = JSON.stringify(profile.artworkAssetIds);
       this.brandProfileMissingIds = missingIds;
-      if (missingIds.length > 0) throw new Error("Resolve or remove missing local artwork references before applying a color.");
+      if (missingIds.length > 0) throw new Error("Replace or remove the missing artwork before applying a color.");
       const latest = this.currentTechPackRecord();
-      if (!latest) throw new Error("The active Tech Pack changed before the color could be applied.");
+      if (!latest) throw new Error("The technical specification changed before the color could be applied. Try again.");
       const latestAssignment = latest.colorways.flatMap((colorway) => colorway.assignments)
         .find((item) => item.id === assignment.id);
-      if (!latestAssignment) throw new Error("The selected Tech Pack colorway assignment no longer exists.");
+      if (!latestAssignment) throw new Error("That colorway row no longer exists. Choose another.");
       if (latestAssignment.color.value?.trim().toLowerCase() === color.hex.toLowerCase()) {
-        this.message = `${color.name} already matches ${latestAssignment.color.fieldId}; the Tech Pack draft is unchanged.`;
+        this.message = `${color.name} already matches. Nothing changed.`;
         return;
       }
       const updated = updateTechPackColorwayAssignment(latest, latestAssignment, (item) => ({
@@ -1489,16 +1536,17 @@ export class ProjectManager {
       if (validationError) throw new Error(validationError);
       this.techPackDraft = updated;
       this.techPackInputError = "";
-      this.message = `Applied ${color.name} to ${latestAssignment.color.fieldId} in the pending Tech Pack draft. Save the Tech Pack revision to commit this design value.`;
-    }, "Applying the Brand Profile color to the pending Tech Pack draft…");
+      this.message = `Applied ${color.name}. Save the technical specification to keep it.`;
+    }, "Applying the color…");
   }
 
   private updateTechPackStatus(message: string): void {
     this.message = message;
     const status = this.options.host.querySelector<HTMLElement>("#project-manager-status");
     if (status) status.textContent = message;
-    const save = this.options.host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']");
-    if (save) save.disabled = this.busy || this.techPackDraft === null || this.techPackInputError.length > 0;
+    this.options.host.querySelectorAll<HTMLButtonElement>("[data-project-action='save-tech-pack']").forEach((save) => {
+      save.disabled = this.busy || this.techPackDraft === null || this.techPackInputError.length > 0;
+    });
     const discard = this.options.host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']");
     if (discard) discard.disabled = this.busy || this.techPackDraft === null;
     const freeze = this.options.host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']");
@@ -1508,12 +1556,10 @@ export class ProjectManager {
     const canFreeze = !this.busy && !hasUnsavedDesign && this.techPackDraft === null && outputsReady && freezeBlocker === null;
     if (freeze) freeze.disabled = !canFreeze;
     const guidance = this.busy ? "" : hasUnsavedDesign
-      ? "Save the current style before freezing outputs."
+      ? "Save your style first."
       : this.techPackDraft !== null
-        ? this.techPackDraft.schemaVersion === 1
-          ? "Save or discard the unsaved T01 edits before freezing outputs."
-          : "Save or discard unsaved tech-pack edits before freezing outputs."
-        : freezeBlocker ?? (outputsReady ? "" : "Review Style and Check, resolve digital blockers, and make sure the current style is saved before freezing outputs.");
+        ? "Save or discard your specification edits first."
+        : freezeBlocker ?? (outputsReady ? "" : "Fix the problems on Check, then save your style.");
     const freezeGuidance = this.options.host.querySelector<HTMLElement>("#project-freeze-guidance");
     if (freezeGuidance) freezeGuidance.textContent = guidance;
     this.updateBrandProfileControls();
@@ -1536,14 +1582,14 @@ export class ProjectManager {
     if (form && form.querySelectorAll<HTMLElement>(".t02-add-error:not([hidden])").length === 0
       && this.techPackInputError.startsWith("Measurement definition needs attention:")) {
       this.techPackInputError = "";
-      this.updateTechPackStatus("Unsaved measurement edits. Save the tech pack to create one immutable revision.");
+      this.updateTechPackStatus("Unsaved changes. Save the technical specification to keep them.");
     }
   }
 
   private updateTechPackFromControl(target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This T01 edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This edit belongs to another style. Reload the project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1553,13 +1599,13 @@ export class ProjectManager {
     if (fieldId && property) {
       const value = techPackControlValue(target, property);
       if (typeof value === "number" && Number.isNaN(value)) {
-        this.techPackInputError = "Enter a finite numeric value or leave the quantity explicitly unknown.";
+        this.techPackInputError = "Enter a number, or mark the quantity as unknown.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
       updated = updateTechPackField(record, fieldId, property, value);
       if (!updated) {
-        this.techPackInputError = "The edited T01 field is not in the current record. Reload before continuing.";
+        this.techPackInputError = "That field is no longer here. Reload before continuing.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
@@ -1588,7 +1634,7 @@ export class ProjectManager {
       const assignmentId = target.dataset.t01AssignmentId;
       const propertyName = target.dataset.t01AssignmentField;
       if (propertyName !== "bomRowId" && propertyName !== "materialId") {
-        this.techPackInputError = "The colorway assignment field is unsupported. Reload the editor before continuing.";
+        this.techPackInputError = "That colorway field cannot be edited. Reload before continuing.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
@@ -1602,15 +1648,94 @@ export class ProjectManager {
         : null;
     }
     if (!updated) {
-      this.techPackInputError = "The edited T01 control is not connected to a record field.";
+      this.techPackInputError = "That field cannot be edited. Reload before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     this.techPackDraft = updated;
     this.techPackInputError = this.pendingTechPackJsonError(updated);
-    // A new origin changes which entries and requirements belong beside the value.
-    if (property === "provenance") this.refreshTechPackFieldRow(updated, fieldId!, target);
-    this.updateTechPackStatus("Unsaved tech-pack edits. Save the tech pack to keep them.");
+    if (fieldId && target.dataset.t01Input === "true" && this.techPackFieldRow(this.options.host, fieldId)) {
+      const before = this.techPackFieldNoteText(fieldId);
+      // A new origin changes which entries and requirements belong beside the value; any other
+      // edit changes only what the field's notes say, so only those are brought up to date.
+      if (property === "provenance") this.refreshTechPackFieldRow(updated, fieldId, target);
+      else this.syncTechPackFieldNotes(updated, fieldId);
+      this.announceTechPackFieldNote(fieldId, before);
+      if (fieldId === "cover.baseSizeId" && this.options.host.querySelector(".t02-validation")) this.syncT02Validation();
+      this.placeRowSave(fieldId);
+    }
+    this.updateTechPackStatus("Unsaved changes. Save the technical specification to keep them.");
+  }
+
+  /** While a field has unsaved edits, the same Save follows that row, so it is never off screen above it. */
+  private placeRowSave(fieldId: string): void {
+    const row = this.techPackFieldRow(this.options.host, fieldId);
+    let save = this.options.host.querySelector<HTMLButtonElement>("[data-t01-row-save]");
+    if (!save) {
+      save = document.createElement("button");
+      save.type = "button";
+      save.dataset.projectAction = "save-tech-pack";
+      save.dataset.t01RowSave = "true";
+      save.className = "t01-row-save";
+      save.textContent = "Save specification";
+    }
+    if (row.nextElementSibling !== save) row.after(save);
+    save.disabled = this.busy || this.techPackDraft === null || this.techPackInputError.length > 0;
+  }
+
+  /** What a field's notes say now: the requirement line, the value status and the note. */
+  private techPackFieldNoteText(fieldId: string): string {
+    const row = this.techPackFieldRow(this.options.host, fieldId);
+    return [...row.querySelectorAll(":scope > .t01-needs, :scope > [data-t01-cover-value-status], :scope > .t01-unknown")]
+      .map((note) => note.textContent!.trim()).join(" ");
+  }
+
+  /**
+   * Brings one field's notes, its recorded line and its state attributes up to date after an edit.
+   * A node is touched only when what it says changes, so typing does not redraw it, and no input,
+   * focus or caret is replaced.
+   */
+  private syncTechPackFieldNotes(record: TechPackRecord, fieldId: string): void {
+    const live = this.techPackFieldRow(this.options.host, fieldId);
+    const template = document.createElement("template");
+    template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    const fresh = this.techPackFieldRow(template.content, fieldId);
+    if (!fresh) return;
+    for (const name of ["data-t01-provenance", "data-t01-evidence-status", "data-t01-validation-status"]) {
+      const value = fresh.getAttribute(name);
+      if (value !== null && live.getAttribute(name) !== value) live.setAttribute(name, value);
+    }
+    const sync = (selector: string, place: (node: Element) => void): void => {
+      const was = live.querySelector(selector);
+      const now = fresh.querySelector(selector);
+      if (was && now) {
+        if (was.outerHTML === now.outerHTML) return;
+        for (const attribute of [...was.attributes]) if (!now.hasAttribute(attribute.name)) was.removeAttribute(attribute.name);
+        for (const attribute of [...now.attributes]) if (was.getAttribute(attribute.name) !== attribute.value) was.setAttribute(attribute.name, attribute.value);
+        if (was.innerHTML !== now.innerHTML) was.innerHTML = now.innerHTML;
+      } else if (was) {
+        was.remove();
+      } else if (now) {
+        place(now);
+      }
+    };
+    sync(":scope > .t01-needs", (node) => live.querySelector(":scope > .t01-entry")!.after(node));
+    sync(":scope > [data-t01-cover-value-status]", (node) => {
+      const note = live.querySelector(":scope > .t01-unknown");
+      if (note) note.before(node);
+      else live.append(node);
+    });
+    sync(":scope > .t01-unknown", (node) => live.append(node));
+    sync(".t01-controls-fields > .t01-meta:first-child", () => undefined);
+  }
+
+  /** Says a field's new note once, through one quiet live region, only when it changed. */
+  private announceTechPackFieldNote(fieldId: string, before: string): void {
+    const after = this.techPackFieldNoteText(fieldId);
+    const announcer = this.options.host.querySelector<HTMLElement>("#t01-note-announcer");
+    if (after === before || !announcer) return;
+    const label = this.techPackFieldRow(this.options.host, fieldId).querySelector(".t01-entry .t01-label")?.textContent?.trim() ?? "This field";
+    announcer.textContent = after ? `${label}: ${after}` : `${label}: nothing more is needed here.`;
   }
 
   /** Fills empty actor and time for a user origin; withdraws only what it filled when the origin leaves. */
@@ -1648,6 +1773,43 @@ export class ProjectManager {
     if (focused) fresh.querySelector<HTMLElement>("[data-t01-field-property='provenance']")!.focus();
   }
 
+  /** After a refused save the details stay open and the field at fault takes focus. */
+  private showRefusedField(problem: TechPackRecordProblem): void {
+    const field = problem.field;
+    if (!field) return;
+    const row = this.techPackFieldRow(this.options.host, field.fieldId);
+    const property = refusedProperty(field, problem.error);
+    const control = row.querySelector<HTMLElement>(`[data-t01-field-property="${property}"]`)
+      ?? row.querySelector<HTMLElement>("[data-t01-field-property='value']")!;
+    openEnclosingDetails(control);
+    control.setAttribute("aria-invalid", "true");
+    control.setAttribute("aria-describedby", "project-manager-status");
+    control.scrollIntoView?.({ block: "center" });
+    control.focus({ preventScroll: true });
+  }
+
+  /** Opens Projects at one section and focuses a control there, or the words
+   * that explain why a disabled control cannot be used yet. */
+  reveal(task: ProjectTask, selector: string): void {
+    const host = this.options.host;
+    // Opening the Projects area marks the section open; its editors render only
+    // on the later toggle event, which would take the focus away again.
+    if (!this.projectManagerOpen) {
+      host.querySelector<HTMLDetailsElement>(".project-manager-details")!.open = true;
+      this.render();
+    }
+    this.selectTask(task, undefined);
+    let control = host.querySelector<HTMLElement>(selector);
+    if (control instanceof HTMLButtonElement && control.disabled) {
+      control = host.querySelector<HTMLElement>(`#${control.getAttribute("aria-describedby")}`);
+      control?.setAttribute("tabindex", "-1");
+    }
+    if (!control) return;
+    openEnclosingDetails(control);
+    control.scrollIntoView?.({ block: "center" });
+    control.focus({ preventScroll: true });
+  }
+
   /** Names the Cover and materials record and field behind a rejected record, or null when none is at fault. */
   private describeTechPackProblem(record: TechPackRecord): string | null {
     const problem = locateTechPackRecordProblem(record);
@@ -1657,10 +1819,10 @@ export class ProjectManager {
       ? `, ${this.techPackFieldRow(this.options.host, field.fieldId).querySelector(".t01-entry .t01-label")!.textContent}`
       : "";
     const missing = field ? missingSourceDetails(field) : "";
-    const hint = error === "Field capture time must be a canonical UTC timestamp."
-      ? " Write Captured at like 2026-11-24T16:30:00.000Z, under Source, evidence and validation details."
-      : missing ? ` Missing: ${missing}.` : "";
-    return `Cover and materials needs attention: ${where}${label}. ${error}${hint}`;
+    const detail = error === "Field capture time must be a canonical UTC timestamp."
+      ? "Captured at needs a date and time written like 2026-11-24T16:30:00.000Z, under Source, evidence and validation details."
+      : `${error}${missing ? ` Missing: ${missing}.` : ""}`;
+    return `Cover and materials needs attention: ${where}${label}. ${detail}`;
   }
 
   private discardTechPackDraft(): void {
@@ -1686,7 +1848,7 @@ export class ProjectManager {
       const parsed = parseTechPackPomRecordSet({ ...data, definitions: parsedJson }, record.recipeId);
       return parsed.ok ? { data: parsed.value, error: null } : { data: null, error: parsed.error };
     } catch {
-      return { data: null, error: "POM definitions must be valid JSON matching the displayed schema." };
+      return { data: null, error: "This measurement JSON is not in the expected shape. Check it against the example shown." };
     }
   }
 
@@ -1697,10 +1859,10 @@ export class ProjectManager {
     const parsed = parseTechPackRecord(candidate);
     this.techPackDraft = parsed.ok ? parsed.value : candidate;
     const located = parsed.ok ? null : this.describeTechPackProblem(candidate);
-    this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : located ?? parsed.error;
+    this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : plainRecordText(located ?? parsed.error);
     this.updateTechPackStatus(parsed.ok
-      ? "Unsaved measurement edits. Save the tech pack to create one immutable revision."
-      : located ?? `Measurement edit needs attention: ${parsed.error}`);
+      ? "Unsaved changes. Save the technical specification to keep them."
+      : located ?? `Measurement edit needs attention: ${plainRecordText(parsed.error)}`);
   }
 
   private t03Data(record: TechPackRecord): TechPackOperationRecordSet | null {
@@ -1717,15 +1879,15 @@ export class ProjectManager {
       const parsed = parseTechPackOperationRecordSet(parsedJson, record.recipeId as TechPackOperationRecipeId);
       return parsed.ok ? { data: parsed.value, error: null } : { data: null, error: constructionErrorMessage(parsed.error) };
     } catch {
-      return { data: null, error: "Construction details must be valid JSON matching the displayed schema." };
+      return { data: null, error: "This construction JSON is not in the expected shape. Check it against the example shown." };
     }
   }
 
   private pendingTechPackJsonError(record: TechPackRecord): string {
     const t02 = this.t02DataWithPendingDefinitionDraft(record);
-    if (t02.error) return `Measurement definition needs attention: ${t02.error}`;
+    if (t02.error) return `Measurement definition needs attention: ${plainRecordText(t02.error)}`;
     const t03 = this.t03DataWithPendingDraft(record);
-    return t03.error ? `Construction details need attention: ${t03.error}` : "";
+    return t03.error ? `Construction details need attention: ${plainRecordText(t03.error)}` : "";
   }
 
   private applyT03Draft(record: TechPackRecord, data: TechPackOperationRecordSet): void {
@@ -1733,7 +1895,7 @@ export class ProjectManager {
       ? emptyTechPackPomRecordSet(record.recipeId as TechPackPomRecipeId)
       : null);
     if (!pomData) {
-      this.techPackInputError = "Construction editing requires a supported recipe with measurement records.";
+      this.techPackInputError = "Construction details need a garment with measurements.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1749,7 +1911,7 @@ export class ProjectManager {
     this.techPackDraft = parsed.ok ? parsed.value : candidate;
     this.techPackInputError = parsed.ok ? this.pendingTechPackJsonError(parsed.value) : invalidRecordMessage;
     this.updateTechPackStatus(parsed.ok
-      ? "Unsaved construction edits. Save the tech pack to create one immutable revision."
+      ? "Unsaved changes. Save the technical specification to keep them."
       : located ?? `Construction detail edit needs attention: ${invalidRecordMessage}`);
   }
 
@@ -1779,7 +1941,7 @@ export class ProjectManager {
   private updateT03TechPackFromControl(target: HTMLTextAreaElement, refreshRows = true): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This construction edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This edit belongs to another style. Reload the project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1788,7 +1950,7 @@ export class ProjectManager {
     try {
       operationData = JSON.parse(target.value);
     } catch {
-      const error = "Construction details must be valid JSON matching the displayed schema.";
+      const error = "This construction JSON is not in the expected shape. Check it against the example shown.";
       this.techPackInputError = error;
       this.updateTechPackStatus(this.techPackInputError);
       this.updateT03OperationFeedback(null, error);
@@ -1824,18 +1986,18 @@ export class ProjectManager {
   private handleT03TechPackAction(target: HTMLElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This construction edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This edit belongs to another style. Reload the project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const pending = this.t03DataWithPendingDraft(record);
     if (pending.error) {
-      this.techPackInputError = `Construction details need attention: ${pending.error}`;
+      this.techPackInputError = `Construction details need attention: ${plainRecordText(pending.error)}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     if (!pending.data) {
-      this.techPackInputError = "Construction details are unavailable for this recipe.";
+      this.techPackInputError = "This garment has no construction details.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1879,7 +2041,7 @@ export class ProjectManager {
       operations,
     }, record.recipeId as TechPackOperationRecipeId);
     if (!parsed.ok) {
-      this.techPackInputError = `Construction detail edit needs attention: ${parsed.error}`;
+      this.techPackInputError = `Construction detail edit needs attention: ${plainRecordText(parsed.error)}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1891,7 +2053,7 @@ export class ProjectManager {
   private updateT02TechPackFromControl(target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This measurement edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This edit belongs to another style. Reload the project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1902,19 +2064,19 @@ export class ProjectManager {
       try {
         definitions = JSON.parse(target.value);
       } catch {
-        this.techPackInputError = "POM definitions must be valid JSON matching the displayed schema.";
+        this.techPackInputError = "This measurement JSON is not in the expected shape. Check it against the example shown.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
       const prior = this.t02Data(record);
       if (!prior) {
-        this.techPackInputError = "Measurements are unavailable for this recipe.";
+        this.techPackInputError = "This garment has no measurements to record.";
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
       const parsed = parseTechPackPomRecordSet({ ...prior, definitions }, record.recipeId);
       if (!parsed.ok) {
-        this.techPackInputError = `Measurement definition needs attention: ${parsed.error}`;
+        this.techPackInputError = `Measurement definition needs attention: ${plainRecordText(parsed.error)}`;
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
@@ -1924,19 +2086,19 @@ export class ProjectManager {
     const pending = this.t02DataWithPendingDefinitionDraft(record);
     const data = pending.data;
     if (pending.error) {
-      this.techPackInputError = `Measurement definition needs attention: ${pending.error}`;
+      this.techPackInputError = `Measurement definition needs attention: ${plainRecordText(pending.error)}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     if (!data) {
-      this.techPackInputError = "Measurements are unavailable for this recipe.";
+      this.techPackInputError = "This garment has no measurements to record.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const roundId = target.dataset.t02RoundId;
     const round = data.sampleQaRounds.find((candidate) => candidate.id === roundId);
     if (!round || !inputKind) {
-      this.techPackInputError = "This measurement control is no longer connected to a sample or QA record.";
+      this.techPackInputError = "That sample entry is no longer here. Reload before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1985,7 +2147,7 @@ export class ProjectManager {
       if (next) updatedRound = { ...round, qaObservations: round.qaObservations.map((candidate) => candidate.id === observationId ? next! : candidate) };
     }
     if (!updatedRound) {
-      this.techPackInputError = "This measurement control is not connected to a supported record field.";
+      this.techPackInputError = "That field cannot be edited. Reload before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
@@ -1996,19 +2158,19 @@ export class ProjectManager {
   private handleT02TechPackAction(target: HTMLElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This measurement edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This edit belongs to another style. Reload the project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const pending = this.t02DataWithPendingDefinitionDraft(record);
     const data = pending.data;
     if (pending.error) {
-      this.techPackInputError = `Measurement definition needs attention: ${pending.error}`;
+      this.techPackInputError = `Measurement definition needs attention: ${plainRecordText(pending.error)}`;
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     if (!data) {
-      this.updateTechPackStatus("Measurements are unavailable for this recipe.");
+      this.updateTechPackStatus("This garment has no measurements to record.");
       return;
     }
     const action = target.dataset.t02Action;
@@ -2085,9 +2247,9 @@ export class ProjectManager {
     } else if (action === "remove-definition") {
       const pomId = target.dataset.t02PomId;
       const at = definitions.findIndex((definition) => definition.id === pomId);
-      if (at < 0) { invalid("The selected measurement definition is missing from this record."); return; }
+      if (at < 0) { invalid("That measurement is no longer here. Reload before continuing."); return; }
       if (rounds.some((candidate) => candidate.readings.some((reading) => reading.pomDefinitionId === pomId))) {
-        invalid("Remove this POM's sample readings before removing its definition."); return;
+        invalid("Remove this measurement's sample readings before removing it."); return;
       }
       nextData = { ...data, definitions: { ...data.definitions, definitions: definitions.filter((definition) => definition.id !== pomId) } };
       this.techPackDefinitionsJsonDraft = null;
@@ -2101,7 +2263,7 @@ export class ProjectManager {
       const activeStyleId = this.options.workflow.snapshot.activeStyle.id;
       const revision = this.options.workflow.snapshot.styleRevisions.find((candidate) => candidate.styleId === activeStyleId && candidate.revisionId === revisionId);
       if (!revision || !sampleLabel || !sampleSizeId || !recordedBy) {
-        invalid("Choose an existing style revision and enter a sample label, size ID, and recorder before creating this round."); return;
+        invalid("Choose a saved version, then enter a sample name, a size and your name."); return;
       }
       const added = id();
       rounds.push({ id: added, targetRevisionId: revision.revisionId, targetRevisionNumber: revision.revisionNumber,
@@ -2109,18 +2271,18 @@ export class ProjectManager {
       nextData = { ...data, sampleQaRounds: rounds };
       place = firstField("round", (control) => control.dataset.t02RoundId === added);
     } else if (action === "remove-round") {
-      if (!roundId || !round) { invalid("The selected sample/QA round is missing."); return; }
+      if (!roundId || !round) { invalid("That sample round is no longer here. Reload before continuing."); return; }
       nextData = { ...data, sampleQaRounds: rounds.filter((candidate) => candidate.id !== roundId) };
       const next = neighbor(rounds.map((candidate) => candidate.id), roundId);
       place = next ? firstField("round", (control) => control.dataset.t02RoundId === next) : addField("data-t02-new-round-revision", "");
     } else if (action === "add-measured-reading" || action === "add-unresolved-reading") {
-      if (!round) { invalid("The selected sample/QA round is missing."); return; }
+      if (!round) { invalid("That sample round is no longer here. Reload before continuing."); return; }
       const host = target.closest<HTMLElement>(action === "add-measured-reading" ? ".t02-add-reading" : ".t02-add-unresolved-reading");
       const selector = action === "add-measured-reading" ? `[data-t02-new-reading-pom="${round.id}"]` : `[data-t02-new-unresolved-pom="${round.id}"]`;
       const pomId = host?.querySelector<HTMLSelectElement>(selector)?.value ?? "";
       const definition = definitions.find((candidate) => candidate.id === pomId);
       if (!definition || round.readings.some((reading) => reading.pomDefinitionId === pomId)) {
-        invalid("Choose an existing POM definition that has no reading in this round."); return;
+        invalid("Choose a measurement that has no reading in this round."); return;
       }
       let reading: TechPackPomSampleReading;
       if (action === "add-measured-reading") {
@@ -2128,30 +2290,30 @@ export class ProjectManager {
         const method = host?.querySelector<HTMLInputElement>(`[data-t02-new-reading-method="${round.id}"]`)?.value.trim() ?? "";
         const evidence = host?.querySelector<HTMLTextAreaElement>(`[data-t02-new-reading-evidence="${round.id}"]`)?.value ?? "";
         if (!actual || actual.value === "" || !Number.isFinite(actual.valueAsNumber) || !method) {
-          invalid("Enter an explicit finite sample actual and measurement method."); return;
+          invalid("Enter the measured number and how you measured it."); return;
         }
         reading = { pomDefinitionId: pomId, status: "MEASURED", actualValue: actual.valueAsNumber, unit: definition.unit, method,
           evidenceRefs: evidence.split(/\r?\n/).filter((entry) => entry.length > 0), unresolvedReason: null, nextAction: null };
       } else {
         const reason = host?.querySelector<HTMLInputElement>(`[data-t02-new-unresolved-reason="${round.id}"]`)?.value.trim() ?? "";
         const nextAction = host?.querySelector<HTMLInputElement>(`[data-t02-new-unresolved-action="${round.id}"]`)?.value.trim() ?? "";
-        if (!reason || !nextAction) { invalid("An unresolved sample reading needs a reason and actionable next step."); return; }
+        if (!reason || !nextAction) { invalid("Say why there is no reading and what to do next."); return; }
         reading = { pomDefinitionId: pomId, status: "UNRESOLVED", actualValue: null, unit: null, method: null, evidenceRefs: [], unresolvedReason: reason, nextAction };
       }
       const updatedRound = { ...round, readings: [...round.readings, reading] };
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id ? updatedRound : candidate) };
       place = firstField("reading", (control) => control.dataset.t02RoundId === round.id && control.dataset.t02PomId === pomId);
     } else if (action === "remove-reading") {
-      if (!round) { invalid("The selected sample/QA round is missing."); return; }
+      if (!round) { invalid("That sample round is no longer here. Reload before continuing."); return; }
       const pomId = target.dataset.t02PomId;
-      if (!pomId || !round.readings.some((reading) => reading.pomDefinitionId === pomId)) { invalid("The selected sample reading is missing."); return; }
+      if (!pomId || !round.readings.some((reading) => reading.pomDefinitionId === pomId)) { invalid("That reading is no longer here. Reload before continuing."); return; }
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id
         ? { ...candidate, readings: candidate.readings.filter((reading) => reading.pomDefinitionId !== pomId) } : candidate) };
       const next = neighbor(round.readings.map((reading) => reading.pomDefinitionId), pomId);
       place = next ? firstField("reading", (control) => control.dataset.t02RoundId === round.id && control.dataset.t02PomId === next)
         : addField("data-t02-new-reading-pom", round.id);
     } else if (action === "add-observation") {
-      if (!round) { invalid("The selected sample/QA round is missing."); return; }
+      if (!round) { invalid("That sample round is no longer here. Reload before continuing."); return; }
       const host = target.closest<HTMLElement>(".t02-add-observation");
       const status = host?.querySelector<HTMLSelectElement>(`[data-t02-new-observation-status="${round.id}"]`)?.value ?? "";
       const note = host?.querySelector<HTMLTextAreaElement>(`[data-t02-new-observation-note="${round.id}"]`)?.value.trim() ?? "";
@@ -2164,19 +2326,19 @@ export class ProjectManager {
         ? { ...candidate, qaObservations: [...candidate.qaObservations, observation] } : candidate) };
       place = firstField("observation", (control) => control.dataset.t02ObservationId === observation.id);
     } else if (action === "remove-observation") {
-      if (!round) { invalid("The selected sample/QA round is missing."); return; }
+      if (!round) { invalid("That sample round is no longer here. Reload before continuing."); return; }
       const observationId = target.dataset.t02ObservationId;
-      if (!observationId || !round.qaObservations.some((observation) => observation.id === observationId)) { invalid("The selected QA observation is missing."); return; }
+      if (!observationId || !round.qaObservations.some((observation) => observation.id === observationId)) { invalid("That QA note is no longer here. Reload before continuing."); return; }
       nextData = { ...data, sampleQaRounds: rounds.map((candidate) => candidate.id === round.id
         ? { ...candidate, qaObservations: candidate.qaObservations.filter((observation) => observation.id !== observationId) } : candidate) };
       const next = neighbor(round.qaObservations.map((observation) => observation.id), observationId);
       place = next ? firstField("observation", (control) => control.dataset.t02ObservationId === next)
         : addField("data-t02-new-observation-status", round.id);
     } else {
-      invalid("That sample or QA action is not supported for this measurement."); return;
+      invalid("That action cannot be used on this sample entry."); return;
     }
     const parsed = parseTechPackPomRecordSet(nextData, record.recipeId);
-    if (!parsed.ok) { invalid(`Measurement change needs attention: ${parsed.error}`); return; }
+    if (!parsed.ok) { invalid(`Measurement change needs attention: ${plainRecordText(parsed.error)}`); return; }
     this.applyT02Draft(record, parsed.value);
     this.renderProfessionalAction("pom", place, used);
   }
@@ -2184,14 +2346,14 @@ export class ProjectManager {
   private handleTechPackAction(target: HTMLElement): void {
     const record = this.currentTechPackRecord();
     if (!record) {
-      this.techPackInputError = "This T01 edit belongs to another style. Reload the active project before continuing.";
+      this.techPackInputError = "This edit belongs to another style. Reload the project before continuing.";
       this.updateTechPackStatus(this.techPackInputError);
       return;
     }
     const action = target.dataset.t01Action;
     const nextId = () => techPackRecordId(this.options.techPackIdFactory);
     let updated: TechPackRecord;
-    const message = "Unsaved tech-pack edits. Save the tech pack to keep them.";
+    const message = "Unsaved changes. Save the technical specification to keep them.";
     // The ID of a newly added record, so keyboard focus can continue at its first field.
     let added: string | null = null;
     if (action === "add-fabric" || action === "add-trim") {
@@ -2200,7 +2362,7 @@ export class ProjectManager {
       updated = { ...record, materials: [...record.materials, { ...material, category: action === "add-fabric" ? "fabric" : "trim" }] };
     } else if (action === "add-bom-row") {
       if (record.materials.length === 0) {
-        this.updateTechPackStatus("Add a material before adding a BOM row; each row must reference an existing material.");
+        this.updateTechPackStatus("Add a material before adding a BOM row. Each row needs one.");
         return;
       }
       const select = target.closest<HTMLElement>(".t01-bom")?.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]");
@@ -2222,17 +2384,17 @@ export class ProjectManager {
       const rowId = colorwayHost?.querySelector<HTMLSelectElement>("[data-t01-new-assignment-row]")?.value ?? "";
       const materialId = colorwayHost?.querySelector<HTMLSelectElement>("[data-t01-new-assignment-material]")?.value ?? "";
       if (!record.colorways.some((colorway) => colorway.id === colorwayId)) {
-        this.updateTechPackStatus("The selected colorway is no longer in this T01 record. Reload before adding an assignment.");
+        this.updateTechPackStatus("That colorway is no longer here. Reload before adding to it.");
         return;
       }
       if (!record.bomRows.some((row) => row.id === rowId) || !record.materials.some((material) => material.id === materialId)) {
-        this.updateTechPackStatus("Choose an existing BOM row and material before adding this colorway assignment.");
+        this.updateTechPackStatus("Choose a BOM row and a material first.");
         return;
       }
       const duplicate = record.colorways.find((colorway) => colorway.id === colorwayId)
         ?.assignments.some((assignment) => assignment.bomRowId === rowId);
       if (duplicate) {
-        this.updateTechPackStatus("This colorway already has an assignment for that BOM row. Edit or remove it before adding another.");
+        this.updateTechPackStatus("This colorway already has an entry for that BOM row. Edit or remove it instead.");
         return;
       }
       const assignment = emptyTechPackAssignment(nextId(), rowId, materialId);
@@ -2246,30 +2408,30 @@ export class ProjectManager {
     } else if (action === "remove-material") {
       const materialId = target.dataset.t01MaterialId;
       if (!materialId || !record.materials.some((material) => material.id === materialId)) {
-        this.updateTechPackStatus("The selected material is missing from this T01 record. Reload before removing it.");
+        this.updateTechPackStatus("That material is no longer here. Reload before continuing.");
         return;
       }
       if (record.bomRows.some((row) => row.materialId === materialId)
         || record.colorways.some((colorway) => colorway.assignments.some((assignment) => assignment.materialId === materialId))) {
-        this.updateTechPackStatus("Reassign or remove BOM rows and colorway assignments that reference this material before removing it.");
+        this.updateTechPackStatus("This material is in use. Change or remove its BOM rows and colorway entries first.");
         return;
       }
       updated = { ...record, materials: record.materials.filter((material) => material.id !== materialId) };
     } else if (action === "remove-bom-row") {
       const rowId = target.dataset.t01BomRowId;
       if (!rowId || !record.bomRows.some((row) => row.id === rowId)) {
-        this.updateTechPackStatus("The selected BOM row is missing from this T01 record. Reload before removing it.");
+        this.updateTechPackStatus("That BOM row is no longer here. Reload before continuing.");
         return;
       }
       if (record.colorways.some((colorway) => colorway.assignments.some((assignment) => assignment.bomRowId === rowId))) {
-        this.updateTechPackStatus("Remove colorway assignments for this BOM row before removing the row.");
+        this.updateTechPackStatus("Remove this row's colorway entries first.");
         return;
       }
       updated = { ...record, bomRows: record.bomRows.filter((row) => row.id !== rowId) };
     } else if (action === "remove-colorway") {
       const colorwayId = target.dataset.t01ColorwayId;
       if (!colorwayId || !record.colorways.some((colorway) => colorway.id === colorwayId)) {
-        this.updateTechPackStatus("The selected colorway is missing from this T01 record. Reload before removing it.");
+        this.updateTechPackStatus("That colorway is no longer here. Reload before continuing.");
         return;
       }
       updated = { ...record, colorways: record.colorways.filter((colorway) => colorway.id !== colorwayId) };
@@ -2278,7 +2440,7 @@ export class ProjectManager {
       const assignmentId = target.dataset.t01AssignmentId;
       const colorway = record.colorways.find((candidate) => candidate.id === colorwayId);
       if (!colorway || !assignmentId || !colorway.assignments.some((assignment) => assignment.id === assignmentId)) {
-        this.updateTechPackStatus("The selected colorway assignment is missing from this T01 record. Reload before removing it.");
+        this.updateTechPackStatus("That colorway entry is no longer here. Reload before continuing.");
         return;
       }
       updated = {
@@ -2288,7 +2450,7 @@ export class ProjectManager {
           : candidate),
       };
     } else {
-      this.updateTechPackStatus("That T01 collection action is not supported.");
+      this.updateTechPackStatus("That action is not available here.");
       return;
     }
     this.techPackDraft = updated;
@@ -2303,9 +2465,7 @@ export class ProjectManager {
 
   private confirmTechPackDraftDiscard(): boolean {
     if (!this.techPackDraft) return true;
-    return this.confirm(this.techPackDraft.schemaVersion === 1
-      ? "Discard the unsaved T01 editor changes? The saved tech-pack revision will remain unchanged."
-      : "Discard the unsaved tech-pack editor changes? The saved revision will remain unchanged.");
+    return this.confirm("Discard your unsaved technical specification changes? The saved version stays.");
   }
 
   private renderStyles(styles: readonly StyleRecord[], activeId: string): string {
@@ -2338,22 +2498,22 @@ export class ProjectManager {
       && manifest.revisionId !== loaded.activeStyle.revisionHeadId);
     const unsaved = this.techPackDraft !== null || this.options.hasUnsavedChanges();
     const stageLabel = state === "DRAFT" ? "Draft" : state === "REVIEW" ? "In review"
-      : state === "APPROVED" ? "Scoped approval recorded" : "Frozen for local share";
+      : state === "APPROVED" ? "Approved" : "Copy kept for sharing";
     const stageAction = state === "DRAFT" ? "begin-tech-pack-review"
       : state === "REVIEW" ? "approve-tech-pack-review"
         : state === "APPROVED" ? "freeze-tech-pack-share" : null;
-    const stageText = unsaved ? "Save or discard current edits before changing local review or share state."
-      : state === "DRAFT" ? "Select the fields included in this review."
-      : state === "REVIEW" ? "Review scope is locked to these saved fields."
-        : state === "APPROVED" ? "The local share will bind the ZIP, PDF, selected sections and current revision."
-          : `Frozen manifest ${approval.manifestId ?? "unavailable"}`;
+    const stageText = unsaved ? "Save or discard your edits first."
+      : state === "DRAFT" ? "Choose the fields to review."
+      : state === "REVIEW" ? "These saved fields are under review."
+        : state === "APPROVED" ? "The kept copy will hold the ZIP and PDF of this saved version."
+          : "A copy of this saved version is kept.";
     const historicalShareNextStep = state === "DRAFT"
-      ? "Start a new scoped review, approve it and freeze a new share before sharing this revision."
+      ? "To share this version, start a review, approve it and keep a new copy."
       : state === "REVIEW"
-        ? "Complete and approve the current scoped review, then freeze a new share before sharing this revision."
+        ? "To share this version, approve the review and keep a new copy."
         : state === "APPROVED"
-          ? "Freeze the current approved revision to create a new share."
-          : "A current share now exists; use Immutable revisions to retrieve earlier files.";
+          ? "Keep a copy of this approved version to share it."
+          : "The new copy is kept. Earlier files are under Saved versions.";
     const selectedCount = approval.scopeFieldIds.length;
     const disabled = this.busy || unsaved || !record.revisionId;
     const stageDisabled = disabled || groups.length === 0 || (state === "DRAFT" && selectedCount === 0)
@@ -2365,17 +2525,17 @@ export class ProjectManager {
     }).join("");
     const actor = approval.changedBy ?? "";
     return `<section class="project-tech-pack-share" aria-label="Local Tech Pack review and share">`
-      + `<h4>Scoped local review and share</h4>`
-      + `<p>State: <strong>${stageLabel}</strong> · saved revision ${escapeHtml(record.revisionId ?? "not saved")}. `
-      + `Reviewer labels are self-attested locally; this does not establish identity, physical fit, supplier acceptance or production readiness.</p>`
-      + (hasHistoricalShare ? `<p class="project-tech-pack-share-stale" role="status" aria-live="polite">Earlier frozen Tech Pack shares are historical and stale for the current saved revision. Their original bytes remain available under Immutable revisions. ${historicalShareNextStep}</p>` : "")
-      + `<label for="tech-pack-share-actor">Local reviewer label (self-attested)</label>`
+      + `<h4>Review and share</h4>`
+      + `<p>Status: <strong>${stageLabel}</strong>. The reviewer name is typed by the reviewer; it is not verified.</p>`
+      + (hasHistoricalShare ? `<p class="project-tech-pack-share-stale" role="status" aria-live="polite">Earlier shared copies are of an older version. They are still under Saved versions. ${historicalShareNextStep}</p>` : "")
+      + `<label for="tech-pack-share-actor">Reviewer name</label>`
       + `<input id="tech-pack-share-actor" type="text" maxlength="120" autocomplete="name" value="${escapeHtml(actor)}"${disabled ? " disabled" : ""}>`
-      + `<fieldset><legend>Fields in this review scope</legend>${scopeControls}</fieldset>`
-      + `<p>${escapeHtml(stageText)} <span data-tech-pack-share-scope-count>${state === "DRAFT" ? "0 fields selected" : `${selectedCount} fields are bound to this approval`}</span></p>`
+      + `<fieldset><legend>Fields to review</legend>${scopeControls}</fieldset>`
+      + `<p>${escapeHtml(stageText)} <span data-tech-pack-share-scope-count>${state === "DRAFT" ? "0 fields selected" : `${selectedCount} fields in this review`}</span></p>`
       + (stageAction ? `<button type="button" data-project-action="${stageAction}"${stageDisabled ? " disabled" : ""}>`
-        + `${state === "DRAFT" ? "Start review for selected fields" : state === "REVIEW" ? "Approve this revision and scope" : "Freeze local share"}</button>` : "")
-      + `<p>Editing and saving a new Tech Pack revision returns its review state to Draft and keeps earlier frozen bytes available.</p>`
+        + `${state === "DRAFT" ? "Start review" : state === "REVIEW" ? "Approve this version" : "Keep a copy to share"}</button>` : "")
+      + (record.recipeId === "tee" ? `<p data-share-unchecked>${SHARE_UNCHECKED_NOTE}</p>` : "")
+      + `<p>Saving a change starts the review again. Earlier copies stay available.</p>`
       + `</section>`;
   }
 
@@ -2394,10 +2554,10 @@ export class ProjectManager {
     const frozenRow = (manifest: (typeof manifests)[number]): string => {
       const sourceRevision = revisions.find((revision) => revision.revisionId === manifest.revisionId);
       const revisionStatus = manifest.revisionId === loaded.activeStyle.revisionHeadId
-        ? "Current for saved revision"
-        : `Historical${sourceRevision ? ` r${sourceRevision.revisionNumber}` : ""} · stale for current revision`;
-      return `<li class="project-timeline-entry" data-timeline-kind="frozen"><span class="project-timeline-kind">Frozen file set</span>` +
-        `<span>Captured ${escapeHtml(manifest.capturedAt)} · ${revisionStatus} · ${manifest.artifacts.length} included files</span>` +
+        ? "Matches the current version"
+        : `Older${sourceRevision ? ` version r${sourceRevision.revisionNumber}` : " version"}`;
+      return `<li class="project-timeline-entry" data-timeline-kind="frozen"><span class="project-timeline-kind">Kept copy</span>` +
+        `<span>Kept ${escapeHtml(manifest.capturedAt)} · ${revisionStatus} · ${manifest.artifacts.length} files</span>` +
         `<details><summary>File set verification</summary><code>${escapeHtml(manifest.packetDigest)}</code></details>` +
         `<ul>${manifest.artifacts.map((artifact) => `<li><button type="button" data-project-action="download-frozen"` +
           ` data-manifest-id="${escapeHtml(manifest.manifestId)}" data-artifact-id="${escapeHtml(artifact.artifactId)}"${this.busy ? " disabled" : ""}>Download ${escapeHtml(artifact.displayName)}</button>` +
@@ -2405,53 +2565,51 @@ export class ProjectManager {
     };
     const frozenFor = (revisionId: string): string => {
       const rows = manifests.filter((manifest) => manifest.revisionId === revisionId).map(frozenRow).join("");
-      return rows ? `<ol class="project-timeline-frozen" aria-label="Frozen file sets from this revision">${rows}</ol>` : "";
+      return rows ? `<ol class="project-timeline-frozen" aria-label="Kept copies of this version">${rows}</ol>` : "";
     };
     const hasRecoveryDraft = loaded.activeRecovery?.styleId === loaded.activeStyle.id;
     const draftRow = hasUnsavedChanges || hasRecoveryDraft
       ? `<li class="project-timeline-entry" data-timeline-kind="draft"><span class="project-timeline-kind">${hasUnsavedChanges ? "Unsaved working copy" : "Recovery draft"}</span>` +
-        `<span>${hasUnsavedChanges ? "Changes in this workspace are not a saved revision until you save the style." : "No unsaved changes in this workspace."}` +
-        `${hasRecoveryDraft ? " A recovery draft for this style is kept on this device." : ""}</span></li>`
+        `<span>${hasUnsavedChanges ? "Save the style to keep these changes as a version." : "No unsaved changes."}` +
+        `${hasRecoveryDraft ? " A recovery draft of this style is on this device." : ""}</span></li>`
       : "";
     const historyRows = revisions.length || draftRow
-      ? `<ol class="project-timeline" aria-label="Revision timeline, newest first">${draftRow}${revisions.map((revision) => {
+      ? `<ol class="project-timeline" aria-label="Saved versions, newest first">${draftRow}${revisions.map((revision) => {
         const current = revision.revisionId === loaded.activeStyle.revisionHeadId;
         return `<li class="project-timeline-entry" data-timeline-kind="saved"${current ? " aria-current=\"true\"" : ""}>` +
-          `<span class="project-timeline-kind">Saved revision r${revision.revisionNumber}${current ? " · current" : ""}</span>` +
-          `<span>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)} · ${revision.parentRevisionId ? `parent ${escapeHtml(revision.parentRevisionId.slice(0, 8))}` : "baseline"}` +
+          `<span class="project-timeline-kind">Saved version r${revision.revisionNumber}${current ? " · current" : ""}</span>` +
+          `<span>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)}${revision.parentRevisionId ? "" : " · first version"}` +
           `</span><details><summary>Saved content verification</summary><code>${escapeHtml(revision.revisionContentDigest)}</code> · SHA-256 verified</details>` +
           `<button type="button" data-project-action="restore-revision" data-revision-id="${escapeHtml(revision.revisionId)}"` +
-          `${this.busy || current ? " disabled" : ""}>Restore as new revision</button>${frozenFor(revision.revisionId)}</li>`;
+          `${this.busy || current ? " disabled" : ""}>Restore as new version</button>${frozenFor(revision.revisionId)}</li>`;
       }).join("")}</ol>`
       : "";
     const unlinkedManifests = manifests.filter((manifest) => !revisions.some((revision) => revision.revisionId === manifest.revisionId));
     const frozenRows = !manifests.length
-      ? `<p>No frozen output captures.</p>`
+      ? `<p>No kept copies yet.</p>`
       : unlinkedManifests.length
-        ? `<h4>Frozen file sets without a listed revision</h4><ol class="project-timeline">${unlinkedManifests.map(frozenRow).join("")}</ol>`
+        ? `<h4>Kept copies of versions not listed</h4><ol class="project-timeline">${unlinkedManifests.map(frozenRow).join("")}</ol>`
         : "";
     const hasUnsavedTechPack = this.techPackDraft !== null;
     const outputsReady = this.options.canFreezeOutputs?.() === true;
     const freezeBlocker = this.options.getFreezeBlocker?.() ?? null;
     const canFreeze = !this.busy && !hasUnsavedChanges && !hasUnsavedTechPack && outputsReady && freezeBlocker === null;
     const freezeGuidance = this.busy ? "" : hasUnsavedChanges
-      ? "Save the current style before freezing outputs."
+      ? "Save your style first."
       : hasUnsavedTechPack
-        ? this.techPackDraft?.schemaVersion === 1
-          ? "Save or discard the unsaved T01 edits before freezing outputs."
-          : "Save or discard unsaved tech-pack edits before freezing outputs."
-        : freezeBlocker ?? (outputsReady ? "" : "Review Style and Check, resolve digital blockers, and make sure the current style is saved before freezing outputs.");
+        ? "Save or discard your specification edits first."
+        : freezeBlocker ?? (outputsReady ? "" : "Fix the problems on Check, then save your style.");
     return `<section class="project-revision-history" aria-labelledby="revision-history-title">` +
-      `<h3 id="revision-history-title">Revision history</h3>` +
-      `<details><summary>About saved revisions</summary><p>Revision digests verify saved digital content. They do not establish fit or factory acceptance.</p></details>` +
-      `${historyRows || "<p>No immutable revision history is available.</p>"}` +
+      `<h3 id="revision-history-title">Saved versions</h3>` +
+      `${historyRows || "<p>No earlier saved versions yet.</p>"}` +
       `<div class="project-revision-compare"><label for="revision-left">Compare</label><select id="revision-left"${this.busy || revisions.length < 2 ? " disabled" : ""}>${revisionOptions(leftId)}</select>` +
       `<label for="revision-right">with</label><select id="revision-right"${this.busy || revisions.length < 2 ? " disabled" : ""}>${revisionOptions(rightId)}</select>` +
-      `<button type="button" data-project-action="compare-revisions"${this.busy || revisions.length < 2 ? " disabled" : ""}>Compare revisions</button></div>` +
+      `<button type="button" data-project-action="compare-revisions"${this.busy || revisions.length < 2 ? " disabled" : ""}>Compare versions</button></div>` +
       `<p class="project-revision-comparison" role="status" aria-live="polite">${escapeHtml(this.revisionComparison)}</p>` +
-      `<button type="button" data-project-action="freeze-outputs" aria-describedby="project-freeze-guidance"${canFreeze ? "" : " disabled"}>Freeze seven current digital outputs</button>` +
+      `<button type="button" data-project-action="freeze-outputs" aria-describedby="project-freeze-guidance"${canFreeze ? "" : " disabled"}>Keep a copy of these files</button>` +
       `<p id="project-freeze-guidance" class="project-freeze-guidance" role="status" aria-live="polite">${escapeHtml(freezeGuidance)}</p>` +
-      `<p>Freezing records the current selected size and whole-run exports. It does not certify physical fit, approval, supplier requirements or factory acceptance.</p>` +
+      (this.options.offersChecks?.() ? `<button type="button" data-project-show-checks="true">Show problems on Check</button>` : "") +
+      `<p>Keeps a copy of the files for your chosen size and for all sizes.</p>` +
       `${frozenRows}</section>`;
   }
 
@@ -2513,7 +2671,7 @@ export class ProjectManager {
       : this.techPackDraft || this.techPackDefinitionsJsonDraft !== null || this.techPackOperationsJsonDraft !== null
         ? ["tech-pack edits"] : [];
     if (unsaved.length === 0) return { text: "No unsaved edits", unsaved: false };
-    return { text: task === "planning" ? `Unsaved: ${unsaved.join(", ")}` : "Unsaved tech-pack edits", unsaved: true };
+    return { text: task === "planning" ? `Unsaved: ${unsaved.join(", ")}` : "Unsaved specification edits", unsaved: true };
   }
 
   private renderTaskNav(): string {
@@ -2810,18 +2968,22 @@ export class ProjectManager {
     const techPackEditor = techPackModels
       ? `<section class="project-tech-pack" aria-labelledby="project-tech-pack-title">` +
         `<h3 id="project-tech-pack-title">Technical specification</h3>` +
-        `<p>Production values for ${escapeHtml(loaded.activeStyle.recipeId)}. Edits stay in this draft until you save or discard them. Saving creates one immutable revision; it does not verify physical fit, supplier facts, or factory acceptance.</p>` +
+        `<p>Details for your maker. Changes stay here until you save or discard them.</p>` +
+        `<p id="t01-note-announcer" class="studio-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>` +
         `<div class="project-tech-pack-actions">` +
-        `<button type="button" data-project-action="save-tech-pack"${this.busy || !this.techPackDraft || this.techPackInputError ? " disabled" : ""}>Save tech-pack revision</button>` +
-        `<button type="button" data-project-action="discard-tech-pack"${this.busy || !this.techPackDraft ? " disabled" : ""}>Discard tech-pack edits</button></div>` +
+        `<button type="button" data-project-action="save-tech-pack"${this.busy || !this.techPackDraft || this.techPackInputError ? " disabled" : ""}>Save specification</button>` +
+        `<button type="button" data-project-action="discard-tech-pack"${this.busy || !this.techPackDraft ? " disabled" : ""}>Discard specification edits</button></div>` +
         `${this.renderTechPackShareControls(techPackModels.t02.record, loaded)}` +
         projectDestination("project-destination-cover", "Cover and materials",
           renderTechPackEditor({ record: techPackModels.t02.record, recipeLabel: loaded.activeStyle.recipeId, disabled: this.busy })) +
-        projectDestination("project-destination-pom", "Measurements (POM)", renderTechPackT02Editor(techPackModels.t02)) +
+        projectDestination("project-destination-pom", "Measurements", renderTechPackT02Editor(techPackModels.t02)) +
         projectDestination("project-destination-construction", "Construction", renderTechPackOperationEditor(techPackModels.t03)) +
         `</section>`
       : "";
     const labels = this.projectLabels(loaded);
+    // A field's source details opened by the person stay open when the panel is redrawn.
+    const openFieldDetails = new Set([...this.options.host.querySelectorAll<HTMLDetailsElement>("details[data-t01-controls][open]")]
+      .map((details) => details.dataset.t01Controls));
     this.rememberCheckDisclosures();
     this.options.host.innerHTML = `<details class="project-manager-details"${open ? " open" : ""}>` +
       `<summary>Project & styles · ${escapeHtml(loaded.activeStyle.name)}</summary>` +
@@ -2829,6 +2991,8 @@ export class ProjectManager {
       `<p class="project-current"><strong>${escapeHtml(labels.get(loaded.project.id)!)}</strong>` +
       `<span>Current style: ${escapeHtml(loaded.activeStyle.name)}</span></p>` +
       `<p id="project-manager-status" role="status" aria-live="polite">${escapeHtml(this.message)}</p>` +
+      (this.savedSpecification && this.options.backToExport
+        ? `<button type="button" class="project-back-to-export" data-project-back-to-export="true">Back to Export</button>` : "") +
       `${this.progressState ? `<progress id="project-package-progress" max="${Math.max(1, this.progressState.totalBytes)}" value="${Math.min(this.progressState.completedBytes, this.progressState.totalBytes)}" aria-label="Project package progress"></progress><p class="project-package-progress-label">${escapeHtml(progressLabel(this.progressState))}</p>` : ""}` +
       this.renderTaskNav() + this.renderTaskPanel("project",
       this.renderProjectIndex(loaded, labels) + `<section class="project-backup-controls" aria-label="Project backup and switching">` +
@@ -2854,6 +3018,9 @@ export class ProjectManager {
         : "") +
       this.renderTaskPanel("specification", techPackEditor) + `</div></details>`;
     this.restoreCheckDisclosures();
+    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>("details[data-t01-controls]")) {
+      if (openFieldDetails.has(details.dataset.t01Controls)) details.open = true;
+    }
     this.cancelPortal.hidden = !(this.busy && this.controller);
     if (this.busy && this.controller) {
       this.cancelPortal.querySelector("span")!.textContent = this.message;
@@ -2928,12 +3095,11 @@ export class ProjectManager {
   }
 
   private async handle(action: ProjectAction, styleId?: string, target?: HTMLElement | null): Promise<void> {
+    this.savedSpecification = false;
     if (action === "save-tech-pack") {
       const candidate = this.techPackDraft;
       if (!candidate) {
-        this.message = this.currentTechPackRecord()?.schemaVersion === 1
-          ? "There are no unsaved T01 edits to save."
-          : "There are no unsaved tech-pack edits to save.";
+        this.message = "Nothing to save.";
         this.render();
         return;
       }
@@ -2942,29 +3108,27 @@ export class ProjectManager {
         this.render();
         return;
       }
-      return this.run(async () => {
+      let refused: TechPackRecordProblem | null = null;
+      await this.run(async () => {
         const loaded = await this.options.workflow.saveActiveTechPack(candidate).catch((error: unknown) => {
           const parsed = parseTechPackRecord(candidate);
-          const located = !parsed.ok && errorMessage(error) === parsed.error ? this.describeTechPackProblem(candidate) : null;
+          const located = !parsed.ok && (error instanceof Error ? error.message : "") === parsed.error ? this.describeTechPackProblem(candidate) : null;
+          if (located) refused = locateTechPackRecordProblem(candidate);
           throw located ? new Error(located) : error;
         });
         this.discardTechPackDraft();
         const revisionNumber = loaded.activeStyle.techPack.revisionNumber;
-        this.message = candidate.schemaVersion === 1
-          ? loaded.activeStyle.revisionHeadId === candidate.revisionId
-            ? `No T01 content changed; the saved style revision remains r${revisionNumber}.`
-            : `Saved T01 as immutable style revision r${revisionNumber}. The design editor's unsaved edits, if any, remain in place.`
-          : loaded.activeStyle.revisionHeadId === candidate.revisionId
-            ? `No tech-pack content changed; the saved style revision remains r${revisionNumber}.`
-            : `Saved the tech pack as immutable style revision r${revisionNumber}. The design editor's unsaved edits, if any, remain in place.`;
-      }, "Saving the tech-pack revision…");
+        this.message = loaded.activeStyle.revisionHeadId === candidate.revisionId
+          ? `Nothing changed. The saved version is still r${revisionNumber}.`
+          : `Saved as version r${revisionNumber}. Any unsaved design changes are still there.`;
+        this.savedSpecification = true;
+      }, "Saving the specification…");
+      if (refused) this.showRefusedField(refused);
+      return;
     }
     if (action === "discard-tech-pack") {
-      const wasLegacyT01 = this.techPackDraft?.schemaVersion === 1;
       this.discardTechPackDraft();
-      this.message = wasLegacyT01
-        ? "Unsaved T01 edits were discarded; the saved tech-pack revision is unchanged."
-        : "Unsaved tech-pack edits were discarded; the saved revision is unchanged.";
+      this.message = "Discarded. The saved version is unchanged.";
       this.render();
       return;
     }
@@ -2972,10 +3136,9 @@ export class ProjectManager {
     if (action === "approve-tech-pack-review") return this.approveTechPackReview();
     if (action === "freeze-tech-pack-share") return this.freezeTechPackShare();
     if (this.techPackDraft && (action === "export-package" || action === "freeze-outputs")) {
-      const legacyT01 = this.techPackDraft.schemaVersion === 1;
       this.message = action === "export-package"
-        ? legacyT01 ? "Save or discard the unsaved T01 edits before exporting a project backup." : "Save or discard unsaved tech-pack edits before exporting a project backup."
-        : legacyT01 ? "Save or discard the unsaved T01 edits before freezing outputs." : "Save or discard unsaved tech-pack edits before freezing outputs.";
+        ? "Save or discard your specification edits before exporting a backup."
+        : "Save or discard your specification edits first.";
       this.render();
       return;
     }
@@ -2992,7 +3155,7 @@ export class ProjectManager {
       const right = this.options.host.querySelector<HTMLSelectElement>("#revision-right")?.value ?? this.compareRightId;
       try {
         const paths = this.options.workflow.compareStyleRevisions(left, right);
-        this.revisionComparison = paths.length ? paths.map((path) => `• ${path}`).join("\n") : "The saved design and field history are identical.";
+        this.revisionComparison = paths.length ? paths.map((path) => `• ${path}`).join("\n") : "The two versions are the same.";
         this.compareLeftId = left;
         this.compareRightId = right;
       } catch (error) {
@@ -3004,26 +3167,26 @@ export class ProjectManager {
     if (action === "restore-revision") {
       const revisionId = target?.dataset.revisionId;
       if (!revisionId) {
-        this.message = "The selected revision is missing its identity.";
+        this.message = "That version cannot be found. Reload the project.";
         this.render();
         return;
       }
-      if (this.options.hasUnsavedChanges() && !this.confirm("Restore this saved revision as a new version? Unsaved editor changes will be replaced.")) return;
+      if (this.options.hasUnsavedChanges() && !this.confirm("Restore this saved version as a new one? Your unsaved changes will be replaced.")) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.restoreStyleRevision(revisionId);
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
         this.discardTechPackDraft();
         this.revisionComparison = "";
         const head = loaded.styleRevisions.find((revision) => revision.revisionId === loaded.activeStyle.revisionHeadId);
-        this.message = `Restored revision as r${head?.revisionNumber ?? "new"}.`;
-      }, "Restoring immutable revision…");
+        this.message = head ? `Restored as version r${head.revisionNumber}.` : "Restored as a new version.";
+      }, "Restoring the saved version…");
     }
     if (action === "freeze-outputs") return this.freezeOutputs();
     if (action === "download-frozen") {
       const manifestId = target?.dataset.manifestId;
       const artifactId = target?.dataset.artifactId;
       if (!manifestId || !artifactId) {
-        this.message = "The selected frozen artifact is missing its identity.";
+        this.message = "That file cannot be found. Reload the project.";
         this.render();
         return;
       }
@@ -3148,21 +3311,19 @@ export class ProjectManager {
 
   private async freezeOutputs(): Promise<void> {
     if (this.techPackDraft !== null) {
-      this.message = this.techPackDraft.schemaVersion === 1
-        ? "Save or discard the unsaved T01 edits before freezing outputs."
-        : "Save or discard unsaved tech-pack edits before freezing outputs.";
+      this.message = "Save or discard your specification edits first.";
       this.render();
       return;
     }
     if (this.options.hasUnsavedChanges()) {
-      this.message = "Save the current style before freezing outputs.";
+      this.message = "Save your style first.";
       this.render();
       return;
     }
     const outputSet = await this.options.getFrozenOutputSet?.();
     const revisionId = this.options.workflow.snapshot.activeStyle.revisionHeadId;
     if (!outputSet || !this.options.canFreezeOutputs?.() || !revisionId) {
-      this.message = "The seven digital outputs are not ready. Review the current style and digital checks first.";
+      this.message = "The files are not ready. Fix the problems on Check first.";
       this.render();
       return;
     }
@@ -3178,28 +3339,28 @@ export class ProjectManager {
           gradePlanFreeze: outputSet.gradePlanFreeze,
         },
       );
-      this.message = `Frozen ${manifest.artifacts.length} outputs for revision ${manifest.revisionId.slice(0, 8)} · SHA-256 ${manifest.packetDigest.slice(0, 12)}.`;
-    }, "Freezing exact digital output bytes…");
+      this.message = `Copy kept: ${manifest.artifacts.length} files.`;
+    }, "Keeping a copy of the files…");
   }
 
   /** Runs inside the workflow queue, after its awaits and immediately before the write. */
   private assertGuidedReadings(stage: "review" | "share"): () => void {
     return () => {
       const reason = this.options.getGuidedBlocker?.(stage);
-      if (reason) throw new Error(stage === "share" ? `Nothing was frozen. ${reason}` : reason);
+      if (reason) throw new Error(stage === "share" ? `No copy was kept. ${reason}` : reason);
     };
   }
 
   private async beginTechPackReview(): Promise<void> {
     if (this.techPackDraft || this.options.hasUnsavedChanges()) {
-      this.message = "Save or discard current edits before starting review of the saved Tech Pack revision.";
+      this.message = "Save or discard your edits before starting a review.";
       this.render();
       return;
     }
     const loaded = this.options.workflow.snapshot;
     const revisionId = loaded.activeStyle.revisionHeadId;
     if (!revisionId) {
-      this.message = "Save the style before starting a scoped Tech Pack review.";
+      this.message = "Save your style before starting a review.";
       this.render();
       return;
     }
@@ -3212,20 +3373,20 @@ export class ProjectManager {
       const updated = await this.options.workflow.beginActiveTechPackReview(
         actor, scopeFieldIds, revisionId, this.assertGuidedReadings("review"));
       this.options.onStyleLoaded(updated, recoveryPayloadOrNull(updated));
-      this.message = `Started local review for ${scopeFieldIds.length} fields on revision ${revisionId.slice(0, 8)}. The reviewer label is self-attested.`;
-    }, "Starting scoped local review…");
+      this.message = `Review started for ${scopeFieldIds.length} fields.`;
+    }, "Starting the review…");
   }
 
   private async approveTechPackReview(): Promise<void> {
     if (this.techPackDraft || this.options.hasUnsavedChanges()) {
-      this.message = "Save or discard current edits before approving the saved Tech Pack revision.";
+      this.message = "Save or discard your edits before approving.";
       this.render();
       return;
     }
     const loaded = this.options.workflow.snapshot;
     const revisionId = loaded.activeStyle.revisionHeadId;
     if (!revisionId) {
-      this.message = "The saved style has no revision to approve.";
+      this.message = "Save the style before approving it.";
       this.render();
       return;
     }
@@ -3234,13 +3395,13 @@ export class ProjectManager {
       const updated = await this.options.workflow.approveActiveTechPackReview(
         actor, revisionId, this.assertGuidedReadings("review"));
       this.options.onStyleLoaded(updated, recoveryPayloadOrNull(updated));
-      this.message = `Recorded scoped local approval for revision ${revisionId.slice(0, 8)}. The reviewer label is self-attested.`;
-    }, "Recording scoped local approval…");
+      this.message = "Approval recorded.";
+    }, "Recording the approval…");
   }
 
   private async freezeTechPackShare(): Promise<void> {
     if (this.techPackDraft || this.options.hasUnsavedChanges()) {
-      this.message = "Save or discard current edits before freezing a Tech Pack share.";
+      this.message = "Save or discard your edits before keeping a copy to share.";
       this.render();
       return;
     }
@@ -3249,7 +3410,7 @@ export class ProjectManager {
     const record = loaded.activeStyle.techPack;
     const callback = this.options.getTechPackShareOutput;
     if (!revisionId || record.approval.state !== "APPROVED" || !callback) {
-      this.message = "A current scoped approval and Tech Pack output generator are required before freezing a local share.";
+      this.message = "Approve the current version before keeping a copy to share.";
       this.render();
       return;
     }
@@ -3257,23 +3418,23 @@ export class ProjectManager {
     return this.run(async () => {
       const output = await callback(revisionId);
       if (!output || output.revisionId !== revisionId) {
-        throw new Error("The generated Tech Pack files do not match the current saved revision. Reload and retry.");
+        throw new Error("The Tech Pack files do not match the saved version. Reload and try again.");
       }
       const artifacts = output.artifacts.map((artifact) => `${artifact.displayName} (${artifact.bytes.byteLength} bytes)`).join("; ");
-      const prompt = `Freeze the local Tech Pack share for ${loaded.activeStyle.name}, revision ${revisionId} (${output.revisionContentDigest})?\n\n` +
-        `Scope: ${record.approval.scopeFieldIds.length} saved fields\n` +
-        `Production-pack sections: ${output.selectedSections.join(", ")}\n` +
+      const prompt = `Keep a copy of ${loaded.activeStyle.name} to share?\n\n` +
+        `Reviewed fields: ${record.approval.scopeFieldIds.length}\n` +
+        `Pack sections: ${output.selectedSections.join(", ")}\n` +
         `Files: ${artifacts}\n\n` +
-        `This stores exact ZIP and PDF bytes locally. The reviewer label is self-attested; this does not establish physical fit, supplier acceptance or production readiness.`;
+        `The ZIP and PDF are saved on this device.`;
       if (!this.confirm(prompt)) {
-        this.message = "Local share freeze canceled; the scoped approval remains available.";
+        this.message = "Canceled. No copy was kept; the approval stays.";
         return;
       }
       const manifest = await this.options.workflow.freezeTechPackShare(actor, output, this.assertGuidedReadings("share"));
       const latest = this.options.workflow.snapshot;
       this.options.onStyleLoaded(latest, recoveryPayloadOrNull(latest));
-      this.message = `Frozen ${manifest.artifacts.length} Tech Pack share files for revision ${manifest.revisionId.slice(0, 8)} · SHA-256 ${manifest.packetDigest.slice(0, 12)}.`;
-    }, "Generating and freezing exact Tech Pack share bytes…");
+      this.message = `Copy kept: ${manifest.artifacts.length} files.`;
+    }, "Keeping a copy to share…");
   }
 
   private async downloadFrozenArtifact(manifestId: string, artifactId: string): Promise<void> {
@@ -3285,14 +3446,14 @@ export class ProjectManager {
         : this.options.saveFrozenArtifact
         ? await this.options.saveFrozenArtifact(filename, artifact.bytes, artifact.mediaType)
         : await this.downloadPackage(filename, artifact.bytes);
-      this.message = saved ? `Downloaded stored bytes for ${filename}.` : `Download canceled for ${filename}.`;
-    }, "Verifying frozen output bytes…");
+      this.message = saved ? `Downloaded ${filename}.` : `Download canceled for ${filename}.`;
+    }, "Checking the kept file…");
   }
 
   private packageOptions(signal: AbortSignal) {
     return {
       signal,
-      inspectAsset: this.options.inspectAsset,
+      inspectAsset: this.options.inspectPackagedAsset ?? this.options.inspectAsset,
       ...this.options.packageOptions,
       onProgress: (value: ProjectPackageProgress): void => {
         if (value.phase === "commit") this.controller = null;
@@ -3311,7 +3472,7 @@ export class ProjectManager {
   private async exportPackage(): Promise<void> {
     const artworkStore = this.options.artworkStore;
     if (!artworkStore) {
-      this.message = "Project backup is unavailable because local artwork storage is not connected.";
+      this.message = "A backup cannot be made or opened because artwork storage is unavailable on this device.";
       this.render();
       return;
     }
@@ -3333,7 +3494,7 @@ export class ProjectManager {
   private async importPackage(file: File): Promise<void> {
     const artworkStore = this.options.artworkStore;
     if (!artworkStore) {
-      this.message = "Project backup is unavailable because local artwork storage is not connected.";
+      this.message = "A backup cannot be made or opened because artwork storage is unavailable on this device.";
       this.render();
       return;
     }

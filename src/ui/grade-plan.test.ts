@@ -94,21 +94,21 @@ const POPULATION_BASIS_ERROR = "Population/source basis requires its population,
 const USER_BASIS_ERROR = "User-authored basis requires a decision and declared digital range.";
 const SIZES_ERROR = "Sizes must be an array with at most 32 entries.";
 const TARGETS_ERROR = "Targets must be an array with at most 128 entries.";
-const EXCEPTIONS_ERROR = "Exceptions must be an array with at most 256 entries.";
+const EXCEPTIONS_ERROR = "A size plan holds at most 256 \"not applicable\" entries.";
 const TIMESTAMP_ERROR = "Grade-plan status or timestamps are invalid.";
 const STATE_ERROR = "Grade-plan review state does not match its content.";
-const BASIS_ISSUE = "Choose a named population/source or an explicit user-authored digital rule.";
-const RANGE_ISSUE = "Describe the declared size range and unsupported edge cases.";
-const BASE_NAME_ISSUE = "Name the plan’s base size.";
-const SIZE_COUNT_ISSUE = "A grade plan needs at least two explicitly named sizes.";
-const BASE_ROW_ISSUE = "The base size must appear exactly once at position zero.";
-const COVERAGE_ISSUE = "Every current recipe measurement, control and POM must have exactly one explicit target.";
-const REVIEW_STALE_ERROR = "The base design changed; refresh the grade-plan base before review.";
-const APPROVE_STALE_ERROR = "The base design changed after review; review the plan again.";
-const REVIEW_FIRST_ERROR = "Review the complete plan before approval.";
-const DELTA_VALUE_ERROR = "A grade-plan change must be a finite number or an unfinished value.";
-const DELTA_TARGET_ERROR = "Choose a declared grade-plan target and size.";
-const BASE_ZERO_ERROR = "The base size must remain at zero change.";
+const BASIS_ISSUE = "Choose what the plan is based on: a named population and source, or your own rule.";
+const RANGE_ISSUE = "Describe the size range and its limits.";
+const BASE_NAME_ISSUE = "Name the base size.";
+const SIZE_COUNT_ISSUE = "Name at least two sizes.";
+const BASE_ROW_ISSUE = "List the base size once among your sizes.";
+const COVERAGE_ISSUE = "The measurement list is out of date. Refresh from the current base.";
+const REVIEW_STALE_ERROR = "Your design changed. Refresh the size plan's base before review.";
+const APPROVE_STALE_ERROR = "Your design changed after the review. Review the plan again.";
+const REVIEW_FIRST_ERROR = "Review the plan before you approve it.";
+const DELTA_VALUE_ERROR = "A size change must be a number, or left blank.";
+const DELTA_TARGET_ERROR = "Choose a measurement and size from the plan.";
+const BASE_ZERO_ERROR = "The change for the base size must be 0.";
 
 function unwrap<T>(result: GradePlanResult<T>): T {
   if (!result.ok) throw new Error(`Expected grade-plan success: ${result.errors.join("; ")}`);
@@ -142,8 +142,8 @@ function lifecycle(basis: GradePlanBasis = USER_BASIS) {
 }
 
 const unfilledIssues = (label: string) => [
-  `${label} at S: enter a change from base or document an exception.`,
-  `${label} at L: enter a change from base or document an exception.`,
+  `${label} for size S: enter a change from base, or mark it not applicable with a reason.`,
+  `${label} for size L: enter a change from base, or mark it not applicable with a reason.`,
 ];
 
 describe("grade-plan draft creation", () => {
@@ -264,7 +264,7 @@ describe("strict grade-plan record parser", () => {
         error: `Target ${CHEST_ID} has duplicate size values.`,
       },
       { name: "null exceptions", patch: { exceptions: null }, error: EXCEPTIONS_ERROR },
-      { name: "exception without reason", patch: { exceptions: [{ targetId: CHEST_ID, sizeLabel: "L" }] }, error: "Exception 1 is malformed." },
+      { name: "exception without reason", patch: { exceptions: [{ targetId: CHEST_ID, sizeLabel: "L" }] }, error: "\"Not applicable\" entry 1 needs a measurement, a size and a reason." },
       {
         name: "case-insensitive duplicate exception",
         patch: {
@@ -273,7 +273,7 @@ describe("strict grade-plan record parser", () => {
             { targetId: CHEST_ID, sizeLabel: "l", reason: "Fabric width" },
           ],
         },
-        error: `Exception for ${CHEST_ID} at l is duplicated.`,
+        error: "\"Not applicable\" is listed twice for size l.",
       },
       { name: "unknown status", patch: { status: "archived" }, error: TIMESTAMP_ERROR },
       { name: "second-precision createdAt", patch: { createdAt: "2026-09-27T08:00:00Z" }, error: TIMESTAMP_ERROR },
@@ -333,7 +333,7 @@ describe("grade-plan completion rules", () => {
     expect(gradePlanCompletionIssues({
       ...complete,
       exceptions: [unknownException, { ...unknownException, reason: "Two" }],
-    })).toEqual(["Exception pom.unknown at L must identify a declared target and size."]);
+    })).toEqual(["\"Not applicable\" for size L points to a measurement or size that is not in the plan."]);
   });
 
   it("requires an explicit value per declared size, in size order, with zero change at the base", () => {
@@ -347,11 +347,11 @@ describe("grade-plan completion rules", () => {
       targets: complete.targets.map((target) => target.targetId === CHEST_ID ? { ...target, deltas } : target),
     });
     const chestDeltas = deltasOf(complete, CHEST_ID)!;
-    const orderIssue = "Chest girth: add an explicit value for every declared size in size order.";
+    const orderIssue = "Chest girth: enter a value for every size.";
     expect(gradePlanCompletionIssues(withChest([...chestDeltas].reverse()))).toEqual([orderIssue]);
     expect(gradePlanCompletionIssues(withChest(chestDeltas.slice(0, 2)))).toEqual([orderIssue]);
     expect(gradePlanCompletionIssues(withChest(chestDeltas.map((delta) => delta.sizeLabel === "M" ? { ...delta, deltaFromBase: 1 } : delta))))
-      .toEqual(["Chest girth at the base size must have a zero change."]);
+      .toEqual(["Chest girth: the change for the base size must be 0."]);
     expect(gradePlanCompletionIssues({ ...complete, baseSizeLabel: "L" })).toContain(BASE_ROW_ISSUE);
     expect(gradePlanCompletionIssues({
       ...complete,
@@ -375,30 +375,30 @@ describe("grade-plan completion rules", () => {
       ...CONFIG, exceptions: [{ ...exception, targetId: "pom.unknown" }],
     }, T3));
     expect(errorsOf(reviewGradePlan(unknownTarget, TARGET_IDS, BINDING, T4)))
-      .toEqual(["Exception pom.unknown at L must identify a declared target and size."]);
+      .toEqual(["\"Not applicable\" for size L points to a measurement or size that is not in the plan."]);
     const caseMismatch = unwrap(configureGradePlan(unfinished, {
       ...CONFIG, exceptions: [{ ...exception, sizeLabel: "l" }],
     }, T3));
     expect(gradePlanCompletionIssues(caseMismatch, TARGET_IDS)).toEqual([]);
     expect(errorsOf(configureGradePlan(complete, {
       ...CONFIG, exceptions: [exception, { ...exception, sizeLabel: "l" }],
-    }, T3))).toEqual([`Exception for ${CHEST_ID} at l is duplicated.`]);
+    }, T3))).toEqual(["\"Not applicable\" is listed twice for size l."]);
     expect(errorsOf(configureGradePlan(complete, {
       ...CONFIG, exceptions: [{ ...exception, reason: " padded" }],
-    }, T3))).toEqual(["Exception 1 is malformed."]);
+    }, T3))).toEqual(["\"Not applicable\" entry 1 needs a measurement, a size and a reason."]);
     const unresolvedException = unwrap(configureGradePlan(complete, { ...CONFIG, exceptions: [exception] }, T3));
     expect(errorsOf(reviewGradePlan(unresolvedException, TARGET_IDS, BINDING, T4)))
       .toEqual([
-        `Chest girth at L: resolve the value or exception, not both.`,
-        `Exception ${CHEST_ID} at L must leave its value unfinished.`,
+        `Chest girth for size L: keep either the number or "not applicable", not both.`,
+        "Clear the number for size L when it is marked not applicable.",
       ]);
     const baseException = unwrap(configureGradePlan(complete, {
       ...CONFIG,
       exceptions: [{ targetId: CHEST_ID, sizeLabel: "M", reason: "Cannot grade the base" }],
     }, T3));
     expect(gradePlanCompletionIssues(baseException, TARGET_IDS)).toEqual([
-      "Chest girth at M: resolve the value or exception, not both.",
-      `Exception ${CHEST_ID} cannot replace the base-size value.`,
+      "Chest girth for size M: keep either the number or \"not applicable\", not both.",
+      "The base size cannot be marked not applicable.",
     ]);
   });
 });
@@ -458,8 +458,8 @@ describe("grade-plan timestamp ordering", () => {
     const { configured, complete, reviewed } = lifecycle();
     expect(errorsOf(configureGradePlan(configured, CONFIG, BEFORE_T0))).toEqual(["A grade-plan edit must use a canonical timestamp no earlier than its latest revision."]);
     expect(errorsOf(setGradePlanDelta(configured, CHEST_ID, "S", -5, BEFORE_T0))).toEqual(["A grade-plan edit must use a canonical timestamp no earlier than its latest revision."]);
-    expect(errorsOf(reviewGradePlan(complete, TARGET_IDS, BINDING, BEFORE_T0))).toEqual(["Review must be recorded at or after the latest grade-plan edit."]);
-    expect(errorsOf(approveGradePlan(reviewed, TARGET_IDS, BINDING, BEFORE_T0))).toEqual(["Approval must be recorded at or after the latest grade-plan review."]);
+    expect(errorsOf(reviewGradePlan(complete, TARGET_IDS, BINDING, BEFORE_T0))).toEqual(["Check this device's clock: it is earlier than the last edit."]);
+    expect(errorsOf(approveGradePlan(reviewed, TARGET_IDS, BINDING, BEFORE_T0))).toEqual(["Check this device's clock: it is earlier than the last review."]);
     expect(errorsOf(setGradePlanDelta(configured, CHEST_ID, "S", -5, "2026-09-27T08:02:00Z")))
       .toEqual(["A grade-plan edit must use a canonical timestamp no earlier than its latest revision."]);
   });
@@ -479,7 +479,7 @@ describe("grade-plan timestamp ordering", () => {
     expect(gradePlanCompletionIssues({
       ...unnamedEdited,
       exceptions: [{ targetId: CHEST_ID, sizeLabel: "S", reason: "Explicit exception" }],
-    })).toContain(`Exception ${CHEST_ID} at S must leave its value unfinished.`);
+    })).toContain("Clear the number for size S when it is marked not applicable.");
   });
 });
 
@@ -524,7 +524,7 @@ describe("grade-plan review and approval", () => {
       expect(errorsOf(approveGradePlan(plan, TARGET_IDS, BINDING, T5))).toEqual([REVIEW_FIRST_ERROR]);
     }
     expect(errorsOf(reviewGradePlan(approved, TARGET_IDS, BINDING, T5)))
-      .toEqual(["Save an edit as a draft before reviewing it again."]);
+      .toEqual(["Save a change as a draft before reviewing again."]);
   });
 });
 
@@ -551,7 +551,7 @@ describe("grade-plan edits", () => {
     const cleared = unwrap(setGradePlanDelta(approved, CHEST_ID, "L", null, T5));
     expect(cleared).toMatchObject({ status: "draft", revision: approved.revision + 1, reviewedAt: null, approvedAt: null });
     expect(errorsOf(approveGradePlan(cleared, TARGET_IDS, BINDING, T6))).toEqual([REVIEW_FIRST_ERROR]);
-    expect(errorsOf(reviewGradePlan(cleared, TARGET_IDS, BINDING, T6))).toEqual(["Chest girth at L: enter a change from base or document an exception."]);
+    expect(errorsOf(reviewGradePlan(cleared, TARGET_IDS, BINDING, T6))).toEqual(["Chest girth for size L: enter a change from base, or mark it not applicable with a reason."]);
     expect(approved.status).toBe("approved");
   });
 
@@ -566,9 +566,9 @@ describe("grade-plan edits", () => {
       { sizeLabel: "XL", deltaFromBase: null },
     ]);
     expect(errorsOf(reviewGradePlan(extended, TARGET_IDS, BINDING, T6))).toEqual([
-      "Chest girth at XL: enter a change from base or document an exception.",
-      "Sleeve length at XL: enter a change from base or document an exception.",
-      "HPS to hem at XL: enter a change from base or document an exception.",
+      "Chest girth for size XL: enter a change from base, or mark it not applicable with a reason.",
+      "Sleeve length for size XL: enter a change from base, or mark it not applicable with a reason.",
+      "HPS to hem for size XL: enter a change from base, or mark it not applicable with a reason.",
     ]);
 
     const narrowed = unwrap(configureGradePlan(approved, { ...CONFIG, sizes: SIZES.slice(1) }, T5));
@@ -603,7 +603,7 @@ describe("grade-plan edits", () => {
     const missingRow = { ...reviewed, targets: reviewed.targets.map((target) => target.targetId === CHEST_ID
       ? { ...target, deltas: target.deltas.slice(0, 1) } : target) };
     expect(errorsOf(setGradePlanDelta(missingRow, CHEST_ID, "L", 8, T5)))
-      .toEqual(["The selected target has no row for that declared size."]);
+      .toEqual(["That measurement has no entry for that size."]);
     expect(JSON.stringify(reviewed)).toBe(before);
   });
 
@@ -680,7 +680,7 @@ describe("copying a grade plan as a draft", () => {
     const copy = unwrap(copyGradePlanAsDraft(configured, newBinding, TARGETS, T6));
     expect(copy).toMatchObject({ ...newBinding, revision: 1, status: "draft", targets: configured.targets });
     expect(errorsOf(copyGradePlanAsDraft(configured, newBinding, TARGETS.slice(0, 1), T6)))
-      .toEqual(["The copied style has a different target catalog; create a new grade plan for its base."]);
+      .toEqual(["The copied style has different measurements. Create a new size plan for it."]);
     expect(errorsOf(copyGradePlanAsDraft(configured, { ...newBinding, styleId: "style-2" }, TARGETS, T6))).toEqual([IDENTITY_ERROR]);
     expect(errorsOf(copyGradePlanAsDraft(configured, { ...newBinding, fingerprint: "xyz" }, TARGETS, T6))).toEqual([REVISION_ERROR]);
     expect(errorsOf(copyGradePlanAsDraft(configured, newBinding, TARGETS, "2026-09-27T08:06:00Z"))).toEqual([TIMESTAMP_ERROR]);
@@ -689,7 +689,7 @@ describe("copying a grade plan as a draft", () => {
 
 describe("refreshing a grade plan against a changed base", () => {
   const EDIT_TIME_ERROR = "A grade-plan edit must use a canonical timestamp no earlier than its latest revision.";
-  const IDENTITY_CHANGE_ERROR = "A grade-plan refresh must keep the same project, style and recipe; create a new grade plan for a different base.";
+  const IDENTITY_CHANGE_ERROR = "A refresh must keep the same project, style and garment. Create a new size plan for a different base.";
   const refreshedBinding: GradePlanBaseBinding = {
     ...BINDING, revisionHeadId: HEAD_ID_2, captureRevision: 4, fingerprint: FINGERPRINT_2,
   };

@@ -117,7 +117,7 @@ describe("draftFittedFront", () => {
 
     const invalid = { ...f04Options, [TEE_V_NECK_DROP_OPTION_ID]: 20 };
     expect(fittedGuidance(draftFitted(STANDARD_M, invalid), STANDARD_M, invalid)
-      .find((note) => note.field === `option-${TEE_V_NECK_DROP_OPTION_ID}`)?.text).toContain("reduce the V drop or increase armhole depth");
+      .find((note) => note.field === `option-${TEE_V_NECK_DROP_OPTION_ID}`)?.text).toContain("Front V-neck drop");
     expect(invalid[TEE_V_NECK_DROP_OPTION_ID]).toBe(20);
   });
 
@@ -143,7 +143,7 @@ describe("draftFittedFront", () => {
     const riskyMeasurements = { ...STANDARD_M, armholeDepth: 12, shoulderWidth: 14 };
     expect(fittedGuidance(draftFitted(riskyMeasurements, invalid), riskyMeasurements, invalid)
       .find((note) => note.field === "option-teeScoopNeckDropCm")?.text)
-      .toContain("reduce its extra depth or increase armhole depth");
+      .toContain("Front Scoop extra depth");
     expect(invalid[TEE_SCOOP_NECK_DROP_OPTION_ID]).toBe(15);
   });
 });
@@ -282,7 +282,7 @@ describe("F03 princess-seam fitted Tee", () => {
     const invalid = { ...options, princessSeamShaping: 7 };
     const notes = fittedGuidance(draftFitted(STANDARD_M, invalid), STANDARD_M, invalid);
     expect(notes.find((note) => note.field === "option-princessSeamShaping")?.text)
-      .toContain("between 0 and 6 cm");
+      .toContain("from 0 to 6 cm");
     expect(invalid.princessSeamShaping).toBe(7);
   });
 
@@ -314,7 +314,7 @@ describe("F03 princess-seam fitted Tee", () => {
     const block = draftFitted(STANDARD_M, options);
     const note = fittedGuidance(block, STANDARD_M, invalid).find((candidate) => candidate.level === "warn");
     expect(note?.field).toBe("option-princessSeamShaping");
-    expect(note?.text).toContain("must be finite numbers");
+    expect(note?.text).toContain("Enter a number");
   });
 
   it("warns when a princess seam has finite but untrued panel geometry", () => {
@@ -331,7 +331,7 @@ describe("F03 princess-seam fitted Tee", () => {
     };
     const malformed = { ...block, roles: { ...block.roles, front: centerAsLine } };
     const note = fittedGuidance(malformed, STANDARD_M, options).find((candidate) => candidate.field === "option-princessSeamShaping");
-    expect(note?.text).toContain("incomplete, non-finite, or untrued");
+    expect(note?.text).toContain("do not meet");
   });
 
   it("orients princess handles when a malformed reference reverses the shoulder-to-hem axis", () => {
@@ -469,7 +469,7 @@ describe("fittedGuidance", () => {
     expect(notes).toContainEqual(expect.objectContaining({
       level: "warn",
       field: "option-bustApexVertical",
-      text: expect.stringContaining("Move the apex toward the hem or reduce dart intake"),
+      text: expect.stringContaining("toward the hem"),
     }));
   });
 
@@ -481,7 +481,7 @@ describe("fittedGuidance", () => {
     expect(notes).toContainEqual(expect.objectContaining({
       level: "warn",
       field: "option-bustApexVertical",
-      text: expect.stringContaining("lower bust-dart mouth reaches the hem line"),
+      text: expect.stringContaining("reaches the hem"),
     }));
   });
 
@@ -492,7 +492,7 @@ describe("fittedGuidance", () => {
     expect(notes).toContainEqual(expect.objectContaining({
       level: "warn",
       field: "option-bustApexHorizontal",
-      text: expect.stringContaining("across the center-front fold"),
+      text: expect.stringContaining("across the center front"),
     }));
   });
 
@@ -504,7 +504,7 @@ describe("fittedGuidance", () => {
     expect(notes).toContainEqual(expect.objectContaining({
       level: "warn",
       field: "option-bustApexVertical",
-      text: expect.stringContaining("Move the apex toward the underarm or reduce dart intake"),
+      text: expect.stringContaining("toward the underarm"),
     }));
   });
 
@@ -515,7 +515,7 @@ describe("fittedGuidance", () => {
     expect(notes).toContainEqual(expect.objectContaining({
       level: "warn",
       field: "armholeDepth",
-      text: expect.stringContaining("Reduce armhole depth or increase body length"),
+      text: expect.stringContaining("increase Length"),
     }));
   });
 
@@ -534,13 +534,13 @@ describe("fittedGuidance", () => {
     const foldOptions = { waistDartWaistlineFromHps: 43, waistDartIntake: 6, waistDartLength: 10, waistDartPosition: 10 };
     const foldNotes = fittedGuidance(draftFitted(STANDARD_M, foldOptions), STANDARD_M, foldOptions);
     expect(foldNotes.find((note) => note.field === "option-waistDartPosition")?.text)
-      .toContain("reaches the center-front fold");
+      .toContain("center front");
 
     const sideOptions = { ...foldOptions, waistDartPosition: 90 };
     const sideNotes = fittedGuidance(draftFitted(STANDARD_M, sideOptions), STANDARD_M, sideOptions);
     expect(sideNotes.some((note) => note.field === "option-waistDartPosition" && note.text.includes("reaches the side seam")))
       .toBe(true);
-    expect(sideNotes.some((note) => note.text.includes("cross a bust-dart leg"))).toBe(true);
+    expect(sideNotes.some((note) => note.text.includes("crosses the bust dart"))).toBe(true);
   });
 
   it("warns for an invalid waistline, an apex past HPS, and non-finite values without clamping", () => {
@@ -552,19 +552,19 @@ describe("fittedGuidance", () => {
     const pastHps = { waistDartWaistlineFromHps: 30, waistDartIntake: 2, waistDartLength: 35, waistDartPosition: 45 };
     const pastHpsNotes = fittedGuidance(draftFitted(STANDARD_M, pastHps), STANDARD_M, pastHps);
     expect(pastHpsNotes.find((note) => note.field === "option-waistDartLength")?.text)
-      .toContain("reaches the HPS neckline");
+      .toContain("neckline");
 
     const nonFinite = { waistDartWaistlineFromHps: 43, waistDartIntake: Number.NaN, waistDartLength: 10, waistDartPosition: 45 };
     const nonFiniteNotes = fittedGuidance(draftFitted(STANDARD_M, nonFinite), STANDARD_M, nonFinite);
     expect(nonFiniteNotes.find((note) => note.field === "option-waistDartIntake")?.text)
-      .toContain("must be finite numbers");
+      .toContain("Enter a number");
   });
 
   it("warns when a waist-dart apex overlaps the bust-dart apex", () => {
     const options = { waistDartWaistlineFromHps: 43, waistDartIntake: 2, waistDartLength: 6,
       waistDartPosition: 55 };
     const notes = fittedGuidance(draftFitted(STANDARD_M, options), STANDARD_M, options);
-    expect(notes.find((note) => note.text.includes("too close to the bust-dart apex"))).toBeDefined();
+    expect(notes.find((note) => note.text.includes("too close to the bust dart"))).toBeDefined();
   });
 
   it("measures waist-dart clearance from the side-boundary width used by the draft", () => {
@@ -584,7 +584,7 @@ describe("fittedGuidance", () => {
       waistDartPosition: position,
     };
     const notes = fittedGuidance(draftFitted(STANDARD_M, options), STANDARD_M, options);
-    expect(notes.find((note) => note.text.includes("too close to the bust-dart apex"))).toBeDefined();
+    expect(notes.find((note) => note.text.includes("too close to the bust dart"))).toBeDefined();
   });
 
   it("withholds bust-apex clearance when the waistline falls in the opened side gap", () => {
@@ -597,7 +597,7 @@ describe("fittedGuidance", () => {
     expect(sideBoundaryAtY(draftFittedFront(STANDARD_M), options.waistDartWaistlineFromHps)).toBeNull();
     const notes = fittedGuidance(draftFitted(STANDARD_M, options), STANDARD_M, options);
     expect(notes.find((note) => note.field === "option-waistDartWaistlineFromHps")?.text)
-      .toContain("outside the bust-dart opening");
+      .toContain("clear of the bust dart");
     expect(notes.find((note) => note.text.includes("too close to the bust-dart apex"))).toBeUndefined();
   });
 
@@ -635,13 +635,13 @@ describe("fittedGuidance", () => {
     const zeroHemBlock = draftFitted(smallest, zeroHemOptions);
     expect(edgeLength(pieceEdge(rolePiece(zeroHemBlock, "sleeve"), "hem"))).toBe(0);
     expect(fittedGuidance(zeroHemBlock, smallest, zeroHemOptions)
-      .some((note) => note.text.includes("positive, finite width"))).toBe(true);
+      .some((note) => note.text.includes("hem closes up"))).toBe(true);
 
     const invalidMeasurements = { ...smallest, sleeveLength: 11 };
     const invalidOptions = { ...f06Options, capSleeveUnderarmTrimCm: 1.6 };
     const notes = fittedGuidance(draftFitted(invalidMeasurements, invalidOptions), invalidMeasurements, invalidOptions);
-    expect(notes.find((note) => note.field === "sleeveLength")?.text).toContain("8–10 cm in 1 cm steps");
-    expect(notes.find((note) => note.field === "option-capSleeveUnderarmTrimCm")?.text).toContain("0–1.5 cm per side");
+    expect(notes.find((note) => note.field === "sleeveLength")?.text).toContain("from 8 to 10 cm in steps of 1");
+    expect(notes.find((note) => note.field === "option-capSleeveUnderarmTrimCm")?.text).toContain("from 0 to 1.5 cm");
     expect(invalidMeasurements.sleeveLength).toBe(11);
     expect(invalidOptions.capSleeveUnderarmTrimCm).toBe(1.6);
   });

@@ -58,16 +58,5 @@ export function suggestedEase(fabric: StretchFabric, chest: number): number {
   return Math.round(raw * 2) / 2;
 }
 
-/**
- * A short note separating the preset's assumed stretch and the heuristic draft
- * allowance from the actual fabric, which the user still checks before using it.
- */
-export function fabricEaseNote(fabric: StretchFabric, chest: number): string {
-  const ease = suggestedEase(fabric, chest);
-  const kind = ease < 0 ? " (negative ease)" : ease > 0 ? " (positive ease)" : "";
-  const check = fabric.family === "woven"
-    ? "the actual fabric and intended fit"
-    : "the fabric's actual stretch, recovery and intended fit";
-  return `${fabric.name} preset assumes ${fabric.stretchPercent}% stretch. ` +
-    `Draft allowance estimate: ${ease} cm${kind} — check ${check} before using it.`;
-}
+// No note states a preset's assumed stretch: the preset is not a proven minimum, so it
+// earns no place beside Ease on any garment (owner, 2026-12-03; S1347 DZ-13, DZ-W2).

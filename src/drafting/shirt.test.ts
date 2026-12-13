@@ -26,14 +26,14 @@ describe("W04 cropped boxy Woven Shirt profile", () => {
   it("preserves invalid profile values and gives range, step and sleeve guidance", () => {
     const offStep = { boxySideProfile: 55 };
     expect(wovenShirtGuidance(draftWovenShirtBody(measurements, offStep), measurements, offStep)
-      .find((note) => note.field === "option-boxySideProfile")?.text).toContain("10% increments");
+      .find((note) => note.field === "option-boxySideProfile")?.text).toContain("in steps of 10");
     const outside = { boxySideProfile: 110 };
     expect(wovenShirtGuidance(draftWovenShirtBody(measurements, outside), measurements, outside)
-      .find((note) => note.field === "option-boxySideProfile")?.text).toContain("outside the 0–100 % design range");
+      .find((note) => note.field === "option-boxySideProfile")?.text).toContain("from 0 to 100%");
     const conflictMeasurements = { ...measurements, bicep: 100 };
     expect(wovenShirtGuidance(draftWovenShirtBody(conflictMeasurements, { boxySideProfile: 100 }),
       conflictMeasurements, { boxySideProfile: 100 }).find((note) => note.field === "bicep")?.text)
-      .toContain("W04 armhole seam");
+      .toContain("armhole seam");
     expect(wovenShirtGuidance(draftWovenShirtBody(measurements, { boxySideProfile: 0 }),
       measurements, { boxySideProfile: 0 }).some((note) => note.field === "bicep")).toBe(false);
   });
@@ -62,7 +62,7 @@ describe("W04 cropped boxy Woven Shirt profile", () => {
     const notes = wovenShirtGuidance(block, cropped, { boxySideProfile: 100 });
     expect(notes.some((note) => note.level === "warn" && note.field === "hipDepth")).toBe(false);
     expect(notes.find((note) => note.level === "info" && note.field === "hipDepth")?.text)
-      .toContain("1 cm above the side-vent opening");
+      .toBeUndefined();
     expect(cropped).toEqual(original);
   });
 });
@@ -272,10 +272,10 @@ describe("woven shirt body", () => {
     }
     const offStep = { campCollarDepth: 6.25 };
     expect(wovenShirtGuidance(draftWovenShirt(STANDARD_M, offStep), STANDARD_M, offStep)
-      .find((note) => note.field === "option-campCollarDepth")?.text).toContain("0.5 cm increments");
+      .find((note) => note.field === "option-campCollarDepth")?.text).toContain("in steps of 0.5");
     const outside = { campCollarDepth: 8.5 };
     expect(wovenShirtGuidance(draftWovenShirt(STANDARD_M, outside), STANDARD_M, outside)
-      .find((note) => note.field === "option-campCollarDepth")?.text).toContain("outside the 4–8 cm design range");
+      .find((note) => note.field === "option-campCollarDepth")?.text).toContain("from 4 to 8 cm");
     const campDepthPom = WOVEN_SHIRT_CAMP_COLLAR_POMS.find((pom) => pom.label === "Camp collar depth (modeled)")!;
     expect(campDepthPom.anchor?.(draftWovenShirt(STANDARD_M, { campCollarDepth: 6 }))).toEqual({ x: 0, y: 6 });
   });
@@ -329,8 +329,8 @@ describe("woven shirt body", () => {
   });
 
   it("keeps invalid W07 band heights visible in actionable guidance without point-collar warnings", () => {
-    for (const [height, expected] of [[4, "outside the 1.5–3.5 cm design range"],
-      [2.25, "0.5 cm increments"], [Number.NaN, "must be a finite number"]] as const) {
+    for (const [height, expected] of [[4, "from 1.5 to 3.5 cm"],
+      [2.25, "in steps of 0.5"], [Number.NaN, "from 1.5 to 3.5 cm"]] as const) {
       const options = { bandCollarHeight: height };
       const notes = wovenShirtGuidance(draftWovenShirt(STANDARD_M, options), STANDARD_M, options);
       expect(notes.find((note) => note.field === "option-bandCollarHeight")?.text).toContain(expected);
@@ -383,12 +383,12 @@ describe("woven shirt body", () => {
         pocketWidth: 8, pocketHeight: 9, sleeveBandDepth: 1, sideVentDepth: -1, hemTurn: 0,
       });
     expect(notes.filter((note) => note.level === "warn").length).toBeGreaterThanOrEqual(13);
-    expect(notes.some((note) => note.text.includes("Front placket buttons") && note.text.includes("buttons"))).toBe(true);
+    expect(notes.some((note) => note.text === "Choose 6 or 7 front buttons.")).toBe(true);
     expect(notes.some((note) => note.text.includes("shoulder seam"))).toBe(true);
     expect(notes.some((note) => note.text.includes("below the underarm"))).toBe(true);
     const shortBlock = draftWovenShirtBody({ ...STANDARD_M, length: 55 });
     const shortNotes = wovenShirtGuidance(shortBlock, { ...STANDARD_M, length: 55 }, { buttonCount: 7, buttonSpacing: 9 });
-    expect(shortNotes.some((note) => note.text.includes("last front button"))).toBe(true);
+    expect(shortNotes.some((note) => note.text.includes("last button"))).toBe(true);
   });
 
   it("moves both W03 shoulder endpoints and recalculates the armhole curves", () => {
@@ -450,22 +450,22 @@ describe("woven shirt body", () => {
     const options = { shoulderExtension: 8, shoulderDrop: 4, yokeDepth: 7 };
     const notes = wovenShirtGuidance(draftWovenShirtBody(measurements, options), measurements, options);
     expect(notes.find((note) => note.field === "option-shoulderExtension")?.text)
-      .toContain("reduce shoulder extension or increase body ease");
+      .toContain("shoulder extension");
     expect(notes.find((note) => note.field === "option-shoulderDrop")?.text)
-      .toContain("reduce shoulder drop or increase armhole depth");
+      .toContain("shoulder drop");
     expect(notes.find((note) => note.field === "option-yokeDepth")?.text)
-      .toContain("must sit below the shoulder at 6.5 cm and above the underarm at 6 cm");
+      .toContain("below the shoulder at 6.5 cm and above the underarm at 6 cm");
     expect(options).toEqual({ shoulderExtension: 8, shoulderDrop: 4, yokeDepth: 7 });
 
     const shallowOptions = { yokeDepth: 7, shoulderExtension: 4, shoulderDrop: 4.5 };
     const shallowYoke = wovenShirtGuidance(draftWovenShirtBody(STANDARD_M, shallowOptions), STANDARD_M, shallowOptions);
     expect(shallowYoke.find((note) => note.field === "option-yokeDepth")?.text)
-      .toContain("must sit below the shoulder at 7 cm");
+      .toContain("below the shoulder at 7 cm");
 
     const bicepConflict = { ...STANDARD_M, bicep: 100 };
     const bicepNotes = wovenShirtGuidance(draftWovenShirtBody(bicepConflict, { shoulderExtension: 4, shoulderDrop: 3 }), bicepConflict, { shoulderExtension: 4, shoulderDrop: 3 });
     expect(bicepNotes.find((note) => note.field === "bicep")?.text)
-      .toContain("reduce the bicep value or increase armhole depth");
+      .toContain("Reduce Bicep");
     expect(bicepConflict.bicep).toBe(100);
   });
 
@@ -475,10 +475,10 @@ describe("woven shirt body", () => {
     const note = wovenShirtGuidance(draftWovenShirtBody(invalid), invalid)
       .find((candidate) => candidate.field === "hipDepth");
     expect(note).toMatchObject({ level: "warn" });
-    expect(note!.text).toContain("below the hem at y=45 cm");
-    expect(note!.text).toContain("increase top length");
-    expect(note!.text).toContain("reduce the underarm drop or hip depth");
-    expect(note!.text).toContain("Values stay unchanged");
+    expect(note!.text).toContain("below the hem");
+    expect(note!.text).toContain("Increase Length");
+    expect(note!.text).toContain("Hip depth");
+    expect(note!.field).toBe("hipDepth");
     expect(invalid).toMatchObject({ length: 45, armholeDepth: 24, hipDepth: 20 });
 
     const ordinary = { ...STANDARD_M };
@@ -491,11 +491,11 @@ describe("woven shirt body", () => {
   it("uses button units without duplicating the whole-number warning", () => {
     const block = draftWovenShirtBody(STANDARD_M);
     const outOfRange = wovenShirtGuidance(block, STANDARD_M, { buttonCount: 8 });
-    expect(outOfRange.filter((note) => note.text.includes("Front placket buttons"))).toHaveLength(1);
-    expect(outOfRange.find((note) => note.text.includes("Front placket buttons"))!.text).toContain("buttons");
+    expect(outOfRange.filter((note) => note.text.includes("front buttons"))).toHaveLength(1);
+    expect(outOfRange.find((note) => note.text.includes("front buttons"))!.text).toContain("6 or 7");
     const fractional = wovenShirtGuidance(block, STANDARD_M, { buttonCount: 6.5 });
     expect(fractional).toHaveLength(1);
-    expect(fractional[0].text).toContain("whole number");
+    expect(fractional[0].text).toContain("6 or 7");
   });
 
   it("fails loudly when a button POM loses its point mark", () => {
@@ -564,7 +564,7 @@ describe("woven shirt body", () => {
 
     expect(block.roles.front.dart).toBeUndefined();
     expect(wovenShirtGuidance(block, measurements, options).map((note) => note.text).join(" "))
-      .toContain("cannot be placed inside the current front panel");
+      .toContain("does not fit inside the front");
   });
 
   it("withholds the dart when the remaining side seam is shorter than the vent", () => {
@@ -579,7 +579,7 @@ describe("woven shirt body", () => {
 
     expect(drafted.roles.front.dart).toBeUndefined();
     expect(wovenShirtGuidance(drafted, measurements, options).map((note) => note.text).join(" "))
-      .toContain("cannot be placed inside the current front panel");
+      .toContain("does not fit inside the front");
   });
 
   it("keeps a curved vent boundary intact and safely falls back when the boundary is absent", () => {
@@ -619,15 +619,15 @@ describe("woven shirt body", () => {
   });
 
   it.each([
-    { name: "an out-of-range value", options: { bustDartIntakeCm: 8.5 }, expected: "outside the 0.5–8 cm design range" },
-    { name: "an off-step value", options: { bustDartIntakeCm: 4.25 }, expected: "0.5 cm increments" },
-    { name: "a non-finite restored value", options: { bustDartIntakeCm: Number.NaN }, expected: "must be a finite number" },
+    { name: "an out-of-range value", options: { bustDartIntakeCm: 8.5 }, expected: "from 0.5 to 8 cm" },
+    { name: "an off-step value", options: { bustDartIntakeCm: 4.25 }, expected: "in steps of 0.5" },
+    { name: "a non-finite restored value", options: { bustDartIntakeCm: Number.NaN }, expected: "Bust-dart intake: enter a number" },
     { name: "a dart target inside the placket boundary", options: {
       bustDartIntakeCm: 4,
       bustDartTargetAcrossFrontPercent: 20,
       frontOverlap: 3,
       placketWidth: 4,
-    }, expected: "cannot be placed inside the current front panel" },
+    }, expected: "does not fit inside the front" },
   ])("keeps $name out of the pattern and explains the correction", ({ options, expected }) => {
     const block = draftWovenShirtBody(STANDARD_M, options);
     const guidance = wovenShirtGuidance(block, STANDARD_M, options);
@@ -659,7 +659,7 @@ describe("woven shirt body", () => {
     expect(invalidFront.dart).toBeUndefined();
     expect(points.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y) && x >= 0)).toBe(true);
     expect(wovenShirtGuidance(invalid, STANDARD_M, invalidOptions).map((note) => note.text).join(" "))
-      .toContain("cannot be placed inside the current front panel");
+      .toContain("does not fit inside the front");
 
     const recoveredOptions = { ...invalidOptions, bustDartIntakeCm: 0.5 };
     const recovered = draftWovenShirtBody(STANDARD_M, recoveredOptions);

@@ -449,24 +449,6 @@ describe("exportA0Pdf — opt-in whole-piece overflow", () => {
     expect(streamsText(doc)).toContain("(SHORTS FLY SHIELD) Tj");
   });
 
-  it("keeps grain arrow tips on the axis with rotated and unrotated overflow pieces", async () => {
-    const wide = rectanglePiece("wide grain", false, 60, 10);
-    const tall = rectanglePiece("tall grain", false, 10, 116);
-    const table = [wide, tall].map(piece => ({ pieceName: piece.name,
-      notches: [{ edgeName: "right", t: 0.5 }],
-      grainline: { topEdge: "top", topT: 0.5, bottomEdge: "bottom", bottomT: 0.5 },
-    }));
-    const doc = await load(exportA0Pdf([wide, tall], { default: 0 }, table, PAGE_A0, true));
-    expect(doc.getPageCount()).toBe(2);
-    const content = streamsText(doc);
-    const pt = (cm: number) => Math.round(cm * CM_PT * 1000) / 1000;
-    const segment = (a: number[], b: number[]) => `${pt(a[0])} ${pt(84.1 - a[1])} m ${pt(b[0])} ${pt(84.1 - b[1])} l S`;
-    expect(content).toContain(segment([30.4, 0.4], [30.4, 10.4]));
-    expect(content).toContain(segment([29.6, 1.2], [30.4, 0.4]));
-    expect(content).toContain(segment([116.4, 5.4], [0.4, 5.4]));
-    expect(content).toContain(segment([115.6, 4.6], [116.4, 5.4]));
-  });
-
   it("keeps the shorts waistband label clear on the whole-piece overflow path", async () => {
     const waistband = rectanglePiece("shorts waistband", false, 60, 10);
     const page = { width: 70, height: 13 };

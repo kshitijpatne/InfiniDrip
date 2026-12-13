@@ -596,6 +596,10 @@ function fitRecordStream(
 
 // ── Page 5 (opt-in): artwork placement specification ──────────────────────────
 
+/** Maker's words for a record the caller can place on the garment, or null to
+ * describe it from the stored artwork-space numbers. */
+export type ArtworkText = (placement: ArtworkPlacement) => string | null;
+
 // Present only when the style carries artwork. Coordinates are artwork-space
 // centimetres (the same frame as the print sheet); piece association is by
 // role name, with no invented on-piece anchor. Invalid entries are listed with
@@ -603,9 +607,16 @@ function fitRecordStream(
 function surfaceSpecStreams(
   surface: readonly ArtworkPlacement[],
   styleLabel: string,
-  page: PageSize
+  page: PageSize,
+  artworkText?: ArtworkText
 ): string[] {
+  let measuredFromNeck = false;
   const rows = surface.map((p, index) => {
+    const placed = artworkText?.(p);
+    if (placed) {
+      measuredFromNeck = true;
+      return `#${index + 1} ${placed}`;
+    }
     const error = placementError(p);
     const raw = p as unknown as Record<string, unknown>;
     const dims = surfacePlaceable(p)
@@ -645,7 +656,9 @@ function surfaceSpecStreams(
     if (lines.length) pages.push(lines.join("\n"));
     lines = [
       ...title.map((line, index) => text(M, M + 1 + index * 0.6, 13, line, page)),
-      text(M, M + 2.2 + headerShift, 9, "True scale artwork space. Shared across graded sizes.", page),
+      text(M, M + 2.2 + headerShift, 9, measuredFromNeck
+        ? "Down and across are measured from the neck seam at centre front. Same on every size."
+        : "True scale artwork space. Shared across graded sizes.", page),
     ];
     y = top;
   };
@@ -724,6 +737,7 @@ export function exportTechPackV2(
   surface: readonly ArtworkPlacement[] = [],
   styleLabel = "",
   statusNote?: string,
+  artworkText?: ArtworkText,
 ): string {
   const outputTechPack = fabric && recipe.techPackForFabric
     ? recipe.techPackForFabric(fabric)
@@ -743,7 +757,7 @@ export function exportTechPackV2(
         statusNote ?? outputTechPack.fitRecordStatusNote,
         outputTechPack.fitRecordPassColumn !== false, outputTechPack.fitRecordTitle,
         outputTechPack.fitRecordToleranceColumn !== false),
-      ...surfaceSpecStreams(surface, styleLabel, page),
+      ...surfaceSpecStreams(surface, styleLabel, page, artworkText),
     ],
     page
   );
@@ -769,6 +783,7 @@ export function exportTechPackV2ForGradePlan(
   pomExceptions: readonly { readonly sizeLabel: string; readonly pomLabel: string; readonly reason: string }[] = [],
   statusNote?: string,
   exactValues = true,
+  artworkText?: ArtworkText,
 ): string {
   if (run.length === 0) throw new Error("A Tech Pack requires a validated non-empty grade-plan run.");
   const baseIndex = run.findIndex((size) => size.label.toLocaleLowerCase("en-US") === baseSizeLabel.toLocaleLowerCase("en-US"));
@@ -831,7 +846,7 @@ export function exportTechPackV2ForGradePlan(
         outputTechPack.fitRecordPassColumn !== false, outputTechPack.fitRecordTitle,
         outputTechPack.fitRecordToleranceColumn !== false),
       ...exceptionPages,
-      ...surfaceSpecStreams(surface, styleLabel, page),
+      ...surfaceSpecStreams(surface, styleLabel, page, artworkText),
     ],
     page,
   );
@@ -851,6 +866,7 @@ export function exportTechPackV2ForSelectedSize(
   surface: readonly ArtworkPlacement[] = [],
   styleLabel = "",
   exactValues = false,
+  artworkText?: ArtworkText,
 ): string {
   const outputTechPack = fabric && recipe.techPackForFabric
     ? recipe.techPackForFabric(fabric)
@@ -866,5 +882,6 @@ export function exportTechPackV2ForSelectedSize(
     [],
     outputTechPack.fitRecordStatusNote ?? "Digital draft only; physical fit has not been validated.",
     exactValues,
+    artworkText,
   );
 }
