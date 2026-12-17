@@ -509,7 +509,6 @@ function materialsSection(record: TechPackRecord, disabledSuffix: string): strin
     `<h3>Materials</h3><div class="t01-actions" aria-label="Add material">` +
     `${actionButton("add-fabric", "Add fabric", "", disabledSuffix)}` +
     `${actionButton("add-trim", "Add trim", "", disabledSuffix)}</div>` +
-    `${record.materials.length === 0 ? `<p data-t01-empty="materials">No materials yet. Add a fabric or trim, even if some details are still unknown.</p>` : ""}` +
     `${record.materials.map((material, index) => materialBlock(material, index, disabledSuffix)).join("")}</section>`;
 }
 

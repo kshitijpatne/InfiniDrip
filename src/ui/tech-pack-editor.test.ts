@@ -732,12 +732,14 @@ describe("tech-pack editor renderer", () => {
 
   it("states empty collections explicitly instead of hiding them", () => {
     const html = renderTechPackEditor({ record: emptyRecord(), recipeLabel: "Tee" });
-    expect(html).toContain('data-t01-empty="materials"');
-    expect(html).toContain("No materials yet.");
-    expect(html).toContain('data-t01-action="add-fabric"');
-    expect(html).toContain('data-t01-action="add-trim"');
+    expect(html).not.toContain('data-t01-empty="materials"');
+    expect(html).not.toContain("No materials yet.");
+    expect(html).not.toContain("Add a fabric or trim, even if some details are still unknown.");
+    expect(html).toContain('<section class="t01-materials" data-t01-materials="true" aria-label="Materials">');
+    expect(html).toContain('<button type="button" data-t01-action="add-fabric">Add fabric</button>');
+    expect(html).toContain('<button type="button" data-t01-action="add-trim">Add trim</button>');
     expect(html).toContain('data-t01-empty="bomRows"');
-    expect(html).toContain("No BOM rows yet.");
+    expect(html).toContain("No BOM rows yet. Choose a material, then add a row. New rows start as unknown.");
     expect(html).toContain('<select data-t01-new-bom-material disabled><option value="" selected>Choose a material</option></select>');
     expect(html).toContain('<button type="button" data-t01-action="add-bom-row" disabled>Add BOM row</button>');
     expect(html).toContain('data-t01-empty="colorways"');
