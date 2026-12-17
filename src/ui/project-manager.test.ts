@@ -591,7 +591,26 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector(".t02-editor")).not.toBeNull();
       const parentRevision = workflow.snapshot.styleRevisions.find((revision) =>
         revision.styleId === workflow.snapshot.activeStyle.id && revision.revisionId === workflow.snapshot.activeStyle.revisionHeadId);
-      expect(parentRevision).toBeDefined();
+      expect(parentRevision?.revisionNumber).toBe(1);
+
+      const revisionSelect = host.querySelector<HTMLSelectElement>("[data-t02-new-round-revision]")!;
+      revisionSelect.value = parentRevision!.revisionId;
+      host.querySelector<HTMLInputElement>("[data-t02-new-round-label]")!.value = "First sample";
+      host.querySelector<HTMLInputElement>("[data-t02-new-round-size]")!.value = "M";
+      host.querySelector<HTMLInputElement>("[data-t02-new-round-recorder]")!.value = "Local maker";
+      clickT02Action(host, "add-round");
+      const round = host.querySelector<HTMLElement>(".t02-round");
+      const roundId = round?.dataset.t02Round;
+      expect(roundId).toBeDefined();
+      expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain(`r${parentRevision!.revisionNumber}`);
+      expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain("This round stays with that version.");
+      const firstReadingGuidance = "Add a measurement above before recording a sample reading.";
+      const emptyReadingNotes = round?.querySelectorAll("[data-t02-empty-readings]");
+      expect(emptyReadingNotes).toHaveLength(1);
+      expect(emptyReadingNotes?.[0].textContent).toBe(firstReadingGuidance);
+      expect(round?.textContent).not.toContain("No sample readings yet.");
+      expect(round?.textContent).not.toContain("Every measurement already has a reading");
+      expect(round?.querySelector(".t02-add-reading")).toBeNull();
 
       host.querySelector<HTMLInputElement>("[data-t02-new-pom-id]")!.value = "chest-width";
       host.querySelector<HTMLInputElement>("[data-t02-new-pom-label]")!.value = "Chest width";
@@ -608,18 +627,10 @@ describe("accessible project and style manager", () => {
       definitions.value = validDefinitionJson;
       definitions.dispatchEvent(new Event("input", { bubbles: true }));
 
-      const revisionSelect = host.querySelector<HTMLSelectElement>("[data-t02-new-round-revision]")!;
-      revisionSelect.value = parentRevision!.revisionId;
-      host.querySelector<HTMLInputElement>("[data-t02-new-round-label]")!.value = "First sample";
-      host.querySelector<HTMLInputElement>("[data-t02-new-round-size]")!.value = "M";
-      host.querySelector<HTMLInputElement>("[data-t02-new-round-recorder]")!.value = "Local maker";
-      clickT02Action(host, "add-round");
-      const round = host.querySelector<HTMLElement>(".t02-round");
-      const roundId = round?.dataset.t02Round;
-      expect(roundId).toBeDefined();
-      expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain(`r${parentRevision!.revisionNumber}`);
-      expect(round?.querySelector("[data-t02-target-revision]")?.textContent).toContain("This round stays with that version.");
-
+      const readyRound = host.querySelector<HTMLElement>(`[data-t02-round="${roundId}"]`)!;
+      expect(readyRound.textContent).not.toContain(firstReadingGuidance);
+      expect(readyRound.querySelector("[data-t02-empty-readings]")?.textContent)
+        .toBe("No sample readings yet. Pattern figures are kept separately.");
       const readingHost = host.querySelector<HTMLElement>(".t02-add-reading")!;
       readingHost.querySelector<HTMLSelectElement>(`[data-t02-new-reading-pom="${roundId}"]`)!.value = "chest-width";
       readingHost.querySelector<HTMLInputElement>(`[data-t02-new-reading-value="${roundId}"]`)!.value = "52.5";
@@ -628,6 +639,8 @@ describe("accessible project and style manager", () => {
       clickT02Action(host, "add-measured-reading", roundId);
       expect(host.querySelector(`[data-t02-reading='chest-width']`)?.textContent).toContain("Recorded sample actual");
       expect(host.querySelector("[data-t02-predicted-value]")).toBeNull();
+      expect(host.querySelector(`[data-t02-round="${roundId}"]`)?.textContent)
+        .toContain("Every measurement already has a reading in this round.");
 
       const observationHost = host.querySelector<HTMLElement>(".t02-add-observation")!;
       observationHost.querySelector<HTMLSelectElement>(`[data-t02-new-observation-status="${roundId}"]`)!.value = "OBSERVED";
@@ -650,7 +663,15 @@ describe("accessible project and style manager", () => {
       expect(saved.pomData?.sampleQaRounds[0].qaObservations[0]).toMatchObject({
         status: "OBSERVED", note: "Sample seam was observed for this review.",
       });
+      expect(saved.revisionNumber).toBe(2);
       expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(parentRevision!.revisionId);
+
+      manager.refresh();
+      const refreshedRound = host.querySelector<HTMLElement>(`[data-t02-round="${roundId}"]`)!;
+      const refreshedBinding = refreshedRound.querySelector("[data-t02-target-revision]");
+      expect(refreshedBinding?.getAttribute("data-t02-target-revision")).toBe(parentRevision!.revisionId);
+      expect(refreshedBinding?.textContent).toContain("For saved version r1.");
+      expect(refreshedRound.querySelector<HTMLInputElement>("[data-t02-property='actualValue']")?.value).toBe("52.5");
 
       const managerActions = manager as unknown as {
         handle(action: "save-tech-pack" | "discard-tech-pack" | "export-package" | "freeze-outputs"): Promise<void>;

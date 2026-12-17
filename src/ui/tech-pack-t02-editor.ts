@@ -60,7 +60,12 @@ function definitionRows(definitionJson: string, disabled: boolean): Professional
 
 function readingMarkup(round: TechPackPomSampleQaRound, data: TechPackPomRecordSet, disabled: string): string {
   const definitions = new Map(data.definitions.definitions.map((definition) => [definition.id, definition]));
-  if (round.readings.length === 0) return `<p data-t02-empty-readings="${escapeHtml(round.id)}">No sample readings yet. Pattern figures are kept separately.</p>`;
+  if (round.readings.length === 0) {
+    const guidance = definitions.size === 0
+      ? "Add a measurement above before recording a sample reading."
+      : "No sample readings yet. Pattern figures are kept separately.";
+    return `<p data-t02-empty-readings="${escapeHtml(round.id)}">${guidance}</p>`;
+  }
   return round.readings.map((reading) => {
     const definition = definitions.get(reading.pomDefinitionId);
     const heading = definition ? `${definition.label} (${definition.unit})` : `Missing measurement ${reading.pomDefinitionId}`;
@@ -110,7 +115,8 @@ function roundMarkup(round: TechPackPomSampleQaRound, data: TechPackPomRecordSet
     `<label>Sample size ID<input type="text" ${base} data-t02-property="sampleSizeId" maxlength="120" value="${escapeHtml(round.sampleSizeId)}"${disabled}></label>` +
     `<label>Recorded by<input type="text" ${base} data-t02-property="recordedBy" maxlength="160" value="${escapeHtml(round.recordedBy)}"${disabled}></label>` +
     `<h6>Sample readings</h6>${readingMarkup(round, data, disabled)}` +
-    `${availableOptions.length === 0 ? `<p>Every measurement already has a reading in this round.</p>` :
+    `${definitions.length > 0 && availableOptions.length === 0 ? "<p>Every measurement already has a reading in this round.</p>" : ""}` +
+    `${availableOptions.length === 0 ? "" :
       `<div class="t02-add-reading"><label>Measurement<select data-t02-new-reading-pom="${escapeHtml(round.id)}"${disabled}><option value="">Choose a measurement</option>${options}</select></label>` +
       `<label>Actual value<input type="number" step="any" data-t02-new-reading-value="${escapeHtml(round.id)}"${disabled}></label>` +
       `<label>Measurement method<input type="text" data-t02-new-reading-method="${escapeHtml(round.id)}" maxlength="512"${disabled}></label>` +
