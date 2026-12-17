@@ -226,6 +226,9 @@ export function teeExportLayout(host: HTMLElement, extras: {
     `<h3 id="export-techpack-title">Tech Pack</h3>` +
     `<p class="tech-pack-purpose">Specs and measurements your maker sews from, made from a saved version.</p>` +
     `<div data-tee-slot="identity"></div>` +
+    `<button type="button" data-inline-pack-read>Read production pack</button>` +
+    `<p role="status" data-inline-pack-status></p>` +
+    `<section data-inline-pack-region hidden aria-labelledby="inline-pack-title"></section>` +
     `<p class="tech-pack-links" data-tee-slot="links"><button type="button" class="tech-pack-link" data-pack-spec>` +
     `Specification details</button><span aria-hidden="true"> · </span></p>` +
     `<details class="tech-pack-import" data-tee-slot="import"><summary>Import an editable pack</summary></details>` +

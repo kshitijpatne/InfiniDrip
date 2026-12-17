@@ -59,7 +59,7 @@ import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
-import { appShellMarkup, controlsMarkup, teeRangeText, fieldHistoryDialogContent, fieldObservationSummary, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
+import { appShellMarkup, controlsMarkup, teeRangeText, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
 import { mountPhoneWorkspace, type PhoneWorkspaceHandle } from "./phone-workspace";
 import { mountReviewNotesWorkspace, type ReviewNotesWorkspace } from "./review-notes-workspace";
 import { buildReviewNotesContext } from "./review-notes-context";
@@ -145,6 +145,7 @@ import {
 import { ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
 import {
   createProductionPackOutputs,
+  validatedExportInputs,
   previewProductionPackImport,
   PRODUCTION_PACK_ARCHIVE_LIMIT,
   PRODUCTION_PACK_PRESETS,
@@ -202,7 +203,7 @@ import {
   type CaptureMeasurer,
   type MeasurementCaptureSession,
 } from "./measurement-capture";
-import { getFieldDefinition, getFieldDefinitions, type FieldDefinition } from "./field-provenance";
+import { getFieldDefinitions, type FieldDefinition } from "./field-provenance";
 import * as measurementHelp from "./measurement-help";
 import {
   renderMeasurementCapturePanel,
@@ -1276,11 +1277,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (projectPersistenceState.textContent !== message) projectPersistenceState.textContent = message;
     if (projectPersistenceState.dataset.state !== state) projectPersistenceState.dataset.state = state;
   };
-  const showBackgroundFailure = (source: "recovery" | "history", message: string, state: string): void => {
+  /** The one decision for every Save, background-write and flush failure: an existing sentence and
+   * whether it is stale (another window changed the project) or failed. Named once, in the header. */
+  type ProjectFailure = { readonly message: string; readonly state: "failed" | "stale" };
+  const projectFailure = (error: unknown, failed: string, stale?: string): ProjectFailure => {
+    const code = (error as { code?: unknown } | null)?.code;
+    return code === "conflict" && stale !== undefined
+      ? { message: stale, state: "stale" }
+      : { message: failed, state: "failed" };
+  };
+  const showProjectFailure = (failure: ProjectFailure): void => setSaveStatus(failure.message, failure.state);
+  const showBackgroundFailure = (source: "recovery" | "history", failure: ProjectFailure): void => {
     // On the quiet steps two failing writes must not take turns in one live region.
-    if (quietSaveStatus() && saveFailureShown() && state !== "stale" && !ownFailureShown(source)) return;
-    backgroundFailure = { source, message };
-    setSaveStatus(message, state);
+    if (quietSaveStatus() && saveFailureShown() && failure.state !== "stale" && !ownFailureShown(source)) return;
+    backgroundFailure = { source, message: failure.message };
+    showProjectFailure(failure);
   };
 
   type ProductionPackContext = {
@@ -1403,6 +1414,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** Set while the Tee's Tech Pack reader holds the production pack: the saved version number. */
   let packFooterVersion: number | null = null;
   let afterProductionPackRender = (): void => undefined;
+  let invalidateInlinePack = (_conflict = true): void => undefined;
+  let recheckInlinePack = (): void => undefined;
+  let leaveInlinePack = (): void => undefined;
   const renderProductionPack = (): void => {
     // A rerender always replaces the reader with the panel's new state, so an
     // open reader closes first and the new status message takes focus.
@@ -1447,6 +1461,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const nextKey = productionPackSnapshotStamp(projectWorkflow?.snapshot);
     if (nextKey === productionPackSnapshotKey) return;
     productionPackSnapshotKey = nextKey;
+    invalidateInlinePack(false);
     productionPackRequest++;
     productionPackBlockedByFreshness = false;
     if (productionPackImportState.kind === "preview" || productionPackImportState.kind === "reading") {
@@ -1856,9 +1871,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
     }
   };
-  const productionPackOnFocus = (): void => { void recheckReadyProductionPack(); void notesWorkspace?.refresh(); };
+  const productionPackOnFocus = (): void => { recheckInlinePack(); void recheckReadyProductionPack(); void notesWorkspace?.refresh(); };
   const productionPackOnVisibility = (): void => {
-    if (document.visibilityState === "visible") void recheckReadyProductionPack();
+    if (document.visibilityState === "visible") { recheckInlinePack(); void recheckReadyProductionPack(); }
   };
   if (typeof MutationObserver !== "undefined") {
     productionPackObserver = new MutationObserver(() => {
@@ -2591,8 +2606,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         }
       }).catch((error: unknown) => {
         if (projectWorkflow.snapshot.activeStyle.id !== recoveryStyleId) return;
-        projectPersistenceState.textContent = `Recovery clear failed: ${error instanceof Error ? error.message : "storage error"}`;
-        projectPersistenceState.dataset.state = "failed";
+        showProjectFailure(projectFailure(error, `Recovery clear failed: ${shownError(error, "storage error")}`));
       });
       return;
     }
@@ -4713,29 +4727,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (recoveryTrackingEnabled) {
       if (projectWorkflow) {
         const styleId = projectWorkflow.snapshot.activeStyle.id;
-        if (!quietSaveStatus()) {
-          projectPersistenceState.textContent = "Unsaved changes · saving style recovery…";
-          projectPersistenceState.dataset.state = "unsaved";
-        } else if (!saveFailureShown()) setSaveStatus("Unsaved changes", "unsaved");
+        // A routine write never overwrites a failure that is standing (every garment).
+        if (!saveFailureShown()) setSaveStatus("Unsaved changes", "unsaved");
         void projectWorkflow.saveRecovery(styleId, captureRecoveryFile()).then(() => {
           if (projectWorkflow.snapshot.activeStyle.id !== styleId) return;
-          if (quietSaveStatus()) {
-            // A recovery that now succeeds withdraws its own failure; a draft that is the stored record is saved (D-1).
-            if (ownFailureShown("recovery") || (!saveFailureShown() && saveFailure === null && draftEqualsStoredRecord())) showDesignSaveState();
-          } else if (!saveFailureShown()) {
-            if (saveFailure === null && draftEqualsStoredRecord()) showDesignSaveState();
-            else {
-              projectPersistenceState.textContent = "Unsaved changes · style recovery saved";
-              projectPersistenceState.dataset.state = "unsaved";
-            }
-          }
+          // A recovery that now succeeds withdraws its own failure; a draft that is the stored record is saved (D-1).
+          if (ownFailureShown("recovery") || (!saveFailureShown() && saveFailure === null && draftEqualsStoredRecord())) showDesignSaveState();
         }).catch((error: unknown) => {
           if (projectWorkflow.snapshot.activeStyle.id !== styleId) return;
-          const code = (error as { code?: unknown } | null)?.code;
-          showBackgroundFailure("recovery", code === "conflict"
-            ? "Stale project · reload before continuing to save."
-            : "Recovery save failed · the latest unsaved edits may be lost if the app closes.",
-          code === "conflict" ? "stale" : "failed");
+          showBackgroundFailure("recovery", projectFailure(error,
+            "Recovery save failed · the latest unsaved edits may be lost if the app closes.",
+            "Stale project · reload before continuing to save."));
         });
       } else {
         saveRecoveryToStorage(captureRecoveryFile());
@@ -5967,7 +5969,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     `<button type="button" data-pack-save aria-describedby="${resultId}">Save as version ${next}</button>${packSaveResult(resultId)}`;
   const packIdentityMarkup = (): string => {
     const head = headVersion();
-    if (!head) {
+    if (!head || !styleSavedOnce) {
       return `<p class="tech-pack-version"><strong>No saved version yet</strong></p>` + (projectWorkflow
         ? `<p class="tech-pack-unsaved">Save your pattern to make version 1. ${packSaveButton(1, "tech-pack-save-result")}</p>`
         : `<p class="tech-pack-unsaved">Saved versions need storage on this device, and it is not available.</p>`);
@@ -6334,6 +6336,114 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     else if (button.hasAttribute("data-pack-save")) packSave();
   });
 
+  const inlinePackOpener = exportHost.querySelector<HTMLButtonElement>("[data-inline-pack-read]")!;
+  const inlinePackRegion = exportHost.querySelector<HTMLElement>("[data-inline-pack-region]")!;
+  const inlinePackStatus = exportHost.querySelector<HTMLElement>("[data-inline-pack-status]")!;
+  let inlinePackRequest = 0;
+  let inlinePackPending = false;
+  let inlinePackKey: string | null = null;
+  const inlinePackReachable = (): boolean => teeOutputStep() && journey.step === "output"
+    && inlinePackOpener.isConnected && inlinePackOpener.getClientRects().length > 0;
+  const inlineKey = (binding: ProductionPackRevisionBinding, preset: ProductionPackPreset,
+    sections: readonly ProductionPackSection[]): string => JSON.stringify([productionPackBindingKey(binding), preset, sections]);
+  const closeInlinePack = (focus: boolean): void => {
+    inlinePackRequest++;
+    inlinePackPending = false;
+    inlinePackKey = null;
+    inlinePackRegion.hidden = true;
+    inlinePackRegion.replaceChildren();
+    if (focus) {
+      const fallback = root.querySelector<HTMLElement>("#output-title");
+      if (inlinePackReachable()) inlinePackOpener.focus();
+      else if (fallback?.getClientRects().length) fallback.focus();
+    }
+  };
+  invalidateInlinePack = (conflict = true) => {
+    if (!inlinePackRegion.hidden) {
+      const focus = inlinePackRegion.contains(document.activeElement);
+      closeInlinePack(focus);
+      inlinePackStatus.textContent = conflict ? "The saved version could not be matched. Reload the project, then try again." : "";
+    } else inlinePackRequest++;
+  };
+  leaveInlinePack = () => closeInlinePack(inlinePackRegion.contains(document.activeElement));
+  recheckInlinePack = () => {
+    if (inlinePackKey === null || !projectWorkflow) return;
+    const key = inlinePackKey;
+    const request = inlinePackRequest;
+    const preset = productionPackPreset;
+    const sections = [...productionPackSections];
+    void (async () => {
+      try {
+        const fresh = await readFreshProductionPackContext();
+        if (!fresh.ok || inlineKey(fresh.value.binding, preset, sections) !== key) throw new Error("stale");
+        await validatedExportInputs({ record: fresh.value.record, revision: fresh.value.revision,
+          currentHeadRevisionId: fresh.value.revision.revisionId, preset, selectedSections: sections });
+        const current = productionPackContext(projectWorkflow?.snapshot);
+        if (request !== inlinePackRequest || inlinePackKey !== key || !isCurrentMount()) return;
+        if (!current.ok || inlineKey(current.value.binding, productionPackPreset, productionPackSections) !== key
+          || !inlinePackReachable() || productionPackBlockedByFreshness || productionPackCaptureMessage) throw new Error("stale");
+      } catch {
+        if (request === inlinePackRequest && inlinePackKey === key && isCurrentMount()) invalidateInlinePack();
+      }
+    })();
+  };
+  const inlinePackObserver = new MutationObserver(() => {
+    if (!inlinePackReachable() && (inlinePackKey !== null || inlinePackPending)) leaveInlinePack();
+  });
+  inlinePackObserver.observe(root, { attributes: true, attributeFilter: ["data-narrow-pane", "hidden", "style"], subtree: true });
+  const openInlinePack = async (): Promise<void> => {
+    closeInlinePack(false);
+    inlinePackStatus.textContent = "";
+    const request = inlinePackRequest;
+    if (!inlinePackReachable() || !styleSavedOnce) return;
+    inlinePackPending = true;
+    const initial = productionPackContext(projectWorkflow?.snapshot);
+    if (!projectWorkflow || !initial.ok || productionPackBlockedByFreshness || productionPackCaptureMessage) {
+      inlinePackPending = false;
+      inlinePackStatus.textContent = initial.ok ? "The saved version could not be matched. Reload the project, then try again." : initial.message;
+      return;
+    }
+    const key = productionPackBindingKey(initial.value.binding);
+    const preset = productionPackPreset;
+    const selectedSections = [...productionPackSections];
+    try {
+      const fresh = await readFreshProductionPackContext();
+      if (!fresh.ok || productionPackBindingKey(fresh.value.binding) !== key) throw new Error("stale");
+      await validatedExportInputs({ record: fresh.value.record, revision: fresh.value.revision,
+        currentHeadRevisionId: fresh.value.revision.revisionId, preset, selectedSections });
+      const after = await readFreshProductionPackContext();
+      if (!after.ok || productionPackBindingKey(after.value.binding) !== key) throw new Error("stale");
+      const valid = await validatedExportInputs({ record: after.value.record, revision: after.value.revision,
+        currentHeadRevisionId: after.value.revision.revisionId, preset, selectedSections });
+      const current = productionPackContext(projectWorkflow.snapshot);
+      if (request !== inlinePackRequest || !isCurrentMount() || !inlinePackReachable() || !styleSavedOnce || !current.ok
+        || productionPackBindingKey(current.value.binding) !== key || productionPackBlockedByFreshness
+        || productionPackCaptureMessage || preset !== productionPackPreset
+        || selectedSections.join("|") !== productionPackSections.join("|")) return;
+      const record = valid.record;
+      const name = record.cover.styleName.value;
+      const section = new Set(valid.sections);
+      const facts = [
+        section.has("materials-bom") ? `<p>Materials: ${record.materials.length}. BOM rows: ${record.bomRows.length}.</p>` : "",
+        section.has("measurements-qa") ? `<p>Measurements and sample checks: ${record.pomData === undefined ? "not recorded" : "recorded"}.</p>` : "",
+        section.has("construction") ? `<p>Construction: ${record.operationData === undefined ? "not recorded" : "recorded"}.</p>` : "",
+      ].join("");
+      inlinePackRegion.innerHTML = `<h3 id="inline-pack-title" tabindex="-1">Production pack for saved version ${valid.revision.revisionNumber}</h3>` +
+        (typeof name === "string" && name.trim() ? `<p>${escapeUiText(name)}</p>` : "") + facts +
+        `<button type="button" data-inline-pack-close>Close reader</button>`;
+      inlinePackKey = inlineKey(after.value.binding, preset, selectedSections);
+      inlinePackPending = false;
+      inlinePackRegion.hidden = false;
+      inlinePackRegion.querySelector<HTMLElement>("#inline-pack-title")!.focus();
+    } catch {
+      if (request !== inlinePackRequest || !isCurrentMount()) return;
+      inlinePackPending = false;
+      inlinePackStatus.textContent = "The saved version could not be matched. Reload the project, then try again.";
+    }
+  };
+  inlinePackRegion.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.preventDefault(); closeInlinePack(true); }
+  });
   const syncPackContext = (on: boolean): void => {
     // The Tee's card replaces the old record note; other garments keep the record as it was.
     packContext.hidden = true;
@@ -6347,12 +6457,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       delete summary.dataset.markup;
       summary.textContent = "Record of a saved version";
     }
+    if (!on || journey.step !== "output") {
+      if (!inlinePackRegion.hidden || inlinePackPending) closeInlinePack(false);
+    }
     if (!on) {
       closeTechPackReader();
       productionPackHost.hidden = false;
       return;
     }
     syncPackIdentity();
+    inlinePackOpener.hidden = !styleSavedOnce;
     const head = headVersion();
     setWords(freezeLink, head ? `Keep a copy of version ${head.revisionNumber}'s files` : "Keep a copy of these files");
     if (readerVersion !== null) {
@@ -6419,7 +6533,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   exportHost.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
     if (!button) return;
-    if (button.hasAttribute("data-export-choose-size")) {
+    if (button.hasAttribute("data-inline-pack-read")) {
+      void openInlinePack();
+    } else if (button.hasAttribute("data-inline-pack-close")) {
+      closeInlinePack(true);
+    } else if (button.hasAttribute("data-export-choose-size")) {
       focusExportControl("#export-size");
     } else if (button.hasAttribute("data-export-add-artwork")) {
       setStep("fit");
@@ -7572,8 +7690,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // Until a first choice no card is pressed, matching what the chooser shows.
     GARMENTS.forEach((garment) => root.querySelector(`#garment-${garment.name}`)
       ?.setAttribute("aria-pressed", String(garmentChosen && garment.name === recipe.name)));
-    const stage = COACHED_STEPS.find((item) => item.id === (journey.step === "done" ? "output" : journey.step))!;
-    root.querySelector<HTMLElement>("#help-stage-hint")!.textContent = stage.hint;
     const note = root.querySelector<HTMLElement>("#help-starter-note")!;
     const status = root.querySelector<HTMLElement>("#starter-origin-status")!;
     note.hidden = status.hidden;
@@ -7698,9 +7814,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     { selector: ".journey-stage-rail", title: "Steps", body: "Open any step. Opening one changes nothing in your design." },
     { selector: "#canvas-host", title: "Your pattern", body: "The pieces drafted from your current values. Zoom with the buttons above." },
     { selector: "[data-hem-handle]", title: "Tee hem", body: "Drag it, or focus it and press the arrow keys, to change length." },
-    { selector: "#studio-inspector, #narrow-workspace-toggle", title: "Tools", body: "Fields and choices for the current step." },
     { selector: "#undo-pattern", title: "Undo and Redo", body: "One pair for your design changes. Ctrl+Z and Ctrl+Y also work." },
-    { selector: "#journey-next", title: "Continue", body: "Press it when you are ready for the next step." },
   ];
   root.querySelector<HTMLButtonElement>("#tour-start")!.addEventListener("click", () => {
     helpMenu.open = false;
@@ -7839,6 +7953,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     stylePaneLeft ?? (!logo.hasLogo() && !logoPreviewDismissed ? "pattern" : "controls");
   const setStep = (s: JourneyStep, tutorialStatus?: "in_progress"): void => {
     if (s === "output" && !canEnterExport()) return;
+    if (s !== "output") leaveInlinePack();
     const wasStyle = journey.step === "fit";
     if (wasStyle && s !== "fit") stylePatternChosen = logoPreviewDismissed;
     if (wasStyle && s !== "fit" && recipe.name === "tee" && root.dataset.narrowPane) {
@@ -8342,7 +8457,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const target = event.target as HTMLSelectElement;
     if (target.id === "control-page-select") setControlPage(Number(target.value));
   });
-  let fieldHistorySelection: { recipeId: string; inputKind: "measurement" | "option"; inputKey: string; page: number } | null = null;
   const pendingFieldObservationTimers = new Map<string, {
     readonly timer: number;
     readonly styleId: string;
@@ -8359,88 +8473,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let flushPendingFieldObservations: (() => Promise<void>) | undefined;
   const writesPending = (): boolean => pendingFieldObservationTimers.size > 0 || activeFieldObservationWrites.size > 0
     || captureSaveTimer !== null || captureWritesPending > 0;
-  const fieldHistoryDialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
-  const closeFieldHistory = (): void => {
-    if (typeof fieldHistoryDialog.close === "function") fieldHistoryDialog.close();
-    else fieldHistoryDialog.removeAttribute("open");
-    fieldHistorySelection = null;
-  };
-  registerMountCleanup(() => { if (fieldHistoryDialog.open) closeFieldHistory(); });
-  const syncFieldSourceSummaries = (): void => {
-    const record = activeFieldObservations();
-    root.querySelectorAll<HTMLButtonElement>("button[data-open-field-history]").forEach((button) => {
-      const recipeId = button.dataset.fieldHistoryRecipe!;
-      const inputKind = button.dataset.fieldHistoryKind as "measurement" | "option";
-      const inputKey = button.dataset.fieldHistoryKey!;
-      const definitionId = button.dataset.openFieldHistory!;
-      const count = record?.observations.filter((observation) =>
-        observation.fieldId === definitionId && observation.recipeId === recipeId).length ?? 0;
-      button.textContent = `Value source & history (${count})`;
-      const current = button.parentElement?.querySelector<HTMLElement>("[data-field-source-current]");
-      if (current) current.textContent = fieldObservationSummary(recipeId, inputKind, inputKey, record);
-    });
-  };
-  const renderFieldHistory = (): void => {
-    // Every caller first selects a field or checks that a selection exists.
-    const selection = fieldHistorySelection!;
-    const record = activeFieldObservations();
-    const definition = getFieldDefinition(selection.recipeId, selection.inputKey, selection.inputKind);
-    const help = definition
-      ? measurementHelp.measurementHelpFor(selection.recipeId, definition.id, starterOrigin?.entryId)
-      : null;
-    fieldHistoryDialog.innerHTML = fieldHistoryDialogContent(
-      selection.recipeId,
-      selection.inputKind,
-      selection.inputKey,
-      record,
-      selection.page,
-      25,
-      help ? { label: help.label, meaning: help.meaning, captureBoundary: help.limits } : undefined,
-    );
-    fieldHistoryDialog.setAttribute("aria-labelledby", "field-history-title");
-  };
-  root.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement;
-    const open = target.closest<HTMLButtonElement>("button[data-open-field-history]");
-    if (open) {
-      fieldHistorySelection = {
-        recipeId: open.dataset.fieldHistoryRecipe!,
-        inputKind: open.dataset.fieldHistoryKind as "measurement" | "option",
-        inputKey: open.dataset.fieldHistoryKey!,
-        page: 0,
-      };
-      const showFieldHistory = (): void => {
-        if (!isCurrentMount() || pendingLoad) return;
-        renderFieldHistory();
-        if (!fieldHistoryDialog.open) {
-          if (typeof fieldHistoryDialog.showModal === "function") fieldHistoryDialog.showModal();
-          else fieldHistoryDialog.setAttribute("open", "");
-        }
-        fieldHistoryDialog.querySelector<HTMLElement>("#field-history-title")?.focus();
-      };
-      if (!projectWorkflow) {
-        showFieldHistory();
-      } else {
-        void flushPendingFieldObservations!().then(showFieldHistory).catch((error: unknown) => {
-          const message = error instanceof Error
-            ? error.message
-            : "Your latest changes to the history could not be saved; it shows the last saved version.";
-          projectPersistenceState.textContent = message;
-          projectPersistenceState.dataset.state = "failed";
-        });
-      }
-      return;
-    }
-    const page = target.closest<HTMLButtonElement>("button[data-field-history-page]");
-    if (page && fieldHistorySelection) {
-      fieldHistorySelection.page = Number(page.dataset.fieldHistoryPage);
-      renderFieldHistory();
-      return;
-    }
-    if (target.closest("button[data-close-field-history]")) {
-      closeFieldHistory();
-    }
-  });
   root.addEventListener("input", (event) => {
     const input = (event.target as HTMLElement).closest<HTMLInputElement>('input[data-action^="capture-edit-"]');
     if (!input) return;
@@ -8750,10 +8782,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       afterPendingWrites(captureUnwritten ? flushCaptureSave : flushPendingFieldObservations!,
         () => setGarment(name, afterSelection, starterOptionKeys, nextTeeConstruction),
         (error) => {
-          const message = shownError(error, "The change history could not be saved.");
-          projectPersistenceState.textContent = message;
-          projectPersistenceState.dataset.state = "failed";
-          flash(message, UI_INLINE.lineActive);
+          showProjectFailure(projectFailure(error, shownError(error, "The change history could not be saved.")));
         });
       return;
     }
@@ -9097,27 +9126,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         inputKey,
       }).then(() => {
         if (workflow.snapshot.activeStyle.id !== styleId || recipe.name !== recipeId) return null;
-        const retried = quietSaveStatus() && ownFailureShown("history");
+        const retried = ownFailureShown("history");
         if (saveFailureShown() && !retried) return null;
-        syncFieldSourceSummaries();
-        if (quietSaveStatus()) {
-          showDesignSaveState();
-          return null;
-        }
-        const saved = saveFailure === null && draftEqualsStoredRecord();
-        projectPersistenceState.textContent = saved
-          ? "Saved in this style · change history recorded"
-          : "Unsaved changes · field value history recorded";
-        projectPersistenceState.dataset.state = saved ? "saved" : "unsaved";
+        showDesignSaveState();
         return null;
       }).catch((error: unknown) => {
         if (workflow.snapshot.activeStyle.id !== styleId || recipe.name !== recipeId) return null;
-        const code = (error as { code?: unknown } | null)?.code;
-        const message = code === "conflict"
-          ? "Stale project · reload before recording change history."
-          : "Field history save failed · exact input is unsaved in this window; retry before leaving.";
-        showBackgroundFailure("history", message, code === "conflict" ? "stale" : "failed");
-        return message;
+        const failure = projectFailure(error,
+          "Field history save failed · exact input is unsaved in this window; retry before leaving.",
+          "Stale project · reload before recording change history.");
+        showBackgroundFailure("history", failure);
+        return failure.message;
       });
     };
     const observationTimerKey = (styleId: string, recipeId: string, inputKind: "measurement" | "option", inputKey: string): string =>
@@ -10353,7 +10372,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     flash("Loaded ✓", UI_INLINE.ok);
   };
   const requestLoad = (loaded: Omit<SaveFile, "v">): void => {
-    if (!isCurrentMount() || pendingLoad || fieldHistoryDialog.open) return;
+    if (!isCurrentMount() || pendingLoad) return;
     if (outputRevision === savedRevision) {
       applyLoaded(loaded);
       return;
@@ -10830,15 +10849,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         flash(legacyProjectionSaved ? "Saved ✓" : "Saved in project; legacy copy unavailable.", UI_INLINE.ok);
         if (isCurrentMount() && outputRevision === saveRevision) done?.();
       }).catch((error: unknown) => {
-        const code = (error as { code?: unknown } | null)?.code;
-        const message = code === "conflict"
-          ? "Stale project · reload the project before saving these edits."
-          : `Save failed: ${shownError(error, "project storage error")}`;
-        projectPersistenceState.textContent = message;
-        projectPersistenceState.dataset.state = code === "conflict" ? "stale" : "failed";
-        projectManager?.refresh(message);
-        flash(message, UI_INLINE.lineActive);
-        failed?.(message);
+        const failure = projectFailure(error, `Save failed: ${shownError(error, "project storage error")}`,
+          "Stale project · reload the project before saving these edits.");
+        showProjectFailure(failure);
+        projectManager?.refresh(failure.message);
+        failed?.(failure.message);
       });
       return;
     }
@@ -10860,12 +10875,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     };
     const reportFlushFailure = (error: unknown): void => {
-      const message = shownError(error, "The change history could not be saved.");
-      projectPersistenceState.textContent = message;
-      projectPersistenceState.dataset.state = "failed";
-      projectManager?.refresh(message);
-      flash(message, UI_INLINE.lineActive);
-      failed?.(message);
+      const failure = projectFailure(error, shownError(error, "The change history could not be saved."));
+      showProjectFailure(failure);
+      projectManager?.refresh(failure.message);
+      failed?.(failure.message);
     };
     if (!projectWorkflow) {
       saveCurrentDesign();
@@ -10891,10 +10904,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       requestLoad(loaded);
     };
     const reportFlushFailure = (error: unknown): void => {
-      const message = shownError(error, "The change history could not be saved.");
-      projectPersistenceState.textContent = message;
-      projectPersistenceState.dataset.state = "failed";
-      flash(message, UI_INLINE.lineActive);
+      showProjectFailure(projectFailure(error, shownError(error, "The change history could not be saved.")));
     };
     if (!projectWorkflow) {
       loadCurrentDesign();
@@ -11492,7 +11502,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (window.innerWidth > 760) return;
       closeLoadConfirmation();
       closeGradeRefresh();
-      if (fieldHistoryDialog.open) closeFieldHistory();
       const techPackWasOpen = readerVersion !== null;
       closeTechPackReader();
       if (closeProductionPackReader() || techPackWasOpen) {

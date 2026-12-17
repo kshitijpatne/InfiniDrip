@@ -188,23 +188,40 @@ describe("K-1 keyboard history keeps the equivalent control in the redrawn row",
   const key = (target: Element, k: string, shift = false): void => {
     target.dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: true, shiftKey: shift, bubbles: true, cancelable: true }));
   };
-  const historyButton = (root: HTMLElement): HTMLButtonElement =>
-    get<HTMLButtonElement>(root, '#controls-panel button[data-open-field-history][data-field-history-key="chest"]');
+  /** The row control the person was on: the Tank stepper, or the Tee row's help summary. */
+  const rowControls = {
+    stepper: (root: HTMLElement): HTMLButtonElement =>
+      get<HTMLButtonElement>(root, '#controls-panel button[data-step-target="chest"][data-step-direction="1"]'),
+    summary: (root: HTMLElement): HTMLElement =>
+      get(root, '#controls-panel details[data-field-source="body.chest-girth"] > summary'),
+  } as const;
+  const teeAt = (): HTMLElement => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    mountApp(root);
+    roots.push(root);
+    click(root, "#journey-step-measure");
+    return root;
+  };
 
-  it("Ctrl+Z, Ctrl+Z, Ctrl+Y, Ctrl+Y from the row's history control all step and never move focus into the text input", async () => {
-    const root = await tankAt(false);
+  it.each([
+    ["Tank stepper", () => tankAt(false), "stepper"],
+    ["Tee help summary", async () => teeAt(), "summary"],
+  ] as const)("Ctrl+Z, Ctrl+Z, Ctrl+Y, Ctrl+Y from the %s step and never move focus into the text input", async (_name, open, control) => {
+    const root = await open();
+    expect(root.querySelector("button[data-open-field-history]")).toBeNull();
     edit(field(root, "chest"), "102");
     edit(field(root, "chest"), "104");
     edit(field(root, "chest"), "106");
-    const identity = historyButton(root).dataset.openFieldHistory;
-    historyButton(root).focus();
+    const row = (): HTMLElement => rowControls[control](root);
+    row().focus();
     const steps: string[] = [];
     for (const [k, shift] of [["z", false], ["z", false], ["y", false], ["y", false]] as const) {
       key(document.activeElement!, k, shift);
       steps.push(field(root, "chest").value);
       const active = document.activeElement as HTMLElement;
-      expect(active.tagName).toBe("BUTTON");
-      expect(active.dataset.openFieldHistory).toBe(identity);
+      expect(active).toBe(row());
+      expect(active).not.toBe(field(root, "chest"));
     }
     expect(steps).toEqual(["104", "102", "104", "106"]);
   });

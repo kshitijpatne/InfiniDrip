@@ -22,30 +22,17 @@ describe("C2 workflow recovery", () => {
     expect(root.querySelector<HTMLElement>("#workspace-confirm")!.hidden).toBe(true);
   });
 
-  it("keeps native history and Load mutually exclusive and closes history on disposal", () => {
+  it("offers no history control or modal beside Load, and Load keeps its one confirmation", () => {
     localStorage.clear(); const root = mount(); document.body.append(root);
     clickId(root, "save-pattern");
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "108"; chest.dispatchEvent(new Event("input"));
-    const history = root.querySelector<HTMLButtonElement>("[data-open-field-history]")!;
-    const dialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
-    clickId(root, "load-pattern"); history.click();
-    expect(dialog.open).toBe(false);
-    clickId(root, "workspace-confirm-cancel"); history.click();
-    expect(dialog.open).toBe(true);
+    expect(root.querySelector("button[data-open-field-history], #field-history-dialog")).toBeNull();
     clickId(root, "load-pattern");
+    expect(root.querySelector<HTMLElement>("#workspace-confirm")!.hidden).toBe(false);
+    clickId(root, "workspace-confirm-cancel");
     expect(root.querySelector<HTMLElement>("#workspace-confirm")!.hidden).toBe(true);
-    unmountApp(); expect(dialog.open).toBe(false);
-    history.click(); expect(dialog.open).toBe(false); root.remove();
-  });
-
-  it("uses native close when disposing an open history dialog", () => {
-    localStorage.clear(); const root = mount(); document.body.append(root);
-    const dialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
-    dialog.close = vi.fn(() => dialog.removeAttribute("open"));
-    root.querySelector<HTMLButtonElement>("[data-open-field-history]")!.click();
-    expect(dialog.open).toBe(true);
-    unmountApp(); expect(dialog.close).toHaveBeenCalledOnce(); expect(dialog.open).toBe(false); root.remove();
+    unmountApp(); root.remove();
   });
 
   it.each([false, true])("saves and reopens guided measurements with a selected inch reading: %s", async (inches) => {

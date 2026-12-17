@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 // @ts-expect-error jsdom is a test-only parser and this repository does not ship its type package.
 import { JSDOM } from "jsdom";
 import { STANDARD_M, GARMENTS, TSHIRT_SIZES, TEE, WOVEN_SHIRT, WOVEN_SHIRT_OPTION_DEFINITIONS, draftTshirt, rolePiece, type Piece } from "../drafting";
-import { garmentToggleMarkup, dartControlsMarkup, exportButtonsMarkup, fieldHistoryDialogContent, fieldObservationSummary, patternAnnotationKeyMarkup, customOneSizeSpecMarkup } from "./view";
+import { garmentToggleMarkup, dartControlsMarkup, exportButtonsMarkup, patternAnnotationKeyMarkup, customOneSizeSpecMarkup } from "./view";
 import { DEFAULT_FABRIC } from "../render";
 import { UI_CANVAS_DARK, UI_CANVAS_LIGHT, UI_INLINE } from "./ui-theme";
 import { refreshCatalogThumbnails } from "./view";
@@ -54,79 +54,6 @@ describe("controlsMarkup", () => {
     expect(controlsMarkup(STANDARD_M, ["length", "ease"])).not.toContain("Finished chest");
   });
 
-  it("exposes a compact accessible source/history control for each recipe input", () => {
-    const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee");
-    expect(html).toContain('data-open-field-history="body.chest-girth"');
-    expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toContain("No history yet.");
-  });
-
-  it("escapes imported observation text and bounds invalid history pagination inputs", () => {
-    const record: FieldObservationRecord = {
-      schemaVersion: 1,
-      definitionVersion: 1,
-      styleId: "b53a1a03-ea2e-4c4f-82dc-14ac86a29895",
-      revision: 2,
-      updatedAt: "2026-09-24T16:00:00.000Z",
-      observations: [1, 2].map((revision) => ({
-        revision,
-        definitionVersion: 1,
-        fieldId: "body.chest-girth",
-        semanticId: "body.chest-girth",
-        recipeId: "tee",
-        inputKey: "chest",
-        rawValue: revision === 1 ? "<script>alert(1)</script>" : "9999",
-        canonicalValue: revision === 1 ? null : 9999,
-        unit: "cm",
-        semanticKind: "BODY_MEASURE",
-        provenance: "UNRESOLVED",
-        evidenceStatus: "UNCONFIRMED",
-        validationStatus: "INVALID",
-        sourceLabel: "<img src=x onerror=alert(1)>",
-        recordedAt: revision === 1 ? "2026-09-24T16:00:00.000Z" : null,
-        styleRevision: 1,
-        confidence: "NOT_ASSESSED",
-      })),
-    };
-    const html = fieldHistoryDialogContent("tee", "measurement", "chest", record, Number.POSITIVE_INFINITY, 0);
-    expect(html).toContain("Page 1 of 1 · 2 total records");
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
-    expect(html).toContain('Recorded (UTC): <time datetime="2026-09-24T16:00:00.000Z">2026-09-24 16:00:00 UTC</time>');
-    expect(html).toContain("Recorded (UTC): capture/edit time not recorded");
-    expect(html).toContain("Source detail: &lt;img src=x onerror=alert(1)&gt;");
-    expect(html).not.toContain("<script>");
-    const laterPage = fieldHistoryDialogContent("tee", "measurement", "chest", record, 1, 1);
-    expect(laterPage).toContain("Page 2 of 2 · 2 total records");
-    expect(laterPage).toContain('data-field-history-page="0"');
-    expect(laterPage).toContain('data-field-history-page="2" disabled');
-    const firstPage = fieldHistoryDialogContent("tee", "measurement", "chest", record, 0, 1);
-    expect(firstPage).toContain('data-field-history-page="1"');
-    expect(firstPage).not.toContain('data-field-history-page="1" disabled');
-  });
-
-  it("reports missing field definitions and absent field history without inventing a source", () => {
-    expect(fieldObservationSummary("missing-recipe", "measurement", "chest", undefined))
-      .toBe("Source not tracked for this field.");
-    expect(fieldObservationSummary("tee", "measurement", "chest", undefined))
-      .toBe("No history yet.");
-    expect(fieldHistoryDialogContent("tee", "measurement", "not-a-field", undefined))
-      .toContain("This field is not defined for the selected recipe.");
-    expect(fieldHistoryDialogContent("tee", "measurement", "chest", undefined))
-      .toContain("No history yet.");
-  });
-
-  it("shows starter-specific measurement meaning in field history", () => {
-    const html = fieldHistoryDialogContent("fitted", "measurement", "sleeveLength", undefined, 0, 25, {
-      label: "Sleeve length below modeled cap base",
-      meaning: "F06 target from cap base to hem.",
-      captureBoundary: "Digital target only; no physical-fit claim.",
-    });
-    expect(html).toContain("Sleeve length below modeled cap base — value source and history");
-    expect(html).toContain("F06 target from cap base to hem.");
-    expect(html).toContain("Digital target only; no physical-fit claim.");
-  });
-
   type ChestObservation = FieldObservationRecord["observations"][number];
   const BUILT_IN_SOURCE = "Built-in digital starting value; not a user measurement or fit validation.";
   const chestObservation = (overrides: Partial<ChestObservation> = {}): ChestObservation => ({
@@ -157,68 +84,31 @@ describe("controlsMarkup", () => {
     updatedAt: "2026-10-22T10:00:00.000Z",
     observations,
   });
-  const chestSourceLine = (html: string): string =>
-    /data-field-source-current="body\.chest-girth"[^>]*>([^<]*)</.exec(html)![1];
+  const NO_HISTORY_CHROME = [
+    "data-open-field-history", 'class="field-source"', "data-field-source-current", "field-history-dialog",
+    "data-field-history-page", "data-close-field-history", "field-history-title",
+  ];
 
-  it.each([
-    ["PRESET", "UNCONFIRMED", "VALID", "Starting value (not measured)"],
-    ["USER_CAPTURED", "UNCONFIRMED", "VALID", "User entered"],
-    ["USER_CAPTURED", "USER_CONFIRMED", "VALID", "User entered · Confirmed"],
-    ["USER_SELECTED", "UNCONFIRMED", "VALID", "User selected"],
-    ["INHERITED", "UNCONFIRMED", "VALID", "Inherited"],
-    ["UNRESOLVED", "UNCONFIRMED", "VALID", "Source unknown"],
-    ["CALCULATED", "UNCONFIRMED", "VALID", "Calculated from design data"],
-    ["IMAGE_OBSERVED", "UNCONFIRMED", "VALID", "Observed from an image"],
-    ["SUPPLIER", "SOURCE_CONFIRMED", "VALID", "Supplier supplied · Source confirmed"],
-    ["SAMPLE_ACTUAL", "SAMPLE_MEASURED", "VALID", "Measured from a sample · Sample measured"],
-    ["SUPPLIER", "CONFLICT", "VALID", "Supplier supplied · Conflicting evidence"],
-    ["USER_CAPTURED", "UNCONFIRMED", "INVALID", "User entered · Needs correction"],
-    ["UNRESOLVED", "UNCONFIRMED", "INVALID", "Source unknown · Needs correction"],
-    ["SUPPLIER", "CONFLICT", "INVALID", "Supplier supplied · Conflicting evidence · Needs correction"],
-  ] as const)("summarizes %s / %s / %s as “%s”", (provenance, evidenceStatus, validationStatus, expected) => {
-    const record = chestRecord(chestObservation({ provenance, evidenceStatus, validationStatus }));
-    expect(fieldObservationSummary("tee", "measurement", "chest", record)).toBe(expected);
-  });
-
-  it("summarizes only the latest observation, so a corrected value drops the correction flag", () => {
-    const invalid = chestObservation({ provenance: "USER_CAPTURED", rawValue: "400", canonicalValue: 400, validationStatus: "INVALID" });
-    const corrected = chestObservation({ revision: 2, provenance: "USER_CAPTURED", rawValue: "98", canonicalValue: 98 });
-    expect(fieldObservationSummary("tee", "measurement", "chest", chestRecord(corrected, invalid)))
-      .toBe("User entered · Needs correction");
-    expect(fieldObservationSummary("tee", "measurement", "chest", chestRecord(invalid, corrected)))
-      .toBe("User entered");
-  });
-
-  it("keeps the inline source line short while the history dialog retains every stored fact", () => {
-    const record = chestRecord(chestObservation());
-    const before = structuredClone(record);
-    const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee", record);
-    expect(chestSourceLine(html)).toBe("Starting value (not measured)");
-    expect(html).toContain("Value source & history (1)</button>");
+  it.each(["tank", "woven-shirt", "tee"])("renders no value-source button, badge or history modal hook for %s rows", (recipe) => {
+    const garment = GARMENTS.find((item) => item.name === recipe)!;
+    const html = controlsMarkup(STANDARD_M, garment.fields as never, garment.options ?? [], {}, recipe);
+    for (const token of NO_HISTORY_CHROME) expect(html).not.toContain(token);
     expect(html).toContain('data-input-error="chest"');
-    for (const token of ["UNCONFIRMED", "VALID", "confidence", BUILT_IN_SOURCE, "Built-in starting value"]) {
-      expect(html).not.toContain(token);
-    }
-    const dialog = fieldHistoryDialogContent("tee", "measurement", "chest", record);
-    expect(dialog).toContain("Built-in starting value · Not confirmed · Within range");
-    expect(dialog).not.toMatch(/UNCONFIRMED|BODY_MEASURE|NOT_ASSESSED/);
-    expect(dialog).toContain("Source detail: A starting value, not your measurement.");
-    expect(dialog).not.toContain("fit validation");
-    expect(dialog).toContain('<time datetime="2026-10-22T10:00:00.000Z">2026-10-22 10:00:00 UTC</time>');
-    expect(dialog).not.toMatch(/confidence|production validity/);
-    expect(dialog).toContain("data-close-field-history");
-    expect(record).toEqual(before);
   });
 
-  it("never echoes stored source text into the inline line, and escapes it in history", () => {
-    const record = chestRecord(chestObservation({
-      provenance: "UNRESOLVED", validationStatus: "INVALID", sourceLabel: "<img src=x onerror=alert(1)>",
-    }));
-    const html = controlsMarkup(STANDARD_M, ["chest"], [], {}, "tee", record);
-    expect(chestSourceLine(html)).toBe("Source unknown · Needs correction");
-    expect(html).not.toContain("onerror");
-    expect(fieldHistoryDialogContent("tee", "measurement", "chest", record))
-      .toContain("Source detail: &lt;img src=x onerror=alert(1)&gt;");
+  it("keeps the Tee row's help disclosure hook, summary and Restore button, with a stored record present", () => {
+    const record = chestRecord(chestObservation());
+    const doc = new JSDOM(controlsMarkup(STANDARD_M, TEE.fields, [], {}, "tee", record)).window.document;
+    const about = doc.querySelectorAll("details.field-about[data-field-source]");
+    expect(about).toHaveLength(TEE.fields.length);
+    about.forEach((details: Element) => {
+      expect(details.querySelector(":scope > summary")).not.toBeNull();
+      expect(details.querySelector("button")).toBeNull();
+    });
+    expect(doc.querySelector('details[data-field-source="body.chest-girth"] > summary')!.textContent)
+      .toContain("Help for Chest");
+    expect(doc.querySelectorAll("button[data-restore-field]")).toHaveLength(TEE.fields.length);
+    expect(doc.querySelector("[data-field-source-current]")).toBeNull();
   });
 
   it("tags each measurement as body or finished (chest as a circumference)", () => {
@@ -1714,6 +1604,16 @@ describe("screen theme in the shell markup", () => {
     expect(empty.innerHTML).toBe("<p>no cards</p>");
   });
 
+  it("keeps Undo and Redo named by aria-label without hover titles, and keeps the Save and Load titles", () => {
+    const shell = parse(appShellMarkup(STANDARD_M, DEFAULT_FABRIC, TSHIRT_SIZES, TEE.fields));
+    for (const id of ["undo-pattern", "redo-pattern"]) {
+      const button = shell.querySelector(`#${id}`)!;
+      expect(button.getAttribute("aria-label")).not.toBeNull();
+      expect(button.hasAttribute("title")).toBe(false);
+    }
+    for (const id of ["save-pattern", "load-pattern"]) expect(shell.querySelector(`#${id}`)!.hasAttribute("title")).toBe(true);
+  });
+
   it("puts selected-state text on accent fills in the on-accent role", () => {
     const pressed = (html: string): string[] => [...parse(html).querySelectorAll<HTMLButtonElement>("button[aria-pressed='true']")]
       .map((button) => button.getAttribute("style")!);
@@ -1724,7 +1624,7 @@ describe("screen theme in the shell markup", () => {
       for (const style of styles) expect(style).toContain(`color:${UI_INLINE.onActive}`);
     }
     expect(parse(appShellMarkup(STANDARD_M, DEFAULT_FABRIC, TSHIRT_SIZES, TEE.fields))
-      .querySelector("#field-history-dialog")!.getAttribute("style")).toContain("font:16px/1.5 var(--ui-sans);box-shadow:0 12px 32px var(--ui-shadow)");
+      .querySelector("#field-history-dialog")).toBeNull();
   });
 
   it("puts the check banner text on its accent fill in the on-accent role", () => {

@@ -164,9 +164,7 @@ describe("switching to Jeans (S1154)", () => {
     // Jeans carry no generic fabric paragraph; only the blocking note below speaks.
     expect(root.querySelector("#guidance-host")!.textContent).not.toContain("unqualified");
 
-    root.querySelector<HTMLButtonElement>('button[data-open-field-history="target.jeans-finished-knee-transition-girth"]')!.click();
-    expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent)
-      .toContain("The finished width you want, not a body measurement.");
+    expect(root.querySelector("button[data-open-field-history], #field-history-dialog")).toBeNull();
     clickId(root, "view-body");
     expect(root.querySelectorAll("#analysis-host svg[data-renderer='jeans-body']")).toHaveLength(2);
     expect(root.querySelector("#analysis-host svg[data-view='front'] [data-source-role='frontLeft']")).not.toBeNull();

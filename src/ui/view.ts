@@ -37,17 +37,12 @@ import type { ArtworkUseAssessment } from "../surface/artwork-library/search";
 import { escapeAttr } from "../render/surface-overlay";
 import type { SemanticEditIssue } from "../edit/semantic-edit";
 import {
-  currentFieldObservation,
   getFieldDefinition,
-  sourceLabelText,
-  type FieldDefinition,
-  type FieldEvidenceStatus,
   type FieldInputKind,
   type FieldObservationRecord,
-  type FieldSemanticKind,
 } from "./field-provenance";
 import { describeFieldEffect, getFieldArtifactDependency } from "./artifact-dependencies";
-import { plainSourceNote, TEE_PLAIN_CUES, TEE_SHOULDER_LABEL } from "./measurement-help";
+import { TEE_PLAIN_CUES, TEE_SHOULDER_LABEL } from "./measurement-help";
 import type { Piece, PatternMark, PatternAnnotationRole } from "../drafting";
 import { APPEARANCE_TEXTURES, Appearance, DEFAULT_APPEARANCE, hexToHsl, normalizeHex } from "./appearance";
 import {
@@ -125,91 +120,6 @@ function numericControlMarkup(
     `<span data-range-endpoint="max" style="min-width:16px;text-align:right">${endpoint("max")}</span></span></span>`;
 }
 
-const provenanceNames = Object.freeze({
-  USER_CAPTURED: "User entered",
-  USER_SELECTED: "User selected",
-  PRESET: "Built-in starting value",
-  INHERITED: "Inherited from another style",
-  CALCULATED: "Calculated from design data",
-  SUPPLIER: "Supplier supplied",
-  SAMPLE_ACTUAL: "Measured from a sample",
-  IMAGE_OBSERVED: "Observed from an image",
-  UNRESOLVED: "Source unresolved",
-});
-
-const evidenceNames: Readonly<Record<FieldEvidenceStatus, string>> = Object.freeze({
-  UNCONFIRMED: "Not confirmed",
-  USER_CONFIRMED: "Confirmed",
-  SOURCE_CONFIRMED: "Source confirmed",
-  SAMPLE_MEASURED: "Sample measured",
-  CONFLICT: "Conflicting evidence",
-});
-
-const semanticNames: Readonly<Record<FieldSemanticKind, string>> = Object.freeze({
-  BODY_MEASURE: "Body measurement",
-  GARMENT_MEASURE: "Finished garment value",
-  FINISHED_POM: "Finished point of measure",
-  PATTERN_PARAMETER: "Pattern setting",
-  STYLE_CONTROL: "Design choice",
-});
-
-function fieldSourceMarkup(
-  recipeId: string,
-  inputKind: FieldInputKind,
-  inputKey: string,
-  record: FieldObservationRecord | undefined,
-): string {
-  const definition = getFieldDefinition(recipeId, inputKey, inputKind);
-  if (!definition) return "";
-  const history = record?.observations.filter((observation) =>
-    observation.fieldId === definition.id && observation.recipeId === definition.recipeId) ?? [];
-  const summary = fieldObservationSummary(recipeId, inputKind, inputKey, record);
-  return `<div class="field-source" data-field-source="${escapeAttr(definition.id)}" ` +
-    `style="display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;margin:-3px 0 9px 0;font-size:14px;line-height:1.35">` +
-    `<button type="button" data-open-field-history="${escapeAttr(definition.id)}" ` +
-    `data-field-history-recipe="${escapeAttr(recipeId)}" data-field-history-kind="${inputKind}" ` +
-    `data-field-history-key="${escapeAttr(inputKey)}" aria-haspopup="dialog" ` +
-    `style="border:0;background:transparent;color:${T.label};font:inherit;text-decoration:underline;cursor:pointer;padding:0">` +
-    `Value source & history (${history.length})</button>` +
-    `<span data-field-source-current="${escapeAttr(definition.id)}" style="color:${T.label}">${escapeAttr(summary)}</span>` +
-    `</div>`;
-}
-
-// The inline line names the source and anything that needs action. Stored source
-// detail, raw status codes and the confidence note stay in the history dialog.
-const summaryProvenanceNames = Object.freeze({
-  ...provenanceNames,
-  PRESET: "Starting value (not measured)",
-  // Covers both a copied style and an unset optional control; history says which.
-  INHERITED: "Inherited",
-  UNRESOLVED: "Source unknown",
-});
-
-// UNCONFIRMED adds nothing: the source name alone makes no confirmation claim.
-const evidenceSummaries: Readonly<Partial<Record<FieldEvidenceStatus, string>>> = Object.freeze({
-  USER_CONFIRMED: "Confirmed",
-  SOURCE_CONFIRMED: "Source confirmed",
-  SAMPLE_MEASURED: "Sample measured",
-  CONFLICT: "Conflicting evidence",
-});
-
-export function fieldObservationSummary(
-  recipeId: string,
-  inputKind: FieldInputKind,
-  inputKey: string,
-  record: FieldObservationRecord | undefined,
-): string {
-  const definition = getFieldDefinition(recipeId, inputKey, inputKind);
-  if (!definition) return "Source not tracked for this field.";
-  const current = currentFieldObservation(record, definition);
-  if (!current) return "No history yet.";
-  return [
-    summaryProvenanceNames[current.provenance],
-    evidenceSummaries[current.evidenceStatus],
-    current.validationStatus === "INVALID" ? "Needs correction" : undefined,
-  ].filter(Boolean).join(" · ");
-}
-
 function measurementRoleTag(recipeId: string, inputKey: string): string | null {
   const tag = roleTag(inputKey);
   const definition = getFieldDefinition(recipeId, inputKey, "measurement");
@@ -219,10 +129,16 @@ function measurementRoleTag(recipeId: string, inputKey: string): string | null {
   return tag;
 }
 
+function onRequestFieldHelp(accessibleName: string, text: string): string {
+  return `<details class="field-on-request"><summary aria-label="${escapeAttr(accessibleName)}">Help</summary>` +
+    `<p>${escapeAttr(text)}</p></details>`;
+}
+
 function field(id: string, rawLabel: string,
                value: number, min: number, max: number, step: number,
                details: Pick<GarmentOption, "unit" | "help"> = {},
-               provenance = "", tag = roleTag(id)): string {
+               tag = roleTag(id),
+               onRequest?: { accessibleName: string; text: string }): string {
   const label = screenLabel(rawLabel);
   // Recipe-specific definitions can classify a shared numeric field differently.
   const tagSpan = tag === null ? "" :
@@ -244,7 +160,8 @@ function field(id: string, rawLabel: string,
     `gap:8px;margin-bottom:8px;font-size:14px">` +
     `<span style="color:${T.label}">${label}${tagSpan}</span>` +
     `<span style="display:inline-flex;align-items:center;white-space:nowrap">${input}${unit}</span></label>` +
-    `<div id="error-${id}" data-input-error="${id}" style="font-size:14px;color:${T.lineActive}" role="status"></div>${help}${provenance}`;
+    `<div id="error-${id}" data-input-error="${id}" style="font-size:14px;color:${T.lineActive}" role="status"></div>${help}` +
+    (onRequest ? onRequestFieldHelp(onRequest.accessibleName, onRequest.text) : "");
 }
 
 /** "60–160 cm"; a range that starts below zero is spelled "−30 to 30 cm". */
@@ -266,7 +183,7 @@ function teeFieldUpdates(inputKind: FieldInputKind, inputKey: string, label: str
  *  help, source and history open on demand under the same field. */
 function teeField(id: string, rawLabel: string, value: number, min: number, max: number, step: number,
                   inputKind: FieldInputKind, inputKey: string, help: string, tag: string | null,
-                  record: FieldObservationRecord | undefined, unit = "cm"): string {
+                  unit = "cm"): string {
   const label = screenLabel(rawLabel);
   const definition = getFieldDefinition("tee", inputKey, inputKind);
   const helpId = `help-${id}`;
@@ -276,73 +193,19 @@ function teeField(id: string, rawLabel: string, value: number, min: number, max:
     `aria-describedby="error-${id}${help ? ` ${helpId}` : ""}"`,
     unit,
   );
-  const history = record?.observations.filter((observation) =>
-    observation.fieldId === definition?.id && observation.recipeId === "tee").length ?? 0;
   const text = help
     ? `<p id="${helpId}"${inputKind === "option" ? ` data-option-help="${id}"` : ""}>${help}</p>`
     : "";
   const about = definition
     ? `<details class="field-about" data-field-source="${escapeAttr(definition.id)}">` +
-      `<summary><span data-field-source-current="${escapeAttr(definition.id)}">` +
-      `${escapeAttr(fieldObservationSummary("tee", inputKind, inputKey, record))}</span>` +
-      `<span class="field-about-more"> · Help<span class="studio-visually-hidden"> for ${label}</span></span></summary>` +
-      text + teeFieldUpdates(inputKind, inputKey, label) +
-      `<button type="button" data-open-field-history="${escapeAttr(definition.id)}" ` +
-      `data-field-history-recipe="tee" data-field-history-kind="${inputKind}" ` +
-      `data-field-history-key="${escapeAttr(inputKey)}" aria-haspopup="dialog">` +
-      `Value source & history (${history})</button></details>`
+      `<summary><span class="field-about-more">Help<span class="studio-visually-hidden"> for ${label}</span></span></summary>` +
+      text + teeFieldUpdates(inputKind, inputKey, label) + `</details>`
     : text;
   return `<div class="tee-field"><label data-dim-row="${id}">` +
     `<span>${label}<span class="tee-field-tag">${tag ? `${tag} · ` : ""}` +
     `<span data-range-text>${teeRangeText(min, max, unit)}</span></span></span>${input}</label>` +
     `<div id="error-${id}" data-input-error="${id}" role="status"></div>` +
     `<button type="button" class="field-restore" data-restore-field="${id}" hidden></button>${about}</div>`;
-}
-
-export function fieldHistoryDialogContent(
-  recipeId: string,
-  inputKind: FieldInputKind,
-  inputKey: string,
-  record: FieldObservationRecord | undefined,
-  page = 0,
-  pageSize = 25,
-  displayOverrides?: Partial<Pick<FieldDefinition, "label" | "meaning" | "captureBoundary">>,
-): string {
-  const baseDefinition = getFieldDefinition(recipeId, inputKey, inputKind);
-  if (!baseDefinition) return `<p role="status">This field is not defined for the selected recipe.</p>`;
-  const definition = { ...baseDefinition, ...displayOverrides };
-  const tee = recipeId === "tee";
-  const cue = tee && inputKind === "measurement" ? TEE_PLAIN_CUES[inputKey] : undefined;
-  const history = (record?.observations.filter((observation) =>
-    observation.fieldId === definition.id && observation.recipeId === definition.recipeId) ?? []);
-  const safePageSize = Number.isSafeInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 100) : 25;
-  const totalPages = Math.max(1, Math.ceil(history.length / safePageSize));
-  const requestedPage = Number.isFinite(page) ? Math.trunc(page) : 0;
-  const currentPage = Math.max(0, Math.min(totalPages - 1, requestedPage));
-  const start = currentPage * safePageSize;
-  const entries = history.slice(start, start + safePageSize);
-  const rows = entries.map((observation) =>
-    `<li><strong>Record ${observation.revision}</strong> · raw “${escapeAttr(observation.rawValue)}” · ` +
-    `canonical ${observation.canonicalValue === null ? "unavailable" : `${observation.canonicalValue} ${escapeAttr(observation.unit)}`} · ` +
-    `${escapeAttr(provenanceNames[observation.provenance])} · ` +
-    `${escapeAttr(evidenceNames[observation.evidenceStatus])} · ${observation.validationStatus === "VALID" ? "Within range" : "Needs correction"}` +
-    `<br>Recorded (UTC): ${observation.recordedAt
-      ? `<time datetime="${escapeAttr(observation.recordedAt)}">${escapeAttr(observation.recordedAt.replace("T", " ").replace(/\.\d{3}Z$/, " UTC"))}</time>`
-      : "capture/edit time not recorded"}` +
-    `<br>Source detail: ${escapeAttr(sourceLabelText(observation.sourceLabel))}</li>`).join("");
-  return `<h2 id="field-history-title" tabindex="-1">${escapeAttr(screenLabel(definition.label))} — value source and history</h2>` +
-    // The Tee leads with plain words and keeps the source notes on demand.
-    (cue ? `<p>${escapeAttr(cue)}</p>` : "") +
-    `<p>${escapeAttr(tee ? teeEaseWording(definition.meaning) : definition.meaning)}${tee ? "" : ` ${escapeAttr(definition.captureBoundary)}`}</p>` +
-    `<p>${escapeAttr(semanticNames[definition.semanticKind])} · unit: ${escapeAttr(definition.unit)}</p>` +
-    (tee ? `<details class="field-history-notes"><summary>Source and method notes</summary>` +
-      `<p>${escapeAttr(plainSourceNote(definition.captureBoundary))}</p></details>` : "") +
-    (rows ? `<ol start="${start + 1}">${rows}</ol>` : `<p role="status">No history yet.</p>`) +
-    `<p>Page ${currentPage + 1} of ${totalPages} · ${history.length} total records</p>` +
-    `<div class="field-history-actions">` +
-    `<button type="button" data-field-history-page="${currentPage - 1}"${currentPage === 0 ? " disabled" : ""}>Older</button>` +
-    `<button type="button" data-field-history-page="${currentPage + 1}"${currentPage + 1 >= totalPages ? " disabled" : ""}>Newer</button>` +
-    `<button type="button" data-close-field-history>Close</button></div>`;
 }
 
 function panelTitle(text: string, id: string): string {
@@ -380,7 +243,7 @@ export function optionResetText(recipeId: string, option: GarmentOption): string
 export function controlsMarkup(
   m: Measurements, fields: readonly (keyof Measurements)[],
   options: readonly GarmentOption[] = [], values: GarmentOptions = {},
-  recipeId = "tee", fieldObservations?: FieldObservationRecord,
+  recipeId = "tee", _fieldObservations?: FieldObservationRecord,
   fieldLabelOverrides: Readonly<Record<string, string>> = {},
 ): string {
   const measurementFields = fields
@@ -405,11 +268,10 @@ export function controlsMarkup(
     const value = explicit ? values[option.id]! : inherited;
     const row = (tee
       ? teeField(`option-${option.id}`, option.label, value, option.min, option.max, option.step,
-        "option", option.id, teeEaseWording(option.help ?? ""), null, fieldObservations, option.unit ?? "")
+        "option", option.id, teeEaseWording(option.help ?? ""), null, option.unit ?? "")
       : field(
         `option-${option.id}`, option.label, value,
         option.min, option.max, option.step, option,
-        fieldSourceMarkup(recipeId, "option", option.id, fieldObservations),
       )).replace(`data-field="option-${option.id}"`, `data-option="${option.id}"`);
     const input = option.optional && !explicit
       ? row.replace(`data-option="${option.id}"`, `data-option="${option.id}" disabled`)
@@ -447,13 +309,17 @@ export function controlsMarkup(
       const name = fieldLabelOverrides[f.id]
         ?? (tee && f.id === "shoulderWidth" ? TEE_SHOULDER_LABEL : definition?.label ?? f.label);
       if (!tee) {
+        const onRequest = recipeId === "tank" && f.id === "armholeDepth"
+          ? { accessibleName: "Help for Target underarm drop",
+              text: "Increase this value to lower the armhole. Decrease it to raise the armhole." }
+          : undefined;
         return field(f.id, name, m[f.id], f.min, f.max, f.step, {},
-          fieldSourceMarkup(recipeId, "measurement", f.id, fieldObservations), measurementRoleTag(recipeId, f.id));
+          measurementRoleTag(recipeId, f.id), onRequest);
       }
       const tag = definition?.semanticKind !== "BODY_MEASURE" ? null
         : measurementRoleTag(recipeId, f.id)?.endsWith("circ") ? "around" : "across";
       const row = teeField(f.id, name, m[f.id], f.min, f.max, f.step, "measurement", f.id,
-        TEE_PLAIN_CUES[f.id] ?? "", tag, fieldObservations);
+        TEE_PLAIN_CUES[f.id] ?? "", tag);
       // Ease keeps one reserved place under its row for what the number does, so
       // nothing below it moves when a message comes or goes.
       return f.id !== "ease" ? row
@@ -1719,7 +1585,7 @@ function historyIcon(direction: "undo" | "redo"): string {
 /** Help on request: reachable by keyboard and tap, never by hover alone. */
 function helpMenuMarkup(): string {
   return `<details id="help-menu" class="help-menu"><summary>Help</summary><div class="help-popover">` +
-    `<p id="help-stage-hint"></p><p id="help-starter-note" hidden></p>` +
+    `<p id="help-starter-note" hidden></p>` +
     `<button id="tour-start" type="button">Quick tour</button></div></details>`;
 }
 
@@ -1777,8 +1643,8 @@ export function appShellMarkup(
     `<span class="save-state-slot"><span class="save-state-notice">` +
     `<span id="project-persistence-state" role="status" aria-live="polite" hidden></span>` +
     `<button id="save-retry" type="button">Save now</button></span></span>` +
-    `<button id="undo-pattern" class="history-button" type="button" title="Undo the last design change" aria-label="Undo the last design change" disabled>${historyIcon("undo")}<span class="studio-visually-hidden">Undo</span></button>` +
-    `<button id="redo-pattern" class="history-button" type="button" title="Redo the last design change" aria-label="Redo the last design change" disabled>${historyIcon("redo")}<span class="studio-visually-hidden">Redo</span></button>` +
+    `<button id="undo-pattern" class="history-button" type="button" aria-label="Undo the last design change" disabled>${historyIcon("undo")}<span class="studio-visually-hidden">Undo</span></button>` +
+    `<button id="redo-pattern" class="history-button" type="button" aria-label="Redo the last design change" disabled>${historyIcon("redo")}<span class="studio-visually-hidden">Redo</span></button>` +
     `<button id="save-pattern" type="button" title="Save this workspace locally on this device">Save</button>` +
     `<button id="load-pattern" type="button" title="Replace this workspace with your last local save">Load</button>` +
     `${themeSettingsMarkup({ preference: "system", theme })}${helpMenuMarkup()}</div></header>` +
@@ -1815,9 +1681,5 @@ export function appShellMarkup(
     `${bodyCroquisToggleMarkup("front-back")}<div id="spatial-cue" role="status" hidden>` +
     `<span id="spatial-cue-text"></span><button id="spatial-cue-action" type="button">Show in Assembled</button></div>` +
     `${fabricWidthMarkup(150)}${nestIntelMarkup("10", "", true, uiqOperationalClarityEnabled)}<div id="canvas-host"></div>` +
-    `</div></div></div></main>` +
-    `<dialog id="field-history-dialog" aria-modal="true" aria-labelledby="field-history-title" ` +
-    `style="box-sizing:border-box;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;` +
-    `border:1px solid ${BORDER};border-radius:10px;padding:22px;background:${PANEL};color:${T.line};` +
-    `font:16px/1.5 var(--ui-sans);box-shadow:0 12px 32px var(--ui-shadow)"></dialog>`;
+    `</div></div></div></main>`;
 }

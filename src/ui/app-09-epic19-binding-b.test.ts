@@ -1030,20 +1030,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(field.textContent).toContain("Sleeve length below modeled cap base");
       expect(field.textContent).toContain("The sleeve length from the base of the sleeve cap to the hem");
 
-      root.querySelector<HTMLButtonElement>('button[data-open-field-history="target.sleeve-cap-to-hem"]')!.click();
-      expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent)
-        .toContain("Sleeve length below modeled cap base — value source and history");
-
-      const unknownField = document.createElement("button");
-      unknownField.dataset.openFieldHistory = "target.unknown-field";
-      unknownField.dataset.fieldHistoryRecipe = "fitted";
-      unknownField.dataset.fieldHistoryKind = "measurement";
-      unknownField.dataset.fieldHistoryKey = "unknownField";
-      root.append(unknownField);
-      unknownField.click();
-      expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent)
-        .toContain("This field is not defined for the selected recipe.");
-      unknownField.remove();
+      expect(root.querySelector("button[data-open-field-history], #field-history-dialog")).toBeNull();
     } finally {
       root.remove();
       localStorage.clear();
@@ -1064,10 +1051,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(field.textContent).toContain("Adds depth to this high front neckline.");
       expect(field.textContent).toContain("This app accepts 0–18 cm in 0.5 cm steps.");
 
-      root.querySelector<HTMLButtonElement>('button[data-open-field-history="style.tank-neck-drop"]')!.click();
-      const history = root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent!;
-      expect(history).toContain("Additional front neckline drop — value source and history");
-      expect(history).toContain("Adds depth to this high front neckline.");
+      expect(root.querySelector("button[data-open-field-history], #field-history-dialog")).toBeNull();
     } finally {
       root.remove();
       localStorage.clear();
@@ -2194,11 +2178,12 @@ describe("EPIC-19 L02 starter binding", () => {
         const record = workflow.snapshot.fieldObservations.find((item) => item.styleId === workflow.snapshot.activeStyle.id)!;
         const vDepth = currentFieldObservation(record, getFieldDefinition("tee", "teeVNeckDropCm", "option")!);
         expect(vDepth).toMatchObject({ rawValue: "5", provenance: "USER_SELECTED" });
-        expect(root.querySelector<HTMLElement>('[data-field-source-current="style.tee.tee-vneck-drop-cm"]')?.textContent)
-          .toContain("User selected");
       });
-      expect(root.querySelector<HTMLElement>('[data-field-source-current="style.tee.tee-vneck-drop-cm"]')?.textContent)
-        .not.toContain("Inherited from another style");
+      expect(currentFieldObservation(
+        workflow.snapshot.fieldObservations.find((item) => item.styleId === workflow.snapshot.activeStyle.id)!,
+        getFieldDefinition("tee", "teeVNeckDropCm", "option")!,
+      )!.provenance).not.toBe("INHERITED");
+      expect(root.querySelector("[data-field-source-current]")).toBeNull();
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
         .toContain("Started from Tee V-neck");
     } finally {

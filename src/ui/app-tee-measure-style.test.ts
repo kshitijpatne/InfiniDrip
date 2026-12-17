@@ -118,11 +118,13 @@ describe("Tee Measure", () => {
     expect(reset.hidden).toBe(false);
     expect(reset.textContent).toBe("Use Ease value");
     expect(get(root, '[data-option-help="option-chestEase"]').textContent).not.toContain("shared fit");
-    click(root, '[data-open-field-history][data-field-history-key="chestEase"]');
-    const history = get(root, "#field-history-title").parentElement!;
-    expect(history.textContent).toContain("It starts from the Ease value.");
-    expect(history.textContent).not.toContain("shared fit");
-    click(root, "[data-close-field-history]");
+    const about = get<HTMLDetailsElement>(root, 'details.field-about[data-field-source="style.tee.chest-ease"]');
+    expect(about.open).toBe(false);
+    about.querySelector("summary")!.click();
+    about.open = true;
+    expect(about.querySelector("button")).toBeNull();
+    about.open = false;
+    expect(root.querySelector("#field-history-dialog")).toBeNull();
     reset.click();
     expect(mode.textContent).toBe("Uses Ease.");
   });
@@ -324,7 +326,13 @@ describe("Tee Measure", () => {
     expect(about.textContent).toContain("Measure around the chest at armpit level");
     expect(field(root, "bicep").closest(".tee-field")!.textContent)
       .toContain("Around the relaxed right upper arm at armpit level.");
-    expect(about.querySelector("[data-open-field-history]")!.textContent).toContain("Value source & history");
+    expect(about.hasAttribute("data-field-source")).toBe(true);
+    expect(about.querySelector("button")).toBeNull();
+    expect(about.querySelector("[data-field-source-current]")).toBeNull();
+    expect(field(root, "chest").closest(".tee-field")!.querySelector("button[data-restore-field]")).not.toBeNull();
+    about.open = true;
+    about.open = false;
+    expect(about.open).toBe(false);
   });
 
   it("leads guided capture with the same plain cue and no audit codes", async () => {

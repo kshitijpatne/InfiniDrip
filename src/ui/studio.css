@@ -289,10 +289,10 @@ body { margin: 0; }
 #studio-inspector details > summary { cursor: pointer; padding: 8px 0; font-size: 14px; color: var(--ui-ink-2); }
 #controls-panel { min-width: 0; }
 #controls-panel h2 { margin-bottom: 12px; }
-/* A refusal stands directly above its "Value source & history" link. The link's focus ring reaches 5px
-   (3px outline + 2px offset) beyond its box, so the link starts 6px below the sentence and the ring never
-   covers the sentence's last line. The row's own inline margin is overridden only here. */
-#controls-panel [data-input-error]:not(:empty) + .field-source { margin-top: 6px !important; }
+/* Leave room for the next row's focus ring below a refusal. */
+#controls-panel [data-input-error]:not(:empty) + label[data-dim-row] { margin-top: 6px; }
+#controls-panel [data-input-error]:not(:empty) + details.field-on-request { margin-top: 6px; }
+#controls-panel details.field-on-request { margin-bottom: 6px; }
 /* M2-2: red means refused only. A refused value (aria-invalid) not still being typed gets the 2px error
    border on every garment; a value outside the range Continue requires gets the 2px warn outline, which
    gives way to the shared focus ring while the field has focus. Text still being typed is neutral (M2-6). */

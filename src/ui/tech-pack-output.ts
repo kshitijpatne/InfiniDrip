@@ -252,7 +252,7 @@ function plainRevision(value: unknown, crypto?: Crypto): Promise<CurrentStyleRev
   });
 }
 
-async function validatedExportInputs(input: CreateProductionPackInput): Promise<{
+export async function validatedExportInputs(input: Pick<CreateProductionPackInput, "record" | "revision" | "currentHeadRevisionId" | "preset" | "selectedSections" | "crypto">): Promise<{
   readonly record: TechPackRecord;
   readonly revision: StyleRevisionRecord;
   readonly sections: ProductionPackSection[];

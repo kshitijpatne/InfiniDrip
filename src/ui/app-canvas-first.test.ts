@@ -424,14 +424,21 @@ describe("truthful step marks and help", () => {
   it("offers the spotlight tour from Help only, and returns focus to Help", () => {
     const root = chooseTee();
     const help = get<HTMLDetailsElement>(root, "#help-menu");
-    expect(get(root, "#help-stage-hint").textContent).toContain("Choose what to make.");
+    expect(root.querySelector("#help-stage-hint")).toBeNull();
     help.open = true;
     key(get(root, "#tour-start"), "Escape");
     expect(help.open).toBe(false);
     help.open = true;
     click(root, "#tour-start");
     expect(help.open).toBe(false);
-    expect(get(root, ".spotlight-progress").textContent).toMatch(/^1 of /);
+    const titles = ["Steps", "Your pattern", "Tee hem", "Undo and Redo"];
+    titles.forEach((title, index) => {
+      expect(get(root, "#spotlight-title").textContent).toBe(title);
+      expect(get(root, ".spotlight-progress").textContent).toBe(`${index + 1} of ${titles.length}`);
+      const next = get<HTMLButtonElement>(root, '[data-tour="next"]');
+      expect(next.textContent).toBe(index === titles.length - 1 ? "Done" : "Next");
+      if (index < titles.length - 1) next.click();
+    });
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     expect(root.querySelector(".spotlight-tour")).toBeNull();
     expect(document.activeElement).toBe(get(help, "summary"));

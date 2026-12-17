@@ -137,12 +137,12 @@ describe("mountApp", () => {
     expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent).toContain("type its position");
   });
 
-  it("opens field history immediately when the app has no project workflow", () => {
+  it("renders no field history control or modal when the app has no project workflow", () => {
     localStorage.clear();
     const root = mount();
-    root.querySelector<HTMLButtonElement>('button[data-open-field-history="body.chest-girth"]')!.click();
-    expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.open).toBe(true);
-    expect(root.querySelector("#field-history-dialog")?.textContent).toContain("No history yet");
+    expect(root.querySelector('input[data-field="chest"]')).not.toBeNull();
+    expect(root.querySelector("button[data-open-field-history], #field-history-dialog")).toBeNull();
+    expect(root.querySelector("[data-field-source-current], .field-source")).toBeNull();
   });
 
   it("selects the conventional front role for recipes without an explicit Edit role", () => {

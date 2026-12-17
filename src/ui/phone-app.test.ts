@@ -112,8 +112,9 @@ describe("phone review mounted by the app", () => {
       expect(view.subtitle()).toBe(`${style.name} · Revision ${revision.revisionNumber}`);
 
       editChest(root, "108");
-      await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")!.textContent).toBe("Unsaved changes · style recovery saved"));
-      expect(workflow.snapshot.activeRecovery).not.toBeNull();
+      await vi.waitFor(() => expect(workflow.snapshot.activeRecovery).not.toBeNull());
+      expect(root.querySelector<HTMLElement>("#project-persistence-state")!.dataset.state).toBe("unsaved");
+      expect(root.querySelector("#project-persistence-state")!.textContent).toBe("Unsaved changes");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revision.revisionId);
       expect(view.subtitle()).toBe(`${style.name} · Revision ${revision.revisionNumber}`);
 
@@ -202,17 +203,18 @@ describe("phone review mounted by the app", () => {
   it.each([
     { width: 761, closes: false },
     { width: 760, closes: true },
-  ])("at width $width resize closes Load and field history: $closes, without touching saved or recovery data", async ({ width, closes }) => {
+  ])("at width $width resize closes Load: $closes, without touching saved or recovery data", async ({ width, closes }) => {
     localStorage.clear(); vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const workflow = await openWorkflow(`phone-app-resize-${width}`);
     const root = mount({ projectWorkflow: workflow }); document.body.append(root);
     try {
       const persistence = root.querySelector<HTMLElement>("#project-persistence-state")!;
       editChest(root, "108");
-      await vi.waitFor(() => expect(persistence.textContent).toBe("Unsaved changes · style recovery saved"));
+      await vi.waitFor(() => expect(workflow.snapshot.activeRecovery).not.toBeNull());
+      expect(persistence.dataset.state).toBe("unsaved");
+      expect(persistence.textContent).toBe("Unsaved changes");
       const savedStyle = workflow.snapshot.activeStyle;
       const confirm = root.querySelector<HTMLElement>("#workspace-confirm")!;
-      const dialog = root.querySelector<HTMLDialogElement>("#field-history-dialog")!;
       // Opening or cancelling an overlay may itself rewrite recovery, so only the resize is bracketed.
       const saveRecovery = vi.spyOn(workflow, "saveRecovery");
       const clearRecovery = vi.spyOn(workflow, "clearRecovery");
@@ -237,12 +239,9 @@ describe("phone review mounted by the app", () => {
       if (!closes) clickId(root, "workspace-confirm-cancel");
       resizeTo(DESKTOP_WIDTH);
 
-      root.querySelector<HTMLButtonElement>("[data-open-field-history]")!.click();
-      await vi.waitFor(() => expect(dialog.open).toBe(true));
+      expect(root.querySelector("[data-open-field-history], #field-history-dialog")).toBeNull();
       await resizeKeepsData(DESKTOP_WIDTH);
-      expect(dialog.open).toBe(true);
       await resizeKeepsData(width);
-      expect(dialog.open).toBe(!closes);
       expect(workflow.snapshot.activeRecovery).not.toBeNull();
     } finally {
       resizeTo(DESKTOP_WIDTH);

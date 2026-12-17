@@ -548,7 +548,8 @@ describe("Tee quiet save status", () => {
     click(root, "#journey-step-start");
     type(get<HTMLInputElement>(root, "#hem-length"), "75");
     commit(get<HTMLInputElement>(root, "#hem-length"));
-    await vi.waitFor(() => expect(status.textContent).toMatch(/recovery saved|history recorded/));
+    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 100));
     click(root, "#journey-step-measure");
     expect(status.textContent).toMatch(/^(Unsaved changes|Saved in this style)$/);
   }, 60_000);
