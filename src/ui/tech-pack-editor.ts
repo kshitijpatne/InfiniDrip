@@ -146,22 +146,40 @@ function requirednessOptions(value: boolean | null): string {
     `<option value="false"${value === false ? " selected" : ""}>Optional</option>`;
 }
 
+const MATERIAL_CATEGORY_LABELS = { fabric: "Fabric", trim: "Trim" } as const;
+
 function categoryOptions(category: TechPackMaterial["category"]): string {
-  return `<option value="fabric"${category === "fabric" ? " selected" : ""}>Fabric</option>` +
-    `<option value="trim"${category === "trim" ? " selected" : ""}>Trim</option>`;
+  return `<option value="fabric"${category === "fabric" ? " selected" : ""}>${MATERIAL_CATEGORY_LABELS.fabric}</option>` +
+    `<option value="trim"${category === "trim" ? " selected" : ""}>${MATERIAL_CATEGORY_LABELS.trim}</option>`;
 }
 
-function linkOptions(ids: readonly string[], selectedId: string, missingLabel: string): string {
-  const options = ids
-    .map((id) => `<option value="${escapeHtml(id)}"${id === selectedId ? " selected" : ""}>${escapeHtml(id)}</option>`)
+type LinkLabels = ReadonlyMap<string, string>;
+
+export function techPackLinkLabels(record: TechPackRecord, kind: "material" | "bomRow"): LinkLabels {
+  if (kind === "material") {
+    return new Map(record.materials.map((material, index) => [
+      material.id,
+      `Material ${index + 1}: ${material.name.value?.trim() || MATERIAL_CATEGORY_LABELS[material.category]}`,
+    ]));
+  }
+  return new Map(record.bomRows.map((row, index) => {
+    const component = row.componentRef.value?.trim();
+    const ordinal = `BOM row ${index + 1}`;
+    return [row.id, component ? `${ordinal}: ${component}` : ordinal];
+  }));
+}
+
+function linkOptions(labels: LinkLabels, selectedId: string, missingLabel: string): string {
+  const options = [...labels]
+    .map(([id, label]) => `<option value="${escapeHtml(id)}"${id === selectedId ? " selected" : ""}>${escapeHtml(label)}</option>`)
     .join("");
-  if (ids.includes(selectedId)) return options;
-  return `${options}<option value="${escapeHtml(selectedId)}" selected>${escapeHtml(missingLabel)}${escapeHtml(selectedId)}</option>`;
+  if (labels.has(selectedId)) return options;
+  return `${options}<option value="${escapeHtml(selectedId)}" selected>${escapeHtml(missingLabel)}</option>`;
 }
 
-function newLinkOptions(ids: readonly string[], label: string): string {
+function newLinkOptions(labels: LinkLabels, label: string): string {
   return `<option value="" selected>Choose ${escapeHtml(label)}</option>` +
-    ids.map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`).join("");
+    [...labels].map(([id, text]) => `<option value="${escapeHtml(id)}">${escapeHtml(text)}</option>`).join("");
 }
 
 function inheritedMeta(inherited: NonNullable<TechPackField<TechPackFieldValue>["inheritedFrom"]>): string {
@@ -514,7 +532,7 @@ function materialsSection(record: TechPackRecord, disabledSuffix: string): strin
 
 function bomRowBlock(
   row: TechPackBomRow,
-  materialIds: readonly string[],
+  materialLabels: LinkLabels,
   index: number,
   disabledSuffix: string,
 ): string {
@@ -528,29 +546,29 @@ function bomRowBlock(
     `<div class="t01-field" data-t01-bom-material-row="true" data-t01-bom-row-id="${escapeHtml(row.id)}">` +
     `<label><span class="t01-label">Material</span>` +
     `<select data-t01-input="true" data-t01-bom-field="materialId" data-t01-bom-row-id="${escapeHtml(row.id)}"${disabledSuffix}>` +
-    `${linkOptions(materialIds, row.materialId, "Missing material: ")}</select></label></div>` +
+    `${linkOptions(materialLabels, row.materialId, "Missing material")}</select></label></div>` +
     `${numberFieldRow("Quantity", row.quantity, scope, disabledSuffix)}` +
     `${textFieldRow("Quantity basis", row.quantityBasis, scope, disabledSuffix)}` +
     `${requirednessRow("Requiredness", row.requiredness, scope, row.id, disabledSuffix)}</article>`;
 }
 
-function bomSection(record: TechPackRecord, materialIds: readonly string[], disabledSuffix: string): string {
-  const canAddRow = materialIds.length > 0;
+function bomSection(record: TechPackRecord, materialLabels: LinkLabels, disabledSuffix: string): string {
+  const canAddRow = materialLabels.size > 0;
   const addRowDisabled = disabledSuffix || (canAddRow ? "" : " disabled");
   return `<section class="t01-bom" data-t01-bom="true" aria-label="Bill of materials">` +
     `<h3>Bill of materials</h3><div class="t01-actions" aria-label="Add BOM row">` +
     `${actionButton("add-bom-row", "Add BOM row", "", addRowDisabled)}</div>` +
     `<div class="t01-field"><label><span class="t01-label">Material for new BOM row</span>` +
-    `<select data-t01-new-bom-material${addRowDisabled}>${newLinkOptions(materialIds, "a material")}</select></label></div>` +
+    `<select data-t01-new-bom-material${addRowDisabled}>${newLinkOptions(materialLabels, "a material")}</select></label></div>` +
     `${record.bomRows.length === 0 ? `<p data-t01-empty="bomRows">${canAddRow ? "Choose a material, then add a row." : "Add fabric or trim first."}</p>` : ""}` +
-    `${record.bomRows.map((row, index) => bomRowBlock(row, materialIds, index, disabledSuffix)).join("")}</section>`;
+    `${record.bomRows.map((row, index) => bomRowBlock(row, materialLabels, index, disabledSuffix)).join("")}</section>`;
 }
 
 function assignmentBlock(
   assignment: TechPackColorwayAssignment,
   colorwayId: string,
-  rowIds: readonly string[],
-  materialIds: readonly string[],
+  rowLabels: LinkLabels,
+  materialLabels: LinkLabels,
   disabledSuffix: string,
 ): string {
   return `<article class="t01-assignment" data-t01-assignment="${escapeHtml(assignment.id)}" data-t01-assignment-bom-row="${escapeHtml(assignment.bomRowId)}" data-t01-assignment-material="${escapeHtml(assignment.materialId)}">` +
@@ -560,50 +578,50 @@ function assignmentBlock(
     `<div class="t01-field" data-t01-assignment-row="true" data-t01-assignment-id="${escapeHtml(assignment.id)}">` +
     `<label><span class="t01-label">BOM row</span>` +
     `<select data-t01-input="true" data-t01-assignment-field="bomRowId" data-t01-assignment-id="${escapeHtml(assignment.id)}"${disabledSuffix}>` +
-    `${linkOptions(rowIds, assignment.bomRowId, "Missing BOM row: ")}</select></label></div>` +
+    `${linkOptions(rowLabels, assignment.bomRowId, "Missing BOM row")}</select></label></div>` +
     `<div class="t01-field" data-t01-assignment-material-row="true" data-t01-assignment-id="${escapeHtml(assignment.id)}">` +
     `<label><span class="t01-label">Material</span>` +
     `<select data-t01-input="true" data-t01-assignment-field="materialId" data-t01-assignment-id="${escapeHtml(assignment.id)}"${disabledSuffix}>` +
-    `${linkOptions(materialIds, assignment.materialId, "Missing material: ")}</select></label></div>` +
+    `${linkOptions(materialLabels, assignment.materialId, "Missing material")}</select></label></div>` +
     `${textFieldRow("Color", assignment.color, `assignment:${assignment.id}`, disabledSuffix)}</article>`;
 }
 
 function colorwayBlock(
   colorway: TechPackColorway,
-  rowIds: readonly string[],
-  materialIds: readonly string[],
+  rowLabels: LinkLabels,
+  materialLabels: LinkLabels,
   disabledSuffix: string,
 ): string {
-  const canAddAssignment = rowIds.length > 0 && materialIds.length > 0;
+  const canAddAssignment = rowLabels.size > 0 && materialLabels.size > 0;
   const addAssignmentDisabled = disabledSuffix || (canAddAssignment ? "" : " disabled");
   const heading = `<h4>Colorway ${escapeHtml(colorway.id)}</h4>` +
     `<div class="t01-actions" aria-label="Colorway actions">` +
     `${actionButton("remove-colorway", "Remove colorway", ` data-t01-colorway-id="${escapeHtml(colorway.id)}"`, disabledSuffix)}` +
     `${actionButton("add-assignment", "Add assignment", ` data-t01-colorway-id="${escapeHtml(colorway.id)}"`, addAssignmentDisabled)}</div>` +
     `<div class="t01-field"><label><span class="t01-label">BOM row for new assignment</span>` +
-    `<select data-t01-new-assignment-row${addAssignmentDisabled}>${newLinkOptions(rowIds, "a BOM row")}</select></label></div>` +
+    `<select data-t01-new-assignment-row${addAssignmentDisabled}>${newLinkOptions(rowLabels, "a BOM row")}</select></label></div>` +
     `<div class="t01-field"><label><span class="t01-label">Material for new assignment</span>` +
-    `<select data-t01-new-assignment-material${addAssignmentDisabled}>${newLinkOptions(materialIds, "a material")}</select></label></div>` +
+    `<select data-t01-new-assignment-material${addAssignmentDisabled}>${newLinkOptions(materialLabels, "a material")}</select></label></div>` +
     `${textFieldRow("Colorway name", colorway.name, `colorway:${colorway.id}`, disabledSuffix)}`;
   if (colorway.assignments.length === 0) {
     return `<article class="t01-colorway" data-t01-colorway="${escapeHtml(colorway.id)}">${heading}` +
       `<p data-t01-empty="assignments">No entries for this colorway yet. Choose a BOM row and a material to add one.</p></article>`;
   }
   return `<article class="t01-colorway" data-t01-colorway="${escapeHtml(colorway.id)}">${heading}` +
-    `${colorway.assignments.map((assignment) => assignmentBlock(assignment, colorway.id, rowIds, materialIds, disabledSuffix)).join("")}</article>`;
+    `${colorway.assignments.map((assignment) => assignmentBlock(assignment, colorway.id, rowLabels, materialLabels, disabledSuffix)).join("")}</article>`;
 }
 
 function colorwaysSection(
   record: TechPackRecord,
-  rowIds: readonly string[],
-  materialIds: readonly string[],
+  rowLabels: LinkLabels,
+  materialLabels: LinkLabels,
   disabledSuffix: string,
 ): string {
   return `<section class="t01-colorways" data-t01-colorways="true" aria-label="Colorways">` +
     `<h3>Colorways</h3><div class="t01-actions" aria-label="Add colorway">` +
     `${actionButton("add-colorway", "Add colorway", "", disabledSuffix)}</div>` +
     `${record.colorways.length === 0 ? `<p data-t01-empty="colorways">No colorways yet.</p>` : ""}` +
-    `${record.colorways.map((colorway) => colorwayBlock(colorway, rowIds, materialIds, disabledSuffix)).join("")}</section>`;
+    `${record.colorways.map((colorway) => colorwayBlock(colorway, rowLabels, materialLabels, disabledSuffix)).join("")}</section>`;
 }
 
 function approvalScopeList(scopeFieldIds: readonly string[]): string {
@@ -642,12 +660,12 @@ function metadataSection(record: TechPackRecord): string {
 export function renderTechPackEditor(model: TechPackEditorModel): string {
   const disabledSuffix = model.disabled === true ? " disabled" : "";
   const record = model.record;
-  const materialIds = record.materials.map((material) => material.id);
-  const rowIds = record.bomRows.map((row) => row.id);
+  const materialLabels = techPackLinkLabels(record, "material");
+  const rowLabels = techPackLinkLabels(record, "bomRow");
   return `<section class="t01-editor" data-t01-editor="true" data-t01-style-id="${escapeHtml(record.styleId)}" data-t01-recipe-id="${escapeHtml(record.recipeId)}" data-t01-recipe-version="${escapeHtml(record.recipeVersion)}" data-t01-revision-number="${record.revisionNumber}" data-t01-approval-state="${escapeHtml(record.approval.state)}" aria-labelledby="t01-editor-title">` +
     `<h2 id="t01-editor-title">Tech pack editor — ${escapeHtml(model.recipeLabel)}</h2>` +
     `<p class="t01-boundary">Save the specification to keep your changes.</p>` +
     `${metadataSection(record)}${coverSection(record, disabledSuffix)}` +
-    `${materialsSection(record, disabledSuffix)}${bomSection(record, materialIds, disabledSuffix)}` +
-    `${colorwaysSection(record, rowIds, materialIds, disabledSuffix)}</section>`;
+    `${materialsSection(record, disabledSuffix)}${bomSection(record, materialLabels, disabledSuffix)}` +
+    `${colorwaysSection(record, rowLabels, materialLabels, disabledSuffix)}</section>`;
 }

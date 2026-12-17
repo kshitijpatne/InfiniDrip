@@ -36,7 +36,7 @@ import type {
   TechPackRecordProblem,
   TechPackSemanticKind,
 } from "./tech-pack-records";
-import { isUserOrigin, missingSourceDetails, renderTechPackEditor } from "./tech-pack-editor";
+import { isUserOrigin, missingSourceDetails, renderTechPackEditor, techPackLinkLabels } from "./tech-pack-editor";
 import { renderTechPackT02Editor, type TechPackT02EditorModel } from "./tech-pack-t02-editor";
 import { evaluateTechPackT02 } from "./tech-pack-t02-validation";
 import {
@@ -1654,6 +1654,14 @@ export class ProjectManager {
     }
     this.techPackDraft = updated;
     this.techPackInputError = this.pendingTechPackJsonError(updated);
+    if (target.dataset.t01MaterialField === "category" && target.dataset.t01MaterialId) {
+      this.syncTechPackLinkLabel(updated, "material", target.dataset.t01MaterialId);
+    } else if (fieldId && property === "value") {
+      const material = updated.materials.find((item) => item.name.fieldId === fieldId);
+      if (material) this.syncTechPackLinkLabel(updated, "material", material.id);
+      const row = updated.bomRows.find((item) => item.componentRef.fieldId === fieldId);
+      if (row) this.syncTechPackLinkLabel(updated, "bomRow", row.id);
+    }
     if (fieldId && target.dataset.t01Input === "true" && this.techPackFieldRow(this.options.host, fieldId)) {
       const before = this.techPackFieldNoteText(fieldId);
       // A new origin changes which entries and requirements belong beside the value; any other
@@ -1665,6 +1673,21 @@ export class ProjectManager {
       this.placeRowSave(fieldId);
     }
     this.updateTechPackStatus("Unsaved changes. Save the technical specification to keep them.");
+  }
+
+  private syncTechPackLinkLabel(record: TechPackRecord, kind: "material" | "bomRow", id: string): void {
+    const label = techPackLinkLabels(record, kind).get(id);
+    if (label === undefined) return;
+    const editor = this.options.host.querySelector(".t01-editor");
+    const selectors = kind === "material"
+      ? 'select[data-t01-new-bom-material], select[data-t01-bom-field="materialId"], ' +
+        'select[data-t01-new-assignment-material], select[data-t01-assignment-field="materialId"]'
+      : 'select[data-t01-new-assignment-row], select[data-t01-assignment-field="bomRowId"]';
+    editor?.querySelectorAll<HTMLSelectElement>(selectors).forEach((select) => {
+      const option = Array.from(select.options).find((candidate) => candidate.value === id);
+      const text = option?.firstChild;
+      if (text && text.nodeValue !== label) text.nodeValue = label;
+    });
   }
 
   /** While a field has unsaved edits, the same Save follows that row, so it is never off screen above it. */

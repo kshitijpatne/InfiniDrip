@@ -751,7 +751,7 @@ describe("tech-pack editor renderer", () => {
     expect(withMaterialHtml).toContain('<p data-t01-empty="bomRows">Choose a material, then add a row.</p>');
     expect(withMaterialHtml).toContain(
       '<select data-t01-new-bom-material><option value="" selected>Choose a material</option>' +
-      `<option value="${MATERIAL_ID}">${MATERIAL_ID}</option></select>`,
+      `<option value="${MATERIAL_ID}">Material 1: Organic twill</option></select>`,
     );
     expect(withMaterialHtml).toContain('<button type="button" data-t01-action="add-bom-row">Add BOM row</button>');
 
@@ -762,20 +762,50 @@ describe("tech-pack editor renderer", () => {
   });
 
   it("requires explicit existing selections before adding BOM or assignment links", () => {
-    const html = renderTechPackEditor({ record: fullRecord(), recipeLabel: "Tee" });
-    expect(html).toContain('<select data-t01-new-bom-material><option value="" selected>Choose a material</option>');
-    expect(html).toContain(`<option value="${MATERIAL_ID}">${MATERIAL_ID}</option>`);
-    expect(html).toContain(`<option value="${MATERIAL2_ID}">${MATERIAL2_ID}</option>`);
-    expect(html).toContain('<select data-t01-new-assignment-row><option value="" selected>Choose a BOM row</option>');
-    expect(html).toContain(`<option value="${ROW_ID}">${ROW_ID}</option>`);
-    expect(html).toContain('<select data-t01-new-assignment-material><option value="" selected>Choose a material</option>');
+    const record = fullRecord();
+    const name = "Jersey <blend> & trim";
+    const component = textField("bom.component", "PANEL_GEOMETRY", " Front <panel> ");
+    const html = renderTechPackEditor({
+      record: {
+        ...record,
+        materials: [
+          ...record.materials.map((material) => ({ ...material, name: { ...material.name, value: ` ${name} ` } })),
+          { ...unresolvedMaterial("blank-trim", "trim", "blank"), name: textField("blank.name", "MATERIAL_PROPERTY", "   ") },
+        ],
+        bomRows: [
+          { ...record.bomRows[0]!, componentRef: component },
+          { ...record.bomRows[1]!, componentRef: { ...component, fieldId: "bom2.component" } },
+          { ...record.bomRows[2]!, componentRef: { ...component, fieldId: "bom3.component", value: "  " } },
+        ],
+      },
+      recipeLabel: "Tee",
+    });
+    const options = (selector: string) => html.split(`<select ${selector}>`)[1]?.split("</select>")[0];
+    const materials = (selected = "") =>
+      `<option value="${MATERIAL_ID}"${selected === MATERIAL_ID ? " selected" : ""}>Material 1: Jersey &lt;blend&gt; &amp; trim</option>` +
+      `<option value="${MATERIAL2_ID}"${selected === MATERIAL2_ID ? " selected" : ""}>Material 2: Jersey &lt;blend&gt; &amp; trim</option>` +
+      '<option value="blank-trim">Material 3: Trim</option>';
+    const rows = (selected = "") =>
+      `<option value="${ROW_ID}"${selected === ROW_ID ? " selected" : ""}>BOM row 1: Front &lt;panel&gt;</option>` +
+      `<option value="${ROW2_ID}">BOM row 2: Front &lt;panel&gt;</option>` +
+      `<option value="${ROW3_ID}">BOM row 3</option>`;
+    const chooseMaterial = '<option value="" selected>Choose a material</option>';
+    expect(options("data-t01-new-bom-material")).toBe(chooseMaterial + materials());
+    expect(options(`data-t01-input="true" data-t01-bom-field="materialId" data-t01-bom-row-id="${ROW2_ID}"`))
+      .toBe(materials(MATERIAL2_ID));
+    expect(options("data-t01-new-assignment-material")).toBe(chooseMaterial + materials());
+    expect(options("data-t01-new-assignment-row")).toBe('<option value="" selected>Choose a BOM row</option>' + rows());
+    expect(options(`data-t01-input="true" data-t01-assignment-field="materialId" data-t01-assignment-id="${ASSIGNMENT_ID}"`))
+      .toBe(materials(MATERIAL_ID));
+    expect(options(`data-t01-input="true" data-t01-assignment-field="bomRowId" data-t01-assignment-id="${ASSIGNMENT_ID}"`))
+      .toBe(rows(ROW_ID));
     expect(html).toContain(`data-t01-action="add-assignment" data-t01-colorway-id="${COLORWAY_ID}"`);
   });
 
   it("keeps dangling row and material links explicit with a missing-entry option", () => {
     const html = renderTechPackEditor({ record: fullRecord(), recipeLabel: "Tee" });
-    expect(html).toContain('<option value="missing-material" selected>Missing material: missing-material</option>');
-    expect(html).toContain('<option value="missing-row" selected>Missing BOM row: missing-row</option>');
+    expect(html).toContain('<option value="missing-material" selected>Missing material</option>');
+    expect(html).toContain('<option value="missing-row" selected>Missing BOM row</option>');
   });
 
   it("renders assignment links explicitly even when no BOM rows exist", () => {
@@ -787,8 +817,8 @@ describe("tech-pack editor renderer", () => {
       },
       recipeLabel: "Tee",
     });
-    expect(html).toContain(`<option value="${ROW_ID}" selected>Missing BOM row: ${ROW_ID}</option>`);
-    expect(html).toContain(`<option value="${MATERIAL_ID}" selected>Missing material: ${MATERIAL_ID}</option>`);
+    expect(html).toContain(`<option value="${ROW_ID}" selected>Missing BOM row</option>`);
+    expect(html).toContain(`<option value="${MATERIAL_ID}" selected>Missing material</option>`);
   });
 
   it("records exact entered costs and quantities without calculating anything", () => {

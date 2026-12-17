@@ -1621,16 +1621,70 @@ describe("accessible project and style manager", () => {
       expect(save).not.toHaveBeenCalled();
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose Fabric or Trim");
       const repairedCategory = host.querySelector<HTMLSelectElement>(`[data-t01-material-id="${fabricId}"][data-t01-material-field="category"]`)!;
+      const newBomMaterial = host.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]")!;
+      const fabricOption = newBomMaterial.options[1]!;
+      expect(fabricOption.textContent).toBe("Material 1: Fabric");
+      repairedCategory.value = "trim";
+      repairedCategory.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(newBomMaterial.options[1]).toBe(fabricOption);
+      expect(fabricOption.textContent).toBe("Material 1: Trim");
       repairedCategory.value = "fabric";
       repairedCategory.dispatchEvent(new Event("change", { bubbles: true }));
-
-      const newBomMaterial = host.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]")!;
+      editT01Field(host, `material.${fabricId}.name`, "value", "Cotton jersey");
+      editT01Field(host, `material.${trimId}.name`, "value", "Cotton jersey");
+      expect([...newBomMaterial.options].map((option) => [option.value, option.textContent])).toEqual([
+        ["", "Choose a material"], [fabricId, "Material 1: Cotton jersey"], [trimId, "Material 2: Cotton jersey"],
+      ]);
+      expect(newBomMaterial.value).toBe("");
       clickT01Action(host, "add-bom-row");
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("Choose a material for this BOM row");
-      newBomMaterial.value = fabricId;
+      newBomMaterial.selectedIndex = 2;
+      expect(newBomMaterial.value).toBe(trimId);
       clickT01Action(host, "add-bom-row");
       const rowId = "80000000-0000-4000-8000-000000000004";
       expect(host.querySelector(`[data-t01-bom-row="${rowId}"]`)).not.toBeNull();
+      for (const field of [`material.${fabricId}.name`, `material.${trimId}.name`]) {
+        editT01Field(host, field, "provenance", "USER_CAPTURED");
+        editT01Field(host, field, "method", "Entered in the specification");
+      }
+      const construction = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+      const validConstruction = construction.value;
+      construction.value = "{";
+      construction.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("not in the expected shape");
+      expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true);
+
+      const firstRowMaterial = host.querySelector<HTMLSelectElement>(`[data-t01-bom-field="materialId"][data-t01-bom-row-id="${rowId}"]`)!;
+      expect(firstRowMaterial.value).toBe(trimId);
+      const pendingMaterial = host.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]")!;
+      pendingMaterial.value = trimId;
+      const trimOption = pendingMaterial.selectedOptions[0]!;
+      const trimLabelText = trimOption.firstChild;
+      const nameInput = host.querySelector<HTMLInputElement>(`[data-t01-field-id="material.${trimId}.name"][data-t01-field-property="value"]`)!;
+      nameInput.focus();
+      editT01Field(host, `material.${trimId}.name`, "value", "Cotton rib");
+      expect(document.activeElement).toBe(nameInput);
+      expect(host.querySelector("[data-t01-new-bom-material]")).toBe(pendingMaterial);
+      expect(pendingMaterial.value).toBe(trimId);
+      expect(pendingMaterial.selectedOptions[0]).toBe(trimOption);
+      expect(trimOption.firstChild).toBe(trimLabelText);
+      expect(trimOption.textContent).toBe("Material 2: Cotton rib");
+      expect(firstRowMaterial.selectedOptions[0]?.textContent).toBe("Material 2: Cotton rib");
+      expect(construction.value).toBe("{");
+      expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true);
+      expect(host.querySelector<HTMLButtonElement>("[data-t01-row-save]")?.disabled).toBe(true);
+      expect(save).not.toHaveBeenCalled();
+
+      construction.value = validConstruction;
+      construction.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(false);
+
+      const pendingRow = host.querySelector<HTMLSelectElement>(`[data-t01-colorway="${colorwayId}"] [data-t01-new-assignment-row]`)!;
+      pendingRow.value = rowId;
+      const rowOption = pendingRow.selectedOptions[0]!;
+      editT01Field(host, `bom.${rowId}.componentRef`, "value", "Front panel");
+      expect(pendingRow.selectedOptions[0]).toBe(rowOption);
+      expect(rowOption.textContent).toBe("BOM row 1: Front panel");
 
       host.querySelector<HTMLSelectElement>(`[data-t01-colorway="${colorwayId}"] [data-t01-new-assignment-row]`)!.value = rowId;
       host.querySelector<HTMLSelectElement>(`[data-t01-colorway="${colorwayId}"] [data-t01-new-assignment-material]`)!.value = fabricId;
@@ -1645,7 +1699,7 @@ describe("accessible project and style manager", () => {
       expect(host.querySelectorAll(`[data-t01-assignment="${assignmentId}"]`)).toHaveLength(1);
 
       const secondBomMaterial = host.querySelector<HTMLSelectElement>("[data-t01-new-bom-material]")!;
-      secondBomMaterial.value = trimId;
+      secondBomMaterial.value = fabricId;
       clickT01Action(host, "add-bom-row");
       const secondRowId = "80000000-0000-4000-8000-000000000006";
       expect(host.querySelector(`[data-t01-bom-row="${secondRowId}"]`)).not.toBeNull();
@@ -1667,10 +1721,10 @@ describe("accessible project and style manager", () => {
       const secondRowMaterial = host.querySelector<HTMLSelectElement>(
         `[data-t01-bom-field="materialId"][data-t01-bom-row-id="${secondRowId}"]`,
       )!;
-      secondRowMaterial.value = fabricId;
-      secondRowMaterial.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(secondRowMaterial.value).toBe(fabricId);
       secondRowMaterial.value = trimId;
+      secondRowMaterial.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(secondRowMaterial.value).toBe(trimId);
+      secondRowMaterial.value = fabricId;
       secondRowMaterial.dispatchEvent(new Event("change", { bubbles: true }));
       const assignmentRow = host.querySelector<HTMLSelectElement>(
         `[data-t01-assignment-field="bomRowId"][data-t01-assignment-id="${assignmentId}"]`,
@@ -1698,6 +1752,17 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("That colorway field cannot be edited. Reload before continuing.");
       unsupportedAssignmentField.remove();
       assignmentMaterial.dispatchEvent(new Event("change", { bubbles: true }));
+
+      editT01Field(host, `bom.${rowId}.componentRef`, "provenance", "USER_CAPTURED");
+      editT01Field(host, `bom.${rowId}.componentRef`, "method", "Entered in the specification");
+      await (manager as unknown as { handle(action: "save-tech-pack"): Promise<void> }).handle("save-tech-pack");
+      const saved = workflow.snapshot.activeStyle.techPack;
+      expect(saved.bomRows.map((row) => [row.id, row.materialId])).toEqual([[rowId, trimId], [secondRowId, fabricId]]);
+      expect(saved.colorways.find((colorway) => colorway.id === colorwayId)?.assignments[0]?.materialId).toBe(fabricId);
+      expect(saved.bomRows.find((row) => row.id === rowId)?.componentRef.value).toBe("Front panel");
+      const savedMaterial = host.querySelector<HTMLSelectElement>(`[data-t01-bom-field="materialId"][data-t01-bom-row-id="${rowId}"]`)!;
+      expect(savedMaterial.value).toBe(trimId);
+      expect(savedMaterial.selectedOptions[0]?.textContent).toBe("Material 2: Cotton rib");
 
       editT01Field(host, `material.${fabricId}.unitCost`, "value", "2.75");
       editT01Field(host, `material.${fabricId}.currency`, "value", "USD");
