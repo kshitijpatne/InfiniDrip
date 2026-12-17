@@ -731,20 +731,34 @@ describe("tech-pack editor renderer", () => {
   });
 
   it("states empty collections explicitly instead of hiding them", () => {
-    const html = renderTechPackEditor({ record: emptyRecord(), recipeLabel: "Tee" });
+    const record = emptyRecord();
+    const html = renderTechPackEditor({ record, recipeLabel: "Tee" });
     expect(html).not.toContain('data-t01-empty="materials"');
     expect(html).not.toContain("No materials yet.");
     expect(html).not.toContain("Add a fabric or trim, even if some details are still unknown.");
     expect(html).toContain('<section class="t01-materials" data-t01-materials="true" aria-label="Materials">');
     expect(html).toContain('<button type="button" data-t01-action="add-fabric">Add fabric</button>');
     expect(html).toContain('<button type="button" data-t01-action="add-trim">Add trim</button>');
-    expect(html).toContain('data-t01-empty="bomRows"');
-    expect(html).toContain("No BOM rows yet. Choose a material, then add a row. New rows start as unknown.");
+    expect(html).toContain('<p data-t01-empty="bomRows">Add fabric or trim first.</p>');
     expect(html).toContain('<select data-t01-new-bom-material disabled><option value="" selected>Choose a material</option></select>');
     expect(html).toContain('<button type="button" data-t01-action="add-bom-row" disabled>Add BOM row</button>');
     expect(html).toContain('data-t01-empty="colorways"');
     expect(html).toContain("No colorways yet.");
     expect(html).toContain('data-t01-action="add-colorway"');
+
+    const withMaterial = { ...record, materials: [populatedMaterial()] };
+    const withMaterialHtml = renderTechPackEditor({ record: withMaterial, recipeLabel: "Tee" });
+    expect(withMaterialHtml).toContain('<p data-t01-empty="bomRows">Choose a material, then add a row.</p>');
+    expect(withMaterialHtml).toContain(
+      '<select data-t01-new-bom-material><option value="" selected>Choose a material</option>' +
+      `<option value="${MATERIAL_ID}">${MATERIAL_ID}</option></select>`,
+    );
+    expect(withMaterialHtml).toContain('<button type="button" data-t01-action="add-bom-row">Add BOM row</button>');
+
+    const withRow = { ...withMaterial, bomRows: [bomRow(ROW_ID, MATERIAL_ID, 1.5, true, "bom")] };
+    const withRowHtml = renderTechPackEditor({ record: withRow, recipeLabel: "Tee" });
+    expect(withRowHtml).toContain(`data-t01-bom-row="${ROW_ID}"`);
+    expect(withRowHtml).not.toContain('data-t01-empty="bomRows"');
   });
 
   it("requires explicit existing selections before adding BOM or assignment links", () => {

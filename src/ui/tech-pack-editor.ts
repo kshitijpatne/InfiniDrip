@@ -542,7 +542,7 @@ function bomSection(record: TechPackRecord, materialIds: readonly string[], disa
     `${actionButton("add-bom-row", "Add BOM row", "", addRowDisabled)}</div>` +
     `<div class="t01-field"><label><span class="t01-label">Material for new BOM row</span>` +
     `<select data-t01-new-bom-material${addRowDisabled}>${newLinkOptions(materialIds, "a material")}</select></label></div>` +
-    `${record.bomRows.length === 0 ? `<p data-t01-empty="bomRows">No BOM rows yet. Choose a material, then add a row. New rows start as unknown.</p>` : ""}` +
+    `${record.bomRows.length === 0 ? `<p data-t01-empty="bomRows">${canAddRow ? "Choose a material, then add a row." : "Add fabric or trim first."}</p>` : ""}` +
     `${record.bomRows.map((row, index) => bomRowBlock(row, materialIds, index, disabledSuffix)).join("")}</section>`;
 }
 
