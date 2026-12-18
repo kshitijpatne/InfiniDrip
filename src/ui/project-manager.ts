@@ -786,15 +786,7 @@ export class ProjectManager {
         return;
       }
       if (target instanceof HTMLInputElement && target.dataset.techPackShareScope) {
-        const groups = techPackShareScopeGroups(this.options.workflow.snapshot.activeStyle.techPack);
-        const chosenIds = new Set([...this.options.host.querySelectorAll<HTMLInputElement>("[data-tech-pack-share-scope]:checked")]
-          .map((input) => input.dataset.techPackShareScope));
-        const count = groups.filter((group) => chosenIds.has(group.id))
-          .reduce((sum, group) => sum + group.fieldIds.length, 0);
-        const start = this.options.host.querySelector<HTMLButtonElement>("[data-project-action='begin-tech-pack-review']");
-        if (start) start.disabled = this.busy || this.techPackDraft !== null || this.options.hasUnsavedChanges() || count === 0;
-        const status = this.options.host.querySelector<HTMLElement>("[data-tech-pack-share-scope-count]");
-        if (status) status.textContent = `${count} fields selected`;
+        this.syncTechPackShareControls();
         return;
       }
       if (target instanceof HTMLSelectElement && target.id === "revision-left") {
@@ -1562,6 +1554,7 @@ export class ProjectManager {
         : freezeBlocker ?? (outputsReady ? "" : "Fix the problems on Check, then save your style.");
     const freezeGuidance = this.options.host.querySelector<HTMLElement>("#project-freeze-guidance");
     if (freezeGuidance) freezeGuidance.textContent = guidance;
+    this.syncTechPackShareControls();
     this.updateBrandProfileControls();
   }
 
@@ -2511,25 +2504,59 @@ export class ProjectManager {
       ).join("")}</ul>` : `<p>No archived styles.</p>`) + `</section>`;
   }
 
-  private renderTechPackShareControls(record: TechPackRecord, loaded: LoadedProject): string {
-    const approval = record.approval;
+  private techPackShareControlState(loaded: LoadedProject, checkedGroups?: ReadonlySet<string>) {
+    const { techPack: record, revisionHeadId } = loaded.activeStyle;
+    const { approval } = record;
     const groups = techPackShareScopeGroups(record);
     const selected = new Set(approval.scopeFieldIds);
+    const checked = checkedGroups ?? new Set(groups
+      .filter((group) => group.fieldIds.every((fieldId) => selected.has(fieldId))).map((group) => group.id));
     const state = approval.state;
-    const hasHistoricalShare = loaded.exportManifests.some((manifest) => manifest.styleId === record.styleId
-      && manifest.schemaVersion === TECH_PACK_SHARE_EXPORT_MANIFEST_SCHEMA_VERSION
-      && manifest.revisionId !== loaded.activeStyle.revisionHeadId);
     const unsaved = this.techPackDraft !== null || this.options.hasUnsavedChanges();
-    const stageLabel = state === "DRAFT" ? "Draft" : state === "REVIEW" ? "In review"
-      : state === "APPROVED" ? "Approved" : "Copy kept for sharing";
+    const fieldsDisabled = this.busy || unsaved || !revisionHeadId || record.revisionId !== revisionHeadId;
+    const scopeDisabled = fieldsDisabled || state !== "DRAFT";
+    const checkedCount = groups.filter((group) => checked.has(group.id))
+      .reduce((sum, group) => sum + group.fieldIds.length, 0);
     const stageAction = state === "DRAFT" ? "begin-tech-pack-review"
       : state === "REVIEW" ? "approve-tech-pack-review"
         : state === "APPROVED" ? "freeze-tech-pack-share" : null;
+    const stageDisabled = fieldsDisabled || groups.length === 0
+      || (state === "DRAFT" && checkedCount === 0)
+      || (state === "APPROVED" && !this.options.getTechPackShareOutput);
     const stageText = unsaved ? "Save or discard your edits first."
       : state === "DRAFT" ? "Choose the fields to review."
-      : state === "REVIEW" ? "These saved fields are under review."
-        : state === "APPROVED" ? "The kept copy will hold the ZIP and PDF of this saved version."
-          : "A copy of this saved version is kept.";
+        : state === "REVIEW" ? "These saved fields are under review."
+          : state === "APPROVED" ? "The kept copy will hold the ZIP and PDF of this saved version."
+            : "A copy of this saved version is kept.";
+    const scopeText = state === "DRAFT" ? `${checkedCount} fields selected` : `${approval.scopeFieldIds.length} fields in this review`;
+    return { groups, checked, state, fieldsDisabled, scopeDisabled, stageAction, stageDisabled, stageText, scopeText };
+  }
+
+  private syncTechPackShareControls(): void {
+    const section = this.options.host.querySelector(".project-tech-pack-share");
+    if (!section) return;
+    const scopes = section.querySelectorAll<HTMLInputElement>("[data-tech-pack-share-scope]");
+    const checked = new Set([...scopes].filter((input) => input.checked).map((input) => input.dataset.techPackShareScope!));
+    const state = this.techPackShareControlState(this.options.workflow.snapshot, checked);
+    scopes.forEach((input) => { input.disabled = state.scopeDisabled; });
+    const actor = section.querySelector<HTMLInputElement>("#tech-pack-share-actor");
+    if (actor) actor.disabled = state.fieldsDisabled;
+    const action = state.stageAction && section.querySelector<HTMLButtonElement>(`[data-project-action="${state.stageAction}"]`);
+    if (action) action.disabled = state.stageDisabled;
+    const reason = section.querySelector("[data-tech-pack-share-stage-text]");
+    if (reason && reason.textContent !== state.stageText) reason.textContent = state.stageText;
+    const count = section.querySelector("[data-tech-pack-share-scope-count]");
+    if (count && count.textContent !== state.scopeText) count.textContent = state.scopeText;
+  }
+
+  private renderTechPackShareControls(record: TechPackRecord, loaded: LoadedProject): string {
+    const { groups, checked, state, fieldsDisabled, scopeDisabled, stageAction, stageDisabled, stageText, scopeText } =
+      this.techPackShareControlState(loaded);
+    const hasHistoricalShare = loaded.exportManifests.some((manifest) => manifest.styleId === record.styleId
+      && manifest.schemaVersion === TECH_PACK_SHARE_EXPORT_MANIFEST_SCHEMA_VERSION
+      && manifest.revisionId !== loaded.activeStyle.revisionHeadId);
+    const stageLabel = state === "DRAFT" ? "Draft" : state === "REVIEW" ? "In review"
+      : state === "APPROVED" ? "Approved" : "Copy kept for sharing";
     const historicalShareNextStep = state === "DRAFT"
       ? "To share this version, start a review, approve it and keep a new copy."
       : state === "REVIEW"
@@ -2537,24 +2564,19 @@ export class ProjectManager {
         : state === "APPROVED"
           ? "Keep a copy of this approved version to share it."
           : "The new copy is kept. Earlier files are under Saved versions.";
-    const selectedCount = approval.scopeFieldIds.length;
-    const disabled = this.busy || unsaved || !record.revisionId;
-    const stageDisabled = disabled || groups.length === 0 || (state === "DRAFT" && selectedCount === 0)
-      || (state === "APPROVED" && !this.options.getTechPackShareOutput);
-    const scopeControls = groups.map((group) => {
-      const checked = group.fieldIds.every((fieldId) => selected.has(fieldId));
-      return `<label><input type="checkbox" data-tech-pack-share-scope="${escapeHtml(group.id)}"${checked ? " checked" : ""}`
-        + `${disabled || state !== "DRAFT" ? " disabled" : ""}> ${escapeHtml(group.label)} · ${group.fieldIds.length} fields</label>`;
-    }).join("");
-    const actor = approval.changedBy ?? "";
+    const scopeControls = groups.map((group) =>
+      `<label><input type="checkbox" data-tech-pack-share-scope="${escapeHtml(group.id)}"${checked.has(group.id) ? " checked" : ""}`
+      + `${scopeDisabled ? " disabled" : ""}> ${escapeHtml(group.label)} · ${group.fieldIds.length} fields</label>`,
+    ).join("");
+    const actor = loaded.activeStyle.techPack.approval.changedBy ?? "";
     return `<section class="project-tech-pack-share" aria-label="Local Tech Pack review and share">`
       + `<h4>Review and share</h4>`
       + `<p>Status: <strong>${stageLabel}</strong>. The reviewer name is typed by the reviewer; it is not verified.</p>`
       + (hasHistoricalShare ? `<p class="project-tech-pack-share-stale" role="status" aria-live="polite">Earlier shared copies are of an older version. They are still under Saved versions. ${historicalShareNextStep}</p>` : "")
       + `<label for="tech-pack-share-actor">Reviewer name</label>`
-      + `<input id="tech-pack-share-actor" type="text" maxlength="120" autocomplete="name" value="${escapeHtml(actor)}"${disabled ? " disabled" : ""}>`
+      + `<input id="tech-pack-share-actor" type="text" maxlength="120" autocomplete="name" value="${escapeHtml(actor)}"${fieldsDisabled ? " disabled" : ""}>`
       + `<fieldset><legend>Fields to review</legend>${scopeControls}</fieldset>`
-      + `<p>${escapeHtml(stageText)} <span data-tech-pack-share-scope-count>${state === "DRAFT" ? "0 fields selected" : `${selectedCount} fields in this review`}</span></p>`
+      + `<p><span data-tech-pack-share-stage-text>${escapeHtml(stageText)}</span> <span data-tech-pack-share-scope-count>${escapeHtml(scopeText)}</span></p>`
       + (stageAction ? `<button type="button" data-project-action="${stageAction}"${stageDisabled ? " disabled" : ""}>`
         + `${state === "DRAFT" ? "Start review" : state === "REVIEW" ? "Approve this version" : "Keep a copy to share"}</button>` : "")
       + (record.recipeId === "tee" ? `<p data-share-unchecked>${SHARE_UNCHECKED_NOTE}</p>` : "")

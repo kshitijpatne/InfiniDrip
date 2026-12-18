@@ -3099,12 +3099,51 @@ describe("accessible project and style manager", () => {
     });
     try {
       const { workflow, host, onStyleLoaded } = state;
-      const coverScope = host.querySelector<HTMLInputElement>("[data-tech-pack-share-scope='cover']")!;
+      const beginReview = vi.spyOn(workflow, "beginActiveTechPackReview");
+      const approveReview = vi.spyOn(workflow, "approveActiveTechPackReview");
+      const coverCheckbox = () => host.querySelector<HTMLInputElement>("[data-tech-pack-share-scope='cover']")!;
+      const startButton = () => host.querySelector<HTMLButtonElement>("[data-project-action='begin-tech-pack-review']")!;
+      const approveButton = () => host.querySelector<HTMLButtonElement>("[data-project-action='approve-tech-pack-review']")!;
+      const reviewer = () => host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!;
+      const reason = () => host.querySelector("[data-tech-pack-share-stage-text]");
+      const discard = () => host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']")!.click();
+
+      const coverScope = coverCheckbox();
+      coverScope.focus();
       coverScope.checked = true;
       coverScope.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(host.querySelector<HTMLButtonElement>("[data-project-action='begin-tech-pack-review']")?.disabled).toBe(false);
-      host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local reviewer";
-      host.querySelector<HTMLButtonElement>("[data-project-action='begin-tech-pack-review']")!.click();
+      expect(document.activeElement).toBe(coverScope);
+      const start = startButton();
+      expect(start.disabled).toBe(false);
+      const actor = reviewer();
+      actor.value = "Local reviewer";
+      const styleCode = host.querySelector<HTMLInputElement>('[data-t01-field-id="cover.styleCode"][data-t01-field-property="value"]')!;
+      const draftReason = reason();
+      const beforeStart = workflow.snapshot;
+      styleCode.focus();
+      editT01Field(host, "cover.styleCode", "value", "Uncommitted review edit");
+      expect(startButton()).toBe(start);
+      expect(start.disabled).toBe(true);
+      expect(reason()).toBe(draftReason);
+      expect(draftReason?.textContent).toBe("Save or discard your edits first.");
+      expect(host.querySelector("[data-tech-pack-share-scope-count]")?.textContent).toBe("6 fields selected");
+      expect(document.activeElement).toBe(styleCode);
+      expect(coverCheckbox()).toBe(coverScope);
+      expect(coverScope.checked).toBe(true);
+      expect(reviewer()).toBe(actor);
+      expect(actor.value).toBe("Local reviewer");
+      start.click();
+      expect(beginReview).not.toHaveBeenCalled();
+      expect(workflow.snapshot).toBe(beforeStart);
+      discard();
+      expect(coverCheckbox().checked).toBe(false);
+      expect(startButton().disabled).toBe(true);
+      expect(reason()?.textContent).toBe("Choose the fields to review.");
+      coverCheckbox().checked = true;
+      coverCheckbox().dispatchEvent(new Event("change", { bubbles: true }));
+      expect(startButton().disabled).toBe(false);
+      reviewer().value = "Local reviewer";
+      startButton().click();
       await vi.waitFor(
         () => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW"),
         { timeout: 15_000 },
@@ -3113,8 +3152,24 @@ describe("accessible project and style manager", () => {
       expect(host.textContent).toContain("6 fields in this review");
       expect(onStyleLoaded).toHaveBeenCalled();
 
-      host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local approver";
-      host.querySelector<HTMLButtonElement>("[data-project-action='approve-tech-pack-review']")!.click();
+      const approve = approveButton();
+      const beforeApprove = workflow.snapshot;
+      reviewer().value = "Local approver";
+      editT01Field(host, "cover.styleCode", "value", "Uncommitted approval edit");
+      expect(approveButton()).toBe(approve);
+      expect(approve.disabled).toBe(true);
+      expect(reason()?.textContent).toBe("Save or discard your edits first.");
+      expect(reviewer().value).toBe("Local approver");
+      approve.click();
+      expect(approveReview).not.toHaveBeenCalled();
+      expect(workflow.snapshot).toBe(beforeApprove);
+      discard();
+      expect(startButton()).toBeNull();
+      expect(coverCheckbox().checked).toBe(true);
+      expect(coverCheckbox().disabled).toBe(true);
+      expect(approveButton().disabled).toBe(false);
+      reviewer().value = "Local approver";
+      approveButton().click();
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED"));
       await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-tech-pack-share']")?.disabled).toBe(false));
       host.querySelector<HTMLInputElement>("#tech-pack-share-actor")!.value = "Local freezer";
