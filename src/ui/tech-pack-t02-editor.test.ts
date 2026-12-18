@@ -98,7 +98,22 @@ describe("T02 sample and QA editor renderer", () => {
     expect(html).toContain("Actual reading unresolved");
     expect(html).toContain("Flat tape");
     expect(html).toContain("Measure when sample arrives");
-    expect(html).toContain("This round stays with that version.");
+    expect(html).toContain(
+      '<select data-t02-new-round-revision><option value="">Choose a version</option>' +
+      `<option value="${REVISION_ONE}" data-t02-revision-number="1">Version r1</option>` +
+      `<option value="${REVISION_TWO}" data-t02-revision-number="2">Version r2</option></select>`,
+    );
+    for (const [roundId, revisionId, revisionNumber] of [
+      [ROUND_ONE, REVISION_ONE, 1],
+      [ROUND_TWO, REVISION_TWO, 2],
+    ] as const) {
+      const card = html.split(`<article class="t02-round" data-t02-round="${roundId}">`)[1]?.split('<article class="t02-round"')[0];
+      expect(card).toContain(
+        `<p data-t02-target-revision="${revisionId}">For saved version r${revisionNumber}. This round stays with that version.</p>`,
+      );
+      expect(card?.replace(/<[^>]+>/g, "")).not.toContain(REVISION_ONE);
+      expect(card?.replace(/<[^>]+>/g, "")).not.toContain(REVISION_TWO);
+    }
     expect(html).toContain("&lt;/textarea&gt;&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
     expect(html).toContain("Every measurement already has a reading in this round.");
     expect(html).toContain("No sample readings yet. Pattern figures are kept separately.");

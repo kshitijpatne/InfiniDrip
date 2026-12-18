@@ -214,7 +214,7 @@ export function renderTechPackT02Editor(model: TechPackT02EditorModel): string {
   const revisions = [...model.revisions].sort((left, right) => left.revisionNumber - right.revisionNumber);
   const definitionJson = model.definitionsJsonDraft ?? JSON.stringify(data.definitions, null, 2);
   const revisionOptions = revisions.map((revision) =>
-    `<option value="${escapeHtml(revision.revisionId)}" data-t02-revision-number="${revision.revisionNumber}">Version r${revision.revisionNumber} — ${escapeHtml(revision.revisionId)}</option>`).join("");
+    `<option value="${escapeHtml(revision.revisionId)}" data-t02-revision-number="${revision.revisionNumber}">Version r${revision.revisionNumber}</option>`).join("");
   const newRoundDisabled = disabled || revisions.length === 0 ? " disabled" : "";
   const rows = definitionRows(definitionJson, model.disabled === true);
   return `<section class="t02-editor" data-t02-editor="true" aria-labelledby="t02-editor-title">` +
