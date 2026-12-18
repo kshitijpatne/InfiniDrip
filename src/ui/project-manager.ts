@@ -2692,7 +2692,7 @@ export class ProjectManager {
         ? "Save or discard your specification edits first."
         : freezeBlocker ?? (outputsReady ? "" : "Fix the problems on Check, then save your style.");
     return `<section class="project-revision-history" aria-labelledby="revision-history-title">` +
-      `<h3 id="revision-history-title">Saved versions</h3>` +
+      `<h3 id="revision-history-title" tabindex="-1">Saved versions</h3>` +
       `${historyRows || "<p>No earlier saved versions yet.</p>"}` +
       `<div class="project-revision-compare"><label for="revision-left">Compare</label><select id="revision-left"${this.busy || revisions.length < 2 ? " disabled" : ""}>${revisionOptions(leftId)}</select>` +
       `<label for="revision-right">with</label><select id="revision-right"${this.busy || revisions.length < 2 ? " disabled" : ""}>${revisionOptions(rightId)}</select>` +
@@ -3143,7 +3143,7 @@ export class ProjectManager {
         `<td>${escapeHtml(entry.activeStyle.name)}</td><td class="project-index-number">${entry.styles.length}</td>` +
         `<td>${escapeHtml(recordTime(entry.project.updatedAt))}</td><td>${state}</td></tr>`;
     }).join("");
-    return `<section class="project-index" aria-labelledby="project-index-title"><h3 id="project-index-title">Projects on this device</h3>` +
+    return `<section class="project-index" aria-labelledby="project-index-title"><h3 id="project-index-title" tabindex="-1">Projects on this device</h3>` +
       `<div class="project-index-scroll"><table class="project-index-table"><thead><tr><th scope="col">Project</th>` +
       `<th scope="col">Current style</th><th scope="col">Styles</th><th scope="col">Last updated</th><th scope="col">Status</th></tr></thead>` +
       `<tbody>${rows}</tbody></table></div></section>`;

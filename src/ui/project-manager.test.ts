@@ -6800,6 +6800,8 @@ describe("accessible project and style manager", () => {
         if (scroll) {
           expect(visible()).toEqual(["project"]);
           expect(scroll).toHaveBeenCalledWith({ block: "start" });
+          expect(target.getAttribute("tabindex")).toBe("-1");
+          expect(document.activeElement).toBe(target);
         } else {
           expect(target.getAttribute("tabindex")).toBe("-1");
           expect(document.activeElement).toBe(target);
