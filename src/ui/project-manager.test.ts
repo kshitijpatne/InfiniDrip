@@ -6675,9 +6675,85 @@ describe("accessible project and style manager", () => {
   }, 30_000);
 
   it("moves between Project, planning and specification sections without saving, discarding or re-rendering drafts", async () => {
-    const state = await techPackHarness();
+    const shareOutput = vi.fn(async () => null);
+    const state = await techPackHarness({ getTechPackShareOutput: shareOutput });
     try {
       const { host, workflow, manager } = state;
+      const initial = workflow.snapshot;
+      const initialStyle = initial.activeStyle;
+      expect(initialStyle.recipeId).toBe("tee");
+      const sampleRevision = initial.styleRevisions.find((item) => item.revisionId === initialStyle.revisionHeadId)!;
+      expect(sampleRevision.revisionNumber).toBe(1);
+      const pieceId = "front";
+      expect(host.querySelector(`[data-t03-component-id="${pieceId}"]`)).not.toBeNull();
+      const materialId = "80000000-0000-4000-8000-000000000201";
+      const bomId = "80000000-0000-4000-8000-000000000202";
+      const sampleId = "80000000-0000-4000-8000-000000000203";
+      const materialName = "Cotton jersey";
+      const materialNameId = `material.${materialId}.name`;
+      const operationId = "join-front";
+      const emptyField = (fieldId: string, semanticKind: TechPackRecord["cover"]["styleCode"]["semanticKind"] = "MATERIAL_PROPERTY") =>
+        ({ ...initialStyle.techPack.cover.styleCode, fieldId, semanticKind, value: null });
+      const material = {
+        id: materialId, category: "fabric" as const,
+        name: {
+          ...emptyField(materialNameId), value: materialName, provenance: "USER_CAPTURED" as const,
+          method: "Entered in the maker specification", capturedBy: "Local maker", capturedAt: TIME,
+          validationStatus: "VALID" as const, unresolvedReason: null, nextAction: null,
+        },
+        supplier: emptyField("material.supplier"), articleId: emptyField("material.article"), lotId: emptyField("material.lot"),
+        composition: emptyField("material.composition"), construction: emptyField("material.construction"),
+        weight: emptyField("material.weight"), usableWidth: emptyField("material.width"), finish: emptyField("material.finish"),
+        color: emptyField("material.color"), directionalBehavior: emptyField("material.direction"),
+        unitCost: emptyField("material.cost"), currency: emptyField("material.currency"), costBasis: emptyField("material.cost-basis"),
+      };
+      const pomData = emptyTechPackPomRecordSet("tee");
+      const unresolved = {
+        status: "UNRESOLVED" as const, value: null, unresolvedReason: "No additional source recorded.", nextAction: "Check the sample.",
+      };
+      const saved = await workflow.saveActiveTechPack({
+        ...initialStyle.techPack, schemaVersion: 3, materials: [material],
+        bomRows: [{
+          id: bomId, materialId, componentRef: emptyField("bom.component", "PANEL_GEOMETRY"),
+          placement: emptyField("bom.placement", "STYLE_CONTROL"), quantity: emptyField("bom.quantity"),
+          quantityBasis: emptyField("bom.quantity-basis"), requiredness: emptyField("bom.required", "STYLE_CONTROL"),
+        }],
+        pomData: {
+          ...pomData,
+          definitions: {
+            ...pomData.definitions,
+            definitions: [{ id: "chest-width", label: "Chest width", unit: "cm", method: unresolved,
+              landmarks: unresolved, tolerance: unresolved, sizeRangeSource: unresolved, gradeRuleSource: unresolved }],
+          },
+          sampleQaRounds: [{
+            id: sampleId, targetRevisionId: sampleRevision.revisionId, targetRevisionNumber: sampleRevision.revisionNumber,
+            sampleLabel: "First Tee sample", sampleSizeId: "M", recordedAt: TIME, recordedBy: "Local maker",
+            readings: [{
+              pomDefinitionId: "chest-width", status: "MEASURED", actualValue: 52.5, unit: "cm",
+              method: "Measured flat with tape", evidenceRefs: [], unresolvedReason: null, nextAction: null,
+            }], qaObservations: [],
+          }],
+        },
+        operationData: {
+          ...emptyTechPackOperationRecordSetV2("tee"),
+          operations: [{
+            ...unresolvedTechPackOperation(operationId),
+            name: { status: "USER_DECISION", value: "Join the front", rationale: "Maker route fixture" },
+            componentRefs: { status: "USER_DECISION", value: [pieceId], rationale: "Use the saved front piece" },
+          }],
+        },
+      });
+      const savedHead = saved.activeStyle.revisionHeadId!;
+      expect(saved.activeStyle.techPack.revisionNumber).toBe(2);
+      await workflow.beginActiveTechPackReview("Local reviewer", [materialNameId], savedHead);
+      const reviewed = await workflow.reload();
+      expect(reviewed.activeStyle.techPack.approval).toMatchObject({
+        state: "REVIEW", revisionId: savedHead, scopeFieldIds: [materialNameId],
+      });
+      manager.refresh();
+      const database = (workflow.repository as unknown as { readonly database: IDBDatabase }).database;
+      const transactions = vi.spyOn(database, "transaction");
+      const approveReview = vi.spyOn(workflow, "approveActiveTechPackReview");
       const route = document.createElement("div");
       route.className = "studio-route";
       let scrollTop = 0;
@@ -6705,6 +6781,86 @@ describe("accessible project and style manager", () => {
       expect(status("specification").textContent).toBe("No unsaved edits");
       expect(panel("project").querySelector("[data-project-task-return]")).toBeNull();
       expect(host.querySelector('[data-project-task-panel="project"] .project-revision-history')).not.toBeNull();
+
+      const visit = (label: string) => {
+        const link = [...navigation().querySelectorAll<HTMLAnchorElement>(".project-task-destinations a")]
+          .find((candidate) => candidate.textContent === label)!;
+        const headingId = label === "Saved versions" ? "revision-history-title"
+          : label === "Projects on this device" ? "project-index-title" : null;
+        const target = host.querySelector<HTMLElement>(link.getAttribute("href")!)!;
+        const scroll = headingId ? vi.fn() : null;
+        if (headingId && scroll) {
+          expect(link.getAttribute("href")).toBe(`#${headingId}`);
+          expect(target).toBe(host.querySelector(`h3#${headingId}`));
+          expect(target.textContent).toBe(label);
+          target.scrollIntoView = scroll;
+        }
+        link.click();
+        expect(target.closest<HTMLElement>("[data-project-task-panel]")?.hidden).toBe(false);
+        if (scroll) {
+          expect(visible()).toEqual(["project"]);
+          expect(scroll).toHaveBeenCalledWith({ block: "start" });
+        } else {
+          expect(target.getAttribute("tabindex")).toBe("-1");
+          expect(document.activeElement).toBe(target);
+        }
+        return target;
+      };
+      const versions = visit("Saved versions");
+      const history = versions.closest(".project-revision-history")!;
+      expect(history.querySelector<HTMLSelectElement>("#revision-left")?.value).toBe(savedHead);
+      const materialSection = visit("Cover and materials");
+      const materialInput = materialSection.querySelector<HTMLInputElement>(`[data-t01-field-id="${materialNameId}"][data-t01-field-property="value"]`)!;
+      expect(materialInput.value).toBe(materialName);
+      const bomMaterial = materialSection.querySelector<HTMLSelectElement>(`[data-t01-bom-row-id="${bomId}"][data-t01-bom-field="materialId"]`)!;
+      expect(bomMaterial.value).toBe(materialId);
+      expect(bomMaterial.selectedOptions[0]?.text).toBe("Material 1: Cotton jersey");
+
+      const measurements = visit("Measurements");
+      const sample = measurements.querySelector<HTMLElement>(`[data-t02-round="${sampleId}"]`)!;
+      expect(sample.textContent).toContain("First Tee sample");
+      expect(sample.textContent).toContain("Chest width (cm)");
+      expect(sample.querySelector("[data-t02-target-revision]")?.getAttribute("data-t02-target-revision")).toBe(sampleRevision.revisionId);
+      expect(sample.querySelector<HTMLInputElement>("[data-t02-property='actualValue']")?.value).toBe("52.5");
+
+      const construction = visit("Construction");
+      const operation = construction.querySelector<HTMLElement>(`[data-t03-operation-id="${operationId}"]`)!;
+      expect(operation.querySelector("h5")?.textContent).toBe("Join the front");
+      const pieceField = operation.querySelector<HTMLTextAreaElement>('[data-professional-path="componentRefs.value"]')!;
+      expect(pieceField.value).toBe(pieceId);
+      const pieceOption = [...operation.querySelector<HTMLSelectElement>('[data-t03-reference-picker="componentRefs"] select')!.options]
+        .find((option) => option.value === pieceId);
+      expect(pieceOption?.text).toBe("Piece 1: front");
+      const share = panel("specification").querySelector(".project-tech-pack-share")!;
+      expect(share.textContent).toContain("In review");
+      const approve = share.querySelector<HTMLButtonElement>("[data-project-action='approve-tech-pack-review']")!;
+      expect(approve.disabled).toBe(false);
+
+      visit("Cover and materials");
+      editT01Field(host, materialNameId, "value", "Unsaved cotton rib");
+      expect(materialInput.value).toBe("Unsaved cotton rib");
+      expect(approve.disabled).toBe(true);
+      expect(share.querySelector("[data-tech-pack-share-stage-text]")?.textContent).toBe("Save or discard your edits first.");
+      approve.click();
+      expect(approveReview).not.toHaveBeenCalled();
+      visit("Projects on this device");
+      visit("Construction");
+      visit("Cover and materials");
+      expect(host.querySelector(`[data-t01-field-id="${materialNameId}"][data-t01-field-property="value"]`)).toBe(materialInput);
+      expect(materialInput.value).toBe("Unsaved cotton rib");
+      expect(bomMaterial.value).toBe(materialId);
+      expect(bomMaterial.selectedOptions[0]?.text).toBe("Material 1: Unsaved cotton rib");
+      expect(approve.disabled).toBe(true);
+      expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(savedHead);
+
+      expect(transactions).not.toHaveBeenCalled();
+      const persisted = await workflow.repository.readActiveProject();
+      expect(persisted?.activeStyle.techPack).toEqual(reviewed.activeStyle.techPack);
+      expect(persisted?.activeStyle.techPack.materials[0]?.name.value).toBe(materialName);
+      expect(persisted?.styleRevisions).toEqual(reviewed.styleRevisions);
+      expect(persisted?.exportManifests).toEqual(reviewed.exportManifests);
+      expect(shareOutput).not.toHaveBeenCalled();
+      expect(transactions.mock.calls.filter(([, mode]) => mode !== undefined && mode !== "readonly")).toEqual([]);
 
       const pom = destinations.find((link) => link.textContent === "Measurements")!;
       const pomSection = host.querySelector<HTMLElement>("#project-destination-pom")!;
@@ -6754,6 +6910,8 @@ describe("accessible project and style manager", () => {
       manager.refresh();
       expect(visible()).toEqual(["specification"]);
       expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe("{ unfinished operations");
+      expect(host.querySelector<HTMLInputElement>(`[data-t01-field-id="${materialNameId}"][data-t01-field-property="value"]`)?.value)
+        .toBe("Unsaved cotton rib");
       expect(host.querySelector<HTMLElement>("[data-project-task-state='planning']")!.textContent).toBe("Unsaved: Brand profile, Collections");
       expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBe(initialRevision);
       expect("brandProfile" in workflow.snapshot.project).toBe(false);
@@ -6762,11 +6920,13 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!.value).toBe("{ unfinished operations");
       host.querySelector<HTMLButtonElement>('[data-project-action="discard-tech-pack"]')!.click();
       await vi.waitFor(() => expect(host.querySelector("[data-project-task-state='specification']")!.textContent).toBe("No unsaved edits"));
+      expect(transactions.mock.calls.filter(([, mode]) => mode !== undefined && mode !== "readonly")).toEqual([]);
+      expect(shareOutput).not.toHaveBeenCalled();
       route.remove();
     } finally {
       state.close();
     }
-  }, 11_000);
+  }, 30_000);
 
   it("reports unsaved scenarios in the planning section status", async () => {
     const state = await techPackHarness();
