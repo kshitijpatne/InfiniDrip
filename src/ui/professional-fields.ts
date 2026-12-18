@@ -401,7 +401,7 @@ function editOperationFacts(operation: JsonRecord, rest: readonly string[], acti
  * `memory`, an origin change also restores what that origin held earlier.
  */
 export function editProfessionalJsonDraft(json: string, kind: ProfessionalKind, recordId: string, path: string, raw: string,
-  memory?: ProfessionalOriginMemory): string {
+  memory?: ProfessionalOriginMemory, referenceOrigin?: string): string {
   if (kind !== "pom" && kind !== "operations") reject("Unsupported professional record kind.");
   let root: unknown;
   try {
@@ -422,7 +422,18 @@ export function editProfessionalJsonDraft(json: string, kind: ProfessionalKind, 
   const rest = segments.slice(1);
   const recipeId = textOrEmpty((root as JsonRecord).recipeId);
   let changed: boolean;
-  if (kind === "pom" && (head === "label" || head === "unit") && rest.length === 0 && action === undefined) {
+  if (referenceOrigin !== undefined) {
+    const reference = record[head];
+    if (kind !== "operations" || (head !== "componentRefs" && head !== "seamRefs") || rest.join(".") !== "value" || action !== undefined
+      || !isRecord(reference) || reference.status !== referenceOrigin || !operationStates(root as JsonRecord).includes(referenceOrigin)
+      || !VALUE_STATES.has(referenceOrigin) || !Array.isArray(reference.value)
+      || !reference.value.every((id) => typeof id === "string")) {
+      reject("This reference field has changed. Choose a piece or seam again.");
+    }
+    if (reference.value.includes(raw)) return json;
+    reference.value = [...reference.value, raw];
+    changed = true;
+  } else if (kind === "pom" && (head === "label" || head === "unit") && rest.length === 0 && action === undefined) {
     record[head] = raw;
     changed = true;
   } else if (kind === "pom" && own(POM_FACTS, head) && rest.length > 0) {
@@ -452,6 +463,7 @@ interface RenderContext {
   readonly states: readonly string[];
   readonly recipeId: string;
   readonly ids: { next: number };
+  readonly lineFieldAddon?: (path: string) => string;
   issues: number;
 }
 
@@ -518,7 +530,8 @@ function leafMarkup(ctx: RenderContext, path: string, label: string, leaf: Leaf,
   if (leaf === "lines") {
     const issue = issueMarkup(ctx, linesIssue(value, path.endsWith("sizeIds")));
     const text = Array.isArray(value) ? value.map(displayText).join("\n") : displayText(value);
-    return `<label class="pf-field"><span>${escapeHtml(label)}</span><textarea rows="3" ${attrs(ctx, path)}${issue.aria}${ctx.disabled}>${escapeHtml(text)}</textarea>${issue.note}</label>`;
+    return `<label class="pf-field"><span>${escapeHtml(label)}</span><textarea rows="3" ${attrs(ctx, path)}${issue.aria}${ctx.disabled}>${escapeHtml(text)}</textarea>${issue.note}</label>` +
+      (ctx.lineFieldAddon?.(path) ?? "");
   }
   const issue = issueMarkup(ctx, leaf === "number" ? numberIssue(value) : textIssue(value));
   const mode = leaf === "number" ? ` inputmode="decimal"` : "";
@@ -681,7 +694,8 @@ function operationRecord(ctx: RenderContext, operation: JsonRecord, disabled: st
 }
 
 /** Renders records from an already parsed draft value. */
-export function renderProfessionalRecords(kind: ProfessionalKind, root: unknown, disabled = false): ProfessionalRender {
+export function renderProfessionalRecords(kind: ProfessionalKind, root: unknown, disabled = false,
+  lineFieldAddon?: (path: string) => string): ProfessionalRender {
   const list = isRecord(root) ? root[listKey(kind)] : undefined;
   const noun = kind === "pom" ? "POM definition set" : "construction operation set";
   if (!Array.isArray(list)) {
@@ -697,14 +711,15 @@ export function renderProfessionalRecords(kind: ProfessionalKind, root: unknown,
     if (id === null || ids.indexOf(id) !== ids.lastIndexOf(id)) {
       return `<article class="pf-record" data-professional-unsupported="${at}">${repairNote(`Record ${at + 1} needs a unique ID before it can be edited as fields. Repair it in Advanced JSON.`)}</article>`;
     }
-    const ctx: RenderContext = { kind, recordId: id, disabled: disabledSuffix, states, recipeId, ids: counter, issues: 0 };
+    const ctx: RenderContext = { kind, recordId: id, disabled: disabledSuffix, states, recipeId, ids: counter, issues: 0, ...(lineFieldAddon ? { lineFieldAddon } : {}) };
     return kind === "pom" ? pomRecord(ctx, record as JsonRecord, disabledSuffix) : operationRecord(ctx, record as JsonRecord, disabledSuffix);
   }).join("");
   return { html, repair: false };
 }
 
 /** Renders the exact draft text; malformed JSON shows a repair route instead of substituting saved data. */
-export function renderProfessionalDraft(kind: ProfessionalKind, json: string, disabled = false): ProfessionalRender {
+export function renderProfessionalDraft(kind: ProfessionalKind, json: string, disabled = false,
+  lineFieldAddon?: (path: string) => string): ProfessionalRender {
   let root: unknown;
   try {
     root = JSON.parse(json);
@@ -714,7 +729,7 @@ export function renderProfessionalDraft(kind: ProfessionalKind, json: string, di
       repair: true,
     };
   }
-  return renderProfessionalRecords(kind, root, disabled);
+  return renderProfessionalRecords(kind, root, disabled, lineFieldAddon);
 }
 
 /** Number of records in a readable draft, or null when it cannot be read as a record list. */

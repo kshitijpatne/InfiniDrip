@@ -40,6 +40,7 @@ import { isUserOrigin, missingSourceDetails, renderTechPackEditor, techPackLinkL
 import { renderTechPackT02Editor, type TechPackT02EditorModel } from "./tech-pack-t02-editor";
 import { evaluateTechPackT02 } from "./tech-pack-t02-validation";
 import {
+  constructionReferenceOptions,
   renderTechPackOperationEditor,
   renderTechPackOperationRows,
   renderTechPackOperationValidation,
@@ -685,6 +686,11 @@ export class ProjectManager {
         void this.handleBrandProfileAction(brandProfileTarget);
         return;
       }
+      const referenceAdd = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-t03-reference-add]") : null;
+      if (referenceAdd && !this.busy && !referenceAdd.disabled) {
+        this.addConstructionReference(referenceAdd);
+        return;
+      }
       const t03Target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-t03-action]") : null;
       if (t03Target && !this.busy) {
         event.preventDefault();
@@ -720,6 +726,11 @@ export class ProjectManager {
     });
     options.host.addEventListener("change", (event) => {
       const target = event.target;
+      if (target instanceof HTMLSelectElement && target.hasAttribute("data-t03-reference-select")) {
+        const add = target.closest("[data-t03-reference-picker]")?.querySelector<HTMLButtonElement>("[data-t03-reference-add]");
+        if (add) add.disabled = this.busy || target.disabled || target.value === "";
+        return;
+      }
       if (target instanceof HTMLSelectElement && target.closest(".t02-add-definition")) {
         this.clearT02DefinitionFieldError(target);
       }
@@ -1931,7 +1942,27 @@ export class ProjectManager {
       : located ?? `Construction detail edit needs attention: ${invalidRecordMessage}`);
   }
 
-  private updateProfessionalField(target: HTMLElement, raw: string, structural: boolean): void {
+  private addConstructionReference(button: HTMLButtonElement): void {
+    const picker = button.closest<HTMLElement>("[data-t03-reference-picker]");
+    const field = picker?.dataset.t03ReferencePicker;
+    const select = picker?.querySelector<HTMLSelectElement>("[data-t03-reference-select]");
+    const fact = picker?.closest<HTMLElement>("[data-professional-fact]");
+    const origin = fact?.dataset.professionalStatus;
+    const input = [...(fact?.querySelectorAll<HTMLTextAreaElement>("textarea[data-professional-path]") ?? [])]
+      .find((control) => control.dataset.professionalPath === `${field}.value`);
+    const loaded = this.options.workflow.snapshot;
+    const context = this.constructionReferenceLinkContext(loaded, this.currentTechPackRecord());
+    if (!picker || (field !== "componentRefs" && field !== "seamRefs") || !select?.value || select.disabled || !input || input.disabled || !origin
+      || !context || context.styleId !== picker.dataset.t03ReferenceStyle || context.revisionId !== picker.dataset.t03ReferenceRevision
+      || !constructionReferenceOptions(this.constructionReferenceReconciliation(loaded, loaded.activeStyle.techPack, null), field)
+        .some((option) => option.id === select.value)) {
+      this.updateTechPackStatus("That piece or seam is no longer available for this saved style. Choose again.");
+      return;
+    }
+    this.updateProfessionalField(input, select.value, false, origin);
+  }
+
+  private updateProfessionalField(target: HTMLElement, raw: string, structural: boolean, referenceOrigin?: string): void {
     const kind = target.dataset.professionalKind as ProfessionalKind;
     const recordId = target.dataset.professionalRecord;
     const path = target.dataset.professionalPath;
@@ -1939,7 +1970,14 @@ export class ProjectManager {
     const source = this.options.host.querySelector<HTMLTextAreaElement>(selector);
     if (!source || !recordId || !path) return;
     try {
-      source.value = editProfessionalJsonDraft(source.value, kind, recordId, path, raw, this.professionalOrigins);
+      const next = editProfessionalJsonDraft(source.value, kind, recordId, path, raw, this.professionalOrigins, referenceOrigin);
+      if (referenceOrigin !== undefined) {
+        if (next === source.value) return;
+        const operation = (JSON.parse(next) as TechPackOperationRecordSet).operations.find((item) => item.id === recordId)!;
+        const field = path === "componentRefs.value" ? operation.componentRefs : operation.seamRefs;
+        (target as HTMLTextAreaElement).value = field.value!.join("\n");
+      }
+      source.value = next;
       if (kind === "pom") this.updateT02TechPackFromControl(source);
       else this.updateT03TechPackFromControl(source, false);
       this.updateTaskStates();
@@ -1949,8 +1987,9 @@ export class ProjectManager {
         if (kind === "pom") this.syncT02Validation();
       }
     } catch (error) {
-      this.techPackInputError = errorMessage(error);
-      this.updateTechPackStatus(this.techPackInputError);
+      const message = errorMessage(error);
+      if (referenceOrigin === undefined) this.techPackInputError = message;
+      this.updateTechPackStatus(message);
     }
   }
 
@@ -1988,7 +2027,15 @@ export class ProjectManager {
     const editor = this.options.host.querySelector<HTMLElement>(".t03-editor");
     if (!editor) return;
     const operations = editor.querySelector<HTMLElement>(".t03-operations");
-    if (refreshRows && data && operations) operations.innerHTML = renderTechPackOperationRows(data, this.busy);
+    if (refreshRows && data && operations) {
+      const loaded = this.options.workflow.snapshot;
+      const record = this.renderedTechPackRecord();
+      const context = this.constructionReferenceLinkContext(loaded, record);
+      operations.innerHTML = renderTechPackOperationRows(data, this.busy, context ? {
+        referenceLinkContext: context,
+        referenceReconciliation: this.constructionReferenceReconciliation(loaded, record, data),
+      } : undefined);
+    }
     const validation = editor.querySelector<HTMLElement>(".t03-validation");
     if (!validation) return;
     this.rememberCheckDisclosures();
@@ -2845,6 +2892,22 @@ export class ProjectManager {
     focus?.focus();
   }
 
+  private constructionReferenceLinkContext(loaded: LoadedProject, record: TechPackRecord | null) {
+    const { id, revisionHeadId, techPack } = loaded.activeStyle;
+    return revisionHeadId && techPack.revisionId === revisionHeadId
+      && record?.styleId === id && record.revisionId === revisionHeadId
+      ? { styleId: id, revisionId: revisionHeadId } : undefined;
+  }
+
+  private constructionReferenceReconciliation(loaded: LoadedProject, record: TechPackRecord, data: TechPackOperationRecordSet | null) {
+    const design = loaded.activeStyle.design;
+    const recipe = GARMENTS.some((item) => item.name === record.recipeId)
+      ? garmentForConstruction(record.recipeId, design.workspace.teeConstruction) : null;
+    return buildTechPackReferenceReconciliation(record, recipe, design.measurements,
+      recipe ? garmentOptionsForStyle(recipe.options ?? [], design.garmentOptions[recipe.name] ?? {},
+        design.workspace.targetStyle, false, design.workspace.starterOrigin?.entryId) : {}, data);
+  }
+
   private techPackEditorModels(loaded: LoadedProject, record: TechPackRecord): {
     readonly t02: TechPackT02EditorModel;
     readonly t03: TechPackOperationEditorModel;
@@ -2874,6 +2937,7 @@ export class ProjectManager {
         })
       : null;
     const pendingT03 = this.t03DataWithPendingDraft(record);
+    const referenceLinkContext = this.constructionReferenceLinkContext(loaded, record);
     return {
       t02: {
         record,
@@ -2890,15 +2954,8 @@ export class ProjectManager {
         disabled: this.busy,
         validation: evaluateTechPackOperationRecordSet(pendingT03.data),
         validationError: pendingT03.error,
-        referenceReconciliation: buildTechPackReferenceReconciliation(
-          record,
-          t02Recipe ?? null,
-          loaded.activeStyle.design.measurements,
-          t02Recipe ? garmentOptionsForStyle(t02Recipe.options ?? [],
-            loaded.activeStyle.design.garmentOptions[t02Recipe.name] ?? {}, loaded.activeStyle.design.workspace.targetStyle, false,
-            loaded.activeStyle.design.workspace.starterOrigin?.entryId) : {},
-          pendingT03.data,
-        ),
+        referenceReconciliation: this.constructionReferenceReconciliation(loaded, record, pendingT03.data),
+        ...(referenceLinkContext ? { referenceLinkContext } : {}),
       },
     };
   }

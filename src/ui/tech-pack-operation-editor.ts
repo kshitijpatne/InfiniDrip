@@ -23,6 +23,42 @@ export interface TechPackOperationEditorModel {
   readonly validation?: TechPackOperationValidation | null;
   readonly validationError?: string | null;
   readonly referenceReconciliation?: TechPackReferenceReconciliation | null;
+  readonly referenceLinkContext?: { readonly styleId: string; readonly revisionId: string };
+}
+
+export type ConstructionReferenceField = "componentRefs" | "seamRefs";
+
+export function constructionReferenceOptions(reconciliation: TechPackReferenceReconciliation | null | undefined,
+  field: ConstructionReferenceField): readonly { readonly id: string; readonly label: string }[] {
+  const inventory = reconciliation?.inventory;
+  if (!inventory?.available) return [];
+  const items = field === "componentRefs"
+    ? inventory.components.map(({ id, pieceName, valid }) => ({ id, name: pieceName, valid }))
+    : inventory.seams.map(({ id, label, valid }) => ({ id, name: label, valid }));
+  const noun = field === "componentRefs" ? "Piece" : "Seam";
+  return items.flatMap(({ id, name, valid }, index) =>
+    valid && name.trim() ? [{ id, label: `${noun} ${index + 1}: ${name.trim()}` }] : []);
+}
+
+type ReferencePickerModel = Pick<TechPackOperationEditorModel, "referenceReconciliation" | "referenceLinkContext">;
+
+function referencePickerSlot(model: ReferencePickerModel | undefined, disabled: boolean): ((path: string) => string) | undefined {
+  if (!model?.referenceLinkContext) return undefined;
+  const context = model.referenceLinkContext;
+  const pieces = constructionReferenceOptions(model.referenceReconciliation, "componentRefs");
+  const seams = constructionReferenceOptions(model.referenceReconciliation, "seamRefs");
+  return (path) => {
+    const piece = path === "componentRefs.value";
+    const field = piece ? "componentRefs" : "seamRefs";
+    const options = piece ? pieces : seams;
+    const noun = piece ? "piece" : "seam";
+    if ((!piece && path !== "seamRefs.value") || options.length === 0) return "";
+    const items = options.map(({ id, label }) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join("");
+    return `<div data-t03-reference-picker="${field}" data-t03-reference-style="${escapeHtml(context.styleId)}" data-t03-reference-revision="${escapeHtml(context.revisionId)}">` +
+      `<label>Pattern ${noun}<select data-t03-reference-select${disabled ? " disabled" : ""}>` +
+      `<option value="">Choose a ${noun}</option>${items}</select></label>` +
+      `<button type="button" data-t03-reference-add disabled>Add ${noun}</button></div>`;
+  };
 }
 
 const RECIPE_IDS = new Set<string>(TECH_PACK_OPERATION_RECIPE_IDS);
@@ -53,9 +89,9 @@ const FINDING_LABELS: Readonly<Record<TechPackOperationFinding["status"], string
   SOURCE_CONFIRMED: "Source confirmed",
 };
 
-function draftRows(source: string, disabled: boolean): ProfessionalRender {
+function draftRows(source: string, disabled: boolean, picker: ReferencePickerModel): ProfessionalRender {
   if (professionalRecordCount("operations", source) === 0) return { html: EMPTY_OPERATIONS, repair: false };
-  return renderProfessionalDraft("operations", source, disabled);
+  return renderProfessionalDraft("operations", source, disabled, referencePickerSlot(picker, disabled));
 }
 
 function validationRows(validation: TechPackOperationValidation | null | undefined, error: string | null | undefined): string {
@@ -73,8 +109,9 @@ function validationRows(validation: TechPackOperationValidation | null | undefin
     `</ul></details>`;
 }
 
-export function renderTechPackOperationRows(data: TechPackOperationRecordSet, disabled = false): string {
-  return data.operations.length === 0 ? EMPTY_OPERATIONS : renderProfessionalRecords("operations", data, disabled).html;
+export function renderTechPackOperationRows(data: TechPackOperationRecordSet, disabled = false, picker?: ReferencePickerModel): string {
+  return data.operations.length === 0 ? EMPTY_OPERATIONS
+    : renderProfessionalRecords("operations", data, disabled, referencePickerSlot(picker, disabled)).html;
 }
 
 export function renderTechPackOperationValidation(
@@ -122,7 +159,7 @@ export function renderTechPackOperationEditor(model: TechPackOperationEditorMode
   const source = model.operationsJsonDraft ?? JSON.stringify(data, null, 2);
   const disabled = model.disabled === true ? " disabled" : "";
   const addDisabled = model.disabled || data.operations.length >= TECH_PACK_OPERATION_MAX_RECORDS ? " disabled" : "";
-  const rows = draftRows(source, model.disabled === true);
+  const rows = draftRows(source, model.disabled === true, model);
   return `<section class="t03-editor" aria-label="Construction">` +
     `<h4>Construction</h4>` +
     `<p>A value confirmed by a source needs that source. Other values stay labelled by where they came from.</p>` +

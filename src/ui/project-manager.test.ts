@@ -5811,7 +5811,7 @@ describe("accessible project and style manager", () => {
   it("keeps inline professional feedback in step with typed values without replacing the edited inputs", async () => {
     const state = await techPackHarness();
     try {
-      const { host, workflow } = state;
+      const { host, manager, workflow } = state;
       const field = <T extends HTMLElement>(kind: string, record: string, path: string): T =>
         [...host.querySelectorAll<T>("input, select, textarea")].find((control) => control.dataset.professionalKind === kind
           && control.dataset.professionalRecord === record && control.dataset.professionalPath === path)!;
@@ -5976,12 +5976,79 @@ describe("accessible project and style manager", () => {
       type(field<HTMLInputElement>("operations", "operation-2", "sequence.assumptions"), "Synthetic assumption");
       expect(summary("operation-2", "sequence")).toBe("Sequence · Estimate");
       expect(save().disabled).toBe(false);
+
+      const activeRevision = workflow.snapshot.activeStyle.revisionHeadId;
+      const links: Array<{ path: "componentRefs" | "seamRefs"; manual: string; selected: string }> = [];
+      for (const [path, noun, inventoryKey, manual] of [
+        ["componentRefs", "piece", "component", "legacy-piece"],
+        ["seamRefs", "seam", "seam", "legacy-seam"],
+      ] as const) {
+        let draftField = field<HTMLTextAreaElement>("operations", "operation-1", `${path}.value`);
+        expect(draftField).toBeUndefined();
+        choose(field<HTMLSelectElement>("operations", "operation-1", `${path}.status`), "USER_DECISION");
+        draftField = field<HTMLTextAreaElement>("operations", "operation-1", `${path}.value`);
+        draftField.value = manual;
+        draftField.dispatchEvent(new Event("input", { bubbles: true }));
+        const rationale = field<HTMLInputElement>("operations", "operation-1", `${path}.rationale`);
+        type(rationale, "Keep the legacy reference and add the saved pattern reference");
+        const draftJson = host.querySelector<HTMLTextAreaElement>("[data-t03-input='operations']")!;
+        const picker = draftField.closest("details")!.querySelector<HTMLElement>(`[data-t03-reference-picker="${path}"]`)!;
+        const choice = picker.querySelector<HTMLSelectElement>("select")!;
+        const add = picker.querySelector<HTMLButtonElement>("button")!;
+        expect(choice.value).toBe("");
+        expect(choice.options[0]?.text).toBe(`Choose a ${noun}`);
+        expect(add.disabled).toBe(true);
+        const named = choice.options[1]!;
+        expect(named.text).toMatch(noun === "piece" ? /^Piece \d+: .+/ : /^Seam \d+: .+/);
+        const selected = named.value;
+        const inventory = [...host.querySelectorAll<HTMLElement>(`[data-t03-${inventoryKey}-id]`)];
+        // Read the first saved inventory entry from the existing Piece and seam IDs panel.
+        const expectedEntry = inventory[0]!;
+        expect(selected).toBe(expectedEntry.getAttribute(`data-t03-${inventoryKey}-id`));
+        const sourceName = expectedEntry.textContent!.split(" · ")[noun === "piece" ? 2 : 1]!.trim();
+        expect(named.text).toBe(`${noun === "piece" ? "Piece" : "Seam"} 1: ${sourceName}`);
+        if (noun === "seam") {
+          expect(sourceName).not.toBe(selected);
+          expect(named.text).not.toContain(selected);
+        }
+        const beforePick = draftJson.value;
+        choose(choice, selected);
+        expect(draftJson.value).toBe(beforePick);
+        expect(add.disabled).toBe(false);
+        add.focus();
+        add.click();
+        expect(document.activeElement).toBe(add);
+        expect(field("operations", "operation-1", `${path}.value`)).toBe(draftField);
+        expect(draftField.value).toBe(`${manual}\n${selected}`);
+        expect(rationale.value).toBe("Keep the legacy reference and add the saved pattern reference");
+        const afterAdd = draftJson.value;
+        add.click();
+        expect(draftJson.value).toBe(afterAdd);
+
+        const unavailable = document.createElement("option");
+        unavailable.value = "not-in-this-saved-pattern";
+        choice.append(unavailable);
+        choose(choice, unavailable.value);
+        add.click();
+        expect(draftJson.value).toBe(afterAdd);
+        expect(host.querySelector("#project-manager-status")?.textContent).toContain("no longer available");
+        expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(activeRevision);
+        links.push({ path, manual, selected });
+      }
+      expect(save().disabled).toBe(false);
       const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
       save().click();
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(revision), { timeout: 10_000 });
       const saved = workflow.snapshot.activeStyle.techPack.operationData!.operations;
       expect(saved[0]!.facts[0]!.value).toEqual({ status: "USER_DECISION", value: "Align", rationale: "Synthetic review example" });
       expect(saved[1]!.sequence).toEqual({ status: "ESTIMATE", value: 3, method: "Synthetic estimate", assumptions: "Synthetic assumption" });
+      manager.refresh();
+      for (const { path, manual, selected } of links) {
+        expect(saved[0]![path]).toEqual({
+          status: "USER_DECISION", value: [manual, selected], rationale: "Keep the legacy reference and add the saved pattern reference",
+        });
+        expect(field<HTMLTextAreaElement>("operations", "operation-1", `${path}.value`).value).toBe(`${manual}\n${selected}`);
+      }
     } finally { state.close(); }
   }, 41_000);
 
