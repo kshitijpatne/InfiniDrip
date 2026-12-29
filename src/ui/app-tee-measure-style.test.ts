@@ -361,19 +361,19 @@ describe("Tee Measure", () => {
       click(root, "#journey-step-measure");
       const chest = field(root, "chest");
       chest.focus();
-      vi.useFakeTimers();
       type(chest, "1");
-      vi.advanceTimersByTime(1000);
+      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      expect(recorded).not.toHaveBeenCalled();
       type(chest, "10");
-      vi.advanceTimersByTime(1000);
+      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
       expect(recorded).not.toHaveBeenCalled();
       type(chest, "104");
       commit(chest);
-      vi.useRealTimers();
       await vi.waitFor(() => expect(recorded).toHaveBeenCalledTimes(1));
+      await recorded.mock.results[0]!.value;
+      expect(recorded).toHaveBeenCalledTimes(1);
       expect(recorded.mock.calls[0][2]).toMatchObject({ recipeId: "tee", inputKind: "measurement", inputKey: "chest" });
     } finally {
-      vi.useRealTimers();
       unmountApp();
       workflow.close();
       vi.unstubAllGlobals();
