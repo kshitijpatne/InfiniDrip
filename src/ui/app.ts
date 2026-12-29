@@ -10478,12 +10478,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     requireApprovedPlan = false): void => {
     root.querySelector<HTMLButtonElement>(id)!.addEventListener("click", async () => {
       if (!allowed()) return;
-      if (customOneSizeStyle() && (requireApprovedPlan || gradePlanSelectedLabel !== null)
-        && !await approvedPlanStillCurrent()) {
-        flash("Your size plan changed in another tab. Reload, then export.", UI_INLINE.lineActive);
-        if (projectWorkflow) loadGradePlanPanel(projectWorkflow.snapshot.activeStyle.id);
-        draw();
-        return;
+      if (customOneSizeStyle() && (requireApprovedPlan || gradePlanSelectedLabel !== null)) {
+        const requestedRevision = outputRevision;
+        const planIsCurrent = await approvedPlanStillCurrent();
+        if (requestedRevision !== outputRevision) {
+          exportFailure(id.slice(1), "Size or design changed. Export again.");
+          return;
+        }
+        if (!planIsCurrent) {
+          flash("Your size plan changed in another tab. Reload, then export.", UI_INLINE.lineActive);
+          if (projectWorkflow) loadGradePlanPanel(projectWorkflow.snapshot.activeStyle.id);
+          draw();
+          return;
+        }
       }
       if (!allowed()) return;
       exportingButton = id.slice(1);

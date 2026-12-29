@@ -1419,6 +1419,59 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(selectedTechPackText).toContain("Provisional digital V-band construction");
       expect(selectedTechPackText).toContain("Measured selected-size body neckline");
 
+      const selectExportSize = (size: string): void => {
+        exportSize.value = size;
+        exportSize.dispatchEvent(new Event("change", { bubbles: true }));
+        expect(exportSize.value).toBe(size);
+        expect(selectedTechPack.disabled).toBe(false);
+      };
+      const exportResult = () => root.querySelector('[data-export-result="export-tee-selected-techpack"][role="status"]');
+      await vi.waitFor(() => expect(exportResult()?.textContent).toBe("Saved: tee-S-selected-techpack.pdf"));
+      const readActiveProject = workflow.repository.readActiveProject.bind(workflow.repository);
+      const expectInterruptedExport = async (sizes: readonly string[]): Promise<void> => {
+        let releaseRead!: () => void;
+        const heldRead = new Promise<void>((resolve) => { releaseRead = resolve; });
+        let savedRead: ReturnType<typeof readActiveProject> | undefined;
+        const read = vi.spyOn(workflow.repository, "readActiveProject").mockImplementationOnce(() => {
+          savedRead = readActiveProject();
+          return savedRead.then(async (saved) => {
+            await heldRead;
+            return saved;
+          });
+        });
+        const previousArtifacts = saveTechPack.mock.calls.length;
+        try {
+          expect(exportSize.value).toBe("S");
+          expect(selectedTechPack.disabled).toBe(false);
+          selectedTechPack.click();
+          expect(savedRead).toBeDefined();
+          expect((await savedRead)?.activeStyle.revisionHeadId).toBe(approvedPlan.revisionHeadId);
+          for (const size of sizes) selectExportSize(size);
+          releaseRead();
+          await vi.waitFor(() => expect(exportResult()?.textContent)
+            .toBe("Size or design changed. Export again."), { timeout: 20_000 });
+          expect(saveTechPack).toHaveBeenCalledTimes(previousArtifacts);
+        } finally {
+          releaseRead();
+          read.mockRestore();
+        }
+      };
+
+      await expectInterruptedExport(["M"]);
+      expect(exportedTechPacks.has("tee-M-selected-techpack.pdf")).toBe(false);
+      selectedTechPack.click();
+      await vi.waitFor(() => expect(exportResult()?.textContent).toBe("Saved: tee-M-selected-techpack.pdf"),
+        { timeout: 20_000 });
+      const selectedMediumText = exportedTechPacks.get("tee-M-selected-techpack.pdf")!;
+      expect(selectedMediumText).toContain("Bill of Materials - M");
+      // This approved fixture uses zero grade deltas, so S and M have the same measured neckline.
+      const neckline = selectedTechPackText.match(/Measured selected-size body neckline [\d.]+ cm/)?.[0];
+      expect(neckline).toBeDefined();
+      expect(selectedMediumText).toContain(neckline!);
+
+      selectExportSize("S");
+      await expectInterruptedExport(["M", "S"]);
+
       const wholeRunExport = root.querySelector<HTMLButtonElement>("#export-techpack")!;
       expect(wholeRunExport.disabled).toBe(false);
       wholeRunExport.click();
