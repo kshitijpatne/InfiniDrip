@@ -330,7 +330,7 @@ describe("body-view measurement linking", () => {
     expect(slot.dataset.level).toBe("warn");
     // The proportion note waits in More suggestions, and the slot's note is not listed again.
     const list = root.querySelector<HTMLElement>("#guidance-host")!.textContent!;
-    expect(list).toContain("Shoulder width looks out of proportion with Chest");
+    expect(list).toContain("Shoulder width is wide relative to chest.");
     expect(list).not.toContain("past the side seam");
     expect(root.querySelector("#guidance-details summary")!.textContent).toMatch(/^More suggestions \(\d+\)$/);
   });

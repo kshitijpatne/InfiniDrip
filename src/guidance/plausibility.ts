@@ -94,21 +94,22 @@ interface Ratio {
   readonly min: number;
   readonly max: number;
   readonly text: string;
+  readonly below: string;
+  readonly above: string;
 }
 
-// Proportional coherence: a body's parts scale together. A set can pass every
-// absolute bound yet still be internally impossible — a narrow shoulder on a huge
-// chest. Ratios are of/per, centred on STANDARD_M, with a generous band.
+// Advisory bands centered on STANDARD_M. They flag a comparison for the maker;
+// the pattern and seam checks determine whether the geometry can be drafted.
 export const RATIO_BOUNDS: readonly Ratio[] = [
   { of: "shoulderWidth", per: "chest", min: 0.36, max: 0.54,
-    text: "Shoulder width looks out of proportion with Chest" },
+    text: "Shoulder width is", below: "narrow", above: "wide" },
   { of: "length", per: "chest", min: 0.52, max: 0.90,
-    text: "Length looks out of proportion with Chest" },
+    text: "Length is", below: "short", above: "long" },
   { of: "bicep", per: "chest", min: 0.28, max: 0.50,
-    text: "Bicep looks out of proportion with Chest" },
+    text: "Bicep is", below: "small", above: "large" },
 ];
 
-/** Warn when two measurements are implausible relative to each other — SCOPED to
+/** Offer an advisory when two measurements fall outside the ratio band — SCOPED to
  *  the garment's own fields. A ratio needs BOTH its fields exposed by the current
  *  garment; the tee's three ratios all lean on chest, so a garment that doesn't
  *  measure chest (a skirt) skips them rather than judging a frozen default. */
@@ -120,9 +121,10 @@ export function coherenceChecks(
     const ratio = m[r.of] / m[r.per];
     if (ratio < r.min || ratio > r.max) {
       return [{
-        level: "warn" as const,
+        level: "info" as const,
         field: r.of,
-        text: `${r.text}. Check both measurements.`,
+        text: `${r.text} ${ratio < r.min ? r.below : r.above} relative to chest. ${r.of === "length"
+          ? "Keep it if that is the length you want." : "If both measurements are accurate, keep them."}`,
       }];
     }
     return [];

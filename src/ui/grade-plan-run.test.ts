@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { GARMENTS, STANDARD_M, blockPieces, defaultGarmentOptions, iface } from "../drafting";
+import { GARMENTS, STANDARD_M, blockPieces, defaultGarmentOptions, iface, pomsForRecipeOptions } from "../drafting";
 import { gradedMarkerForRun, exportProjectorSvg, exportTechPackV2ForGradePlan } from "../export";
 import { PDFDocument } from "pdf-lib";
+import { coherenceChecks, plausibilityChecks } from "../guidance";
 import { DEFAULT_APPEARANCE } from "./appearance";
 import { createMeasurementCaptureSession } from "./measurement-capture";
 import { CUSTOM_STYLE_RECORD_VERSION, type MeasurementCaptureRecord, type StyleRecord } from "./project-records";
@@ -321,28 +322,33 @@ describe("approved grade-plan drafting and exact reconciliation", () => {
     }
   });
 
-  it("blocks a declared size when shared measurement coherence warns", async () => {
+  it.each([false, true])("keeps short-length grade advice separate from geometry (shoulder warning: %s)", async (shoulderWarning) => {
     const { recipe, style, context, plan: original } = await fixture("tee");
-    const pomTargets = original.targets.filter((target) => target.kind === "pom");
-    let plan = unwrap(configureGradePlan(original, {
-      basis: original.basis!, declaredRange: original.declaredRange, baseSizeLabel: original.baseSizeLabel,
-      sizes: original.sizes,
-      exceptions: pomTargets.map((target) => ({
-        targetId: target.targetId, sizeLabel: "S", reason: "Not measured in the shared-coherence gate fixture.",
-      })),
-    }, T4));
+    const base = style.design.measurements;
+    const measurements = { ...base, length: 45, shoulderWidth: shoulderWarning ? base.shoulderWidth + 13 : base.shoulderWidth };
+    const options = style.design.garmentOptions.tee ?? {};
+    const block = recipe.draft(measurements, options);
+    expect(plausibilityChecks(measurements, recipe.fields)).toEqual([]);
+    expect(coherenceChecks(measurements, recipe.fields)).toContainEqual({ level: "info", field: "length",
+      text: "Length is short relative to chest. Keep it if that is the length you want." });
+    const poms = pomsForRecipeOptions(recipe, options);
+    let plan = original;
     for (const target of plan.targets) {
-      const delta = target.targetId === "measurement.shoulderWidth" ? 10 : target.kind === "pom" ? null : 0;
+      const pom = poms.find((item) => target.targetId === `pom.tee.${encodeURIComponent(item.label)}`);
+      const delta = target.targetId === "measurement.length" ? measurements.length - base.length
+        : target.targetId === "measurement.shoulderWidth" ? measurements.shoulderWidth - base.shoulderWidth
+          : pom ? pom.measure(block) - target.baseValue : 0;
       plan = unwrap(setGradePlanDelta(plan, target.targetId, "S", delta, T4));
     }
     plan = unwrap(reviewGradePlan(plan, context.targets.map((target) => target.targetId), context.binding, T4));
     plan = unwrap(approveGradePlan(plan, context.targets.map((target) => target.targetId), context.binding, T4));
-
-    const result = evaluateGradePlanRun(recipe, style.design.measurements, {}, plan, context);
+    const result = evaluateGradePlanRun(recipe, base, options, plan, context);
     const small = result.sizes.find((size) => size.label === "S")!;
-    expect(small.issues.join(" ")).toContain("Shoulder width looks out of proportion with Chest");
-    expect(small.ready).toBe(false);
-    expect(result.wholeRunReady).toBe(false);
+    expect(small.poms.every((pom) => pom.matches && !pom.exceptionReason)).toBe(true);
+    if (shoulderWarning) expect(small.issues.join(" ")).toContain("past the side seam");
+    else expect(small.issues).toEqual([]);
+    expect(small.ready).toBe(!shoulderWarning);
+    expect(result.wholeRunReady).toBe(!shoulderWarning);
   });
 
   it("rechecks a semantically replayed block for missing piece declarations", async () => {
