@@ -2109,6 +2109,17 @@ describe("accessible project and style manager", () => {
       ["selected-size-tiled-pdf", "pdf"], ["whole-run-projector-svg", "svg"],
       ["whole-run-surface-sheet-svg", "svg"], ["whole-run-tech-pack-pdf", "pdf"],
     ] as const;
+    const outputSet = {
+      selectedSizes: [{ sizeId: "tee-step-1", label: "S" }],
+      artifacts: allArtifacts.map(([artifactId, extension]) => ({
+        artifactId,
+        extension,
+        displayName: artifactId === "selected-size-svg" ? "../unsafe.svg" : `${artifactId}.${extension}`,
+        mediaType: extension === "svg" ? "image/svg+xml" : extension === "dxf" ? "image/vnd.dxf" : "application/pdf",
+        content: `frozen:${artifactId}`,
+      })),
+    };
+    const getFrozenOutputSet = vi.fn(async () => outputSet);
     const manager = new ProjectManager({
       host,
       workflow,
@@ -2116,19 +2127,10 @@ describe("accessible project and style manager", () => {
       getBlankDesign: () => workflow.snapshot.activeStyle.design,
       hasUnsavedChanges: () => unsaved,
       onStyleLoaded,
-      setBusy: vi.fn(),
+      setBusy: (busy) => { host.inert = busy; },
       confirm: () => false,
       canFreezeOutputs: () => true,
-      getFrozenOutputSet: () => ({
-        selectedSizes: [{ sizeId: "tee-step-1", label: "S" }],
-        artifacts: allArtifacts.map(([artifactId, extension]) => ({
-          artifactId,
-          extension,
-          displayName: artifactId === "selected-size-svg" ? "../unsafe.svg" : `${artifactId}.${extension}`,
-          mediaType: extension === "svg" ? "image/svg+xml" : extension === "dxf" ? "image/vnd.dxf" : "application/pdf",
-          content: `frozen:${artifactId}`,
-        })),
-      }),
+      getFrozenOutputSet,
       saveFrozenArtifact: async (filename, bytes) => {
         downloaded.push({ filename, content: await bytes.text() });
         return permitDownload;
@@ -2161,11 +2163,69 @@ describe("accessible project and style manager", () => {
       expect(workflow.snapshot.styleRevisions).toHaveLength(3);
       expect(onStyleLoaded).toHaveBeenCalledOnce();
 
-      host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Copy kept: 7 files"));
+      const freezeButton = () => host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!;
+      const status = () => host.querySelector("#project-manager-status")?.textContent;
+      const freezeOutputs = vi.spyOn(workflow, "freezeOutputs");
+      const holdPreparation = (): (() => void) => {
+        let release!: () => void;
+        getFrozenOutputSet.mockImplementationOnce(() => {
+          expect(host.inert).toBe(true);
+          expect(freezeButton().disabled).toBe(true);
+          return new Promise<typeof outputSet>((resolve) => { release = () => resolve(outputSet); });
+        });
+        expect(freezeButton().disabled).toBe(false);
+        freezeButton().click();
+        expect(release).toBeDefined();
+        return release;
+      };
+      const expectNoCapture = async (): Promise<void> => {
+        expect(host.inert).toBe(false);
+        expect(freezeOutputs).not.toHaveBeenCalled();
+        expect((await workflow.repository.readActiveProject())?.exportManifests).toEqual([]);
+      };
+
+      const releaseBeforeNewHead = holdPreparation();
+      const restoredRevisionId = workflow.snapshot.activeStyle.revisionHeadId;
+      const advanced = await workflow.saveActiveDesign(changed);
+      const retryRevisionId = advanced.activeStyle.revisionHeadId;
+      expect(retryRevisionId).not.toBe(restoredRevisionId);
+      releaseBeforeNewHead();
+      await vi.waitFor(() => expect(status()).toBe("The saved version changed. Keep a copy again."));
+      await expectNoCapture();
+
+      host.querySelector<HTMLDetailsElement>(".project-manager-details")!.querySelector("summary")!.click();
+      await vi.waitFor(() => expect(host.querySelector(".t01-editor")).not.toBeNull());
+      const releaseBeforeDraft = holdPreparation();
+      const savedSpec = workflow.snapshot.activeStyle.techPack;
+      const nameFieldId = savedSpec.cover.styleName.fieldId;
+      const draftName = "Unsaved specification during preparation";
+      // The inert UI blocks real edits. Dispatch a field event to exercise the post-await guard.
+      editT01Field(host, nameFieldId, "value", draftName);
+      releaseBeforeDraft();
+      await vi.waitFor(() => expect(status()).toBe("Save or discard your specification edits, then keep a copy again."));
+      await expectNoCapture();
+      expect(freezeButton().disabled).toBe(true);
+      expect(host.querySelector<HTMLInputElement>(
+        `[data-t01-field-id="${nameFieldId}"][data-t01-field-property="value"]`,
+      )?.value).toBe(draftName);
+      expect((await workflow.repository.readActiveProject())?.activeStyle.techPack).toEqual(savedSpec);
+      host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']")!.click();
+
+      getFrozenOutputSet.mockRejectedValueOnce(new Error("File preparation failed. Keep a copy again."));
+      freezeButton().click();
+      await vi.waitFor(() => expect(status()).toBe("File preparation failed. Keep a copy again."));
+      await expectNoCapture();
+
+      expect(freezeButton().disabled).toBe(false);
+      freezeButton().click();
+      await vi.waitFor(() => expect(status()).toContain("Copy kept: 7 files"));
       expect(workflow.snapshot.exportManifests).toHaveLength(1);
       expect(workflow.snapshot.exportManifests[0]?.artifacts).toHaveLength(7);
       const frozen = workflow.snapshot.exportManifests[0]!;
+      expect(frozen.revisionId).toBe(retryRevisionId);
+      for (const artifact of frozen.artifacts) {
+        expect(await artifact.bytes.text()).toBe(`frozen:${artifact.artifactId}`);
+      }
       const selectedSvg = frozen.artifacts.find((artifact) => artifact.artifactId === "selected-size-svg")!;
       host.querySelector<HTMLButtonElement>(`[data-project-action='download-frozen'][data-manifest-id='${frozen.manifestId}'][data-artifact-id='selected-size-svg']`)!.click();
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Downloaded ..-unsafe.svg."));
@@ -2182,7 +2242,7 @@ describe("accessible project and style manager", () => {
       await (manager as unknown as { freezeOutputs(): Promise<void> }).freezeOutputs();
       expect(host.querySelector("#project-manager-status")?.textContent).toContain("Save your style first.");
       host.querySelector<HTMLButtonElement>(`[data-project-action='restore-revision'][data-revision-id='${firstRevisionId}']`)!.click();
-      expect(workflow.snapshot.styleRevisions).toHaveLength(3);
+      expect(workflow.snapshot.styleRevisions).toHaveLength(4);
       expect(host.querySelector("#project-manager-status")?.textContent).not.toContain("Restoring immutable revision");
     } finally {
       workflow.close();

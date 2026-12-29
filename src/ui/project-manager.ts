@@ -3422,14 +3422,29 @@ export class ProjectManager {
       this.render();
       return;
     }
-    const outputSet = await this.options.getFrozenOutputSet?.();
-    const revisionId = this.options.workflow.snapshot.activeStyle.revisionHeadId;
-    if (!outputSet || !this.options.canFreezeOutputs?.() || !revisionId) {
+    const { project, activeStyle } = this.options.workflow.snapshot;
+    const revisionId = activeStyle.revisionHeadId;
+    if (!revisionId || !this.options.canFreezeOutputs?.()) {
       this.message = "The files are not ready. Fix the problems on Check first.";
       this.render();
       return;
     }
     return this.run(async () => {
+      const outputSet = await this.options.getFrozenOutputSet?.();
+      const current = this.options.workflow.snapshot;
+      if (current.project.id !== project.id || current.activeStyle.id !== activeStyle.id
+        || current.activeStyle.revisionHeadId !== revisionId) {
+        throw new Error("The saved version changed. Keep a copy again.");
+      }
+      if (this.techPackDraft !== null) {
+        throw new Error("Save or discard your specification edits, then keep a copy again.");
+      }
+      if (this.options.hasUnsavedChanges()) {
+        throw new Error("Save your style, then keep a copy again.");
+      }
+      if (!outputSet || !this.options.canFreezeOutputs?.()) {
+        throw new Error("The files are not ready. Fix the problems on Check before keeping a copy again.");
+      }
       const manifest = await this.options.workflow.freezeOutputs(
         outputSet.artifacts,
         outputSet.selectedSizes,
