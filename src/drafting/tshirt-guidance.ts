@@ -15,7 +15,6 @@ import { Measurements } from "./measurements";
 import { rolePiece } from "./block";
 import { pieceEdge, edgeLength } from "./piece";
 import { Note } from "../guidance/note";
-import { signed } from "../guidance/wording";
 
 /** R1, the underarm reaches the hem. The one place this comparison is made: the Tee and
  *  Tank guards, the Darted tee's dart check and the app's input refusal all read it, so no
@@ -81,24 +80,28 @@ export const SLEEVED_TOP_EASE_MAX_CM = 30;
 /** A centimetre figure as typed: no trailing zeros, at most two decimals. */
 const cmText = (value: number): string => String(Number(value.toFixed(2)));
 
+/** The modeled difference shown beside the Tee Ease field. */
+export function teeEaseComparison(ease: number, sleeve: boolean): string {
+  const difference = sleeve ? ease / 2 : ease;
+  const part = sleeve ? "Sleeve width" : "Finished chest";
+  const reference = sleeve ? "your bicep" : "your chest";
+  const comparison = difference === 0 ? `matches ${reference}` :
+    `is ${cmText(Math.abs(difference))} cm ${difference < 0 ? "smaller" : "larger"} than ${reference}`;
+  return `${part} ${comparison}.`;
+}
+
 /** The Tee's ease note: what the number does to the drafted chest (or, while Classic
  *  chest ease sets the chest, to the sleeve) and the value that clears it. */
 function teeEaseText(
   ease: number, garmentLabel: string, low: number, high: number, chestEase?: number, exactChest = true,
 ): string {
-  if (chestEase !== undefined) {
-    const sleeve = ease / 2;
-    const effect = ease < 0 ? `${cmText(-sleeve)} cm narrower than your bicep`
-      : ease === 0 ? "exactly your bicep measurement"
-        : ease < low ? `only ${cmText(sleeve)} cm wider than your bicep`
-          : `${cmText(sleeve)} cm wider than your bicep`;
-    const next = ease > high ? `For a closer sleeve, set Ease to ${high} cm or less.`
-      : `For more room in the sleeve, set Ease to at least ${low} cm.`;
-    return `Classic chest ease gives the chest ${cmText(chestEase)} cm of room. ` +
-      `Ease still sets the sleeve: at ${signed(ease)} cm the sleeve is ${effect}. ${next}`;
+  if (TEE_EASE_LABELS.has(garmentLabel) || !exactChest) {
+    const action = ease > high ? `set Ease to ${high} cm or less.` : `set Ease to at least ${low} cm.`;
+    if (!exactChest) return `Ease is ${cmText(ease)} cm. For ${ease > high ? "less" : "more"} room, ${action}`;
+    const sleeve = chestEase !== undefined;
+    return `${teeEaseComparison(ease, sleeve)} For ${ease > high ? "less" : "more"} room${sleeve ? " in the sleeve" : ""}, ${action}`;
   }
   const garment = `The ${garmentLabel}`;
-  if (!exactChest) return easeTextWithoutFigure(ease, garment, low, high);
   if (ease > high) {
     return `${garment} is ${cmText(ease)} cm bigger than your chest, for a loose shape. ` +
       `For a closer shape, set Ease to ${high} cm or less.`;
@@ -107,17 +110,6 @@ function teeEaseText(
     ? `${garment} is ${cmText(-ease)} cm smaller than your chest. The fabric has to stretch just to go around you.`
     : ease === 0 ? `${garment} is exactly your chest measurement, with no extra room.`
       : `${garment} is only ${cmText(ease)} cm bigger than your chest, so there is little room.`;
-  return `${effect} For more room, set Ease to at least ${low} cm.`;
-}
-
-/** The same note where the drafted finished chest is not chest + Ease (the princess-seam
- *  fitted tee): no centimetre difference is claimed; the rule's threshold is kept (S1347 DZ-W3). */
-function easeTextWithoutFigure(ease: number, garment: string, low: number, high: number): string {
-  if (ease > high) return `${garment} is much bigger than your chest, for a loose shape. For a closer shape, set Ease to ${high} cm or less.`;
-  const effect = ease < 0
-    ? `${garment} is smaller than your chest. The fabric has to stretch just to go around you.`
-    : ease === 0 ? `${garment} has no extra room at the chest.`
-      : `${garment} has little room at the chest.`;
   return `${effect} For more room, set Ease to at least ${low} cm.`;
 }
 

@@ -39,7 +39,7 @@ export interface MaterialPanelOptions {
 const ROOT_CLASS = "uiq-foundation";
 const SCOPE_CLASS = "uiq-material";
 
-const FABRIC_CAVEAT = "Stretch values are typical, not measured: test your fabric.";
+const FABRIC_CAVEAT = "Preset stretch is a guide. Test a swatch of your own fabric before cutting.";
 const PREVIEW_UNAVAILABLE = "Preview unavailable";
 
 const COMPATIBILITY_LABEL: Record<MaterialSnapshot["compatibility"]["state"], string> = {
@@ -195,7 +195,11 @@ export function mountMaterialPanel(
   const fabricDetail = document.createElement("div");
   fabricDetail.className = "uiq-material-fabric-detail";
   const presetList = buildPresetList();
-  const presetCaveat = textEl("p", "uiq-material-caveat", FABRIC_CAVEAT);
+  const stretchHelp = document.createElement("details");
+  stretchHelp.append(
+    textEl("summary", "uiq-material-stretch-help", "Help choosing fabric"),
+    textEl("p", "uiq-material-caveat", FABRIC_CAVEAT),
+  );
   const easeGuidance = textEl("p", "uiq-material-ease-guidance", "");
 
   const compatibility = document.createElement("div");
@@ -212,7 +216,7 @@ export function mountMaterialPanel(
     fabricHeading,
     fabricDetail,
     presetList,
-    presetCaveat,
+    stretchHelp,
     easeGuidance,
     compatibility,
     reviewFabricButton,

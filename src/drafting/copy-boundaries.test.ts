@@ -26,9 +26,9 @@ describe("what the ease sentence says about the chest", () => {
     const note = easeRange({ ...STANDARD_M, ease }, "tee")!;
     const difference = finishedChest(ease) - STANDARD_M.chest;
     expect(difference).toBeCloseTo(ease, 6);
-    if (ease < 0) expect(note.text).toContain(`The tee is ${Math.abs(difference)} cm smaller than your chest`);
-    else if (ease === 0) expect(note.text).toContain("exactly your chest measurement");
-    else expect(note.text).toContain(`only ${difference} cm bigger than your chest`);
+    if (ease < 0) expect(note.text).toContain(`Finished chest is ${Math.abs(difference)} cm smaller than your chest`);
+    else if (ease === 0) expect(note.text).toContain("matches your chest");
+    else expect(note.text).toContain(`is ${difference} cm larger than your chest`);
     expect(note.level).toBe("warn");
   });
 
@@ -50,17 +50,16 @@ describe("what the ease sentence says about the chest", () => {
     }
   });
 
-  it("names the garment in each shared rule", () => {
+  it("uses a factual chest comparison for the Tee and preserves the other recipe wording", () => {
     const label = (recipe: typeof TEE) => {
       const m = { ...STANDARD_M, ease: 0 };
       return recipe.guidance(recipe.draft(m, {}), m, {}).find((note) => note.field === "ease")?.text ?? "";
     };
-    expect(label(TEE)).toMatch(/^The tee /);
-    // S1347 DZ-W3: every sleeved top opens with the garment, in the Tee's form.
+    expect(label(TEE)).toContain("Finished chest matches your chest.");
     expect(label(FITTED)).toMatch(/^The fitted tee /);
     expect(label(TANK)).toMatch(/^The tank /);
     expect(label(POLO)).toMatch(/^The polo /);
-    expect(label(TEE_RAGLAN)).toMatch(/^The raglan tee /);
+    expect(label(TEE_RAGLAN)).toContain("Finished chest matches your chest.");
   });
 });
 

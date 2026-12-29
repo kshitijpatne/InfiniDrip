@@ -117,10 +117,10 @@ describe("sleevedTopGuidance", () => {
 describe("Tee ease copy (S1347)", () => {
   const C100 = { ...STANDARD_M, chest: 100, bicep: 38 };
   it.each([
-    [-8, "warn", "The tee is 8 cm smaller than your chest. The fabric has to stretch just to go around you. For more room, set Ease to at least 5 cm."],
-    [0, "warn", "The tee is exactly your chest measurement, with no extra room. For more room, set Ease to at least 5 cm."],
-    [3, "warn", "The tee is only 3 cm bigger than your chest, so there is little room. For more room, set Ease to at least 5 cm."],
-    [17, "info", "The tee is 17 cm bigger than your chest, for a loose shape. For a closer shape, set Ease to 16 cm or less."],
+    [-8, "warn", "Finished chest is 8 cm smaller than your chest. For more room, set Ease to at least 5 cm."],
+    [0, "warn", "Finished chest matches your chest. For more room, set Ease to at least 5 cm."],
+    [3, "warn", "Finished chest is 3 cm larger than your chest. For more room, set Ease to at least 5 cm."],
+    [17, "info", "Finished chest is 17 cm larger than your chest. For less room, set Ease to 16 cm or less."],
   ] as const)("without Classic chest ease, at %s cm", (ease, level, text) => {
     expect(easeRange({ ...C100, ease }, "tee")).toEqual({ level, field: "ease", text });
   });
@@ -130,10 +130,10 @@ describe("Tee ease copy (S1347)", () => {
   });
 
   it.each([
-    [-8, "warn", "Classic chest ease gives the chest 10 cm of room. Ease still sets the sleeve: at −8 cm the sleeve is 4 cm narrower than your bicep. For more room in the sleeve, set Ease to at least 5 cm."],
-    [0, "warn", "Classic chest ease gives the chest 10 cm of room. Ease still sets the sleeve: at 0 cm the sleeve is exactly your bicep measurement. For more room in the sleeve, set Ease to at least 5 cm."],
-    [3, "warn", "Classic chest ease gives the chest 10 cm of room. Ease still sets the sleeve: at 3 cm the sleeve is only 1.5 cm wider than your bicep. For more room in the sleeve, set Ease to at least 5 cm."],
-    [17, "info", "Classic chest ease gives the chest 10 cm of room. Ease still sets the sleeve: at 17 cm the sleeve is 8.5 cm wider than your bicep. For a closer sleeve, set Ease to 16 cm or less."],
+    [-8, "warn", "Sleeve width is 4 cm smaller than your bicep. For more room in the sleeve, set Ease to at least 5 cm."],
+    [0, "warn", "Sleeve width matches your bicep. For more room in the sleeve, set Ease to at least 5 cm."],
+    [3, "warn", "Sleeve width is 1.5 cm larger than your bicep. For more room in the sleeve, set Ease to at least 5 cm."],
+    [17, "info", "Sleeve width is 8.5 cm larger than your bicep. For less room in the sleeve, set Ease to 16 cm or less."],
   ] as const)("with Classic chest ease 10, at %s cm, describes the sleeve the draft makes", (ease, level, text) => {
     const note = easeRange({ ...C100, ease }, "tee", { chestEase: 10 })!;
     expect(note).toEqual({ level, field: "ease", text });
@@ -249,11 +249,12 @@ describe("Sleeved tops outside the Tee (S1347 DZ-W3, DZ-W4)", () => {
         expect(backUnderarm).toBeCloseTo((100 + ease) / 4, 6);
         const text = noteFor(g, m, "ease")!.text;
         expect(text).not.toMatch(/may pull across|stretches enough|start with/);
-        expect(text).toMatch(new RegExp(`^The ${g.label} `));
+        if (g.front !== "frontSide") expect(text).toMatch(new RegExp(`^The ${g.label} `));
         const printed = /(\d+(?:\.\d+)?) cm (smaller|bigger)/.exec(text);
         if (g.front === "frontSide") {
           // The princess front's two pieces do not add to a quarter at the underarm: no figure.
           expect(printed).toBeNull();
+          expect(text).toContain(ease > 16 ? "For less room" : "For more room");
           expect(text).toContain(ease > 16 ? "set Ease to 16 cm or less" : "set Ease to at least 5 cm");
         } else if (ease === 0) {
           expect(text).toContain("exactly your chest measurement");

@@ -2003,34 +2003,18 @@ describe("mountApp", () => {
     }
   });
 
-  it("reports the refreshed and on-demand outputs for a changed measurement", () => {
+  it.each([
+    [null, 'input[data-field="chest"]', "101"],
+    ["garment-woven-shirt", 'input[data-option="hemTurn"]', "1.2"],
+  ] as const)("keeps routine field edits quiet for %s", (garment, selector, value) => {
     const root = mount();
-    const input = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    input.value = "101";
+    if (garment) clickId(root, garment);
+    const input = root.querySelector<HTMLInputElement>(selector)!;
+    input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const status = root.querySelector<HTMLElement>("#field-impact-status")!;
-    expect(status.hidden).toBe(false);
-    expect(status.dataset.fieldId).toBe("body.chest-girth");
-    // An ordinary edit adds nothing to announce; the details stay on request.
-    expect(status.querySelector("#field-impact-summary")!.textContent).toBe("");
-    expect(status.querySelector<HTMLDetailsElement>("details")!.open).toBe(false);
-    expect(status.textContent).toContain("Changing Chest redraws the pattern pieces and every size");
-    expect(status.textContent).toContain("files made afterwards use the new shape.");
-    // No output-family names reach the line.
-    expect(status.textContent).not.toMatch(/surface-art|tiled PDF|projector|DXF/);
-  });
-
-  it("maps woven hem turn to cutting outputs while keeping finished POMs independent", () => {
-    const root = mount();
-    clickId(root, "garment-woven-shirt");
-    const input = root.querySelector<HTMLInputElement>('input[data-option="hemTurn"]')!;
-    input.value = "1.2";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    const status = root.querySelector<HTMLElement>("#field-impact-status")!;
-    expect(status.textContent).toContain("changes how much fabric is turned under at the hem, so the cut pieces change");
-    expect(status.querySelector("#field-impact-summary")!.textContent).toBe("");
-    // Finished measurements are said to stay the same.
-    expect(status.textContent).toContain("The finished measurements stay the same.");
+    expect(status.hidden).toBe(true);
+    expect(status.textContent).toBe("");
   });
 
   it("warns when tank shoulder width is not consumed by the drafted pattern", () => {
@@ -2040,8 +2024,7 @@ describe("mountApp", () => {
     input.value = "46";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const status = root.querySelector<HTMLElement>("#field-impact-status")!;
-    expect(status.textContent).toContain("changes the body picture and the shoulder advice.");
-    expect(status.textContent).not.toContain("changes the picture and advice, not the pattern");
+    expect(status.hidden).toBe(false);
     expect(status.textContent).toContain("Shoulder width does not change this tank's strap. Use Strap width.");
     expect(status.querySelector("#field-impact-summary")!.textContent).toContain("Use Strap width");
   });

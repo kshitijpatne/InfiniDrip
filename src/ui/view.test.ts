@@ -693,7 +693,7 @@ describe("fabricStretchMarkup on screen (S1347 FIX3)", () => {
 
   it("does not say the fabric sets ease advice", () => {
     const html = fabricStretchMarkup("Cotton jersey");
-    expect(html).toContain("Sets the material advice and the Tech Pack material; garment color is separate.");
+    expect(html).toContain("<details><summary>Help choosing fabric</summary>");
     expect(html).not.toContain("ease advice");
   });
 });

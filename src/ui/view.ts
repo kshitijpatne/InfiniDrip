@@ -41,7 +41,6 @@ import {
   type FieldInputKind,
   type FieldObservationRecord,
 } from "./field-provenance";
-import { describeFieldEffect, getFieldArtifactDependency } from "./artifact-dependencies";
 import { TEE_PLAIN_CUES, TEE_SHOULDER_LABEL } from "./measurement-help";
 import type { Piece, PatternMark, PatternAnnotationRole } from "../drafting";
 import { APPEARANCE_TEXTURES, Appearance, DEFAULT_APPEARANCE, hexToHsl, normalizeHex } from "./appearance";
@@ -170,15 +169,6 @@ export function teeRangeText(min: number | string, max: number | string, unit: s
   return unit ? `${span} ${unit}` : span;
 }
 
-/** The Tee reads this under a field's help rather than after every keystroke. */
-function teeFieldUpdates(inputKind: FieldInputKind, inputKey: string, label: string): string {
-  const dependency = getFieldArtifactDependency("tee", inputKind, inputKey)!;
-  const preview = dependency.notRepresented.length
-    ? `<p>${escapeAttr(dependency.notRepresentedExplanation!)}</p>` : "";
-  return `<details class="field-updates"><summary>What this changes</summary>` +
-    `<p>${escapeAttr(describeFieldEffect({ ...dependency, fieldLabel: label }))}</p>${preview}</details>`;
-}
-
 /** Tee panel row: the number, what is wrong with it and the way back stay in view;
  *  help, source and history open on demand under the same field. */
 function teeField(id: string, rawLabel: string, value: number, min: number, max: number, step: number,
@@ -199,7 +189,7 @@ function teeField(id: string, rawLabel: string, value: number, min: number, max:
   const about = definition
     ? `<details class="field-about" data-field-source="${escapeAttr(definition.id)}">` +
       `<summary><span class="field-about-more">Help<span class="studio-visually-hidden"> for ${label}</span></span></summary>` +
-      text + teeFieldUpdates(inputKind, inputKey, label) + `</details>`
+      text + `</details>`
     : text;
   return `<div class="tee-field"><label data-dim-row="${id}">` +
     `<span>${label}<span class="tee-field-tag">${tag ? `${tag} · ` : ""}` +
@@ -319,7 +309,9 @@ export function controlsMarkup(
       const tag = definition?.semanticKind !== "BODY_MEASURE" ? null
         : measurementRoleTag(recipeId, f.id)?.endsWith("circ") ? "around" : "across";
       const row = teeField(f.id, name, m[f.id], f.min, f.max, f.step, "measurement", f.id,
-        TEE_PLAIN_CUES[f.id] ?? "", tag);
+        f.id === "ease"
+          ? "Compare finished chest with your chest measurement. Increase Ease for more room or reduce it for less. If Chest ease is set separately, Ease adjusts the sleeve instead."
+          : TEE_PLAIN_CUES[f.id] ?? "", tag);
       // Ease keeps one reserved place under its row for what the number does, so
       // nothing below it moves when a message comes or goes.
       return f.id !== "ease" ? row
@@ -348,7 +340,7 @@ export function controlsMarkup(
     `<legend>${page.legend}</legend>${page.body}</fieldset>`).join("");
   const impact = `<div id="field-impact-status" role="status" aria-live="polite" hidden ` +
     `style="margin:0 0 10px;padding:8px;border-left:3px solid ${T.marker};color:${T.label};font-size:14px;line-height:1.45">` +
-    `<p id="field-impact-summary"></p><details><summary>What this changes</summary><p id="field-impact-details"></p></details></div>`;
+    `<p id="field-impact-summary"></p></div>`;
   return `<section id="controls-panel" role="region" aria-labelledby="measurements-title"${tee ? ' data-controls-layout="tee"' : ""}>` +
     `${panelTitle(tee ? "Measurements (cm)" : "Measurements & construction (cm)", "measurements-title")}` +
     // On the Tee this follows the fields, so it never pushes the field being typed in.
@@ -495,7 +487,7 @@ function styleDescription(name: string): string {
 
 /**
  * The style panel, prescriptive: the user picks a TARGET fit, and the panel
- * shows the gap to it on every axis. Selecting a target writes no measurement —
+ * shows the next Tee adjustment or the full list for other recipes. Selecting a target writes no measurement —
  * the user closes each gap themselves with the numeric inputs.
  */
 export function styleMarkup(
@@ -533,18 +525,16 @@ export function styleMarkup(
   } else if (match.deltas.length === 0) {
     // Nothing to change gets no green note.
     body = "";
+  } else if (tee) {
+    const delta = match.deltas[0]!;
+    const place = "label" in delta || delta.id === "ease" ? "Style" : "Measure";
+    body = `<p>${escapeAttr(deltaText(delta))} on ${place}.</p>`;
   } else {
     const rows = match.deltas.map((d) =>
       `<div style="font-size:14px;color:${T.lineActive};font-family:ui-monospace,monospace;` +
       `margin-bottom:4px">${deltaText(d)}</div>`
     ).join("");
-    // On the Tee only ease and the optional chest ease are on this step; say where the rest is.
-    const elsewhere = match.deltas.flatMap((d) => "label" in d || d.id === "ease"
-      ? [] : [FIELDS.find((f) => f.id === d.id)!.label.toLowerCase()]);
-    const next = tee && elsewhere.length ? `Edit ${elsewhere.join(" and ")} on Measure.` : "";
-    body = `<div style="font-size:14px;color:${T.line};margin-bottom:8px">` +
-      `${tee ? "To match, change:" : `To change to ${targetName}:`}</div>${rows}` +
-      (next ? `<div style="font-size:14px;color:${T.label};margin-top:8px">${next}</div>` : "");
+    body = `<div style="font-size:14px;color:${T.line};margin-bottom:8px">To change to ${targetName}:</div>${rows}`;
   }
   return panel(tee ? "Fit direction" : "Style",
     label + select + cards + (tee ? `<div data-fit-result="${targetName}">${body}</div>` : body));
@@ -967,7 +957,7 @@ export function fabricStretchMarkup(current: string): string {
     `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Material / stretch</span>` +
     `<select id="stretch-select" class="studio-visually-hidden" aria-label="Material and stretch">${options}</select>` +
     `<div id="material-choices" class="material-cards" role="group" aria-label="Material choices" tabindex="-1" data-guidance-control="stretchFabric">${cards}</div>` +
-    `<span style="font-size:14px;color:${T.label};line-height:1.35">Sets the material advice and the Tech Pack material; garment color is separate.</span></div>`;
+    `<details><summary>Help choosing fabric</summary><p>Preset stretch is a guide. Test a swatch of your own fabric before cutting.</p></details></div>`;
 }
 
 /** Pattern/body stay primary; the remaining canvas views use native disclosure. */

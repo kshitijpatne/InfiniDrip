@@ -631,7 +631,7 @@ describe("mountApp", () => {
     target.value = "Oversized tee";
     target.dispatchEvent(new Event("change", { bubbles: true }));
     expect(viewBox(root)).toBe(before);
-    expect(root.querySelector("#style-fit-host")!.innerHTML).toContain("To match, change:");
+    expect(root.querySelector("[data-fit-result]")!.textContent).toMatch(/Increase ease by \d+ cm on Style\./);
     expect(root.querySelector('[data-style-target="Oversized tee"]')!.getAttribute("aria-pressed")).toBe("true");
   });
 

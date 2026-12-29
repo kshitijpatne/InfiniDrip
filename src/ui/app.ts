@@ -99,7 +99,7 @@ import { TROUSER_BARREL_BOW_OPTION, TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY, TROUSE
 import { poloBandCollarRecipeForOutput, poloClassicLongSleeveRecipeForOutput, poloCroppedRecipeForOutput, poloLonglineRecipeForOutput, poloLowEaseRecipeForOutput, poloRelaxedRecipeForOutput, poloZipPlacketRecipeForOutput } from "./polo-starter-output";
 import { DEFAULT_POLO_OPTIONS, POLO_BAND_COLLAR_PROFILE_OPTION_ID, POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID } from "../drafting/polo";
 import { FITTED_CAP_SLEEVE_ENTRY_ID, FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID } from "../drafting/fitted";
-import { teeArmholeLengthNote } from "../drafting/tshirt-guidance";
+import { teeArmholeLengthNote, teeEaseComparison } from "../drafting/tshirt-guidance";
 import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY_ID, TANK_N08_ENTRY_ID, TANK_N08_PROFILE_ROUTE_KEY, TANK_N08_SHELF_DROP_OPTION_ID, TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID, TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID, tankN06ArmholeLengthNote, tankNotchesForOptions, tankRacerbackControlOffsetCm } from "../drafting/tank";
 import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_ENTRY_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
@@ -124,7 +124,7 @@ import {
 } from "../surface/store";
 import { pieceFrames } from "../surface/piece-frames";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
-import { describeFieldEffect, getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
+import { getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
 import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
 import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
@@ -398,7 +398,7 @@ function starterFieldLabelOverrides(entryId: string | null | undefined): Readonl
 }
 
 const SKIRT_HEM_NOTE = "The hem sits at or above the fullest part of the hip. Lengthen the skirt or reduce the hip depth.";
-const STYLE_CONFIRM_NOTE = "Confirm your style choices. This is asked again after a change or when a project is reopened.";
+const STYLE_CONFIRM_NOTE = "Return to Style and choose Confirm style and continue.";
 const JEANS_PAUSE_NOTE = "This view cannot be drawn until the flagged jeans values are fixed.";
 const EDITS_PAUSE_CHECKS_NOTE = "Your saved pattern edits need review before checks can run.";
 /** What a thrown storage or file error says on screen: the screen sentence when one is
@@ -6789,6 +6789,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         let message = slotted
           ? fieldSlotMessage(errors.get(key), slottedFieldNotes(key, fieldName, unusual), fieldName)
           : fieldSlotMessage(errors.get(key), slot === easeSlot ? easeNotes : unusual, fieldName);
+        if (recipe.name === "tee" && easeSlot && slot === easeSlot && message && message.level !== "validation") {
+          const comparison = teeEaseComparison(measurements.ease, recipeOptions().chestEase !== undefined);
+          if (message.text.startsWith(comparison)) message = { ...message, text: comparison };
+        }
         if (key === "length" && hemGesture && message?.level !== "validation") {
           // A press refused at the limit answers the person's own action, so it is shown first.
           message = topMessage([{ level: "validation", text: hemGesture.message }, message]);
@@ -9103,13 +9107,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const syncDimSpotlight = (): void => highlightDim(focusedDim ?? hoveredDim);
   const reportFieldImpact = (impact: FieldArtifactDependency | undefined): void => {
     const status = root.querySelector<HTMLElement>("#field-impact-status");
-    // The Tee's edit steps keep this under each field's help instead of announcing it per keystroke.
-    if (!impact || !status || teeEditStep()) return;
-    status.hidden = false;
-    status.dataset.fieldId = impact.fieldId;
-    status.querySelector<HTMLElement>("#field-impact-summary")!.textContent = impact.notRepresented.length
-      ? (impact.notRepresentedExplanation ?? "") : "";
-    status.querySelector<HTMLElement>("#field-impact-details")!.textContent = describeFieldEffect(impact);
+    if (!status) return;
+    const message = impact?.notRepresentedExplanation ?? "";
+    const summary = status.querySelector<HTMLElement>("#field-impact-summary")!;
+    if (summary.textContent !== message) summary.textContent = message;
+    status.hidden = !message;
   };
   const wireMeasurementInputs = (): void => {
     // The inputs are new, so whatever the old ones were holding is gone with them.

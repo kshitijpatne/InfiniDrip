@@ -567,9 +567,9 @@ describe("Tee Style", () => {
     expect(fitCard(root, "Crop tee").getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(fitCard(root, "Crop tee"));
     const advice = get(root, "#style-fit-host").textContent!;
-    expect(advice).toContain("To match, change:");
-    expect(advice).not.toContain("Nothing changes until you edit a number.");
-    expect(advice).toContain("on Measure.");
+    const adviceRow = get(root, "[data-fit-result]");
+    expect(adviceRow.children).toHaveLength(1);
+    expect(advice).toMatch(/Reduce length by \d+ cm on Measure\./);
     expect(fitCard(root, "Long-sleeve tee").textContent).toContain("Full-length sleeve");
   });
 

@@ -378,7 +378,7 @@ describe("Tee Style says things once", () => {
     type(ease, "-8");
     expect(list.innerHTML).toBe(before);
     commit(ease);
-    expect(get(root, "#ease-slot").textContent).toContain("The tee is 8 cm smaller than your chest.");
+    expect(get(root, "#ease-slot").textContent).toBe("Finished chest is 8 cm smaller than your chest.");
     expect(list.textContent).not.toContain("smaller than your chest");
     // The fabric's preset stretch is never listed (owner, 2026-12-03).
     expect(list.textContent).not.toContain("is assumed to stretch");
@@ -432,7 +432,7 @@ describe("Tee Style says things once", () => {
     expect(modeled.textContent).toBe("110 cm");
     type(field(root, "ease"), "20");
     expect(modeled.textContent).toBe("120 cm");
-    expect(get(root, "[data-fit-result]").textContent).toMatch(/^To match, change:Reduce ease by \d+ cm$/);
+    expect(get(root, "[data-fit-result]").textContent).toMatch(/^Reduce ease by \d+ cm on Style\.$/);
   });
 
   it("keeps the deeper help behind each field's own disclosure", () => {
@@ -440,8 +440,8 @@ describe("Tee Style says things once", () => {
     const about = field(root, "ease").closest(".tee-field")!.querySelector<HTMLDetailsElement>("details.field-about")!;
     expect(about.open).toBe(false);
     expect(about.textContent).not.toMatch(/sewn sample/);
-    expect(get<HTMLDetailsElement>(about, ".field-updates").open).toBe(false);
-    expect(get(about, ".field-updates").textContent).toContain("Changing Ease redraws the pattern pieces and every size");
+    expect(about.querySelector(".field-updates")).toBeNull();
+    expect(about.textContent).toContain("Compare finished chest");
     expect(root.querySelectorAll("[data-modeled-chest-disclosure]")).toHaveLength(0);
     click(root, '[data-set-option="chestEase"]');
     expect(get(root, '[data-option-mode="chestEase"]').textContent).toBe("");
