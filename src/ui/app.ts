@@ -4488,7 +4488,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return savedJourney;
   };
 
-  let announcedBlocker = "";
   let bandAlertSaid = "";
   /** The band's blocker as last committed: while a Tee field is typed in, the band waits too. */
   let committedBlocker: StageBlocker | undefined;
@@ -4605,15 +4604,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // The Tee's check panel lists what blocks beside the drawing; the bar keeps its words unseen.
     const inPanel = teeOutputStep() && !tutorialActive;
     journeyHost.toggleAttribute("data-blocker-in-panel", inPanel);
-    const announced = teeSurfaceStep() ? blocker?.message ?? "" : "";
     if (teeSurfaceStep()) {
       // The Tee speaks through its one polite announcer; the bar never interrupts.
       journeyHost.querySelector("#journey-blocker")?.removeAttribute("role");
-      announce("band", atField || inPanel || typingKey !== null ? "" : announced);
-    } else if (announced !== "" && announced === announcedBlocker) {
-      journeyHost.querySelector("#journey-blocker")!.removeAttribute("role");
+      announce("band", atField || inPanel || typingKey !== null ? "" : blocker?.message ?? "");
     }
-    announcedBlocker = announced;
     // The band's words wait for the commit; the guards never do: a value typed in that is
     // refused keeps Next disabled at once.
     if (holdBand) {
@@ -7864,11 +7859,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && (journey.step === "fit" || (journey.step === "measure" && measurementRoute === "editor") || teeOutputStep()));
     placeTeePanels(recipe.name === "tee");
     shell.toggleAttribute("data-tee-quiet", teeSurfaceStep());
-    // Wording left by a step that narrates its writes is settled on arrival.
-    if (quietSaveStatus() && !saveFailureShown()
-      && / (recovery(…| saved)|history recorded)$/.test(projectPersistenceState.textContent!)) {
-      setSaveStatus(projectPersistenceState.textContent!.split(" · ")[0]!, projectPersistenceState.dataset.state!);
-    }
     // On the Tee the cards are the one control: the mirrored select is not a second stop.
     const mirror = root.querySelector<HTMLSelectElement>("#stretch-select")!;
     if (recipe.name === "tee") {

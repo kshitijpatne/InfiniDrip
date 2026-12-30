@@ -762,7 +762,7 @@ describe("repository-backed app workflow", () => {
       .not.toContain("Field history save failed");
   }, 120_000);
 
-  it("ignores a delayed recovery failure after the user has switched to another style", async () => {
+  it("ignores delayed recovery results after the user has switched to another style", async () => {
     workflow = await openProjectWorkflow({
       repositoryOptions: {
         name: `project-app-stale-recovery-${Date.now()}`,
@@ -780,11 +780,18 @@ describe("repository-backed app workflow", () => {
     document.body.append(root);
     mountApp(root, { projectWorkflow: workflow, artworkAssetStore: assets });
     let rejectPending!: (error: unknown) => void;
-    const pendingRecovery = new Promise<void>((_resolve, reject) => { rejectPending = reject; });
-    vi.spyOn(workflow, "saveRecovery").mockReturnValueOnce(pendingRecovery);
+    let resolvePending!: () => void;
+    const failingRecovery = new Promise<void>((_resolve, reject) => { rejectPending = reject; });
+    const successfulRecovery = new Promise<void>((resolve) => { resolvePending = resolve; });
+    const save = vi.spyOn(workflow, "saveRecovery")
+      .mockReturnValueOnce(failingRecovery).mockReturnValueOnce(successfulRecovery);
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    chest.value = "109";
-    chest.dispatchEvent(new Event("input", { bubbles: true }));
+    for (const value of ["109", "110"]) {
+      chest.value = value;
+      chest.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    expect(save.mock.calls.slice(0, 2).map(([styleId, payload]) => [styleId, payload.rawMeasurements.chest]))
+      .toEqual([[FIRST_STYLE_ID, "109"], [FIRST_STYLE_ID, "110"]]);
 
     const manager = root.querySelector<HTMLElement>("#project-manager-host")!;
     manager.querySelector<HTMLInputElement>("#project-style-name")!.value = "Second style";
@@ -792,6 +799,7 @@ describe("repository-backed app workflow", () => {
     manager.querySelector<HTMLButtonElement>("[data-project-action='create']")!.click();
     await vi.waitFor(() => expect(workflow!.snapshot.activeStyle.id).toBe(SECOND_STYLE_ID));
     await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent).toBe("Saved in this style"));
+    resolvePending();
     rejectPending(new Error("old style storage failed"));
     await Promise.resolve();
     await Promise.resolve();

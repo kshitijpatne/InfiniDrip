@@ -517,6 +517,21 @@ describe("guided journey", () => {
     expect(root.querySelector("#persist-status")!.textContent).toBe("");
   });
 
+  it("confirms a desktop file during the guided tour and stays on Export", async () => {
+    const saveFile = vi.fn(async () => ({ saved: true, filePath: "C:/drafts/tee-M.svg" }));
+    vi.stubGlobal("electronAPI", { saveFile });
+    const root = mount();
+    walkToOutput(root);
+    expect(loadJourney().tutorial.status).toBe("in_progress");
+
+    jclick(root, "export-svg");
+    await vi.waitFor(() => expect(root.querySelector('[data-export-result="export-svg"]')?.textContent)
+      .toBe("Saved: tee-M.svg"));
+    expect(saveFile).toHaveBeenCalledWith("tee-M.svg", expect.stringContaining("<svg"));
+    expect(JSON.parse(localStorage.getItem("patternworks_journey_v1")!)).toMatchObject({ exported: true, tutorial: { status: "in_progress", step: "export" } });
+    expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("output");
+  }, 60_000);
+
   it("never celebrates green while a measurement is implausible", () => {
     mockDownloads();
     const root = mount();

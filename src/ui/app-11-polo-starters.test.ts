@@ -569,6 +569,28 @@ describe("P04 Cropped Polo Starter Blank", () => {
 
 
 describe("P05 Low-ease Polo Starter Blank", () => {
+  it("offers only an enterable shoulder correction on the bounded Low-ease starter", () => {
+    localStorage.clear();
+    const root = mount();
+    try {
+      clickIfPresent(root, "welcome-start");
+      clickId(root, `starter-${POLO_LOW_EASE_ENTRY_ID}`);
+      clickId(root, "journey-step-measure");
+      const shoulder = root.querySelector<HTMLInputElement>('[data-field="shoulderWidth"]')!;
+      commitField(root, shoulder, "60");
+      const words = root.querySelector("#error-shoulderWidth")?.textContent;
+      expect(words).toMatch(/past the side seam.*Set Shoulder width to [\d.]+ cm or less\.$/);
+      expect(words).not.toContain("or Ease");
+      const ease = root.querySelector<HTMLInputElement>('[data-field="ease"]')!;
+      expect([ease.value, ease.min, ease.max]).toEqual(["5", "3", "6"]);
+      expect(shoulder.value).toBe("60");
+    } finally {
+      unmountApp();
+      root.remove();
+    }
+  }, 60_000);
+
+
   it("renders the bounded ease profile, preserves its identity, and exports truthful digital outputs", async () => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);

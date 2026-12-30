@@ -258,20 +258,25 @@ describe("Tee Measure", () => {
       expect(held()).toEqual(before);
 
       rowTop = 264; // Bottom is inside the window, but crosses the scrolling panel.
-      const raf = Object.getOwnPropertyDescriptor(window, "requestAnimationFrame");
-      Object.defineProperty(window, "requestAnimationFrame", { configurable: true, value: undefined });
-      try {
-        controlPanel.dispatchEvent(new Event("scroll"));
-        await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
-      } finally {
-        if (raf) Object.defineProperty(window, "requestAnimationFrame", raf);
-        else Reflect.deleteProperty(window, "requestAnimationFrame");
-      }
+      controlPanel.dispatchEvent(new Event("scroll"));
+      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
       expect(get(root, "#journey-blocker").textContent).toBe(note);
       expect(get(root, "#journey-blocker").hasAttribute("role")).toBe(false);
       expect(held()).toEqual(before);
 
       rowTop = 80;
+      const raf = Object.getOwnPropertyDescriptor(window, "requestAnimationFrame");
+      Object.defineProperty(window, "requestAnimationFrame", { configurable: true, value: undefined });
+      const timer = vi.spyOn(window, "setTimeout");
+      try {
+        controlPanel.dispatchEvent(new Event("scroll"));
+        expect(timer).toHaveBeenCalledWith(expect.any(Function), 16);
+        await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(true));
+      } finally {
+        if (raf) Object.defineProperty(window, "requestAnimationFrame", raf);
+        else Reflect.deleteProperty(window, "requestAnimationFrame");
+      }
+
       visible = false;
       window.dispatchEvent(new Event("resize"));
       await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
