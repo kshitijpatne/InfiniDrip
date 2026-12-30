@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mountApp, unmountApp, type MountAppOptions } from "./app";
 import { LogoController } from "./logo-controller";
+import { Blob as NodeBlob } from "node:buffer";
+import { webcrypto } from "node:crypto";
+import { IDBFactory } from "fake-indexeddb";
+import { openProjectWorkflow } from "./project-workflow";
 import { DEFAULT_APPEARANCE } from "./appearance";
 import { serialize, DEFAULT_WORKSPACE } from "./persist";
 import { STANDARD_M } from "../drafting";
@@ -349,6 +353,78 @@ describe("logo outputs", () => {
     expect(pack).toContain("centred on centre front");
   }, 20_000);
 });
+
+it.each(["ready", "missing"] as const)("keeps a saved Tee copy while its artwork read settles: %s", async (result) => {
+  const store = memoryStore();
+  const draft = mount({ artworkAssetStore: store });
+  toStyle(draft);
+  await addLogo(draft);
+  await save(draft);
+  const [placement] = saved();
+  expect(placement?.assetId).toBeTruthy();
+  const stored = store.assets.get(placement!.assetId!)!;
+  const asset = { ...stored, blob: new NodeBlob(["<svg/>"], { type: stored.mimeType }) as Blob };
+  store.assets.set(asset.assetId, asset);
+  unmountApp();
+  draft.remove();
+
+  vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+  vi.stubGlobal("Blob", NodeBlob);
+  const workflow = await openProjectWorkflow({
+    repositoryOptions: { name: "frozen-logo", factory: new IDBFactory(), crypto: webcrypto as unknown as Crypto },
+    storage: localStorage,
+    artworkStore: store,
+    idFactory: () => webcrypto.randomUUID(),
+    now: () => "2026-12-30T12:00:00.000Z",
+  });
+  let release!: (value: StoredArtworkAsset | null) => void;
+  const read = vi.fn((): Promise<StoredArtworkAsset | null> => new Promise((resolve) => { release = resolve; }));
+  const pixels = vi.fn(async () => ({ width: 4, height: 2, data: new Uint8ClampedArray(32).fill(255) }));
+  try {
+    const design = workflow.snapshot.activeStyle.design;
+    await workflow.saveActiveDesign({ ...design, surface: { "tee/Classic tee": { styleName: "Classic tee", placements: [placement!] } } });
+    const root = mount({ projectWorkflow: workflow, artworkAssetStore: { ...store, get: read }, readArtworkPixels: pixels });
+    toStyle(root);
+    press(root, "#journey-next");
+    press(root, "#journey-next");
+    const panel = q<HTMLDetailsElement>(root, ".project-manager-details");
+    panel.open = true;
+    const freeze = () => q<HTMLButtonElement>(root, '[data-project-action="freeze-outputs"]');
+    await vi.waitFor(() => {
+      expect(read).toHaveBeenCalledWith(asset.assetId);
+      expect(freeze().disabled).toBe(false);
+    });
+    freeze().click();
+    expect(workflow.snapshot.exportManifests).toHaveLength(0);
+    release(result === "ready" ? asset : null);
+    await vi.waitFor(() => {
+      expect(q(root, "#project-manager-status").textContent).toContain("Copy kept");
+      expect(workflow.snapshot.exportManifests).toHaveLength(1);
+    }, { timeout: 4_000 });
+
+    const manifest = workflow.snapshot.exportManifests[0]!;
+    const { artifact } = await workflow.readFrozenArtifact(manifest.manifestId, "whole-run-surface-sheet-svg");
+    const pdf = await artifact.bytes.text();
+    const sewing = await workflow.readFrozenArtifact(manifest.manifestId, "selected-size-svg");
+    expect(await sewing.artifact.bytes.text()).toContain("<svg");
+    if (result === "ready") {
+      expect(pdf).toContain("/Subtype /Image");
+      expect(pdf).toContain("Production placement reference");
+      expect(pdf).toContain("% calibration");
+      expect(pixels).toHaveBeenCalledOnce();
+    } else {
+      expect(pdf).toContain("Production placement reference: not ready");
+      expect(pdf).toContain("Image missing");
+      expect(pdf).not.toContain("/Subtype /Image");
+      expect(pixels).not.toHaveBeenCalled();
+    }
+  } finally {
+    release?.(null);
+    unmountApp();
+    workflow.close();
+    vi.unstubAllGlobals();
+  }
+}, 30_000);
 
 describe("older saved artwork", () => {
   const front = {

@@ -218,6 +218,65 @@ describe("Tee Measure", () => {
     expect(get(root, "#error-shoulderWidth").textContent).toBe("Shoulder width: enter a number from 30 to 70.");
   });
 
+  it("moves the correction to the journey when the field is clipped, without changing the held drawing", async () => {
+    const root = teeAtMeasure();
+    click(root, "#view-pattern");
+    const held = () => {
+      const svg = get<SVGElement>(root, "#analysis-host > svg");
+      return {
+        frame: svg.getAttribute("viewBox"),
+        outline: [...svg.querySelectorAll("path[d]")].filter((path) => !path.closest("[data-hem-handle]"))
+          .map((path) => path.getAttribute("d")),
+      };
+    };
+    const controlPanel = get(root, "#controls-panel");
+    controlPanel.style.position = "fixed";
+    controlPanel.style.overflowY = "auto";
+    controlPanel.getBoundingClientRect = () => new DOMRect(12, 68, 310, 215);
+    Object.defineProperties(controlPanel, { clientWidth: { value: 306 }, clientHeight: { value: 209 },
+      clientLeft: { value: 2 }, clientTop: { value: 2 } });
+    const before = held();
+    let rowTop = 80;
+    let visible = true;
+    const rect = Element.prototype.getBoundingClientRect;
+    const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "checkVisibility");
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: function (this: HTMLElement) {
+      return this.querySelector('input[data-field="chest"]') && this.matches(".tee-field") ? visible : !this.closest("[hidden]");
+    } });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches('.tee-field:has(input[data-field="chest"])') ? new DOMRect(20, rowTop, 280, 42) : rect.call(this);
+    });
+
+    try {
+      type(field(root, "chest"), "");
+      commit(field(root, "chest"));
+      const band = get(root, "#journey-host");
+      const note = get(root, "#error-chest").textContent;
+      expect(note).toContain("Chest: enter a number");
+      expect(band.hasAttribute("data-blocker-at-field")).toBe(true);
+      expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(true);
+      expect(held()).toEqual(before);
+
+      rowTop = 264; // Bottom is inside the window, but crosses the scrolling panel.
+      controlPanel.dispatchEvent(new Event("scroll"));
+      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
+      expect(get(root, "#journey-blocker").textContent).toBe(note);
+      expect(get(root, "#journey-blocker").hasAttribute("role")).toBe(false);
+      expect(held()).toEqual(before);
+
+      rowTop = 80;
+      visible = false;
+      window.dispatchEvent(new Event("resize"));
+      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
+      visible = true;
+      controlPanel.dispatchEvent(new Event("scroll"));
+      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(true));
+      expect(get(root, "#error-chest").textContent).toBe(note);
+    } finally {
+      if (previous) Object.defineProperty(HTMLElement.prototype, "checkVisibility", previous);
+      else Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+    }
+  });
   it("records one Undo step for each committed edit, not one per keystroke", () => {
     const root = teeAtMeasure();
     const chest = field(root, "chest");

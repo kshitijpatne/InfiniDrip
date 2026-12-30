@@ -11,6 +11,7 @@ import {
 import {
   productionPackOutputMatchesCurrentRevision,
   renderProductionPackPanel,
+  renderProductionPackFooter,
   type ProductionPackPanelInput,
   type ProductionPackRevisionBinding,
 } from "./tech-pack-presentation";
@@ -465,4 +466,19 @@ describe("renderProductionPackPanel", () => {
     expect(valid).not.toContain("This base size is entered but not marked valid yet.");
     expect(valid).not.toContain("record.cover.baseSizeId");
   });
+});
+
+it("offers to remake an old saved pack and retry a failed pack in its reader footer", () => {
+  const stale = renderProductionPackFooter(panel({
+    canGenerate: true, state: { kind: "stale", message: "The pack is for an older version." },
+  }), 4);
+  expect(stale).toContain('aria-label="Production pack, version 4"');
+  expect(stale).toContain('data-production-pack-action="generate">Make the pack again</button>');
+  expect(stale).not.toContain("data-production-pack-download");
+
+  const unavailable = renderProductionPackFooter(panel({
+    canGenerate: true, state: { kind: "unavailable", message: "The saved pack could not be generated." },
+  }), 4);
+  expect(unavailable).toContain('data-production-pack-action="generate">Try again</button>');
+  expect(unavailable).not.toContain("data-production-pack-download");
 });

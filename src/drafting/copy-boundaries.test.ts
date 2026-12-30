@@ -233,3 +233,8 @@ describe("screen words for stored names (S1347 FIX3)", () => {
     expect(screenFabricName("Cotton jersey")).toBe("Cotton jersey");
   });
 });
+
+it("retains the name of an unlisted lower-body measurement in its correction", () => {
+  expect(lowerBodyText.blankMeasurement("Seat arc")).toBe("Seat arc: enter a number.");
+  expect(lowerBodyText.notPositive("Seat arc", 0)).toBe("Seat arc is 0 cm. Enter a number above 0.");
+});

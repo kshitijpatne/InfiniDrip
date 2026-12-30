@@ -11317,6 +11317,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         };
       },
       getFrozenOutputSet: async () => {
+        // The Tech Pack reads the logo state before the placement sheet is built.
+        // Settle that read first so only the placement sheet reports a missing image.
+        if (logo.hasImageLogo()) await logo.imagesReady();
         const customRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
         if (customOneSizeStyle()
           ? !canExportRun() || !gradePlanDesignIsSaved()

@@ -899,6 +899,51 @@ describe("Tech Pack refused save", () => {
 });
 
 describe("Tech Pack style name from Export (S1347)", () => {
+  it("keeps the saved Pack version when a name is blank, unchanged, or cannot be written", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    expect(stage(root)).toBe("output");
+    const saved = () => workflow!.repository.readActiveProject();
+    const previous = await saved();
+    const initialId = previous!.activeStyle.revisionHeadId;
+    const dialog = () => root.querySelector<HTMLDialogElement>("#tech-pack-name-dialog");
+    const input = () => get<HTMLInputElement>(dialog()!, "#tech-pack-name-input");
+    const send = () => click(dialog()!, "[data-name-save]");
+    click(root, "[data-pack-edit-name]");
+
+    input().value = "   ";
+    send();
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(get(dialog()!, "#tech-pack-name-error").textContent).toBe("Type a name, or Cancel.");
+    expect(document.activeElement).toBe(input());
+    expect((await saved())!.activeStyle.revisionHeadId).toBe(initialId);
+
+    const fail = vi.spyOn(workflow!.repository, "saveProjectBundle").mockRejectedValueOnce(new Error("This device is read-only."));
+    input().value = "Workshop tee";
+    send();
+    await vi.waitFor(() => expect(get(dialog()!, "#tech-pack-name-save-result").textContent).toMatch(/^Not saved\./));
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+    expect(document.activeElement).toBe(get(dialog()!, "[data-name-save]"));
+    expect((await saved())!.activeStyle.revisionHeadId).toBe(initialId);
+
+    send();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    const current = (await saved())!.activeStyle;
+    expect(current.revisionHeadId).not.toBe(initialId);
+    expect(current.design).toEqual(previous!.activeStyle.design);
+    expect(current.techPack.cover.styleName.value).toBe("Workshop tee");
+    const writes = fail.mock.calls.length;
+
+    click(root, "[data-pack-edit-name]");
+    expect(input().value).toBe("Workshop tee");
+    send();
+    expect(dialog()).toBeNull();
+    expect(fail).toHaveBeenCalledTimes(writes);
+    expect((await saved())!.activeStyle.revisionHeadId).toBe(current.revisionHeadId);
+  }, 60_000);
+
+
   it("saves the name beside the edited row, goes back to Export and shows the saved name there at once", async () => {
     const root = await savedProjectTee();
     next(root);

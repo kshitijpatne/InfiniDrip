@@ -216,6 +216,47 @@ describe("Tee hem handle", () => {
     expect(after.defaultPrevented).toBe(false);
   });
 
+  it("keeps a hem drag usable when the browser loses pointer capture", () => {
+    const { element, options } = handle();
+    const capture = vi.fn(() => { throw new DOMException("No active pointer", "NotFoundError"); });
+    const release = vi.fn(() => { throw new DOMException("Pointer already ended", "NotFoundError"); });
+    Object.assign(element, { setPointerCapture: capture, hasPointerCapture: () => true, releasePointerCapture: release });
+
+    const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 400 });
+    Object.defineProperty(down, "pointerId", { value: 7 });
+    element.dispatchEvent(down);
+    move(420);
+    pointer(window, "pointerup", 420);
+
+    expect(capture).toHaveBeenCalledWith(7);
+    expect(release).toHaveBeenCalledWith(7);
+    expect(options.commit.mock.calls).toEqual([[74]]);
+    expect(label()).toBeNull();
+  });
+
+  it("keeps the live length clear of nearby controls", () => {
+    const host = document.createElement("div");
+    host.getBoundingClientRect = () => ({ left: 0, top: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
+    const avoid = [{ left: 0, right: 200, top: 405, bottom: 450 },
+      { left: 160, right: 260, top: 405, bottom: 450 }] as DOMRect[];
+    document.body.append(host);
+    const svg = drawing();
+    const mounted = mountHemHandle(svg, { x: 5, y: 80, width: 27 }, {
+      pieceName: "front", value: 70, range: { min: 40, max: 100 }, labelHost: host, avoid: () => avoid,
+      validate: () => null, commit: vi.fn(), refuse: vi.fn(),
+    });
+    handles.push(mounted);
+
+    pointer(mounted.element, "pointerdown", 400);
+    const live = label()!;
+    Object.defineProperties(live, { offsetWidth: { value: 80 }, offsetHeight: { value: 20 } });
+    move(420);
+
+    expect(live.style.left).toBe("168px");
+    expect(live.style.top).toBe("381px");
+    pointer(window, "pointerup", 420);
+    expect(label()).toBeNull();
+  });
   it("places the live length beside the side seam, and left of the piece when the right edge is near", () => {
     const host = document.createElement("div");
     host.getBoundingClientRect = () => ({ left: 0, top: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;

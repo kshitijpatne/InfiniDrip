@@ -54,6 +54,15 @@ describe("frozen v8 Tee frame", () => {
     }
   });
 
+  it("uses the archived default frame for records saved without option inputs", () => {
+    const m = STANDARD_M;
+    const archived = { chest: m.chest, ease: m.ease, shoulderWidth: m.shoulderWidth,
+      length: m.length, armholeDepth: m.armholeDepth };
+    const frame = v8TeeFrontFrame(archived);
+    const withOptions = v8TeeFrontFrame(frameInput(m));
+    expect(frame).toEqual(withOptions);
+    expect(readPlacement(base, frame, null)).toEqual(readPlacement(base, withOptions, null));
+  });
   it("puts the neck point where the draft does", () => {
     expect(v8TeeFrontFrame(frameInput(STANDARD_M)).neckY).toBe(STANDARD_M.chest / 20 + 3);
     expect(v8TeeFrontFrame(frameInput(STANDARD_M, { teeVNeckDropCm: 4 })).neckY).toBe(STANDARD_M.chest / 20 + 7);
@@ -287,4 +296,10 @@ it("preserves unreadable legacy artwork without repairing malformed anchors", ()
   }
   expect(frontRecordKind({ ...written, widthCm: 0 })).toBe("unreadable");
   expect(frontRecordKind(written)).toBe("logo");
+});
+
+it("offers no resize when that would go below the minimum printable width", () => {
+  const small = level(0.4, 0.2, 0, 7.5);
+  expect(checkPlacement(area, small)).toEqual({ ok: true });
+  expect(largestFit(area, small)).toBeNull();
 });

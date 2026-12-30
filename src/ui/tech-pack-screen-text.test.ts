@@ -210,3 +210,15 @@ it("distinguishes saved-pack, backup, and storage refusals", () => {
   expect(projectErrorText(new ProjectPackageError("invalid-package", "Hash mismatch during backup creation"))).toContain("a saved file changed");
   expect(projectErrorText(new ProjectPackageError("invalid-package", "Bad central directory"))).toContain("not a usable InfiniDrip backup");
 });
+
+it("offers a usable cover explanation for stored fields with incomplete source metadata", () => {
+  const imported = { fieldId: "cover.olderCustomField", value: "M", provenance: "PREVIOUS_IMPORT" };
+  expect(coverFieldText(imported, "cover")?.reason).toBe("This value is entered but not marked valid yet.");
+  const blank = { fieldId: imported.fieldId, value: undefined };
+  expect(coverFieldText(blank, "cover")?.reason).toBe("No value has been entered for this style yet.");
+  expect(coverFieldText(blank, "cover")?.action).toContain("choose where it came from in Source");
+
+  const confirmed = { ...imported, validationStatus: "VALID" };
+  expect(coverReasonText(EMPTY_COVER_REASON, confirmed)).toBe("Nothing more is needed for this value.");
+  expect(coverActionText(EMPTY_COVER_ACTION, confirmed, "elsewhere")).toBe("Save the specification to keep it.");
+});
