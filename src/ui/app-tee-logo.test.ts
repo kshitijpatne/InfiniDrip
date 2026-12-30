@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mountApp, unmountApp, type MountAppOptions } from "./app";
+import { LogoController } from "./logo-controller";
 import { DEFAULT_APPEARANCE } from "./appearance";
 import { serialize, DEFAULT_WORKSPACE } from "./persist";
 import { STANDARD_M } from "../drafting";
@@ -623,4 +624,36 @@ describe("fresh Style entry", () => {
     expect(mark(reopened).closest("svg")?.getAttribute("role")).toBe("group");
     expect(reopened.querySelector("[data-logo-prompt]")).toBeNull();
   });
+});
+
+it("fits on-garment logo labels to the screen without changing placement", () => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 80 80");
+  svg.innerHTML = '<g transform="translate(8 10)"><text class="logo-dim" x="7" y="5">10 cm</text></g>';
+  const placement = svg.innerHTML;
+  const label = svg.querySelector<SVGTextElement>("text")!;
+  const fit = () => LogoController.prototype.sizeCanvasLabels(svg);
+  const minimum = () => svg.style.getPropertyValue("--logo-label-min");
+  label.remove();
+  fit();
+  expect(minimum()).toBe("");
+  svg.querySelector("g")!.append(label);
+  Object.defineProperty(label, "getScreenCTM", { value: undefined, configurable: true });
+  fit();
+  expect(minimum()).toBe("");
+  const getScreenCTM = vi.fn((): { c: number; d: number } | null => null);
+  Object.defineProperty(label, "getScreenCTM", { value: getScreenCTM });
+  fit();
+  expect(minimum()).toBe("");
+  getScreenCTM.mockReturnValue({ c: 0, d: 0 });
+  fit();
+  expect(minimum()).toBe("");
+  getScreenCTM.mockReturnValue({ c: 3, d: 4 });
+  fit();
+  expect(minimum()).toBe("2.402px");
+  getScreenCTM.mockReturnValue({ c: 0, d: 0.5 });
+  fit();
+  expect(minimum()).toBe("24.02px");
+  expect(svg.getAttribute("viewBox")).toBe("0 0 80 80");
+  expect(svg.innerHTML).toBe(placement);
 });

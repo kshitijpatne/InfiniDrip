@@ -422,12 +422,17 @@ describe("share freeze rechecks guided readings after generating", () => {
       expect(root.querySelector("[data-tech-pack-share-stage-text]")?.textContent).toBe("Wait for Save to finish.");
       try {
         await pending.started;
+        clickId(root, "save-pattern");
+        expect(pending.spy).toHaveBeenCalledTimes(1);
+        expect(action.disabled).toBe(true);
         action.click();
+        action.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
         expect(confirm).not.toHaveBeenCalled();
         expect(freeze).not.toHaveBeenCalled();
       } finally {
         pending.finish();
         await pending.held();
+        expect(pending.spy).toHaveBeenCalledTimes(1);
         pending.restore();
       }
       const write = vi.spyOn(workflow.repository, "saveProjectBundle");
@@ -462,6 +467,28 @@ describe("share freeze rechecks guided readings after generating", () => {
         if (created) Object.defineProperty(URL, "createObjectURL", created); else Reflect.deleteProperty(URL, "createObjectURL");
         if (revoked) Object.defineProperty(URL, "revokeObjectURL", revoked); else Reflect.deleteProperty(URL, "revokeObjectURL");
       }
+      // The Export card is the real Save caller that supplies a refusal callback.
+      clickId(root, "journey-step-measure");
+      clickId(root, "journey-editor");
+      clickId(root, "journey-step-fit");
+      clickId(root, "journey-next");
+      clickId(root, "journey-next");
+      const packSave = root.querySelector<HTMLButtonElement>("#tech-pack-card [data-pack-save]")!;
+      expect(packSave.closest("[hidden]")).toBeNull();
+      const pendingFromHeader = stall(workflow, "saveActiveDesign");
+      onTestFinished(pendingFromHeader.restore);
+      clickId(root, "save-pattern");
+      try {
+        await pendingFromHeader.started;
+        packSave.click();
+        expect(root.querySelector("#tech-pack-save-result")?.textContent).toBe("Wait for Save to finish, then try again.");
+        expect(pendingFromHeader.spy).toHaveBeenCalledTimes(1);
+      } finally {
+        pendingFromHeader.finish();
+        await pendingFromHeader.held();
+        pendingFromHeader.restore();
+      }
+      expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(100);
     });
   }, 240_000);
 });
@@ -1013,7 +1040,7 @@ function stall(workflow: Workflow, method: "loadMeasurementCapture" | "createCus
   let held: Promise<unknown> | undefined; // The very promise the held call's caller received.
   const spy = vi.spyOn(workflow, method as "switchStyle")
     .mockImplementationOnce(((...args: unknown[]) => (held = hold(...args))) as never);
-  return { started, finish, held: () => held, restore: (): void => { spy.mockRestore(); } };
+  return { started, finish, spy, held: () => held, restore: (): void => { spy.mockRestore(); } };
 }
 
 /** Releases a held guided-capture read and waits for that read itself, not for a time limit.

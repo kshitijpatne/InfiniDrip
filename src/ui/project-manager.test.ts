@@ -54,6 +54,7 @@ async function techPackHarness(options: {
   readonly techPackIdFactory?: () => string;
   readonly confirm?: (message: string) => boolean;
   readonly canFreezeOutputs?: () => boolean;
+  readonly hasPendingDesignSave?: () => boolean;
   readonly getFreezeBlocker?: () => string | null;
   readonly getTechPackShareOutput?: (revisionId: string, workflow: ProjectWorkflow) => Promise<TechPackShareFreezeInput | null>;
   readonly packageNow?: () => string;
@@ -90,6 +91,7 @@ async function techPackHarness(options: {
     onStyleLoaded,
     setBusy: vi.fn(),
     canFreezeOutputs: options.canFreezeOutputs ?? (() => true),
+    ...(options.hasPendingDesignSave ? { hasPendingDesignSave: options.hasPendingDesignSave } : {}),
     getFrozenOutputSet: () => null,
     ...(options.artworkStore ? { artworkStore: options.artworkStore } : {}),
     ...(options.inspectAsset ? { inspectAsset: options.inspectAsset } : {}),
@@ -3132,6 +3134,54 @@ describe("accessible project and style manager", () => {
     expect(copiedName.endsWith("…")).toBe(true);
     manager2.refresh("Done");
   });
+
+  it("holds review and both Freeze actions while Design Save is pending", async () => {
+    let pending = true;
+    const confirm = vi.fn(() => true);
+    const share = vi.fn(async () => null);
+    const state = await techPackHarness({ hasPendingDesignSave: () => pending, confirm, getTechPackShareOutput: share });
+    try {
+      const { manager, host, workflow } = state;
+      const begin = vi.spyOn(workflow, "beginActiveTechPackReview");
+      const approve = vi.spyOn(workflow, "approveActiveTechPackReview");
+      const freezeShare = vi.spyOn(workflow, "freezeTechPackShare");
+      const write = vi.spyOn(workflow.repository, "saveProjectBundle");
+      const actions = ["begin-tech-pack-review", "approve-tech-pack-review", "freeze-tech-pack-share", "freeze-outputs"] as const;
+      const { handle } = manager as unknown as { handle(action: typeof actions[number] | "discard-tech-pack"): Promise<void> };
+      const button = (action: string) => host.querySelector<HTMLButtonElement>(`[data-project-action="${action}"]`)!;
+      const guidance = () => host.querySelector("#project-freeze-guidance")?.textContent;
+      const stage = () => host.querySelector("[data-tech-pack-share-stage-text]")?.textContent;
+      expect(button("freeze-outputs").disabled).toBe(true);
+      expect(button("begin-tech-pack-review").disabled).toBe(true);
+      expect(guidance()).toBe("Wait for Save to finish.");
+      expect(stage()).toBe("Wait for Save to finish.");
+      pending = false;
+      manager.syncDesignSaveState();
+      expect(button("freeze-outputs").disabled).toBe(false);
+      const scope = host.querySelector<HTMLInputElement>("[data-tech-pack-share-scope='cover']")!;
+      scope.checked = true;
+      scope.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(button("begin-tech-pack-review").disabled).toBe(false);
+      pending = true;
+      manager.syncDesignSaveState();
+      expect(button("freeze-outputs").disabled).toBe(true);
+      expect(button("begin-tech-pack-review").disabled).toBe(true);
+      for (const action of actions) await handle.call(manager, action);
+      expect(guidance()).toBe("Wait for Save to finish.");
+      expect(stage()).toBe("Wait for Save to finish.");
+      for (const effect of [begin, approve, freezeShare, write, confirm, share]) expect(effect).not.toHaveBeenCalled();
+      expect(workflow.snapshot.exportManifests).toEqual([]);
+      editT01Field(host, "cover.styleCode", "value", "Uncommitted specification");
+      await handle.call(manager, "discard-tech-pack");
+      expect(host.querySelector("#project-manager-status")?.textContent).toBe("Discarded. The saved version is unchanged.");
+      expect(button("discard-tech-pack").disabled).toBe(true);
+      pending = false;
+      manager.syncDesignSaveState();
+      expect(button("freeze-outputs").disabled).toBe(false);
+    } finally {
+      state.close();
+    }
+  }, 20_000);
 
   it("offers an explicit scoped review, approval and exact local Tech Pack freeze flow", async () => {
     vi.stubGlobal("Blob", NodeBlob);
