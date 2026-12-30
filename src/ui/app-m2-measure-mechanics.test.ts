@@ -246,8 +246,20 @@ describe("D-2 hidden option slot is not written on Undo (Woven)", () => {
     } else click(root, "#undo-pattern");
     expect(field(root, "length").value).toBe("60");
     expect(field(root, "length").getAttribute("aria-describedby")).toContain("error-length");
-    click(root, "#redo-pattern");
-    expect(field(root, "length").getAttribute("aria-invalid")).toBe("true");
-    expect(get(root, "#error-length").textContent!.length).toBeGreaterThan(0);
+    const scroll = vi.fn();
+    const nativeScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    try {
+      (document.activeElement as HTMLElement).blur();
+      click(root, "#redo-pattern");
+      expect(field(root, "length").getAttribute("aria-invalid")).toBe("true");
+      expect(get(root, "#error-length").textContent!.length).toBeGreaterThan(0);
+      expect(document.activeElement).toBe(field(root, "length"));
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts).toContain(get(root, "#error-length"));
+    } finally {
+      if (nativeScroll) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", nativeScroll);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
   });
 });

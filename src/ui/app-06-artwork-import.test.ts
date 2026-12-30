@@ -164,6 +164,45 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(inspector).toHaveBeenCalledOnce();
   }, 30_000);
 
+  it("keeps a pending artwork addition with its original garment when the Style view changes", async () => {
+    localStorage.clear();
+    const assets = memoryArtworkStore();
+    const write = deferred<void>();
+    const store = vi.spyOn(assets.store, "put").mockImplementation(async (asset) => {
+      await write.promise;
+      assets.records.set(asset.assetId, asset);
+    });
+    const root = document.createElement("div");
+    document.body.append(root);
+    mountedRoots.add(root);
+    mountApp(root, { artworkAssetStore: assets.store, inspectArtworkFile: async (file) => inspectedArtwork(file) });
+    toFitStep(root);
+    clickId(root, "save-pattern");
+    try {
+      root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "pending-print";
+      root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
+      setFileInput(root.querySelector<HTMLInputElement>("#surface-new-file")!, newFile());
+      await vi.waitFor(() => expect(root.querySelector("#surface-new-file-status")?.textContent).toContain("Ready:"));
+      clickId(root, "surface-add");
+      expect(store).toHaveBeenCalledOnce();
+
+      clickId(root, "garment-skirt");
+      clickId(root, "journey-step-fit");
+      expect(root.querySelector("#current-garment")?.textContent).toBe("Skirt");
+      write.resolve();
+      await vi.waitFor(() => expect(root.querySelector("#persist-status")?.textContent).toBe("Added. Save to keep it."));
+      expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
+      expect(document.activeElement).toBe(root.querySelector("#surface-new-id"));
+      clickId(root, "save-pattern");
+      const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
+      expect(saved.surface["fitted/Fitted tee"].placements).toEqual([
+        expect.objectContaining({ id: "pending-print", assetId: store.mock.calls[0]![0].assetId }),
+      ]);
+    } finally {
+      write.resolve();
+    }
+  }, 60_000);
+
   it("uses the desktop bridge by default instead of browser storage", async () => {
     localStorage.clear();
     const records = new Map<string, { assetId: string; name: string; mimeType: "image/png"; bytes: Uint8Array }>();

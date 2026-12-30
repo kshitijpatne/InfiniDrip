@@ -898,6 +898,7 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
 
     it("saves from the reader and shows the new version and its downloads", async () => {
       const root = await readerAfter("11");
+      const originalOpener = get(root, "#tech-pack-open");
       click(reader(root), "[data-pack-save]");
       await vi.waitFor(() => expect(reader(root).querySelector(".tech-pack-reader__heading p")!.textContent)
         .toMatch(/^Version 2 · .*Latest · matches your pattern/), { timeout: 20_000 });
@@ -906,6 +907,14 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
       expect(document.activeElement).toBe(get(root, "#tech-pack-reader-title"));
       click(root, "#export-tee-selected-techpack");
       expect(blobs).toHaveLength(1);
+      expect(originalOpener.isConnected).toBe(false);
+      const dialog = get<HTMLDialogElement>(root, "#tech-pack-reader");
+      const close = vi.fn(() => dialog.removeAttribute("open"));
+      Object.defineProperty(dialog, "close", { configurable: true, value: close });
+      click(dialog, '[data-tech-pack-reader="close"]');
+      expect(close).toHaveBeenCalledOnce();
+      expect(open(root)).toBe(false);
+      expect(document.activeElement).toBe(get(root, "#tech-pack-open"));
       expect(errors).toEqual([]);
     }, 60_000);
 

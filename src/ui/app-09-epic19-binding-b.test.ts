@@ -1871,6 +1871,11 @@ describe("EPIC-19 L02 starter binding", () => {
         expect([id, root.querySelector<HTMLButtonElement>(`#${id}`)!.disabled]).toEqual([id, true]);
       }
       for (const id of ["export-techpack", "export-projector"]) expect(describedBy(root, id)).toContain(note);
+      expect(root.querySelector<HTMLDetailsElement>("#output-print-help")?.hidden).toBe(true);
+      for (const id of ["export-cad-dxf", "export-dxf-source-package"]) {
+        expect(root.querySelector<HTMLButtonElement>(`#${id}`)?.disabled).toBe(true);
+        expect(describedBy(root, id)).toMatch(/standard sizes/i);
+      }
       root.querySelector<HTMLButtonElement>("#journey-back")!.click();
       expect(blockerRows(root)).toHaveLength(2);
       expect(blockerRows(root)[1]).toContain("Blocks: Tech Pack for all sizes, Projector.");
