@@ -376,9 +376,9 @@ describe("woven hem-turn propagation", () => {
 describe("semantic Edit view", () => {
   beforeEach(() => vi.stubGlobal("crypto", webcrypto as unknown as Crypto));
 
-  const enterFittedEditor = async (): Promise<HTMLElement> => {
+  const enterFittedEditor = async (options?: Parameters<typeof mountApp>[1]): Promise<HTMLElement> => {
     localStorage.clear();
-    const root = mount();
+    const root = mount(options);
     root.querySelector<HTMLButtonElement>("#garment-fitted")!.dispatchEvent(new Event("click"));
     root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
     await vi.waitFor(
@@ -561,7 +561,7 @@ describe("semantic Edit view", () => {
   }, 15_000);
 
   it("asks the user to wait when rebase is activated during source verification", async () => {
-    const root = await enterFittedEditor();
+    const root = await enterFittedEditor({ uiqGuidanceEnabled: true });
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
@@ -575,6 +575,8 @@ describe("semantic Edit view", () => {
       chest.value = String(Number(chest.value) + 1);
       chest.dispatchEvent(new Event("input", { bubbles: true }));
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="checking"]')).not.toBeNull());
+      expect(root.querySelector(".uiq-guidance-validity-detail")?.textContent).toMatch(/Checking your pattern edits/);
+      expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
       root.querySelector<HTMLButtonElement>("#editor-rebase")!.click();
       expect(root.querySelector("[data-editor-feedback]")?.textContent)
         .toContain("Your edits are still being checked");

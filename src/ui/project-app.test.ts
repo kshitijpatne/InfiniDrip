@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { commitField } from "../../test-support/maker-field";
 import { webcrypto } from "node:crypto";
-import { Blob as NodeBlob } from "node:buffer";
+import { Blob as NodeBlob, File as NodeFile } from "node:buffer";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mountApp } from "./app";
+import { mountApp, unmountApp } from "./app";
 import { openProjectWorkflow, type ProjectWorkflow } from "./project-workflow";
 import * as persist from "./persist";
-import type { ArtworkAssetStore } from "../surface/artwork-store";
+import type { ArtworkAssetStore, StoredArtworkAsset } from "../surface/artwork-store";
 import { currentFieldObservation, getFieldDefinition } from "./field-provenance";
 import { FROZEN_ARTIFACT_IDS } from "./style-revisions";
+import { createProjectPackage } from "./project-package";
+import { migrateLegacySaveFile } from "./project-records";
+import { STANDARD_M } from "../drafting";
 
 const PROJECT_ID = "a02b8322-8f57-46bb-9d16-16ac1fcf6811";
 const FIRST_STYLE_ID = "b53a1a03-ea2e-4c4f-82dc-14ac86a29895";
@@ -71,6 +74,86 @@ describe("repository-backed app workflow", () => {
       .not.toContain("Your last saved version stays unchanged");
     expect(root.querySelector("#project-manager-status")?.textContent)
       .toBe("Saved project is ready on this device.");
+  }, 60_000);
+
+  it("opens a backup containing real SVG artwork through the default inspector", async () => {
+    const crypto = webcrypto as unknown as Crypto;
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal("File", NodeFile);
+    vi.stubGlobal("crypto", crypto);
+    try {
+      const assetId = "local-1234567890abcdef1234567890abcdef-svg";
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>';
+      const surface = { "tee/Untitled tee": { styleName: "Untitled tee", placements: [{
+        id: "front-mark", kind: "print", pieceRole: "body-front", widthCm: 4, heightCm: 3,
+        transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 }, zOrder: 1, sourceName: "Studio mark", assetId,
+      }] } };
+      const source = migrateLegacySaveFile({
+        json: persist.serialize(STANDARD_M, "#3A4150", {}, undefined, undefined, surface),
+        projectId: PROJECT_ID, styleId: FIRST_STYLE_ID, migratedAt: "2026-09-24T16:00:00.000Z", projectName: "SVG backup",
+      });
+      if (!source.ok) throw new Error(source.error);
+      const artwork: StoredArtworkAsset = { assetId, name: "mark.svg", mimeType: "image/svg+xml", blob: new Blob([svg], { type: "image/svg+xml" }) };
+      const pack = await createProjectPackage({ project: source.value.project, styles: [source.value.style], recoveries: [] },
+        { ...assets, get: async (id) => id === assetId ? artwork : null }, { crypto });
+      const stored = new Map<string, StoredArtworkAsset>();
+      const artworkStore: ArtworkAssetStore = {
+        put: async (entry) => { stored.set(entry.assetId, entry); },
+        get: async (id) => stored.get(id) ?? null,
+        remove: async (id) => { stored.delete(id); },
+      };
+      workflow = await openProjectWorkflow({
+        repositoryOptions: { name: "project-app-real-svg-backup", factory: new IDBFactory(), crypto },
+        storage: localStorage, artworkStore,
+      });
+      root = document.createElement("div");
+      document.body.append(root);
+      mountApp(root, { projectWorkflow: workflow, artworkAssetStore: artworkStore });
+      root.querySelector<HTMLButtonElement>("#studio-nav-projects")!.click();
+      const input = root.querySelector<HTMLInputElement>("#project-package-file")!;
+      const backup = new File([await pack.arrayBuffer()], "svg-backup.zip", { type: "application/zip" });
+      Object.defineProperty(input, "files", { configurable: true, value: [backup] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Imported project: SVG backup."), { timeout: 35_000 });
+      expect(await stored.get(assetId)?.blob.text()).toBe(svg);
+      expect(workflow.snapshot.project.name).toBe("SVG backup");
+    } finally {
+      unmountApp();
+      vi.unstubAllGlobals();
+    }
+  }, 60_000);
+
+  it("keeps a missing measurement null when an imported recovery draft is edited again", async () => {
+    workflow = await openProjectWorkflow({
+      repositoryOptions: { name: "project-app-null-recovery", factory: new IDBFactory(), crypto: webcrypto as unknown as Crypto },
+      storage: localStorage,
+    });
+    const active = workflow.snapshot.activeStyle;
+    const mount = (): void => {
+      root?.remove();
+      root = document.createElement("div");
+      document.body.append(root);
+      mountApp(root, { projectWorkflow: workflow!, artworkAssetStore: assets });
+    };
+    const input = (field: string): HTMLInputElement => root!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
+    mount();
+    commitField(root!, input("shoulderWidth"), "44");
+    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.shoulderWidth).toBe("44"));
+    const payload = workflow.snapshot.activeRecovery!.payload;
+    await workflow.saveRecovery(active.id, {
+      ...payload, measurements: { ...payload.measurements, chest: null },
+      rawMeasurements: { ...payload.rawMeasurements, chest: "" },
+    });
+    mount();
+    root!.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
+    expect(input("chest").value).toBe("");
+    commitField(root!, input("shoulderWidth"), "45");
+    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload).toMatchObject({
+      measurements: { chest: null }, rawMeasurements: { chest: "", shoulderWidth: "45" },
+    }));
+    expect(input("chest").getAttribute("aria-invalid")).toBe("true");
+    expect(root!.querySelector<HTMLButtonElement>("#export-pdf")!.disabled).toBe(true);
+    expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(active.revisionHeadId);
   }, 60_000);
 
   it("flushes a pending input before opening its field history dialog", async () => {

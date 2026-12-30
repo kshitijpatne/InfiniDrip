@@ -216,13 +216,26 @@ describe("Tee drafting surface", () => {
     edit(field(root, "length"), "100");
     edit(field(root, "chest"), "150");
     const viewport = (): HTMLElement => get(root, "#inspection-viewport");
+    const origin = { x: 40, y: 24 };
+    const viewportBox = new DOMRect(12, 20, size.width, size.height);
+    const rect = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this === viewport()) return viewportBox;
+      if (!(this instanceof SVGSVGElement) || !this.matches("#inspection-viewport .inspection-svg")) return rect.call(this);
+      const offset = (value: string): number => Number.parseFloat(value) || 0;
+      return new DOMRect(
+        viewportBox.left + origin.x + offset(this.style.marginLeft) - viewport().scrollLeft,
+        viewportBox.top + origin.y + offset(this.style.marginTop) - viewport().scrollTop,
+        offset(this.style.width), offset(this.style.height),
+      );
+    });
     /** Screen position of drawing point (0, 0) and of the grid's start. */
     const screen = (): { k: number; spacing: number; point: number[]; grid: number[] } => {
       const at = camera(drawing(root));
       const style = (name: string): number => parseFloat(viewport().style.getPropertyValue(name));
       return {
         k: at.k, spacing: style("--drafting-grid"),
-        point: [at.x - viewport().scrollLeft, at.y - viewport().scrollTop],
+        point: [origin.x + at.x - viewport().scrollLeft, origin.y + at.y - viewport().scrollTop],
         grid: [style("--drafting-grid-x") - viewport().scrollLeft, style("--drafting-grid-y") - viewport().scrollTop],
       };
     };

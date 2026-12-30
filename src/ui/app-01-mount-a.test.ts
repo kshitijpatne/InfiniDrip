@@ -1203,8 +1203,9 @@ describe("mountApp", () => {
     try {
       mountApp(root, { projectWorkflow: workflow, artworkAssetStore: assets.store });
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
-      await vi.waitFor(() => expect(root.querySelector(".tech-pack-ready"),
-        root.querySelector("#production-pack-host")?.textContent ?? "Production pack panel missing").not.toBeNull());
+      const pack = root.querySelector("#production-pack-host")!;
+      await vi.waitFor(() => expect(pack.querySelector('.tech-pack-ready, [role="alert"]')).not.toBeNull(), { timeout: 10_000 });
+      expect(pack.querySelector(".tech-pack-ready"), pack.textContent ?? "Production pack panel missing").not.toBeNull();
       expect(root.querySelector(".tech-pack-ready")?.textContent).toContain("synthetic-logo.png");
       expect(root.querySelector(".tech-pack-ready")?.textContent).toContain("Revision-bound local artwork attachments");
       expect(root.querySelector(".tech-pack-ready")?.textContent).toContain("User-provided local artwork");

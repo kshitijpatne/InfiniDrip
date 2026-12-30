@@ -258,8 +258,15 @@ describe("Tee Measure", () => {
       expect(held()).toEqual(before);
 
       rowTop = 264; // Bottom is inside the window, but crosses the scrolling panel.
-      controlPanel.dispatchEvent(new Event("scroll"));
-      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
+      const raf = Object.getOwnPropertyDescriptor(window, "requestAnimationFrame");
+      Object.defineProperty(window, "requestAnimationFrame", { configurable: true, value: undefined });
+      try {
+        controlPanel.dispatchEvent(new Event("scroll"));
+        await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
+      } finally {
+        if (raf) Object.defineProperty(window, "requestAnimationFrame", raf);
+        else Reflect.deleteProperty(window, "requestAnimationFrame");
+      }
       expect(get(root, "#journey-blocker").textContent).toBe(note);
       expect(get(root, "#journey-blocker").hasAttribute("role")).toBe(false);
       expect(held()).toEqual(before);

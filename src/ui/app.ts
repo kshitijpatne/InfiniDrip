@@ -1067,7 +1067,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   };
   /** Set once Export exists: a saved record's name shows as soon as Design is back. */
-  let refreshPackRecord = (): void => undefined;
+  let refreshPackRecord: () => void;
   const studioNavigation = mountStudioNavigation(root, {
     onCatalog: () => { setStep("start"); showGarmentSurface("chooser"); },
     onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); refreshPackRecord(); },
@@ -1415,9 +1415,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** Set while the Tee's Tech Pack reader holds the production pack: the saved version number. */
   let packFooterVersion: number | null = null;
   let afterProductionPackRender = (): void => undefined;
-  let invalidateInlinePack = (_conflict = true): void => undefined;
-  let recheckInlinePack = (): void => undefined;
-  let leaveInlinePack = (): void => undefined;
+  let invalidateInlinePack: (conflict?: boolean) => void;
+  let recheckInlinePack: () => void;
+  let leaveInlinePack: () => void;
   const renderProductionPack = (): void => {
     // A rerender always replaces the reader with the panel's new state, so an
     // open reader closes first and the new status message takes focus.
@@ -5427,8 +5427,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (errors.size === 0) {
       try {
         const warnings = guideCurrentRecipe(measurements, recipeOptions()).filter((note) => note.level === "warn");
-        const material = materialCompatibilityNote();
-        for (const note of material ? [...warnings, material] : warnings) {
+        for (const note of warnings) {
           noted.add(note.text);
           const problem = fieldProblem(note.field, note.text);
           // One sentence is one row, however many fields it names.
@@ -5630,7 +5629,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
    * so a control it can hold is looked up from `root`, never from `exportHost`. */
   const FILE_BUTTONS = '#export-host button[id^="export-"], #tech-pack-reader button[id^="export-"]';
   /** " · version N" for the saved version the Tee Tech Pack files come from, or nothing. */
-  let packVersionWords = (): string => "";
+  let packVersionWords: () => string;
   const syncExportCopy = (tee: boolean): void => {
     const size = exportHost.querySelector<HTMLSelectElement>("#export-size")!.selectedOptions[0]?.textContent ?? "";
     for (const [selector, words] of Object.entries(TEE_EXPORT_COPY)) {
@@ -5853,7 +5852,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // ---- Tee Tech Pack: one card for the saved version the files are made from ----
   // DZ-02/03/04/05/07/18: the card names the version, says whether the pattern still
   // matches it, and opens one reader whose footer holds every Tech Pack file.
-  const packSummary = (): HTMLElement => root.querySelector<HTMLElement>("#production-pack-details > summary")!;
   const PACK_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const savedWhen = (iso: string): string => {
     const at = new Date(iso);
@@ -6413,11 +6411,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (footer !== packFooterVersion) {
       packFooterVersion = footer;
       renderProductionPack();
-    }
-    const summary = packSummary();
-    if (summary.dataset.markup !== undefined) {
-      delete summary.dataset.markup;
-      summary.textContent = "Record of a saved version";
     }
     if (!on || journey.step !== "output") {
       if (!inlinePackRegion.hidden || inlinePackPending) closeInlinePack(false);

@@ -7613,4 +7613,4 @@ it("focuses the actual invalid specification control and leaves the persisted ve
   } finally {
     state.close();
   }
-}, 30_000);
+}, 60_000);

@@ -71,8 +71,12 @@ views do not prove physical fit or factory readiness.
   corrections, but cannot replace cutting, sewing, or fitting a physical
   sample. No garment has yet been physically cut, sewn, and fit-tested.
 - Artwork placements can attach local PNG, JPEG, WebP, or sanitized SVG files
-  and preview them in the Style panel. Images stay on this device; the app does
-  not fetch source URLs or place the image onto garment geometry. The curated
+  and preview them in the Style panel. On the Tee, the image appears on the
+  schematic garment front. You can edit its printed size and position and make
+  an image-bearing Placement PDF with a true-size calibration mark when the
+  placement is ready. The Tech Pack records the placement and its dimensions.
+  Artwork stays on this device and leaves the pattern cutlines unchanged. The
+  schematic shows flat placement without fabric deformation. The curated
   artwork library has twelve source-verified local references: eight Met
   textile studies and four CMA textile/print studies. In the Style panel, open
   **Local artwork library** to search, filter, inspect provenance and technical

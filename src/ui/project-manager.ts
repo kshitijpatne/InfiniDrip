@@ -1811,8 +1811,7 @@ export class ProjectManager {
     if (!field) return;
     const row = this.techPackFieldRow(this.options.host, field.fieldId);
     const property = refusedProperty(field, problem.error);
-    const control = row.querySelector<HTMLElement>(`[data-t01-field-property="${property}"]`)
-      ?? row.querySelector<HTMLElement>("[data-t01-field-property='value']")!;
+    const control = row.querySelector<HTMLElement>(`[data-t01-field-property="${property}"]`)!;
     openEnclosingDetails(control);
     control.setAttribute("aria-invalid", "true");
     control.setAttribute("aria-describedby", "project-manager-status");
