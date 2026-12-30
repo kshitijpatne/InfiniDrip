@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import { coverageInclude, coverageExclude, isHostedCoverageCollector } from "./ops/coverage-guard/hosted-shards.mjs";
+import { coverageInclude, coverageExclude, isHostedCoverageCollector, isHostedInventoryDiscovery } from "./ops/coverage-guard/hosted-shards.mjs";
 import {
   claimCurrentEpic32GlobalCoverageAttempt,
   claimCurrentEpic32VitestProcessLock,
@@ -40,8 +40,10 @@ if (coverageEnabled) {
   }
   process.env.INFINIDRIP_COVERAGE = "1";
 } else {
-  const decision = evaluateCurrentTestRequest(coverageArgs);
-  if (!decision.allowed) throw new Error(`Blocked test command: ${decision.reason}`);
+  if (!isHostedInventoryDiscovery(vitestCliArgs)) {
+    const decision = evaluateCurrentTestRequest(coverageArgs);
+    if (!decision.allowed) throw new Error(`Blocked test command: ${decision.reason}`);
+  }
   const runLock = claimCurrentEpic32VitestProcessLock();
   if (!runLock.allowed) throw new Error(`Blocked test command: ${runLock.reason}`);
   if (runLock.runId) process.once("exit", () => releaseEpic32VitestProcessLock(runLock));

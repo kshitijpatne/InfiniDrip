@@ -295,7 +295,7 @@ describe("Classic set-in Tee source adapter", () => {
     const staleTarget = await resolveTeeDraft({ ...edited, edits: {
       ...edits, operations: [{ ...operation, moves: [{ ...move, signature: move.signature + "-old" }] }],
     } });
-    expect(staleTarget.issue).toMatch(/changed meaning/);
+    expect(staleTarget.issue).toBe("A point you edited means something different in size M. Remove or redo the edit.");
     expect(staleTarget.source).toBeNull();
     expect(() => assembleTee(staleTarget.source)).toThrow(/validated source revision/);
     const invalid = await resolveTeeDraft(await addTeeMove(defaultTeeInputs(), asymmetricAnchor, -200, 0, "invalid"));

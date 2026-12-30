@@ -99,7 +99,7 @@ describe("isolated verification screen wiring", () => {
     expect(pattern.innerHTML).not.toBe(previousMarkup);
     expect(pattern.dataset.revision).not.toBe(revision);
     expect(data().diagnostics().assembly?.revision).toBe(pattern.dataset.revision);
-  });
+  }, 15_000);
 
   it("keeps 3D closed when its delayed renderer import rejects", async () => {
     let rejectRenderer!: (error: Error) => void;

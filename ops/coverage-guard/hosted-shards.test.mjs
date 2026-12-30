@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { partition, validateProof, validateCounters, isHostedCoverageCollector, shardArgs } from './hosted-shards.mjs';
+import { partition, validateProof, validateCounters, isHostedCoverageCollector, isHostedInventoryDiscovery, shardArgs } from './hosted-shards.mjs';
+
+import { evaluateEpic32TestBoundary } from "./run-vitest.mjs";
 
 const files = Array.from({length:32},(_,i)=>'src/'+i+'.test.ts').sort();
 const identity = {sha:'merge', tree:'tree', lock:'lock', node:'v22.23.5', version:'2.1.9', run:'12', attempt:'1'};
@@ -47,4 +49,20 @@ test('collector admission requires both the exact arguments and hosted binding',
   assert.equal(isHostedCoverageCollector([...args,'src/sample.test.ts'],{GITHUB_JOB:'collect'}),false);
   assert.equal(isHostedCoverageCollector(['--coverage','--merge-reports=.vitest-reports'],{GITHUB_JOB:'collect'}),false);
   assert.throws(()=>isHostedCoverageCollector(args,{GITHUB_JOB:'collect'}),/authorized GitHub/);
+});
+
+test("only exact discovery can use verified planner or aggregate identity", () => {
+  const args = ["list", "--filesOnly", "--json=proof/discovery.json"];
+  const env = {GITHUB_ACTIONS:"true", GITHUB_JOB:"plan", GITHUB_EVENT_NAME:"pull_request"};
+  assert.equal(isHostedInventoryDiscovery(args, env, (mode, context) => {
+    assert.equal(mode, "coverage");
+    assert.equal(context, env);
+  }), true);
+  assert.equal(isHostedInventoryDiscovery(args, {...env,GITHUB_JOB:"tests"}, mode => assert.equal(mode,"tests")), true);
+  assert.equal(isHostedInventoryDiscovery(args, {...env,GITHUB_JOB:"collect"}), false);
+  assert.equal(isHostedInventoryDiscovery(args, {}), false);
+  assert.equal(isHostedInventoryDiscovery(["run", ...args], env), false);
+  assert.equal(isHostedInventoryDiscovery([...args, "src/sample.test.ts"], env), false);
+  assert.throws(() => isHostedInventoryDiscovery(args, env), /authorized GitHub/);
+  assert.equal(evaluateEpic32TestBoundary({branch:"codex/epic-32-final-gate-example",args:[]}).allowed, false);
 });

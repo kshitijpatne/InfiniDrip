@@ -68,6 +68,19 @@ export function isHostedCoverageCollector(args, env = process.env) {
   return true;
 }
 
+const discoveryArgs = ["list", "--filesOnly", "--json=proof/discovery.json"];
+
+export function isHostedInventoryDiscovery(args, env = process.env, verifyIdentity = identity) {
+  if (!equal(args, discoveryArgs) || env.GITHUB_ACTIONS !== "true") return false;
+  const mode = ({plan:"coverage", coverage:"coverage", tests:"tests"})[env.GITHUB_JOB];
+  if (env.GITHUB_JOB === "plan") {
+    verifyIdentity(env.GITHUB_EVENT_NAME === "pull_request" ? "coverage" : "tests", env);
+  } else if (env.GITHUB_JOB === "coverage" || env.GITHUB_JOB === "tests") {
+    verifyIdentity(mode, env);
+  } else return false;
+  return true;
+}
+
 function instrumentable() {
   const defaults = coverageConfigDefaults;
   return uniqueSorted(new TestExclude({cwd:root, include:coverageInclude, exclude:coverageExclude,
@@ -128,9 +141,9 @@ function run(entry,args) {
   return result.status ?? 1;
 }
 const guarded = args => run('ops/coverage-guard/run-vitest.mjs',args);
-const list = target => {
-  demand(run('node_modules/vitest/vitest.mjs',['list','--filesOnly','--json='+target]) === 0,'Vitest discovery failed');
-  return uniqueSorted(json(target).map(entry=>canonical(entry.file)));
+const list = () => {
+  demand(run("node_modules/vitest/vitest.mjs", discoveryArgs) === 0, "Vitest discovery failed");
+  return uniqueSorted(json("proof/discovery.json").map(entry => canonical(entry.file)));
 };
 const hashFile = file => digest(readFileSync(file));
 
@@ -139,7 +152,7 @@ function main([operation,mode,indexText]) {
   mkdirSync('proof',{recursive:true});
   if(operation==='plan') {
     demand(run('--test',['ops/coverage-guard/run-vitest.test.mjs','ops/coverage-guard/hosted-shards.test.mjs'])===0,'Guard verification failed');
-    const files = list('proof/discovery.json');
+    const files = list();
     const source = mode==='coverage' ? instrumentable() : [];
     write('proof/plan.json',{identity:bound,files,fileDigest:digest(JSON.stringify(files)),parts:partition(files),source,sourceDigest:digest(JSON.stringify(source))});
   } else if(operation==='collect') {
@@ -166,7 +179,7 @@ function main([operation,mode,indexText]) {
     process.exitCode=exit;
   } else if(operation==='aggregate') {
     const plan=json('inputs/shard-plan/plan.json');
-    const files=list('proof/discovery.json');
+    const files=list();
     demand(equal(plan.files,files),'Discovered test inventory changed');
     const source=mode==='coverage' ? instrumentable() : [];
     demand(equal(plan.source,source) && plan.sourceDigest===digest(JSON.stringify(source)),'Coverage denominator changed');
