@@ -560,6 +560,26 @@ describe("semantic Edit view", () => {
     }
   }, 15_000);
 
+  it("keeps an accepted semantic edit when applying a template for the same recipe", async () => {
+    const root = await enterFittedEditor();
+    const coordinate = firstCurveXCoordinate(root);
+    coordinate.value = String(Number(coordinate.value) + 0.05);
+    coordinate.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    clickId(root, "save-pattern");
+    const record = () => JSON.parse(localStorage.getItem("patternworks_save_v1")!);
+    const operations = record().semanticEdits?.operations;
+    expect(operations).toHaveLength(1);
+
+    clickId(root, "studio-nav-catalog");
+    clickId(root, "starter-fitted-tee-digital-v1");
+    clickId(root, "template-apply");
+    expect(root.querySelector("#starter-origin-status")?.textContent).toContain("Started from Fitted");
+    clickId(root, "save-pattern");
+    expect(record().workspace.starterOrigin.entryId).toBe("fitted-tee-digital-v1");
+    expect(record().semanticEdits.operations).toEqual(operations);
+  }, 60_000);
+
   it("asks the user to wait when rebase is activated during source verification", async () => {
     const root = await enterFittedEditor({ uiqGuidanceEnabled: true });
     const coordinate = firstCurveXCoordinate(root);

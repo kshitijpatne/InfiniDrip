@@ -3669,12 +3669,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** The highlight words. On the Tee's Measure and Style steps they name only the field
    * just edited, never one that merely has hover or focus. */
   const syncSpatialCue = (pointed: string | null): void => {
-    const cue = root.querySelector<HTMLElement>("#spatial-cue");
-    const before = cue ? `${cue.hidden} ${cue.textContent}` : "";
+    const cue = root.querySelector<HTMLElement>("#spatial-cue")!;
+    const before = `${cue.hidden} ${cue.textContent}`;
     if (editedDim && (editedDim.revision !== designRevision || editedDim.step !== journey.step)) editedDim = null;
     writeSpatialCue(teeSurfaceStep() ? editedDim?.field ?? null : pointed);
     // On the held steps the cue lies over the drawing, so nothing needs refitting.
-    if (recipe.name === "tee" && !teeSurfaceStep() && cue && before !== `${cue.hidden} ${cue.textContent}`) {
+    if (recipe.name === "tee" && !teeSurfaceStep() && before !== `${cue.hidden} ${cue.textContent}`) {
       applyInspectionPresentation();
       renderSpatialGuidance();
     }
@@ -5489,14 +5489,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (hasSelectedSizeVBandControls()) {
       const band = hasActiveVBand() || hasActiveFittedScoopNeckband(recipe, recipeOptions());
       const files = band ? "Neckband SVG, Tech Pack for this size" : "Neckband SVG";
-      if (hasConflictingTeeNecklineOptions(recipeOptions())) {
-        problems.push({ text: NECKLINE_CONFLICT_NOTE, files, action: "Fix neckline", run: openNecklineReset });
-      } else {
-        const error = validateTeeNeckbandInputs() || (band && designReady ? teeNeckbandGeometryError() : "");
-        if (error !== "") {
-          problems.push({ text: error, files, action: "Fix neckband settings",
-            run: () => openExportControl("[data-tee-neckband-option]"), ...waitsForReview() });
-        }
+      const error = validateTeeNeckbandInputs() || (band && designReady ? teeNeckbandGeometryError() : "");
+      if (error !== "") {
+        problems.push({ text: error, files, action: "Fix neckband settings",
+          run: () => openExportControl("[data-tee-neckband-option]"), ...waitsForReview() });
       }
     }
     if (designReady) {
@@ -6501,8 +6497,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       packSave();
     } else if (button.dataset.packOpenVersion) {
       openTechPackReader(Number(button.dataset.packOpenVersion), button);
-    } else if (button.hasAttribute("data-pack-spec")) {
-      openSpecification();
     }
   });
   const draw = (): void => {
@@ -6777,7 +6771,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const syncOutsideRangeMarks = (): void => {
     const flagged = new Set<string>(implausibleFields(measurements, activeMeasurementFields()));
     root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
-      if (inp.style.outline !== "") inp.style.outline = "";
       inp.toggleAttribute("data-outside-range", flagged.has(inp.dataset.field!));
     });
   };
@@ -7525,7 +7518,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!piece || (piece !== drawnBlock.roles.front && piece !== drawnBlock.roles.back)) return;
     const frame = blueprintFrames(drawnPieces()).find((candidate) => candidate.name === piece.name)!;
     const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === "length");
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport") ?? undefined;
+    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport")!;
     hemHandle = mountHemHandle(svg, { x: frame.x, y: frame.y + frame.height, width: frame.width }, {
       pieceName: piece.name,
       value: measurements.length,
@@ -9176,8 +9169,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       input.addEventListener("input", () => {
         const raw = input.value.trim();
         const token = raw === "" || raw.endsWith(".") ? NaN : Number(raw);
-        const declaredMin = input.min === "" ? field.min : Number(input.min);
-        const declaredMax = input.max === "" ? field.max : Number(input.max);
+        const declaredMin = Number(input.min);
+        const declaredMax = Number(input.max);
         if (!Number.isFinite(token) || token < declaredMin || token > declaredMax) {
           // Not a usable number yet: it stays in the field and nowhere else.
           pendingTokens.set(field.id, input.value);
@@ -10825,7 +10818,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       done?.();
     } else {
       flash("Save failed", UI_INLINE.lineActive);
-      failed?.("Save failed: this device did not keep the pattern.");
     }
     };
     const reportFlushFailure = (error: unknown): void => {
