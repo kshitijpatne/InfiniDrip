@@ -88,7 +88,8 @@ describe("armhole depth, shoulder and cap limits", () => {
     const options = { chestEase: 10 };
     const note = TEE.guidance(TEE.draft(m, options), m, options).find((n) => n.field === "ease")!;
     expect(note.level).toBe("warn");
-    expect(note.text).not.toMatch(/smaller|larger/);
+    expect(note.text).toBe("Sleeve width is 4 cm smaller than your bicep. For more room in the sleeve, set Ease to at least 5 cm.");
+    expect(note.text).not.toContain("chest");
   });
 });
 

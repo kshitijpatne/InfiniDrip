@@ -163,7 +163,11 @@ const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolv
 const chestReadings = (record: Awaited<ReturnType<Workflow["loadMeasurementCapture"]>>) =>
   record?.session.fields.find((field) => field.fieldId === fieldId("chest"))?.readings;
 const save = async (root: HTMLElement, workflow: Workflow, chestValue: number): Promise<void> => {
+  const saveDesign = vi.spyOn(workflow, "saveActiveDesign");
   clickId(root, "save-pattern");
+  await vi.waitFor(() => expect(saveDesign).toHaveBeenCalledOnce(), { timeout: 20_000 });
+  await saveDesign.mock.results[0]!.value;
+  saveDesign.mockRestore();
   await vi.waitFor(() => {
     expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(chestValue);
     expect(root.querySelector<HTMLElement>("#project-persistence-state")!.dataset.state).toBe("saved");
@@ -367,7 +371,7 @@ describe("review of a revision the guided readings do not match", () => {
 
 describe("share freeze rechecks guided readings after generating", () => {
   /** Approved revision whose design and readings agree, with one Undo step that breaks that. */
-  const approvedWithUndoStep = async (root: HTMLElement, workflow: Workflow): Promise<void> => {
+  const approvedWithUndoStep = async (root: HTMLElement, workflow: Workflow, saveAgain = true): Promise<void> => {
     await chooseGuided(root);
     recordAll(root);
     await stored(workflow);
@@ -379,7 +383,7 @@ describe("share freeze rechecks guided readings after generating", () => {
     commit(chest(root));
     type(chest(root), "111");
     commit(chest(root));
-    await save(root, workflow, 111);
+    if (saveAgain) await save(root, workflow, 111);
     expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED");
     await projectAction(root, "freeze-tech-pack-share");
   };
@@ -406,15 +410,35 @@ describe("share freeze rechecks guided readings after generating", () => {
 
   it("stores nothing when the design changes between confirmation and the write", async () => {
     await withApp("guided-hold-share-writing", nothing, async (root, workflow) => {
-      await approvedWithUndoStep(root, workflow);
+      await approvedWithUndoStep(root, workflow, false);
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const pending = stall(workflow, "saveActiveDesign");
+      onTestFinished(pending.restore);
       const original = workflow.freezeTechPackShare.bind(workflow);
-      vi.spyOn(workflow, "freezeTechPackShare").mockImplementationOnce((...args) => {
+      const freeze = vi.spyOn(workflow, "freezeTechPackShare");
+      clickId(root, "save-pattern");
+      const action = root.querySelector<HTMLButtonElement>('[data-project-action="freeze-tech-pack-share"]')!;
+      expect(action.disabled).toBe(true);
+      expect(root.querySelector("[data-tech-pack-share-stage-text]")?.textContent).toBe("Wait for Save to finish.");
+      try {
+        await pending.started;
+        action.click();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(freeze).not.toHaveBeenCalled();
+      } finally {
+        pending.finish();
+        await pending.held();
+        pending.restore();
+      }
+      const write = vi.spyOn(workflow.repository, "saveProjectBundle");
+      freeze.mockImplementationOnce((...args) => {
         undo();
         return original(...args);
       });
       await runProjectAction(root, "freeze-tech-pack-share", `No copy was kept. ${MISMATCH}`);
       expect(confirm).toHaveBeenCalledTimes(1);
+      expect(freeze).toHaveBeenCalledTimes(1);
+      expect(write.mock.calls.some(([bundle]) => bundle.exportManifests?.length)).toBe(false);
       unfrozen(workflow);
 
       // Matching again freezes, and the stored files stay downloadable while readings differ.
@@ -974,7 +998,7 @@ const pressed = (root: HTMLElement, id: string): string =>
 
 /** Holds the next call of a workflow method until the test lets it finish or fail. */
 function stall(workflow: Workflow, method: "loadMeasurementCapture" | "createCustomSizeStyle"
-  | "saveMeasurementCapture" | "recordFieldHistory" | "switchStyle") {
+  | "saveMeasurementCapture" | "recordFieldHistory" | "switchStyle" | "saveActiveDesign") {
   let finish!: (failure?: Error) => void;
   const gate = new Promise<Error | undefined>((resolve) => { finish = resolve; });
   let entered!: () => void;

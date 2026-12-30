@@ -1,6 +1,16 @@
 /* Interface tokens (R7 accepted direction). Mirrors src/ui/ui-theme.ts; drafted
  * geometry and exported files keep their own render palette. */
 :root {
+  /* Artwork overlays sit over any fabric colour in either theme. */
+  --ui-logo-light: #ffffff;
+  --ui-logo-halo: #1f1a18;
+  --ui-logo-focus: #ffd54f;
+  --ui-logo-error: #ff5a4f;
+  --ui-logo-empty: rgba(128, 128, 128, .65);
+  --ui-logo-scrim: rgba(0, 0, 0, .18);
+  --ui-logo-hover: rgba(0, 0, 0, .32);
+  --logo-prompt-size: 2.5px;
+  --logo-dim-size: 1.9px;
   --ui-paper: #f5efe6;
   --ui-raised: #fbf8f3;
   --ui-sunk: #eee6da;

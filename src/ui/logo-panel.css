@@ -20,7 +20,7 @@
   background: var(--ui-raised); border: 1px solid var(--ui-rule-strong); border-radius: 6px; cursor: pointer;
 }
 .logo-new { display: flex; flex-direction: column; gap: 6px; }
-.logo-new img { max-width: 120px; max-height: 80px; object-fit: contain; align-self: flex-start; background: #fff; border: 1px solid var(--ui-rule); }
+.logo-new img { max-width: 120px; max-height: 80px; object-fit: contain; align-self: flex-start; background: var(--ui-logo-light); border: 1px solid var(--ui-rule); }
 .logo-kept { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ui-ink-2); }
 .logo-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* One reason and its fixes, over the foot of the drawing so nothing moves. */
@@ -37,30 +37,35 @@
 .logo-mark { cursor: move; touch-action: none; }
 /* The frame stroke shows focus; a box around the whole group would hide the garment. */
 #infini-shell .logo-mark:focus, #infini-shell .logo-mark:focus-visible { outline: none !important; }
+.logo-frame-halo, .logo-prompt-halo { fill: none; stroke: none; vector-effect: non-scaling-stroke; pointer-events: none; }
+.logo-mark.logo-selected .logo-frame-halo, .logo-mark:focus-visible .logo-frame-halo,
+.logo-mark .logo-frame-halo.logo-bad, .logo-prompt-halo { stroke: var(--ui-logo-halo); stroke-width: 5; }
 .logo-frame { fill: transparent; stroke: none; vector-effect: non-scaling-stroke; }
-.logo-mark.logo-selected .logo-frame { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 3; }
-.logo-mark:focus-visible .logo-frame { stroke: #ffd54f; stroke-width: 3; }
-.logo-mark .logo-frame.logo-bad { stroke: #ff5a4f; stroke-width: 2.5; stroke-dasharray: 6 3; }
-.logo-frame.logo-empty { fill: rgba(128, 128, 128, 0.65); }
-.logo-handle { fill: #fff; stroke: #1f1a18; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
+.logo-mark.logo-selected .logo-frame { stroke: var(--ui-logo-light); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.logo-mark:focus-visible .logo-frame { stroke: var(--ui-logo-focus); stroke-width: 3; }
+.logo-mark .logo-frame.logo-bad { stroke: var(--ui-logo-error); stroke-width: 2.5; stroke-dasharray: 6 3; }
+.logo-frame.logo-empty { fill: var(--ui-logo-empty); }
+.logo-handle { fill: var(--ui-logo-light); stroke: var(--ui-logo-halo); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
 .logo-handle[data-logo-handle="ne"], .logo-handle[data-logo-handle="sw"] { cursor: nesw-resize; }
-.logo-origin { fill: #fff; stroke: #1f1a18; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.logo-line { fill: none; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.logo-halo { fill: none; stroke: rgba(0, 0, 0, 0.75); stroke-width: 3.5; vector-effect: non-scaling-stroke; }
+.logo-origin { fill: var(--ui-logo-light); stroke: var(--ui-logo-halo); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.logo-line { fill: none; stroke: var(--ui-logo-light); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.logo-halo { fill: none; stroke: var(--ui-logo-halo); stroke-width: 3.5; vector-effect: non-scaling-stroke; }
 .logo-prompt { cursor: pointer; }
 #infini-shell .logo-prompt:focus, #infini-shell .logo-prompt:focus-visible { outline: none !important; }
-.logo-prompt-frame { fill: rgba(0, 0, 0, 0.18); stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
-.logo-prompt:hover .logo-prompt-frame { fill: rgba(0, 0, 0, 0.32); }
-.logo-prompt:focus-visible .logo-prompt-frame { stroke: #ffd54f; stroke-width: 3; }
+.logo-prompt-frame { fill: var(--ui-logo-scrim); stroke: var(--ui-logo-light); stroke-width: 1.5; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+.logo-prompt:hover .logo-prompt-frame { fill: var(--ui-logo-hover); }
+.logo-prompt:focus-visible .logo-prompt-frame { stroke: var(--ui-logo-focus); stroke-width: 3; }
 .logo-prompt-text {
-  font: 700 2.5px system-ui, sans-serif; fill: #fff; stroke: rgba(0, 0, 0, 0.75); stroke-width: 0.55;
+  font: 700 max(var(--logo-prompt-size), var(--logo-label-min, var(--logo-prompt-size))) system-ui, sans-serif; fill: var(--ui-logo-light); stroke: var(--ui-logo-halo); stroke-width: 0.55;
   paint-order: stroke; pointer-events: none;
 }
-.logo-conflict { stroke: #ff5a4f; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.logo-conflict { stroke: var(--ui-logo-error); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .logo-dim {
-  font: 700 1.9px system-ui, sans-serif; fill: #fff; stroke: rgba(0, 0, 0, 0.75); stroke-width: 0.45;
+  font: 700 max(var(--logo-dim-size), var(--logo-label-min, var(--logo-dim-size))) system-ui, sans-serif; fill: var(--ui-logo-light); stroke: var(--ui-logo-halo); stroke-width: 0.3;
   paint-order: stroke; pointer-events: none;
 }
+.logo-dim-below, .logo-dim-across { dominant-baseline: hanging; }
+.logo-dim-across { transform: translateY(1em); }
 /* At one-pane widths the pane button holds the foot of the drawing; sit above it. */
 @media (min-width: 761px) and (max-width: 1199px) {
   [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #canvas-host > .logo-problem { bottom: 64px; }

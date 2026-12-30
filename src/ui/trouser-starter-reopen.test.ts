@@ -21,8 +21,18 @@ const mount = (): HTMLDivElement => {
 const clickId = (root: HTMLElement, id: string): void => {
   const target = root.querySelector<HTMLElement>(`#${id}`);
   if (!target) throw new Error(`Expected #${id} to render; blocker: ${root.querySelector("#journey-blocker")?.textContent}`);
+  expect(target.closest("[hidden]"), id).toBeNull();
+  expect(target.matches(":disabled"), id).toBe(false);
   target.click();
 };
+
+function applyStarter(root: HTMLElement, entry: string, label: string): void {
+  clickId(root, "journey-step-start");
+  clickId(root, "open-templates");
+  clickId(root, "starter-" + entry);
+  expect(root.querySelector("#template-preview-title")?.textContent).toBe(label);
+  clickId(root, "template-apply");
+}
 
 function stubSvgTextMetrics(): () => void {
   const getBBoxDescriptor = Object.getOwnPropertyDescriptor(SVGElement.prototype, "getBBox");
@@ -78,9 +88,8 @@ describe("switching Trouser starters after reopening a saved pattern", () => {
       const restoreSvgTextMetrics = stubSvgTextMetrics();
       try {
         const root = mount();
-        clickId(root, "welcome-start");
         clickId(root, "garment-trouser");
-        clickId(root, `starter-${entryId}`);
+        applyStarter(root, entryId, label);
         clickId(root, "save-pattern");
 
         const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
@@ -95,9 +104,16 @@ describe("switching Trouser starters after reopening a saved pattern", () => {
         unmountApp();
         const reopened = mount();
         expect(reopened.querySelector("#current-garment")?.textContent).toBe(label);
-        expect(reopened.querySelector<HTMLInputElement>(`input[data-option="${option}"]`)?.value).toBe(String(savedValue));
+        const field = reopened.querySelector<HTMLInputElement>(`input[data-option="${option}"]`)!;
+        const page = field.closest<HTMLFieldSetElement>("[data-control-page]")!;
+        clickId(reopened, "journey-step-" + page.dataset.controlStage);
+        const group = reopened.querySelector<HTMLSelectElement>("#control-page-select")!;
+        group.value = page.dataset.controlPage!;
+        group.dispatchEvent(new Event("change", { bubbles: true }));
+        expect(field.closest("[hidden]")).toBeNull();
+        expect(field.value).toBe(String(savedValue));
 
-        clickId(reopened, `starter-${TROUSER_BOOTCUT_ENTRY_ID}`);
+        applyStarter(reopened, TROUSER_BOOTCUT_ENTRY_ID, "Bootcut trouser");
         expect(reopened.querySelector("#current-garment")?.textContent).toBe("Bootcut trouser");
         expect(reopened.querySelector(`input[data-option="${option}"]`)).toBeNull();
         clickId(reopened, "save-pattern");

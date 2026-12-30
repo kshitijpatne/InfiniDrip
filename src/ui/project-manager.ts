@@ -127,6 +127,7 @@ export interface ProjectManagerOptions {
   readonly hasUnsavedChanges: () => boolean;
   readonly onStyleLoaded: (loaded: LoadedProject, recovery: RecoveryPayload | null) => void;
   readonly setBusy: (busy: boolean) => void;
+  readonly hasPendingDesignSave?: () => boolean;
   /** Called while an operation replaces what the editor holds; returns its release. */
   readonly holdEditor?: () => () => void;
   readonly flushPendingFieldObservations?: () => Promise<void>;
@@ -839,6 +840,10 @@ export class ProjectManager {
     this.brandProfileAssetStatusKey = "";
     this.brandProfileMissingIds = null;
     this.render();
+  }
+
+  syncDesignSaveState(): void {
+    this.updateTechPackStatus(this.message);
   }
 
   private currentTechPackRecord(): TechPackRecord | null {
@@ -1556,9 +1561,9 @@ export class ProjectManager {
     const hasUnsavedDesign = this.options.hasUnsavedChanges();
     const outputsReady = this.options.canFreezeOutputs?.() === true;
     const freezeBlocker = this.options.getFreezeBlocker?.() ?? null;
-    const canFreeze = !this.busy && !hasUnsavedDesign && this.techPackDraft === null && outputsReady && freezeBlocker === null;
+    const canFreeze = !this.busy && !this.options.hasPendingDesignSave?.() && !hasUnsavedDesign && this.techPackDraft === null && outputsReady && freezeBlocker === null;
     if (freeze) freeze.disabled = !canFreeze;
-    const guidance = this.busy ? "" : hasUnsavedDesign
+    const guidance = this.options.hasPendingDesignSave?.() ? "Wait for Save to finish." : this.busy ? "" : hasUnsavedDesign
       ? "Save your style first."
       : this.techPackDraft !== null
         ? "Save or discard your specification edits first."
@@ -2560,7 +2565,8 @@ export class ProjectManager {
       .filter((group) => group.fieldIds.every((fieldId) => selected.has(fieldId))).map((group) => group.id));
     const state = approval.state;
     const unsaved = this.techPackDraft !== null || this.options.hasUnsavedChanges();
-    const fieldsDisabled = this.busy || unsaved || !revisionHeadId || record.revisionId !== revisionHeadId;
+    const savingDesign = this.options.hasPendingDesignSave?.() === true;
+    const fieldsDisabled = this.busy || savingDesign || unsaved || !revisionHeadId || record.revisionId !== revisionHeadId;
     const scopeDisabled = fieldsDisabled || state !== "DRAFT";
     const checkedCount = groups.filter((group) => checked.has(group.id))
       .reduce((sum, group) => sum + group.fieldIds.length, 0);
@@ -2570,7 +2576,7 @@ export class ProjectManager {
     const stageDisabled = fieldsDisabled || groups.length === 0
       || (state === "DRAFT" && checkedCount === 0)
       || (state === "APPROVED" && !this.options.getTechPackShareOutput);
-    const stageText = unsaved ? "Save or discard your edits first."
+    const stageText = savingDesign ? "Wait for Save to finish." : unsaved ? "Save or discard your edits first."
       : state === "DRAFT" ? "Choose the fields to review."
         : state === "REVIEW" ? "These saved fields are under review."
           : state === "APPROVED" ? "The kept copy will hold the ZIP and PDF of this saved version."
@@ -2685,8 +2691,8 @@ export class ProjectManager {
     const hasUnsavedTechPack = this.techPackDraft !== null;
     const outputsReady = this.options.canFreezeOutputs?.() === true;
     const freezeBlocker = this.options.getFreezeBlocker?.() ?? null;
-    const canFreeze = !this.busy && !hasUnsavedChanges && !hasUnsavedTechPack && outputsReady && freezeBlocker === null;
-    const freezeGuidance = this.busy ? "" : hasUnsavedChanges
+    const canFreeze = !this.busy && !this.options.hasPendingDesignSave?.() && !hasUnsavedChanges && !hasUnsavedTechPack && outputsReady && freezeBlocker === null;
+    const freezeGuidance = this.options.hasPendingDesignSave?.() ? "Wait for Save to finish." : this.busy ? "" : hasUnsavedChanges
       ? "Save your style first."
       : hasUnsavedTechPack
         ? "Save or discard your specification edits first."
@@ -3197,6 +3203,11 @@ export class ProjectManager {
   }
 
   private async handle(action: ProjectAction, styleId?: string, target?: HTMLElement | null): Promise<void> {
+    if (this.options.hasPendingDesignSave?.() && (action === "begin-tech-pack-review"
+      || action === "approve-tech-pack-review" || action === "freeze-tech-pack-share" || action === "freeze-outputs")) {
+      this.syncDesignSaveState();
+      return;
+    }
     this.savedSpecification = false;
     if (action === "save-tech-pack") {
       const candidate = this.techPackDraft;

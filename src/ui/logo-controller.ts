@@ -935,6 +935,15 @@ export class LogoController {
     }
   }
 
+  /** Keep SVG labels readable in screen pixels without moving garment geometry. */
+  sizeCanvasLabels(svg: SVGSVGElement): void {
+    const label = svg.querySelector<SVGTextElement>(".logo-prompt-text, .logo-dim");
+    const matrix = label?.getScreenCTM?.();
+    if (!matrix) return;
+    const scale = Math.hypot(matrix.c, matrix.d);
+    if (scale > 0) svg.style.setProperty("--logo-label-min", `${12.01 / scale}px`);
+  }
+
   /** Before any logo: the place the first one lands by default, and 10 cm in the garment's own scale. */
   private drawPrompt(figure: SVGGElement, front: Piece): void {
     const document = this.element.ownerDocument;
@@ -948,7 +957,8 @@ export class LogoController {
     // Centred, 7.5 cm below the neck seam, where "Add logo" puts the first mark.
     const frame = { x: -PROMPT.width / 2, y: PROMPT.down, width: PROMPT.width, height: PROMPT.height };
     const add = make("g", { "data-logo-prompt": "", tabindex: 0, role: "button", "aria-label": "Add your logo", class: "logo-prompt" });
-    add.append(make("rect", { ...frame, class: "logo-prompt-frame" }),
+    add.append(make("rect", { ...frame, class: "logo-prompt-halo" }),
+      make("rect", { ...frame, class: "logo-prompt-frame" }),
       make("text", { x: 0, y: PROMPT.down + PROMPT.height / 2 + 0.85, class: "logo-prompt-text", "text-anchor": "middle" }, "Add your logo"));
     const open = (): void => {
       this.replaceIndex = null;
@@ -1011,6 +1021,7 @@ export class LogoController {
         ...(p.rotationDeg % 360 === 0 ? {} : { transform: `rotate(${p.rotationDeg} ${box.left + box.width / 2} ${box.top + box.height / 2})` }),
       }));
     }
+    parts.push(make("polygon", { points, class: `logo-frame-halo${result.ok ? "" : " logo-bad"}` }));
     parts.push(make("polygon", {
       points, class: `logo-frame${result.ok ? "" : " logo-bad"}${asset?.url ? "" : " logo-empty"}`,
     }));
@@ -1030,11 +1041,11 @@ export class LogoController {
       parts.push(down);
       if (Math.abs(at.acrossCm) >= 0.05) {
         parts.push(make("path", { d: `M0 ${bottom + 2.6}H${at.acrossCm}M0 ${bottom + 2.2}v.8M${at.acrossCm} ${bottom}v3`, class: "logo-line" }));
-        const across = make("text", { x: at.acrossCm / 2, y: bottom + 4.2, class: "logo-dim", "text-anchor": "middle" });
+        const across = make("text", { x: at.acrossCm / 2, y: bottom + 4.2, class: "logo-dim logo-dim-across", "text-anchor": "middle" });
         across.textContent = `${cm1(Math.abs(at.acrossCm))} cm`;
         parts.push(across);
       }
-      const size = make("text", { x: at.acrossCm, y: bottom + 1.5, class: "logo-dim", "text-anchor": "middle" });
+      const size = make("text", { x: at.acrossCm, y: bottom + 1.5, class: "logo-dim logo-dim-below", "text-anchor": "middle" });
       size.textContent = `${cm1(p.widthCm)} × ${cm1(p.heightCm)} cm`;
       parts.push(size);
       if (p.rotationDeg % 360 === 0) {

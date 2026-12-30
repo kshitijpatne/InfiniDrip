@@ -4965,7 +4965,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const title = section.querySelector<HTMLElement>("#inspection-title")?.textContent ?? "Canvas";
     svgs.forEach((svg, index) => {
       svg.classList.add("inspection-svg");
-      svg.setAttribute("role", "img");
+      svg.setAttribute("role", svg.querySelector("[data-logo-prompt], [data-logo-mark]") ? "group" : "img");
       if (!svg.getAttribute("aria-label")) {
         const label = view === "body" && svgs.length === 2
           ? `${title} ${index === 0 ? "front" : "back"}`
@@ -5075,6 +5075,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     content.style.alignItems = "center";
     content.style.width = `${Math.max(viewportWidth, Math.ceil(width))}px`;
     holdDraftingCamera(viewport, content, [{ svg, width, columnWidth: Math.max(viewportWidth, Math.ceil(width)) }]);
+    logo.sizeCanvasLabels(svg);
     showZoom(zoomOutput);
   };
 
@@ -10817,9 +10818,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     window.clearTimeout(statusTimer);
     if (projectWorkflow && !saveFailureShown()) setSaveStatus("Unsaved changes", "unsaved");
   }
-  /** Save through the one existing path; `done` runs only after a successful save. */
+  /** Save through the one existing path; the pending flag covers its flush and write. */
+  let projectSavePending = false;
   function requestSave(done?: () => void, failed?: (message: string) => void): void {
-    const saveCurrentDesign = (): void => {
+    const saveCurrentDesign = (): Promise<void> | void => {
     const attempt = saveAttempt();
     if (attempt.failure !== null) { showSaveFailure(attempt.failure); failed?.(attempt.failure); return; }
     const { workspace, nestingIntelligence } = attempt;
@@ -10830,7 +10832,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (projectWorkflow) {
       projectPersistenceState.textContent = "Saving this style…";
       projectPersistenceState.dataset.state = "unsaved";
-      void projectWorkflow.saveActiveDesign(design).then(() => {
+      return projectWorkflow.saveActiveDesign(design).then(() => {
         const legacyProjectionSaved = saveToStorage(
           design.measurements,
           design.fabric,
@@ -10864,7 +10866,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         projectManager?.refresh(failure.message);
         failed?.(failure.message);
       });
-      return;
     }
     if (saveToStorage(measurements, fabric, garmentOptions, workspace, appearance, surfaceBook, nestingIntelligence, semanticEdits)) {
       savedRevision = outputRevision;
@@ -10900,11 +10901,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       failed?.(attempt.failure);
       return;
     }
+    if (projectSavePending) {
+      failed?.("Wait for Save to finish, then try again.");
+      return;
+    }
+    projectSavePending = true;
+    projectManager?.syncDesignSaveState();
     void flushPendingFieldObservations!().then(() => {
       // A pending switch belongs to this mount; a replaced app neither saves nor redraws for it.
       if (done && !isCurrentMount()) return;
-      saveCurrentDesign();
-    }).catch(reportFlushFailure);
+      return saveCurrentDesign();
+    }).catch(reportFlushFailure).finally(() => {
+      projectSavePending = false;
+      projectManager?.syncDesignSaveState();
+    });
   }
   root.querySelector<HTMLButtonElement>("#save-pattern")!.addEventListener("click", () => requestSave());
   root.querySelector<HTMLButtonElement>("#save-retry")!.addEventListener("click", () => requestSave());
@@ -11251,6 +11261,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       },
       holdEditor: () => holdActions("the style loads"),
       hasPendingFieldObservations: writesPending,
+      hasPendingDesignSave: () => projectSavePending,
       artworkStore: artworkAssetStore,
       inspectAsset: artworkInspector,
       inspectPackagedAsset: options.inspectArtworkFile ?? ((file: File) => inspectArtworkFile(file, { keepOriginal: true })),

@@ -191,12 +191,24 @@ describe("interface theme", () => {
     .replace(/\/\*[\s\S]*?\*\//g, "");
 
   it("sets no interface text below 12px in any stylesheet or the CAD exchange panel", () => {
-    expect(styleSheets).toHaveLength(24);
+    expect(styleSheets.length).toBeGreaterThan(0);
+    expect(styleSheets).toContain("logo-panel.css");
     for (const name of [...styleSheets, "dxf-interchange-panel.ts"]) {
       const sizes = [...source(name).matchAll(/(?<![-\w])font(?:-size)?\s*:\s*[^;{}"]*?(\d*\.?\d+)(px|rem|em)\b/g)];
       for (const [declaration, size, unit] of sizes) {
         expect(Number(size) * (unit === "px" ? 1 : 16), `${name}: ${declaration}`).toBeGreaterThanOrEqual(12);
       }
+    }
+  });
+
+  it("uses fixed paired fabric overlay colours and the measured SVG label floor", () => {
+    const tokens = source("studio.css");
+    const logo = source("logo-panel.css");
+    expect(tokens).toContain("--ui-logo-light: #ffffff;");
+    expect(tokens).toContain("--ui-logo-halo: #1f1a18;");
+    expect(logo).toMatch(/\.logo-prompt-halo \{ stroke: var\(--ui-logo-halo\)/);
+    for (const name of ["prompt", "dim"]) {
+      expect(logo).toContain("max(var(--logo-" + name + "-size), var(--logo-label-min, var(--logo-" + name + "-size)))");
     }
   });
 

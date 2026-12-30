@@ -55,7 +55,7 @@ describe("easeRange", () => {
       expect(note.text.includes("smaller")).toBe(ease < 0);
     }
     expect(easeRange({ ...STANDARD_M, ease: -8 })!.text).toContain("8 cm smaller");
-    expect(easeRange({ ...STANDARD_M, ease: 4.5 })!.text).toContain("4.5 cm bigger");
+    expect(easeRange({ ...STANDARD_M, ease: 4.5 })!.text).toContain("4.5 cm larger");
   });
 
   it("only informs above 16 cm and names the garment", () => {
@@ -72,10 +72,12 @@ describe("easeRange", () => {
   it("makes no claim about the chest size when a separate chest ease sets it", () => {
     const low = easeRange({ ...STANDARD_M, ease: -8 }, "tee", { chestEase: 10 })!;
     expect(low).toMatchObject({ level: "warn", field: "ease" });
-    expect(low.text).not.toContain("smaller");
+    expect(low.text).toBe("Sleeve width is 4 cm smaller than your bicep. For more room in the sleeve, set Ease to at least 5 cm.");
+    expect(low.text).not.toContain("chest");
     const high = easeRange({ ...STANDARD_M, ease: 20 }, "tee", { chestEase: 10 })!;
     expect(high.level).toBe("info");
-    expect(high.text).not.toContain("larger");
+    expect(high.text).toBe("Sleeve width is 10 cm larger than your bicep. For less room in the sleeve, set Ease to 16 cm or less.");
+    expect(high.text).not.toContain("chest");
   });
 });
 

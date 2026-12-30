@@ -561,6 +561,7 @@ describe("fresh Style entry", () => {
     expect(garmentShown(root)).toBe(true);
     const prompt = q(root, "#garment-host [data-logo-prompt]");
     expect(prompt.getAttribute("role")).toBe("button");
+    expect(prompt.closest("svg")?.getAttribute("role")).toBe("group");
     expect(prompt.getAttribute("aria-label")).toBe("Add your logo");
     expect(q(root, "#garment-host [data-logo-scale]").textContent).toBe("10 cm");
     const picker = q<HTMLInputElement>(root, "#logo-file");
@@ -619,6 +620,7 @@ describe("fresh Style entry", () => {
     toStyle(reopened);
     expect(garmentShown(reopened)).toBe(true);
     expect(reopened.querySelectorAll("[data-logo-mark]")).toHaveLength(1);
+    expect(mark(reopened).closest("svg")?.getAttribute("role")).toBe("group");
     expect(reopened.querySelector("[data-logo-prompt]")).toBeNull();
   });
 });
