@@ -162,6 +162,11 @@ describe("cover field states and their words (S1347 FIX6, COVER-STATES.md)", () 
     expect(parseTechPackRecord({ ...bound, cover: { ...bound.cover, baseSizeId: fixed } }).ok).toBe(true);
   });
 
+  it("asks for no source details when an entered value carries no source at all", () => {
+    const unsourced = field({ ...done, provenance: undefined });
+    expect(coverFieldText(unsourced, "cover")).toBeNull();
+  });
+
   it("S6 entered, complete and Valid: saved, nothing open, no note", () => {
     expect(saves(field(done))).toBe(true);
     expect(coverFieldText(field(done), "cover")).toBeNull();

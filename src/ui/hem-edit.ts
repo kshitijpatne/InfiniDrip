@@ -76,8 +76,8 @@ function screenMap(svg: SVGSVGElement): { readonly scale: number; x(value: numbe
   if (box.length !== 4 || !(box[2] > 0) || !(box[3] > 0)) return null;
   const scale = Math.min(rect.width / box[2], rect.height / box[3]);
   if (!(scale > 0)) return null;
-  const left = (rect.left ?? 0) + (rect.width - box[2] * scale) / 2;
-  const top = (rect.top ?? 0) + (rect.height - box[3] * scale) / 2;
+  const left = rect.left + (rect.width - box[2] * scale) / 2;
+  const top = rect.top + (rect.height - box[3] * scale) / 2;
   return { scale, x: (value) => left + (value - box[0]) * scale, y: (value) => top + (value - box[1]) * scale };
 }
 
