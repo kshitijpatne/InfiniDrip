@@ -522,7 +522,7 @@ function openEnclosingDetails(element: Element): void {
 function refusedProperty(field: TechPackField<TechPackFieldValue>, error: string): string {
   const unrecorded = (["capturedBy", "capturedAt", "method"] as const).find((key) => field[key] === null);
   if (/capture time must/.test(error)) return "capturedAt";
-  if (/actor/.test(error)) return unrecorded ?? "capturedAt";
+  if (/actor/.test(error) && unrecorded) return unrecorded;
   if (/rule/.test(error)) return field.ruleId === null ? "ruleId" : "ruleVersion";
   if (/source/i.test(error)) return field.sourceRef === null ? "sourceRef" : unrecorded ?? "sourceRef";
   if (/unit/.test(error)) return "unit";
@@ -1685,8 +1685,8 @@ export class ProjectManager {
   }
 
   private syncTechPackLinkLabel(record: TechPackRecord, kind: "material" | "bomRow", id: string): void {
-    const label = techPackLinkLabels(record, kind).get(id);
-    if (label === undefined) return;
+    // Every id passed in comes from this record, so its label exists.
+    const label = techPackLinkLabels(record, kind).get(id)!;
     const editor = this.options.host.querySelector(".t01-editor");
     const selectors = kind === "material"
       ? 'select[data-t01-new-bom-material], select[data-t01-bom-field="materialId"], ' +
@@ -1731,8 +1731,8 @@ export class ProjectManager {
     const live = this.techPackFieldRow(this.options.host, fieldId);
     const template = document.createElement("template");
     template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    // The same editor draws both rows, so the one that exists on screen exists in the fresh copy.
     const fresh = this.techPackFieldRow(template.content, fieldId);
-    if (!fresh) return;
     for (const name of ["data-t01-provenance", "data-t01-evidence-status", "data-t01-validation-status"]) {
       const value = fresh.getAttribute(name);
       if (value !== null && live.getAttribute(name) !== value) live.setAttribute(name, value);
@@ -1766,7 +1766,7 @@ export class ProjectManager {
     const after = this.techPackFieldNoteText(fieldId);
     const announcer = this.options.host.querySelector<HTMLElement>("#t01-note-announcer");
     if (after === before || !announcer) return;
-    const label = this.techPackFieldRow(this.options.host, fieldId).querySelector(".t01-entry .t01-label")?.textContent?.trim() ?? "This field";
+    const label = this.techPackFieldRow(this.options.host, fieldId).querySelector(".t01-entry .t01-label")!.textContent!.trim();
     announcer.textContent = after ? `${label}: ${after}` : `${label}: nothing more is needed here.`;
   }
 
@@ -1948,16 +1948,17 @@ export class ProjectManager {
   }
 
   private addConstructionReference(button: HTMLButtonElement): void {
-    const picker = button.closest<HTMLElement>("[data-t03-reference-picker]");
-    const field = picker?.dataset.t03ReferencePicker;
-    const select = picker?.querySelector<HTMLSelectElement>("[data-t03-reference-select]");
-    const fact = picker?.closest<HTMLElement>("[data-professional-fact]");
-    const origin = fact?.dataset.professionalStatus;
-    const input = [...(fact?.querySelectorAll<HTMLTextAreaElement>("textarea[data-professional-path]") ?? [])]
+    // The button is drawn only inside its picker, and a picker only inside the fact it adds to.
+    const picker = button.closest<HTMLElement>("[data-t03-reference-picker]")!;
+    const field = picker.dataset.t03ReferencePicker;
+    const select = picker.querySelector<HTMLSelectElement>("[data-t03-reference-select]");
+    const fact = picker.closest<HTMLElement>("[data-professional-fact]")!;
+    const origin = fact.dataset.professionalStatus;
+    const input = [...fact.querySelectorAll<HTMLTextAreaElement>("textarea[data-professional-path]")]
       .find((control) => control.dataset.professionalPath === `${field}.value`);
     const loaded = this.options.workflow.snapshot;
     const context = this.constructionReferenceLinkContext(loaded, this.currentTechPackRecord());
-    if (!picker || (field !== "componentRefs" && field !== "seamRefs") || !select?.value || select.disabled || !input || input.disabled || !origin
+    if ((field !== "componentRefs" && field !== "seamRefs") || !select?.value || select.disabled || !input || input.disabled || !origin
       || !context || context.styleId !== picker.dataset.t03ReferenceStyle || context.revisionId !== picker.dataset.t03ReferenceRevision
       || !constructionReferenceOptions(this.constructionReferenceReconciliation(loaded, loaded.activeStyle.techPack, null), field)
         .some((option) => option.id === select.value)) {

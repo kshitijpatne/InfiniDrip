@@ -2105,6 +2105,7 @@ describe("accessible project and style manager", () => {
     const onStyleLoaded = vi.fn();
     const downloaded: Array<{ filename: string; content: string }> = [];
     let unsaved = false;
+    let freezeReady = true;
     let permitDownload = true;
     const allArtifacts = [
       ["selected-size-a0-pdf", "pdf"], ["selected-size-dxf", "dxf"], ["selected-size-svg", "svg"],
@@ -2131,7 +2132,7 @@ describe("accessible project and style manager", () => {
       onStyleLoaded,
       setBusy: (busy) => { host.inert = busy; },
       confirm: () => false,
-      canFreezeOutputs: () => true,
+      canFreezeOutputs: () => freezeReady,
       getFrozenOutputSet,
       saveFrozenArtifact: async (filename, bytes) => {
         downloaded.push({ filename, content: await bytes.text() });
@@ -2212,6 +2213,27 @@ describe("accessible project and style manager", () => {
       )?.value).toBe(draftName);
       expect((await workflow.repository.readActiveProject())?.activeStyle.techPack).toEqual(savedSpec);
       host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']")!.click();
+
+      const releaseBeforeUnsaved = holdPreparation();
+      unsaved = true;
+      releaseBeforeUnsaved();
+      await vi.waitFor(() => expect(status()).toBe("Save your style, then keep a copy again."));
+      await expectNoCapture();
+      unsaved = false;
+      manager.refresh();
+
+      const releaseBeforeBlocked = holdPreparation();
+      freezeReady = false;
+      releaseBeforeBlocked();
+      const notReady = "The files are not ready. Fix the problems on Check before keeping a copy again.";
+      await vi.waitFor(() => expect(status()).toBe(notReady));
+      await expectNoCapture();
+      freezeReady = true;
+      manager.refresh();
+      getFrozenOutputSet.mockResolvedValueOnce(null as never);
+      freezeButton().click();
+      await vi.waitFor(() => expect(status()).toBe(notReady));
+      await expectNoCapture();
 
       getFrozenOutputSet.mockRejectedValueOnce(new Error("File preparation failed. Keep a copy again."));
       freezeButton().click();
@@ -7216,6 +7238,61 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
     }
   }, 30_000);
 
+  it("scrolls a revealed control into view, and does nothing when the control is not there", async () => {
+    const state = await techPackHarness();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { host, manager } = state;
+      const value = host.querySelector<HTMLElement>(`[data-t01-field-id="${FIELD}"][data-t01-field-property="value"]`)!;
+      manager.reveal("specification", "#nothing-is-drawn-here");
+      expect(scroll.mock.contexts).not.toContain(value);
+      manager.reveal("specification", `[data-t01-field-id="${FIELD}"][data-t01-field-property="value"]`);
+      expect(scroll.mock.contexts).toContain(value);
+      expect(document.activeElement).toBe(value);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      state.close();
+    }
+  }, 30_000);
+
+  it("puts Not set back where it belongs when a value is cleared, and follows a note whose wording or kind changes", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      const F = "cover.baseSizeId";
+      const status = () => row(host, F).querySelector(":scope > [data-t01-cover-value-status]");
+      const note = () => row(host, F).querySelector<HTMLElement>(":scope > .t01-unknown");
+      // With a note still showing, the status goes back above it, and the note then goes.
+      editT01Field(host, F, "value", "M");
+      expect(status()).toBeNull();
+      expect(note()).not.toBeNull();
+      editT01Field(host, F, "value", "");
+      expect(status()!.textContent).toBe("Not set");
+      expect(note()).toBeNull();
+      // With nothing else showing, it is added at the end of the row.
+      editT01Field(host, F, "value", "M");
+      origin(host, F, "USER_CAPTURED");
+      editT01Field(host, F, "method", "Read from the brief");
+      editT01Field(host, F, "validationStatus", "VALID");
+      expect(note()).toBeNull();
+      expect(status()).toBeNull();
+      editT01Field(host, F, "value", "");
+      expect(status()!.textContent).toBe("Not set");
+      // A custom reason replaces the guided note: the same note keeps its place but loses the guided mark.
+      editT01Field(host, F, "value", "M");
+      origin(host, F, "UNRESOLVED");
+      expect(note()!.hasAttribute("data-t01-guided")).toBe(true);
+      const reason = note()!.getAttribute("data-t01-unresolved-reason");
+      editT01Field(host, F, "unresolvedReason", "Waiting for the buyer to confirm");
+      expect(note()!.hasAttribute("data-t01-guided")).toBe(false);
+      expect(note()!.getAttribute("data-t01-unresolved-reason")).not.toBe(reason);
+      expect(note()!.getAttribute("data-t01-unresolved-reason")).toBe("Waiting for the buyer to confirm");
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
   it("updates the note without a save when Evidence status changes (S1347 FIX6)", async () => {
     const state = await techPackHarness();
     try {
@@ -7332,6 +7409,31 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
         "Cover and materials needs attention: Material 1. A material cost requires its currency and cost basis."), { timeout: 10_000 });
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revision);
     } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("takes the person to the missing source, not the capture time, when an observed value lacks its evidence", async () => {
+    const state = await techPackHarness();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { host } = state;
+      editT01Field(host, FIELD, "value", "TS-1");
+      origin(host, FIELD, "SAMPLE_ACTUAL");
+      editT01Field(host, FIELD, "method", "Tape on the sample");
+      editT01Field(host, FIELD, "capturedBy", "Maker");
+      editT01Field(host, FIELD, "capturedAt", "2026-11-24T16:30:00.000Z");
+      editT01Field(host, FIELD, "sourceRef", "Sample 1");
+      await vi.waitFor(() => expect(save(host).disabled).toBe(false));
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toContain("Observed values require source, method, actor/time and evidence."), { timeout: 10_000 });
+      const source = control(host, FIELD, "sourceRef");
+      expect(document.activeElement).toBe(source);
+      expect(source.getAttribute("aria-invalid")).toBe("true");
+      expect(scroll).toHaveBeenCalledWith({ block: "center" });
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       state.close();
     }
   }, 30_000);
