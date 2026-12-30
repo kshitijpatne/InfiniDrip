@@ -156,7 +156,7 @@ describe("Tee Check", () => {
   }, 60_000);
 
   it("returns from Check to the first unfinished guided measurement", () => {
-    const root = mount();
+    const root = mount({ uiqGuidanceEnabled: true });
     click(root, "#garment-tee");
     click(root, "#journey-guided");
     expect(stage(root)).toBe("measure");
@@ -167,6 +167,14 @@ describe("Tee Check", () => {
     const action = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
       .find((button) => button.textContent === "Fix guided readings")!;
     action.click();
+    expect(stage(root)).toBe("measure");
+    expect(document.activeElement).toBe(get(root, `input[data-action="capture-edit-raw"][data-field-id="${fieldId}"]`));
+    expect(enabledExports(root)).toEqual([]);
+
+    click(root, "#view-check");
+    const guidance = get<HTMLButtonElement>(root, ".uiq-guidance-correction");
+    expect(guidance.closest(".uiq-guidance-blocker")?.textContent).toContain("Review correction");
+    guidance.click();
     expect(stage(root)).toBe("measure");
     expect(document.activeElement).toBe(get(root, `input[data-action="capture-edit-raw"][data-field-id="${fieldId}"]`));
     expect(enabledExports(root)).toEqual([]);

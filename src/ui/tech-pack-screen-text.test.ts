@@ -165,6 +165,10 @@ describe("cover field states and their words (S1347 FIX6, COVER-STATES.md)", () 
   it("asks for no source details when an entered value carries no source at all", () => {
     const unsourced = field({ ...done, provenance: undefined });
     expect(coverFieldText(unsourced, "cover")).toBeNull();
+
+    const blank = coverFieldText(field({ ...done, value: null, provenance: undefined }), "cover");
+    expect(blank?.reason).toContain("No base size has been entered");
+    expect(blank?.action).toContain("choose where it came from in Source");
   });
 
   it("S6 entered, complete and Valid: saved, nothing open, no note", () => {
