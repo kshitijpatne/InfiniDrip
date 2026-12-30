@@ -317,6 +317,21 @@ describe("F03 princess-seam fitted Tee", () => {
     expect(invalid.princessApexVertical).toBe(81);
   });
 
+  it("explains a princess seam that cannot fit a collapsed panel even when each percentage is in range", () => {
+    const block = draftFitted(STANDARD_M, options);
+    const noWidth = { ...STANDARD_M, chest: -STANDARD_M.ease };
+    const noHeight = { ...STANDARD_M, length: STANDARD_M.armholeDepth };
+    const texts = (m: typeof STANDARD_M) => fittedGuidance(block, m, options)
+      .filter((note) => note.field === "option-princessApexHorizontal" || note.field === "option-princessApexVertical")
+      .map((note) => note.text);
+
+    expect(texts(noWidth)).toContain("The front panel is too narrow for the princess seam. Check Chest and Ease.");
+    expect(texts(noHeight)).toContain(
+      "There is no room between the underarm and hem for the princess seam. Increase Length or reduce Target underarm drop.",
+    );
+    expect(texts(STANDARD_M)).toEqual([]);
+  });
+
   it("stops with an actionable warning when a digital control is non-finite", () => {
     const invalid = { ...options, princessApexHorizontal: Number.NaN };
     const block = draftFitted(STANDARD_M, options);

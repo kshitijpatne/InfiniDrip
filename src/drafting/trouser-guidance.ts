@@ -60,7 +60,7 @@ function optionRangeNotes(options: TrouserOptions): Note[] {
         field: `option-${definition.id}`,
         level: "warn",
         text: rangeCorrection(definition.label, definition.min, definition.max,
-          definition.unit === "ratio" ? "" : definition.unit, offStep && !outsideRange ? definition.step : undefined),
+          definition.unit, offStep && !outsideRange ? definition.step : undefined),
       });
     }
   }

@@ -6,7 +6,7 @@ import { pieceFrames } from "./piece-frames";
 import { placementError, type ArtworkPlacement } from "./placement";
 import { checkMark, checkPlacement, clearanceText, largestFit, nearestFit, teePrintArea } from "./print-area";
 import {
-  UNMEASURED, anchoredLogoLines, fileBox, logoName, frontRecordKind, makerNumbers, markCorners, placementWords, readPlacement, writeRecord,
+  UNMEASURED, acrossWords, anchoredLogoLines, cm1, fileBox, logoName, frontRecordKind, makerNumbers, markCorners, placementWords, readPlacement, writeRecord,
   type InkBox, type LogoPlacement,
 } from "./tee-logo";
 import { v8TeeFrontFrame } from "./tee-v8-frame";
@@ -302,4 +302,84 @@ it("offers no resize when that would go below the minimum printable width", () =
   const small = level(0.4, 0.2, 0, 7.5);
   expect(checkPlacement(area, small)).toEqual({ ok: true });
   expect(largestFit(area, small)).toBeNull();
+});
+
+describe("print area wording and degenerate seams", () => {
+  it("names the sided seam and its side when a mark is too close to it", () => {
+    const sideX = Math.max(...area.outline.map(({ x }) => x));
+    for (const [across, side] of [[sideX - 2.5, "wearer's left"], [-(sideX - 2.5), "wearer's right"]] as const) {
+      const result = checkPlacement(area, level(4, 4, across, 14));
+      expect(result.ok).toBe(false);
+      expect(clearanceText(result)).toMatch(new RegExp(`^Too close to the \\w+ seam \\(${side}\\): keep 1 cm away \\(short by \\d\\.\\d cm\\)\\.$`));
+    }
+  });
+
+  it("measures a mark against a seam edge that has collapsed to one point", () => {
+    const collapsed = {
+      elements: [{ seam: "neck seam" as const, side: "" as const, clearance: 1, points: [{ x: 0, y: 0 }, { x: 0, y: 0 }] }],
+      outline: [{ x: -20, y: -5 }, { x: 20, y: -5 }, { x: 20, y: 30 }, { x: -20, y: 30 }],
+      neckY: 0,
+    };
+    const near = checkMark(collapsed, [{ x: 0.2, y: 0.2 }, { x: 4, y: 0.2 }, { x: 4, y: 4 }, { x: 0.2, y: 4 }]);
+    expect(near).toMatchObject({ ok: false, seam: "neck seam", outside: false });
+    if (!near.ok) expect(near.shortBy).toBeCloseTo(1 - Math.hypot(0.2, 0.2), 6);
+    expect(checkMark(collapsed, [{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 6 }, { x: 2, y: 6 }])).toEqual({ ok: true });
+  });
+
+  it("does not count a mark edge that lies on the seam's line but beyond its end as touching", () => {
+    const seam = (points: { x: number; y: number }[]) => ({
+      elements: [{ seam: "side seam" as const, side: "wearer's left" as const, clearance: 1, points }],
+      outline: [{ x: -20, y: -20 }, { x: 40, y: -20 }, { x: 40, y: 40 }, { x: -20, y: 40 }],
+      neckY: 0,
+    });
+    const square = (x: number, y: number) => [{ x, y }, { x: x + 2, y }, { x: x + 2, y: y + 2 }, { x, y: y + 2 }];
+    // Vertical seam at x = 5 from y 0 to 10; the mark's left edge is on x = 5 from y 12 to 14.
+    expect(checkMark(seam([{ x: 5, y: 0 }, { x: 5, y: 10 }]), square(5, 12))).toEqual({ ok: true });
+    // Horizontal seam at y = 5 from x 0 to 10; the mark's bottom edge is on y = 5 from x 12 to 14.
+    expect(checkMark(seam([{ x: 0, y: 5 }, { x: 10, y: 5 }]), square(12, 3))).toEqual({ ok: true });
+    // The same collinear edge, once it overlaps the seam, is a touch.
+    expect(checkMark(seam([{ x: 5, y: 0 }, { x: 5, y: 10 }]), square(5, 8))).toMatchObject({ ok: false, shortBy: 1 });
+  });
+});
+
+it("words a tiny or signed offset without a minus zero, and names the wearer's side", () => {
+  expect(cm1(-0.04)).toBe("0.0");
+  expect(cm1(0.04)).toBe("0.0");
+  expect(cm1(-0.06)).toBe("-0.1");
+  expect(acrossWords(0.04)).toBe("centred on centre front");
+  expect(acrossWords(3)).toBe("3.0 cm toward the wearer's left");
+  expect(acrossWords(-3)).toBe("3.0 cm toward the wearer's right");
+});
+
+describe("frozen v8 Tee frame with malformed saved bodies", () => {
+  const body = { chest: 100, ease: 12, shoulderWidth: 44, length: 70, armholeDepth: 22 };
+
+  it("keeps the shoulder join continuous when the shoulder runs straight into the armhole", () => {
+    // Shoulder half-width equals the neck half-width, so neck, shoulder and armhole run along one line.
+    const straight = v8TeeFrontFrame({ ...body, shoulderWidth: 14 });
+    const nearby = v8TeeFrontFrame({ ...body, shoulderWidth: 14.001 });
+    expect(Number.isFinite(straight.centreY)).toBe(true);
+    expect(straight.neckY).toBe(8);
+    expect(Math.abs(straight.centreY - nearby.centreY)).toBeLessThan(0.1);
+    expect(straight.centreX).toBe(nearby.centreX);
+  });
+
+  it("returns the mirrored frame for a body saved with every measurement negated", () => {
+    const frame = v8TeeFrontFrame({ chest: -100, ease: -12, shoulderWidth: -44, length: -70, armholeDepth: -22 });
+    expect(Number.isFinite(frame.centreX) && Number.isFinite(frame.centreY)).toBe(true);
+    expect(frame.centreX).toBeLessThan(0);
+    expect(frame.centreY).toBeLessThan(0);
+  });
+
+  it("does not throw for a raglan neck whose underarm lands exactly on the neck split", () => {
+    // Chest -40 and ease 40 give a zero-width neck and chest; the underarm height equals the split height.
+    const mixOn = (a: number, b: number, t: number) => a + (b - a) * t;
+    const t = 0.78;
+    const p01 = 1;
+    const p12 = mixOn(1, 0.5523, t);
+    const p23 = mixOn(0.5523, 0, t);
+    const split = mixOn(mixOn(p01, p12, t), mixOn(p12, p23, t), t);
+    const frame = v8TeeFrontFrame({ ...body, chest: -40, ease: 40, armholeDepth: split, raglan: true });
+    expect(frame.neckY).toBe(1);
+  });
 });

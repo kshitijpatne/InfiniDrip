@@ -164,3 +164,12 @@ it.each([
 ] as const)("explains a malformed imported placement: %j", (override, message) => {
   expect(placementErrorText(placementError({ ...valid(), ...override })!)).toBe(message);
 });
+
+it.each([
+  [{ transform: null }, "This artwork setting cannot be read. Remove the artwork and add it again."],
+  [{ transform: { dx: Number.NaN, dy: 0, scale: 1, rotationDeg: 0 } }, "Shift X: enter a number."],
+  [{ transform: { dx: 0, dy: 0, scale: 1, rotationDeg: Number.POSITIVE_INFINITY } }, "Rotation: enter a number."],
+  [{ transform: { dx: 0, dy: 0, scale: 0, rotationDeg: 0 } }, "Scale: enter a number above 0."],
+] as const)("explains a malformed imported transform: %j", (override, message) => {
+  expect(placementErrorText(placementError({ ...valid(), ...override })!)).toBe(message);
+});

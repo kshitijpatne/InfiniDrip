@@ -36,6 +36,42 @@ describe("neckband refusal guidance", () => {
   });
 });
 
+describe("Tee neckband template refusals", () => {
+  const front = draftFront(STANDARD_M);
+  const back = draftBack(STANDARD_M);
+
+  it("names the length or width limit that was entered, and writes no template", () => {
+    for (const length of [74.9, 90.1, Number.NaN]) {
+      expect(() => teeNeckbandTemplateSvg([front, back], length, 2)).toThrow("Neckband length must be 75–90% of the drafted neckline.");
+    }
+    for (const width of [1.4, 3.1, Number.NaN]) {
+      expect(() => teeNeckbandTemplateSvg([front, back], 80, width)).toThrow("Finished neckband width must be 1.5–3 cm.");
+    }
+    expect(teeNeckbandTemplateSvg([front, back], 75, 1.5)).toContain("<svg");
+    expect(teeNeckbandTemplateSvg([front, back], 90, 3)).toContain("<svg");
+  });
+
+  it("refuses a pattern without both a front and a back, or with a collapsed neckline", () => {
+    expect(() => teeNeckbandTemplateSvg([front], 80, 2)).toThrow("The selected Tee pattern must include front and back pieces.");
+    expect(() => teeNeckbandTemplateSvg([back], 80, 2)).toThrow("The selected Tee pattern must include front and back pieces.");
+    const collapsed = (piece: Piece): Piece => ({
+      ...piece,
+      edges: piece.edges.map((edge) => edge.name === "neckline"
+        ? { name: edge.name, kind: "line" as const, start: edgeStart(edge), end: edgeStart(edge) }
+        : edge),
+    });
+    expect(() => teeNeckbandTemplateSvg([collapsed(front), back], 80, 2))
+      .toThrow("The selected Tee neckline geometry is not usable for a neckband template.");
+    expect(() => teeNeckbandTemplateSvg([front, collapsed(back)], 80, 2))
+      .toThrow("The selected Tee neckline geometry is not usable for a neckband template.");
+  });
+
+  it("gives an unrecognised refusal the general neckband wording", () => {
+    expect(neckbandErrorText("The selected Tee neckline geometry is not usable for a neckband template."))
+      .toBe("The neckband cannot be made with these settings. Check the neckline and the band settings.");
+  });
+});
+
 describe("draftFront", () => {
   const front = draftFront(STANDARD_M);
   it("is a half-piece on the fold", () => {

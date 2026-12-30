@@ -121,3 +121,14 @@ it("refuses an SVG when the legacy FileReader cannot open it", async () => {
     await expect(measureArtwork(svg, "image/svg+xml")).rejects.toThrow("This image could not be read.");
   } finally { read.mockRestore(); }
 });
+
+it("reads an SVG through the browser's Blob.text and measures the copy it makes", async () => {
+  const svg = new Blob(["unused"], { type: "image/svg+xml" });
+  const source = `<svg ${SVG_NS} viewBox="0 0 200 100"><rect width="200" height="100"/></svg>`;
+  const text = vi.fn(async () => source);
+  Object.defineProperty(svg, "text", { value: text });
+  const measured = await measureArtwork(svg, "image/svg+xml", reader(() => 255, 4096, 2048));
+  expect(text).toHaveBeenCalledTimes(1);
+  expect(measured).toMatchObject({ vector: true });
+  expect(measured.ink).toMatchObject({ unitsW: 200, unitsH: 100 });
+});
