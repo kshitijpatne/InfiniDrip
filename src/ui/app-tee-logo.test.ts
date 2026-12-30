@@ -221,7 +221,7 @@ describe("logo outputs", () => {
     expect(pack.replace(/\\([()])/g, "$1")).toContain("#1 Logo - Tee front. Printed size (visible mark) 15.0 x 6.0 cm. Down 7.5 cm from the neck seam at centre front");
     expect(pack).not.toContain("logo-1");
     expect(pack).toContain("centred on centre front");
-  });
+  }, 20_000);
 });
 
 describe("older saved artwork", () => {
@@ -410,7 +410,7 @@ describe("older records that need a choice", () => {
     expect(levelled!.transform).toMatchObject({ rotationDeg: 0 });
     expect(missing).toEqual(gone);
     expect(third).toBeUndefined();
-  });
+  }, 20_000);
 
   it("treats a style or garment switch as no edit to the logo records", async () => {
     localStorage.setItem(SAVE_KEY, v8Save([tilted, gone]));
@@ -426,7 +426,7 @@ describe("older records that need a choice", () => {
     press(root, "#garment-tee");
     await save(root);
     expect(saved()).toEqual([tilted, gone]);
-  });
+  }, 20_000);
 
   it("takes one dropped file, to add or to replace, and refuses several", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });

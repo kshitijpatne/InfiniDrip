@@ -1258,9 +1258,13 @@ describe("actions are refused while a capture operation is pending", () => {
       undo();
       expect(notice(root)).toContain(REFUSED);
       if (outcome === "fails") {
+        onTestFinished(write.restore);
         write.finish(new Error("Synthetic write failure."));
-        await vi.waitFor(() => expect(notice(root)).toBe("Synthetic write failure."));
+        await expect(write.held()).rejects.toThrow("Synthetic write failure.");
+        await vi.waitFor(() => expect(persisted(root).textContent).toBe("Synthetic write failure."));
+        expect(persisted(root).dataset.state).toBe("failed");
         expect(pressed(root, "tee")).toBe("true");
+        await nextTurn(); // The failure is shown in catch; the action hold is released in finally.
         clickId(root, "journey-editor");
         expect(guidedActive(root)).toBe(false);
       } else {

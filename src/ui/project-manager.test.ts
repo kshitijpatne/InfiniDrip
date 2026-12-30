@@ -5687,8 +5687,11 @@ describe("accessible project and style manager", () => {
       manager.refresh();
       expect(host.querySelector<HTMLInputElement>("[data-professional-kind='pom'][data-professional-path='label']")!.value).toBe("Chest <width>");
       const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
-      host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
-      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(revision));
+      const saveSpec = host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
+      expect(saveSpec.disabled, host.querySelector("#project-manager-status")?.textContent ?? "Save specification unavailable").toBe(false);
+      saveSpec.click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber,
+        host.querySelector("#project-manager-status")?.textContent ?? "No specification save status").toBeGreaterThan(revision));
       manager.refresh();
       expect(workflow.snapshot.activeStyle.techPack.pomData?.definitions.definitions[0]?.label).toBe("Chest <width>");
       expect(host.querySelector<HTMLInputElement>("[data-professional-kind='pom'][data-professional-path='label']")!.value).toBe("Chest <width>");

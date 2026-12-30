@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { commitField } from "../../test-support/maker-field";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Blob as NodeBlob, Buffer } from "node:buffer";
 import { createHash, webcrypto } from "node:crypto";
@@ -156,14 +157,15 @@ describe("R01 Classic straight trouser starter app", () => {
       clickId(root, "technical-flat-back");
       expect(root.querySelector<SVGSVGElement>("#canvas-inspection svg.inspection-svg[data-view-kind='BACK_FLAT']")).not.toBeNull();
 
-      clickId(root, "journey-step-fit");
-      const invalidEase = setField(root, "ease", "151");
+      const invalidEase = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
+      commitField(root, invalidEase, "151");
       expect(invalidEase.value).toBe("151");
       expect(invalidEase.getAttribute("aria-invalid")).toBe("true");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
       expect(root.querySelector<HTMLElement>("#guidance-host")?.textContent).toContain("from −30 to 30 cm");
-      expect(setField(root, "ease", "7").value).toBe("7");
-      expect(root.querySelector<HTMLInputElement>('input[data-field="ease"]')?.getAttribute("aria-invalid")).not.toBe("true");
+      commitField(root, invalidEase, "7");
+      expect(invalidEase.value).toBe("7");
+      expect(invalidEase.getAttribute("aria-invalid")).not.toBe("true");
 
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!) as {

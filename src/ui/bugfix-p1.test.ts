@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { showField } from "../../test-support/maker-field";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountApp } from "./app";
 import { GARMENTS } from "../drafting";
@@ -157,6 +158,7 @@ describe("P1 input truth", () => {
   it("diagnoses empty and out-of-range options and safely resumes Edit", () => {
     const root = mount();
     click(root, "garment-woven-shirt");
+    showField(root, root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!);
     click(root, "view-edit");
     input(root, '[data-option="buttonCount"]', "");
     expect(root.querySelector("#error-option-buttonCount")!.textContent).toContain("enter a number");

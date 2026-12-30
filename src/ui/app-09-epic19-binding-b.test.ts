@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 // @vitest-environment jsdom
+import { commitField } from "../../test-support/maker-field";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { Blob as NodeBlob } from "node:buffer";
@@ -650,14 +651,12 @@ describe("EPIC-19 L02 starter binding", () => {
       const selectedSize = reopened.querySelector<HTMLSelectElement>("#export-size")!;
       expect(selectedSize.options[selectedSize.selectedIndex]!.textContent!.trim()).toBe("M");
       const reopenedOption = reopened.querySelector<HTMLInputElement>(`input[data-option="${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!;
-      reopenedOption.value = "6.5";
-      reopenedOption.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(reopened, reopenedOption, "6.5");
       expect(reopenedOption.value).toBe("6.5");
       expect(reopened.querySelector<HTMLElement>(`[data-input-error="option-${TANK_RACERBACK_BACK_CUT_IN_OPTION_ID}"]`)!.textContent)
         .toContain("from 0 to 6 cm");
       expect(reopened.querySelector<HTMLButtonElement>("#export-techpack")!.disabled).toBe(true);
-      reopenedOption.value = "4.5";
-      reopenedOption.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(reopened, reopenedOption, "4.5");
       reachExportStage(reopened);
       expect(reopened.querySelector<HTMLButtonElement>("#export-techpack")!.disabled).toBe(false);
       reopened.querySelector<HTMLButtonElement>("#export-svg")!.click();

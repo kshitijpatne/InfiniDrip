@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 // @vitest-environment jsdom
+import { commitField, showField } from "../../test-support/maker-field";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { webcrypto } from "node:crypto";
@@ -129,15 +130,13 @@ describe("P01 Classic two-button Polo Starter Blank", () => {
       expect(pattern.querySelectorAll('[data-pattern-mark-name^="buttonhole-"]')).toHaveLength(2);
 
       reachExportStage(root);
-      buttonCountInput().value = "2.5";
-      buttonCountInput().dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(root, buttonCountInput(), "2.5");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')!.textContent)
         .toBe("Front button count: choose 2 or 3 buttons.");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
       expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
-      buttonCountInput().value = "2";
-      buttonCountInput().dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(root, buttonCountInput(), "2");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -246,17 +245,13 @@ describe("P02 Classic long-sleeve Polo Starter Blank", () => {
       expect(pattern.innerHTML).toContain(pieceToPath(longSleeve));
 
       reachExportStage(root);
-      sleeveInput().value = "44";
-      sleeveInput().dispatchEvent(new Event("input", { bubbles: true }));
-      sleeveInput().dispatchEvent(new Event("change", { bubbles: true }));
+      commitField(root, sleeveInput(), "44");
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent)
         .toContain("from 45 to 70 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
       expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
-      sleeveInput().value = "55";
-      sleeveInput().dispatchEvent(new Event("input", { bubbles: true }));
-      sleeveInput().dispatchEvent(new Event("change", { bubbles: true }));
+      commitField(root, sleeveInput(), "55");
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -371,16 +366,12 @@ describe("P03 Relaxed Polo Starter Blank", () => {
       expect(pattern.innerHTML).toContain(pieceToPath(relaxedFront));
 
       reachExportStage(root);
-      easeInput().value = "12";
-      easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-      easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+      commitField(root, easeInput(), "12");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 13 to 18 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
       expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
 
-      easeInput().value = "15";
-      easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-      easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+      commitField(root, easeInput(), "15");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -624,9 +615,7 @@ describe("P05 Low-ease Polo Starter Blank", () => {
       expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toContain(pieceToPath(lowEaseFront));
 
       for (const supportedEase of [3, 4, 5, 6]) {
-        easeInput().value = String(supportedEase);
-        easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-        easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(root, easeInput(), String(supportedEase));
         clickId(root, "journey-step-fit");
         clickId(root, "journey-next"); // P05 Style → Check remains available across the declared range.
         const guidanceText = root.querySelector<HTMLElement>("#guidance-host")!.textContent ?? "";
@@ -638,17 +627,13 @@ describe("P05 Low-ease Polo Starter Blank", () => {
         expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(false);
       }
       for (const invalidEase of [2, 7]) {
-        easeInput().value = String(invalidEase);
-        easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-        easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(root, easeInput(), String(invalidEase));
         expect(easeInput().value).toBe(String(invalidEase));
         expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 3 to 6 cm");
         expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
         expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
       }
-      easeInput().value = "5";
-      easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-      easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+      commitField(root, easeInput(), "5");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1") ?? "null") as {
@@ -750,9 +735,7 @@ describe("P06 Longline Polo Starter Blank", () => {
 
       const measurements = { ...STANDARD_M, ...entry.configuration.measurements };
       for (const ease of [7, 10, 18]) {
-        easeInput().value = String(ease);
-        easeInput().dispatchEvent(new Event("input", { bubbles: true }));
-        easeInput().dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(root, easeInput(), String(ease));
         expect(easeInput().value).toBe(String(ease));
         // Accepted values: the slot now also carries the field's own advice (S1347 DZ-16, DZ-W3).
         expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe(ease === 18
@@ -760,9 +743,7 @@ describe("P06 Longline Polo Starter Blank", () => {
         expect(easeInput().getAttribute("aria-invalid")).toBe("false");
       }
       for (const length of [78, 89, 100]) {
-        lengthInput().value = String(length);
-        lengthInput().dispatchEvent(new Event("input", { bubbles: true }));
-        lengthInput().dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(root, lengthInput(), String(length));
         expect(lengthInput().value).toBe(String(length));
         expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent).toBe(length === 100
           ? "Length is 100 cm, outside the usual adult range of 45 to 95 cm. Check the number and unit." : "");
@@ -783,9 +764,7 @@ describe("P06 Longline Polo Starter Blank", () => {
 
       const setValue = (selector: string, value: number) => {
         const input = root!.querySelector<HTMLInputElement>(selector)!;
-        input.value = String(value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(root!, input, String(value));
         return input;
       };
       setValue('[data-field="chest"]', 160);
@@ -912,8 +891,7 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       root.querySelector<HTMLButtonElement>('[data-control-page-step="1"]')!.click();
       const setOption = (field: string, value: number) => {
         const input = root!.querySelector<HTMLInputElement>(`[data-option="${field}"]`)!;
-        input.value = String(value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        commitField(root!, input, String(value));
         return input;
       };
       setOption("placketLength", 14.25);
@@ -935,6 +913,7 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       reopened = mount();
       expect(reopened.querySelector<HTMLInputElement>('[data-option="placketLength"]')?.value).toBe("14.25");
       expect(reopened.querySelector<HTMLInputElement>('[data-option="placketWidth"]')?.value).toBe("3.25");
+      showField(reopened, reopened.querySelector<HTMLInputElement>('[data-option="placketLength"]')!);
       expect(reopened.querySelector<HTMLElement>('[data-input-error="option-placketLength"]')?.textContent)
         .toContain("in steps of 0.5");
       expect(reopened.querySelector<HTMLElement>('[data-input-error="option-placketWidth"]')?.textContent)
@@ -986,8 +965,7 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
 
       const setOption = (id: string, value: number) => {
         const input = root!.querySelector<HTMLInputElement>(`[data-option="${id}"]`)!;
-        input.value = String(value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        commitField(root!, input, String(value));
         return input;
       };
       setOption("placketLength", 13.5);
@@ -1134,20 +1112,17 @@ describe("P08 band-collar half-placket Polo Starter Blank", () => {
       expect(assembledSvg.querySelector('[data-edge="option-collarPointExtension"]')).toBeNull();
       expect(assembledSvg.querySelectorAll('[data-edge="option-placketLength"] circle')).toHaveLength(2);
       const invalidButtonCount = root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!;
-      invalidButtonCount.value = "1000000000";
-      invalidButtonCount.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(root, invalidButtonCount, "1000000000");
       expect(root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!.value).toBe("1000000000");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')?.textContent)
         .toContain("from 2 to 3 buttons");
       const correctedButtonCount = root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!;
-      correctedButtonCount.value = "2";
-      correctedButtonCount.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(root, correctedButtonCount, "2");
       root.querySelector<HTMLButtonElement>("#assembled-preview-toggle")!.click();
 
       const setOption = (id: string, value: number) => {
         const input = root!.querySelector<HTMLInputElement>(`[data-option="${id}"]`)!;
-        input.value = String(value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        commitField(root!, input, String(value));
         return input;
       };
       setOption("standHeight", 3.5);

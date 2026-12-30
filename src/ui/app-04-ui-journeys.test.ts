@@ -659,7 +659,10 @@ describe("guided journey", () => {
     expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
     jclick(root, "journey-step-fit");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("fit");
+    expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("assembled");
+    jclick(root, "view-pattern");
     expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("fit");
     jclick(root, "journey-step-refine");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("refine");
     expect(root.querySelector("#canvas-inspection")!.getAttribute("data-inspection-view")).toBe("pattern");

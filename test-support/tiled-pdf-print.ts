@@ -316,13 +316,23 @@ export async function downloadAndFreezeTiledPdf(cardIds: readonly string[]): Pro
   try {
     mountApp(root, { projectWorkflow: workflow });
     root.querySelector<HTMLElement>("#welcome-start")?.click();
+    const recovery = vi.spyOn(workflow, "saveRecovery");
     // Let each card's recovery write settle, as it does between a user's clicks.
     for (const cardId of cardIds) {
+      const before = recovery.mock.calls.length;
       click(cardId);
-// A template card previews first; applying it is the explicit second step.
-if (cardId.startsWith("starter-")) root.querySelector<HTMLElement>("#template-apply")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")?.textContent)
-        .toBe("Unsaved changes · style recovery saved"), { timeout: 10_000 });
+      if (cardId.startsWith("starter-")) click("template-apply");
+      await vi.waitFor(() => expect(recovery.mock.calls.length).toBeGreaterThan(before), { timeout: 10_000 });
+      const lastCallIndex = recovery.mock.calls.length - 1;
+      const [styleId, payload] = recovery.mock.calls[lastCallIndex]!;
+      await recovery.mock.results[lastCallIndex]!.value;
+      const loaded = await workflow.repository.readActiveProject();
+      expect(loaded?.activeStyle.id).toBe(styleId);
+      expect(loaded?.activeRecovery?.payload).toEqual(payload);
+      if (cardId.startsWith("starter-")) {
+        expect(payload.workspace.starterOrigin?.entryId).toBe(cardId.slice("starter-".length));
+      }
+      expect(root.querySelector("#project-persistence-state")?.textContent).toBe("Unsaved changes");
     }
     click("save-pattern");
     await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#project-persistence-state")?.dataset.state)

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { commitField } from "../../test-support/maker-field";
 import { webcrypto } from "node:crypto";
 import { Blob as NodeBlob } from "node:buffer";
 import { IDBFactory } from "fake-indexeddb";
@@ -334,12 +335,21 @@ describe("repository-backed app workflow", () => {
     expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("111");
 
     const loadedChest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
-    loadedChest.value = "";
-    loadedChest.dispatchEvent(new Event("input", { bubbles: true }));
-    root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
-    await vi.waitFor(() => expect(root!.querySelector("#persist-status")?.textContent).toContain("Save failed:"));
-    loadedChest.value = "111";
-    loadedChest.dispatchEvent(new Event("input", { bubbles: true }));
+    const designBeforeRefusal = workflow.snapshot.activeStyle.design;
+    const blockedWrite = vi.spyOn(workflow.repository, "saveProjectBundle");
+    commitField(root, loadedChest, "");
+    expect(loadedChest.getAttribute("aria-invalid")).toBe("true");
+    const save = root.querySelector<HTMLButtonElement>("#save-pattern")!;
+    expect(save.disabled).toBe(false);
+    save.click();
+    expect(root.querySelector<HTMLElement>("#persist-status")?.dataset.saveFailure).toBe("");
+    expect(root.querySelector("#persist-status")?.textContent).toContain("Save failed:");
+    expect(blockedWrite).not.toHaveBeenCalled();
+    expect((await workflow.repository.readActiveProject())?.activeStyle.design).toEqual(designBeforeRefusal);
+    blockedWrite.mockRestore();
+    commitField(root, root.querySelector<HTMLInputElement>('input[data-field="chest"]')!, "111");
+    expect(root.querySelector('input[data-field="chest"]')?.getAttribute("aria-invalid")).toBe("false");
+    expect(root.querySelector<HTMLElement>("#persist-status")?.dataset.saveFailure).toBeUndefined();
 
     vi.spyOn(workflow!.repository, "saveProjectBundle").mockRejectedValueOnce(
       Object.assign(new Error("Simulated stale save"), { code: "conflict" }),
@@ -486,18 +496,20 @@ describe("repository-backed app workflow", () => {
     mountApp(root, { projectWorkflow: workflow, artworkAssetStore: assets });
 
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    const history = vi.spyOn(workflow, "recordFieldHistory");
+    chest.focus();
     chest.value = "9999";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(history).not.toHaveBeenCalled();
+    chest.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+    await history.mock.results[0]!.value;
     await vi.waitFor(() => {
       const record = workflow!.snapshot.fieldObservations.find((candidate) => candidate.styleId === FIRST_STYLE_ID);
       expect(currentFieldObservation(record, getFieldDefinition("tee", "chest")!)).toMatchObject({
         rawValue: "9999", canonicalValue: 9999, provenance: "USER_CAPTURED", validationStatus: "INVALID",
       });
-    });
-    chest.dispatchEvent(new Event("focusout", { bubbles: true }));
-    chest.dispatchEvent(new Event("change", { bubbles: true }));
-    await workflow.recordFieldHistory(FIRST_STYLE_ID, workflow.snapshot.activeRecovery!.payload, {
-      recipeId: "tee", inputKind: "measurement", inputKey: "chest",
+      expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.chest).toBe("9999");
     });
     expect(workflow.snapshot.fieldObservations.find((candidate) => candidate.styleId === FIRST_STYLE_ID)
       ?.observations.filter((observation) => observation.fieldId === "body.chest-girth")).toHaveLength(2);

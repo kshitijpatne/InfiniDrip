@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { showField } from "../../test-support/maker-field";
 import { afterEach, describe, expect, it } from "vitest";
 import { mountApp, unmountApp } from "./app";
 
@@ -24,10 +25,14 @@ function mount(garment?: string): HTMLElement {
 
 const input = (root: HTMLElement, field: string): HTMLInputElement =>
   root.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
-const slot = (root: HTMLElement, field: string): string =>
-  root.querySelector<HTMLElement>(`#error-${field}`)?.textContent ?? "";
+const slot = (root: HTMLElement, field: string): string => {
+  showField(root, input(root, field));
+  return root.querySelector<HTMLElement>(`#error-${field}`)?.textContent ?? "";
+};
 const type = (root: HTMLElement, field: string, value: string): void => {
   const el = input(root, field);
+  showField(root, el);
+  el.focus();
   el.value = value;
   el.dispatchEvent(new Event("input", { bubbles: true }));
 };
@@ -36,7 +41,7 @@ const commit = (root: HTMLElement, field: string, value: string): void => {
   type(root, field, value);
   const el = input(root, field);
   el.dispatchEvent(new Event("change", { bubbles: true }));
-  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  el.blur();
 };
 const click = (root: HTMLElement, id: string): void => root.querySelector<HTMLElement>(`#${id}`)!.click();
 const nextDisabled = (root: HTMLElement): boolean => root.querySelector<HTMLButtonElement>("#journey-next")!.disabled;
@@ -60,10 +65,12 @@ describe.each([
     expect(root.querySelector("#canvas-host")!.innerHTML).not.toContain("NaN");
 
     click(root, "undo-pattern");
+    expect(input(root, "armholeDepth").closest("fieldset")?.hidden).toBe(false);
     expect(input(root, "armholeDepth").value).not.toBe("40");
     expect(slot(root, "armholeDepth")).toBe("");
     expect(input(root, "armholeDepth").getAttribute("aria-invalid")).toBe("false");
     click(root, "redo-pattern");
+    expect(input(root, "armholeDepth").closest("fieldset")?.hidden).toBe(false);
     expect(slot(root, "armholeDepth")).toBe(sentence);
   });
 

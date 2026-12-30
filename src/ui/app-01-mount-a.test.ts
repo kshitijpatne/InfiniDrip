@@ -1173,7 +1173,7 @@ describe("mountApp", () => {
       assetId,
       name: "synthetic-logo.png",
       mimeType: "image/png",
-      blob: new NodeBlob(["synthetic local artwork bytes"], { type: "image/png" }) as unknown as Blob,
+      blob: new NodeBlob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN9sAAAAASUVORK5CYII=", "base64")], { type: "image/png" }) as unknown as Blob,
     };
     assets.records.set(assetId, storedAsset);
     const workflow = await openProjectWorkflow({
@@ -1203,7 +1203,8 @@ describe("mountApp", () => {
     try {
       mountApp(root, { projectWorkflow: workflow, artworkAssetStore: assets.store });
       root.querySelector<HTMLButtonElement>('[data-production-pack-action="generate"]')!.click();
-      await vi.waitFor(() => expect(root.querySelector(".tech-pack-ready")).not.toBeNull());
+      await vi.waitFor(() => expect(root.querySelector(".tech-pack-ready"),
+        root.querySelector("#production-pack-host")?.textContent ?? "Production pack panel missing").not.toBeNull());
       expect(root.querySelector(".tech-pack-ready")?.textContent).toContain("synthetic-logo.png");
       expect(root.querySelector(".tech-pack-ready")?.textContent).toContain("Revision-bound local artwork attachments");
       expect(root.querySelector(".tech-pack-ready")?.textContent).toContain("User-provided local artwork");

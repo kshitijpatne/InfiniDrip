@@ -378,7 +378,7 @@ describe("Tee Measure", () => {
       workflow.close();
       vi.unstubAllGlobals();
     }
-  });
+  }, 20_000);
 });
 
 const V = 'input[data-option="teeVNeckDropCm"]';

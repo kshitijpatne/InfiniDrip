@@ -239,13 +239,48 @@ describe("reversible assembled lens", () => {
   });
 
   it("keeps the paused frame honest when incomplete input is toggled", () => {
-    const input = root.querySelector<HTMLInputElement>("#input-chest")!;
-    input.value = "";
-    input.dispatchEvent(new Event("input"));
+    click("#journey-step-measure");
+    click("#view-pattern");
+    const chest = () => root.querySelector<HTMLInputElement>("#input-chest")!;
+    const shownPattern = (): SVGSVGElement => root.querySelector("#canvas-host svg")!;
+    const geometry = () => ({ frame: shownPattern().getAttribute("viewBox"),
+      paths: [...shownPattern().querySelectorAll("path[d]")].filter((path) => !path.closest("[data-hem-handle]")).map((path) => path.getAttribute("d")) });
+    const held = geometry();
+    const originalChest = chest().value;
+    expect(held.paths.length).toBe(12);
+    chest().focus();
+    chest().value = "";
+    chest().dispatchEvent(new Event("input", { bubbles: true }));
+    chest().dispatchEvent(new Event("change", { bubbles: true }));
+    const blocked = () => expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
+    const paused = (lens: string) => {
+      expect(root.querySelector("#canvas-host svg")).toBeNull();
+      expect(root.querySelector("[data-paused]")?.getAttribute("data-paused")).toBe(lens);
+      expect(root.querySelector("[data-paused]")?.textContent).toContain("Fix the highlighted values");
+    };
+    expect(chest().getAttribute("aria-invalid")).toBe("true");
+    expect(geometry()).toEqual(held);
+    expect(root.querySelector("#held-drawing-note")?.textContent).toBe("Last valid drawing");
+    blocked();
     click("#assembled-preview-toggle");
-    expect(root.querySelector("#canvas-host svg")).toBeNull();
-    expect(root.querySelector("#canvas-inspection")!.textContent).toContain("Fix the highlighted values");
+    expect(root.querySelector("#assembled-preview-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    paused("assembled");
+    blocked();
     click("#assembled-preview-toggle");
-    expect(root.querySelector("#canvas-host svg")).toBeNull();
+    expect(root.querySelector("#assembled-preview-toggle")?.getAttribute("aria-pressed")).toBe("false");
+    paused("pattern");
+    blocked();
+    chest().value = originalChest;
+    chest().dispatchEvent(new Event("input", { bubbles: true }));
+    chest().dispatchEvent(new Event("change", { bubbles: true }));
+    expect(chest().getAttribute("aria-invalid")).toBe("false");
+    expect(root.querySelector("#held-drawing-note")).toBeNull();
+    expect(geometry().paths).toEqual(held.paths);
+    click("#assembled-preview-toggle");
+    expect(root.querySelector("#assembled-preview-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector("#garment-host svg")).not.toBeNull();
+    expect(root.querySelector<HTMLElement>("#garment-host")?.hidden).toBe(false);
+    click("#assembled-preview-toggle");
+    expect(geometry().paths).toEqual(held.paths);
   });
 });

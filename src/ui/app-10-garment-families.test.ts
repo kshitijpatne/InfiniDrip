@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 // @vitest-environment jsdom
+import { commitField, showField } from "../../test-support/maker-field";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { webcrypto } from "node:crypto";
@@ -364,8 +365,7 @@ describe("S1203 N04 Square-neck Tank", () => {
       expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(easedCornerSvg);
 
       const invalidEdit = reopened.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!;
-      invalidEdit.value = "2";
-      invalidEdit.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(reopened, invalidEdit, "2");
       expect(reopened.querySelector<HTMLElement>(`[data-input-error="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent)
         .toContain("from 0 to 1.5 cm");
       await vi.waitFor(() => expect(localStorage.getItem("patternworks_recovery_v1")).not.toBeNull());
@@ -376,12 +376,12 @@ describe("S1203 N04 Square-neck Tank", () => {
       expect(invalidRestored.querySelector("#recovery-accept")).not.toBeNull();
       clickId(invalidRestored, "recovery-accept");
       const restoredRadius = invalidRestored.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!;
+      showField(invalidRestored, restoredRadius);
       expect(restoredRadius.value).toBe("2");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent)
         .toContain("from 0 to 1.5 cm");
       expect(invalidRestored.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      restoredRadius.value = "1";
-      restoredRadius.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(invalidRestored, restoredRadius, "1");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent).toBe("");
 
       reachExportStage(invalidRestored);
@@ -595,10 +595,7 @@ describe("S1211 N06 Cropped Tank", () => {
 
       const setField = (field: string, value: string): void => {
         const input = reopened!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
-        input.value = value;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        // A typed value is committed on blur; the refusal is said then (M1).
-        input.dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(reopened!, input, value);
       };
       setField("length", "40");
       setField("armholeDepth", "40");
@@ -735,10 +732,7 @@ describe("S1213 N07 Longline Tank", () => {
 
       const setField = (field: string, value: string): void => {
         const input = reopened!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
-        input.value = value;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        // A typed value is committed on blur; its note is said then (M1).
-        input.dispatchEvent(new Event("change", { bubbles: true }));
+        commitField(reopened!, input, value);
       };
       for (const length of [78, 89, 100]) {
         for (const ease of [5, 10, 14]) {
@@ -867,8 +861,7 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(defaultPattern);
 
       let reopenedDrop = reopened.querySelector<HTMLInputElement>(`input[data-option="${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!;
-      reopenedDrop.value = "16";
-      reopenedDrop.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(reopened, reopenedDrop, "16");
       expect(reopenedDrop.value).toBe("16");
       expect(reopened.querySelector<HTMLElement>(`[data-input-error="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
         .toContain("from 2 to 15 cm");
@@ -880,13 +873,13 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       expect(invalidRestored.querySelector("#recovery-accept")).not.toBeNull();
       clickId(invalidRestored, "recovery-accept");
       reopenedDrop = invalidRestored.querySelector<HTMLInputElement>(`input[data-option="${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!;
+      showField(invalidRestored, reopenedDrop);
       expect(reopenedDrop.value).toBe("16");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
         .toContain("from 2 to 15 cm");
       expect(invalidRestored.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
-      reopenedDrop.value = "15";
-      reopenedDrop.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(invalidRestored, reopenedDrop, "15");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
         .toBe("");
       reachExportStage(invalidRestored);

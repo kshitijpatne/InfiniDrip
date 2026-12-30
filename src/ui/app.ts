@@ -10893,6 +10893,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       saveCurrentDesign();
       return;
     }
+    // A local refusal should be visible even if a separate pending write fails.
+    const attempt = saveAttempt();
+    if (attempt.failure !== null) {
+      showSaveFailure(attempt.failure);
+      failed?.(attempt.failure);
+      return;
+    }
     void flushPendingFieldObservations!().then(() => {
       // A pending switch belongs to this mount; a replaced app neither saves nor redraws for it.
       if (done && !isCurrentMount()) return;
