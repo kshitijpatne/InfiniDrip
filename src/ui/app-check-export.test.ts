@@ -443,7 +443,7 @@ describe("Tee Export", () => {
   }, 30_000);
 
   it("confirms each production-pack file at its own button, inside the saved-version record", async () => {
-    const root = await projectTee();
+    const root = await savedProjectTee();
     next(root);
     next(root);
     // The card names the saved version; Open makes the pack and opens the reader (DZ-03, DZ-05).
@@ -468,7 +468,7 @@ describe("Tee Export", () => {
   }, 30_000);
 
   it("says the pattern changed since the saved version and saves it as the next version", async () => {
-    const root = await projectTee();
+    const root = await savedProjectTee();
     const ease = get<HTMLInputElement>(root, "#input-ease");
     ease.value = "11";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
@@ -513,7 +513,7 @@ describe("Tee Export", () => {
   }, 30_000);
 
   it("links Export to Freeze and to the style name the production pack will carry", async () => {
-    const root = await projectTee();
+    const root = await savedProjectTee();
     next(root);
     next(root);
     // Edit name: the Style name only, saved alone as the next version (DZ-07, DZ-Q1 = A).
@@ -645,7 +645,7 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
       [`Tech Pack PDF · size M · version ${number}`, `Tech Pack PDF · all sizes · version ${number}`];
     /** Version 1, then one edit for each value, then the reader open on Export. */
     const readerAfter = async (...values: string[]): Promise<HTMLElement> => {
-      const root = await projectTee();
+      const root = await savedProjectTee();
       values.forEach((value) => ease(root, value));
       click(root, "#journey-step-fit");
       next(root);
@@ -736,7 +736,7 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
     });
 
     it("keeps Export's version labels and Save first after a redraw at phone width", async () => {
-      const root = await projectTee();
+      const root = await savedProjectTee();
       ease(root, "11");
       next(root);
       next(root);
@@ -787,7 +787,7 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
   });
 
   it("saves a name without the draft's field history, which the next Save then records", async () => {
-    const root = await projectTee();
+    const root = await savedProjectTee();
     next(root);
     next(root);
     const before = head();
@@ -853,6 +853,19 @@ async function projectTee(): Promise<HTMLElement> {
   return root;
 }
 
+async function savedProjectTee(): Promise<HTMLElement> {
+  const root = await projectTee();
+  const status = get<HTMLElement>(root, "#project-persistence-state");
+  expect(status.textContent).toBe("Unsaved changes");
+  const initial = workflow!.snapshot.activeStyle;
+  click(root, "#save-pattern");
+  await vi.waitFor(() => expect(status.dataset.state).toBe("saved"), { timeout: 20_000 });
+  const loaded = await workflow!.repository.readActiveProject();
+  expect(loaded?.activeStyle.design).toEqual(initial.design);
+  expect(loaded?.styleRevisions.find((row) => row.revisionId === loaded.activeStyle.revisionHeadId)?.revisionNumber).toBe(1);
+  return root;
+}
+
 describe("Tech Pack refused save", () => {
   it("keeps the details open, marks the field and focuses it", async () => {
     const root = await projectTee();
@@ -887,7 +900,7 @@ describe("Tech Pack refused save", () => {
 
 describe("Tech Pack style name from Export (S1347)", () => {
   it("saves the name beside the edited row, goes back to Export and shows the saved name there at once", async () => {
-    const root = await projectTee();
+    const root = await savedProjectTee();
     next(root);
     next(root);
     expect(stage(root)).toBe("output");

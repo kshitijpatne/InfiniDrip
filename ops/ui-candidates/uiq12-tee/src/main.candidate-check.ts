@@ -289,7 +289,7 @@ describe("isolated verification screen wiring", () => {
     await stateIs("ready");
     change("chest", "105");
     await stateIs("error");
-    expect(byId("draft-message").textContent).toMatch(/rebase or remove/);
+    expect(byId("draft-message").textContent).toBe("The pattern changed after you edited it. Changed inputs: measurements.chest. Review your edits before making files. Showing the base 2D draft.");
     click("clear-edits");
     await stateIs("ready");
     change("size", "custom");

@@ -23,44 +23,104 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  coverage:
-    # EPIC-32 implementation PRs defer the one global run until the integrated
-    # 56/56 candidate; the explicit final-gate branch opts back in. Other PRs
-    # keep the existing global gate.
+  plan:
+    name: Plan exact test shards
     if: ${{ !startsWith(github.event.pull_request.head.ref, 'codex/epic-32-') || startsWith(github.event.pull_request.head.ref, 'codex/epic-32-final-gate-') }}
-    name: Full suite with 100% coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: npm ci
+      - run: node ops/coverage-guard/hosted-shards.mjs plan coverage
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: shard-plan
+          path: proof/plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  collect:
+    name: Test shard ${{ matrix.shard }} of 8
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
-      - name: Check out PR merge candidate
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.23.5
           cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verify hosted V8 heap limit
+        run: node -e 'if (require("node:v8").getHeapStatistics().heap_size_limit < 6*1024**3) throw Error("V8 heap limit below 6 GiB")'
+      - run: node ops/coverage-guard/hosted-shards.mjs collect coverage ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: shard-${{ matrix.shard }}
+          path: proof/
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Install locked dependencies
-        run: npm ci
-
-      - name: Install Chromium for browser tests
-        run: npx playwright install --with-deps chromium
-
-      - name: Verify hosted coverage heap limit
+  coverage:
+    name: Full suite with 100% coverage
+    needs: [plan, collect]
+    if: ${{ always() && (!startsWith(github.event.pull_request.head.ref, 'codex/epic-32-') || startsWith(github.event.pull_request.head.ref, 'codex/epic-32-final-gate-')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Require every shard to complete successfully
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: |
-          node -e 'const v8=require("node:v8"); const limit=v8.getHeapStatistics().heap_size_limit; console.log(`V8 heap limit: ${(limit/1024**3).toFixed(2)} GiB`); if (limit < 6*1024**3) throw new Error("V8 heap limit below 6 GiB");'
-
-      - name: Run full suite with global coverage
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
-        # Follow vitest.config.ts: output-heavy coverage fixtures exceed the
-        # hosted Node heap; keep one worker and provide bounded heap headroom.
-        run: npm run coverage
+          PLAN_RESULT: ${{ needs.plan.result }}
+          COLLECT_RESULT: ${{ needs.collect.result }}
+        run: test "$PLAN_RESULT" = success && test "$COLLECT_RESULT" = success
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: inputs
+      - run: node ops/coverage-guard/hosted-shards.mjs aggregate coverage
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: verified-coverage
+          path: |
+            proof/
+            coverage/*.json
+          if-no-files-found: error
+          retention-days: 1
 
   epic32_coverage_deferred:
     name: EPIC-32 global coverage deferred

@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { coverageInclude, coverageExclude, isHostedCoverageCollector } from "./ops/coverage-guard/hosted-shards.mjs";
 import {
   claimCurrentEpic32GlobalCoverageAttempt,
   claimCurrentEpic32VitestProcessLock,
@@ -61,11 +62,11 @@ export default defineConfig({
       provider: "v8",
       // An explicitly focused request overrides the repository default so a
       // narrow command cannot accidentally instrument every production module.
-      include: focusedCoverageIncludes ?? ["src/**/*.ts"],
+      include: focusedCoverageIncludes ?? coverageInclude,
       // App test-support holds only fixtures/hooks moved from the excluded test file.
       // Barrels and the browser entry hold no logic worth covering.
-      exclude: ["src/**/*.test.ts", "src/ui/app.test-support.ts", "src/**/index.ts", "src/main.ts"],
-      thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
+      exclude: coverageExclude,
+      thresholds: isHostedCoverageCollector(coverageArgs) ? undefined : { lines: 100, functions: 100, branches: 100, statements: 100 },
     },
   },
 });
