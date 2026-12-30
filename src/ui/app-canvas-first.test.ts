@@ -198,6 +198,60 @@ describe("Tee hem edit", () => {
     expect(undo(root).disabled).toBe(true);
   });
 
+  it("keeps the panned canvas extent and scale when a hem key shortens the pattern", () => {
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!.get!;
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!.get!;
+    const viewportWidth = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+      return this.id === "inspection-viewport" ? 600 : width.call(this);
+    });
+    const viewportHeight = vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      return this.id === "inspection-viewport" ? 400 : height.call(this);
+    });
+    const nativeRect = SVGElement.prototype.getBoundingClientRect;
+    const gripRect = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
+      return this.classList.contains("hem-handle-grip") ? new DOMRect(250, 240, 28, 20) : nativeRect.call(this);
+    });
+    try {
+      const root = chooseTee();
+      const viewport = () => get<HTMLElement>(root, "#inspection-viewport");
+      const pattern = () => get<SVGSVGElement>(root, "#analysis-host > svg");
+      viewport().scrollLeft = 140;
+      viewport().scrollTop = 120;
+      const scaleWidth = pattern().style.width;
+      expect(Number.parseFloat(scaleWidth)).toBeGreaterThan(0);
+      key(hem(root), "ArrowUp");
+      expect(panelField(root).value).toBe("69.5");
+      expect(pattern().style.width).toBe(scaleWidth);
+      expect(viewport().scrollLeft).toBe(140);
+      expect(viewport().scrollTop).toBe(120);
+      expect(get<HTMLElement>(root, "#analysis-host").style.minHeight).toBe("520px");
+    } finally {
+      gripRect.mockRestore();
+      viewportWidth.mockRestore();
+      viewportHeight.mockRestore();
+    }
+  });
+
+  it("puts the hem limit beside navigation while neither Length slot is on screen", () => {
+    const root = chooseTee();
+    enter(panelField(root), "100", ["change"]);
+    click(root, "#journey-step-fit");
+    click(root, "#view-pattern");
+    // The narrow drawing pane can leave both controls outside the visible area.
+    const slots = [panelField(root).closest("#hem-panel"), measureField(root).closest(".tee-field") ?? measureField(root)];
+    for (const slot of slots) Object.defineProperty(slot, "checkVisibility", { value: () => false });
+    const band = get<HTMLElement>(root, "#band-field-note");
+    expect(band.hidden).toBe(true);
+    hem(root).focus();
+    key(hem(root), "ArrowDown");
+    expect(band.hidden).toBe(false);
+    expect(band.textContent).toBe("100 cm is the longest length.");
+    expect(measureField(root).value).toBe("100");
+    hem(root).blur();
+    expect(band.hidden).toBe(true);
+    expect(band.textContent).toBe("");
+  });
+
   it("clears the hem key limit when focus leaves the grip", () => {
     const root = chooseTee();
     enter(panelField(root), "100", ["change"]);

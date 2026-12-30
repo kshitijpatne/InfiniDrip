@@ -7490,10 +7490,15 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
     try {
       const { host, workflow } = state;
       const saved = workflow.snapshot.activeStyle.revisionHeadId;
-      vi.spyOn(workflow, "saveActiveTechPack").mockRejectedValueOnce("write interrupted");
+      vi.spyOn(workflow, "saveActiveTechPack")
+        .mockRejectedValueOnce(new Error("Device is read-only."))
+        .mockRejectedValueOnce("write interrupted");
       editT01Field(host, FIELD, "value", "TS-2");
       origin(host, FIELD, "USER_SELECTED");
       editT01Field(host, FIELD, "method", "");
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toBe("Device is read-only."));
+      await vi.waitFor(() => expect(save(host).disabled).toBe(false));
       save(host).click();
       await vi.waitFor(() => expect(status(host)).toBe("The style change failed. The saved project was left unchanged."));
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(saved);

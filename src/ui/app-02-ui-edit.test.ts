@@ -818,6 +818,31 @@ describe("semantic Edit view", () => {
     expect(reloaded.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
   }, 120_000);
 
+  it("routes a Check blocker for stale Tee edits to the editor for review", async () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.append(root);
+    clickId(root, "view-edit");
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    const handle = firstCurveXCoordinate(root);
+    handle.value = String(Number(handle.value) + 0.05);
+    handle.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    chest.value = "102";
+    chest.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
+    clickId(root, "view-check");
+    const correction = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
+      .find((button) => button.textContent === "Fix pattern edit")!;
+    expect(correction.closest("li")!.textContent).toMatch(/(?:source|edit).*changed/i);
+    expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
+    correction.click();
+    expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull();
+    expect(document.activeElement).toBe(root.querySelector("#advanced-view-label"));
+  }, 90_000);
+
   it("keeps an unresolvable edit blocked when explicit rebase fails", async () => {
     localStorage.clear();
     const root = await enterFittedEditor();

@@ -15,6 +15,8 @@ import { getCaptureFieldDefinitions } from "./field-provenance";
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
 import { serialize, DEFAULT_WORKSPACE } from "./persist";
 import { openProjectWorkflow, type ProjectWorkflow } from "./project-workflow";
+import { PROJECT_STORES } from "./project-repository";
+import { jcsSha256Hex } from "./style-revisions";
 
 const roots: HTMLElement[] = [];
 let workflow: ProjectWorkflow | null = null;
@@ -185,6 +187,32 @@ describe("Tee Check", () => {
     action.click();
     expect(stage(root)).toBe("measure");
     expect(document.activeElement).toBe(get(root, "#controls-panel input[data-field]"));
+  }, 60_000);
+
+  it("revalidates the exact inputs after a pending history write before saving", async () => {
+    const root = await savedProjectTee();
+    const active = workflow!.snapshot.activeStyle;
+    const writeHistory = workflow!.recordFieldHistory.bind(workflow);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const write = vi.spyOn(workflow!, "recordFieldHistory").mockImplementationOnce(async (...args) => {
+      await pending;
+      return writeHistory(...args);
+    });
+    const length = '#controls-panel input[data-field="length"]';
+    try {
+      click(root, "#journey-step-measure");
+      edit(root, length, "74");
+      await vi.waitFor(() => expect(write).toHaveBeenCalled());
+      click(root, "#save-pattern");
+      edit(root, length, "");
+      release();
+      await vi.waitFor(() => expect(get(root, "#persist-status").textContent).toMatch(/Save failed: Length.*enter a number/));
+      expect(workflow!.snapshot.activeStyle.revisionHeadId).toBe(active.revisionHeadId);
+      expect(get<HTMLInputElement>(root, length).value).toBe("");
+    } finally {
+      release();
+    }
   }, 60_000);
 
   it("updates a refused Save as each unfinished measurement is fixed", () => {
@@ -1181,6 +1209,72 @@ it("reads the focused inline Pack and discards its second saved read when leavin
 
 
 describe("Saved Pack reader recovery", () => {
+  it("preserves earlier-version focus on redraw and returns focus from the reader", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const length = '#controls-panel input[data-field="length"]';
+    edit(root, length, "73");
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+
+    const earlier = () => get<HTMLDetailsElement>(root, ".tech-pack-older");
+    const summary = () => get<HTMLElement>(earlier(), "summary");
+    const first = () => get<HTMLButtonElement>(earlier(), '[data-pack-open-version="1"]');
+    earlier().open = true;
+    earlier().dispatchEvent(new Event("toggle"));
+    summary().focus();
+    edit(root, length, "74");
+    expect(document.activeElement).toBe(summary());
+    expect(earlier().open).toBe(true);
+    expect(get(root, "#tech-pack-card").textContent).toContain("Pattern changed");
+
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 3"));
+    first().focus();
+    edit(root, length, "75");
+    expect(document.activeElement).toBe(first());
+    const opener = first();
+    opener.click();
+    const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+    const nativeClose = vi.fn(() => reader.removeAttribute("open"));
+    Object.defineProperty(reader, "close", { configurable: true, value: nativeClose });
+    click(reader, '[data-tech-pack-reader="close"]');
+    expect(nativeClose).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(opener);
+  }, 60_000);
+
+  it("opens a stored legacy Pack head using its bound cover and saved pattern", async () => {
+    workflow = await openTeeWorkflow();
+    const previous = workflow.snapshot.activeStyle;
+    const cover = previous.techPack.cover;
+    const saved = await workflow.saveActiveTechPack({
+      ...previous.techPack, cover: { ...cover, styleName: { ...cover.styleName, value: "Legacy Tee" } },
+    });
+    const head = saved.styleRevisions.find((version) => version.revisionId === saved.activeStyle.revisionHeadId)!;
+    if (head.payload.payloadVersion !== 2) throw new Error("Expected the seeded modern Tech Pack");
+    const { techPack: _techPack, ...pattern } = head.payload;
+    const payload = { ...pattern, payloadVersion: 1 as const };
+    const digest = await jcsSha256Hex(payload, webcrypto as unknown as Crypto);
+    const { database } = workflow.repository as unknown as { readonly database: IDBDatabase };
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(PROJECT_STORES.styleRevisions, "readwrite");
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("Legacy fixture write failed"));
+      transaction.objectStore(PROJECT_STORES.styleRevisions).put({ ...head, payload, revisionContentDigest: digest });
+    });
+    await workflow.reload();
+
+    const root = mount({ projectWorkflow: workflow });
+    click(root, "#journey-step-fit");
+    next(root);
+    next(root);
+    expect(get(root, "#tech-pack-version-id").textContent).toMatch(/Version 2.*Legacy Tee/);
+    click(root, "#tech-pack-open");
+    expect(get(root, "#tech-pack-reader-title").textContent).toContain("Legacy Tee");
+    expect(get(root, "#tech-pack-reader").textContent).toContain("From the pattern saved in version 2.");
+  }, 60_000);
+
   it("withholds Tee measurements and files from a version saved for another garment", async () => {
     workflow = await openTeeWorkflow();
     const tee = workflow.snapshot.activeStyle.design;
