@@ -299,7 +299,7 @@ describe("Classic set-in Tee source adapter", () => {
     expect(staleTarget.source).toBeNull();
     expect(() => assembleTee(staleTarget.source)).toThrow(/validated source revision/);
     const invalid = await resolveTeeDraft(await addTeeMove(defaultTeeInputs(), asymmetricAnchor, -200, 0, "invalid"));
-    expect(invalid.issue).toMatch(/fold|stitch|crossing/i);
+    expect(invalid.issue).toBe("front: this edit makes the outline cross itself. Undo or adjust it.");
     expect(invalid.source).toBeNull();
     expect(invalid.drawing.cuts.front.length).toBeGreaterThan(3);
   });
