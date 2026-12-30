@@ -1127,6 +1127,30 @@ describe("logo panel entry and keyboard", () => {
     expect(root.querySelector("[data-logo-mark]")).toBeNull();
   });
 
+  it("ends an artwork keyboard edit after a pause so Undo restores one burst at a time", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    const initial = value(root, "across");
+    vi.useFakeTimers();
+    try {
+      key(mark(root), "ArrowRight");
+      key(mark(root), "ArrowRight");
+      const first = value(root, "across");
+      expect(Number(first) - Number(initial)).toBeCloseTo(1);
+      vi.advanceTimersByTime(801);
+      key(mark(root), "ArrowRight");
+      expect(Number(value(root, "across")) - Number(first)).toBeCloseTo(0.5);
+
+      press(root, "#undo-pattern");
+      expect(value(root, "across")).toBe(first);
+      press(root, "#undo-pattern");
+      expect(value(root, "across")).toBe(initial);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
   it("leaves a legacy rotated logo to the Level button instead of moving it from the keyboard", async () => {
     const stored = memoryStore();
     stored.assets.set("local-" + "a".repeat(32) + "-svg", {

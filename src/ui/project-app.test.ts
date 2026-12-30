@@ -799,13 +799,20 @@ describe("repository-backed app workflow", () => {
     manager.querySelector<HTMLButtonElement>("[data-project-action='create']")!.click();
     await vi.waitFor(() => expect(workflow!.snapshot.activeStyle.id).toBe(SECOND_STYLE_ID));
     await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent).toBe("Saved in this style"));
+    const chestOnSecondStyle = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    save.mockRejectedValueOnce(new Error("current style recovery failed"));
+    chestOnSecondStyle.value = "111";
+    chestOnSecondStyle.dispatchEvent(new Event("input", { bubbles: true }));
+    const status = () => root!.querySelector("#project-persistence-state")?.textContent;
+    await vi.waitFor(() => expect(status()).toContain("Recovery save failed"));
+    const currentFailure = status();
+
     resolvePending();
     rejectPending(new Error("old style storage failed"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(root.querySelector("#project-persistence-state")?.textContent).toBe("Saved in this style");
+    expect(status()).toBe(currentFailure);
 
-    const chestOnSecondStyle = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chestOnSecondStyle.value = "112";
     chestOnSecondStyle.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.chest).toBe("112"));

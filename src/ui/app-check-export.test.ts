@@ -180,6 +180,24 @@ describe("Tee Check", () => {
     expect(enabledExports(root)).toEqual([]);
   }, 60_000);
 
+  it("uses a displayed Check field correction to focus its own guided reading", () => {
+    const root = mount();
+    click(root, "#garment-tee");
+    click(root, "#journey-step-measure");
+    edit(root, '#controls-panel input[data-field="length"]', "");
+    click(root, "#journey-guided");
+    click(root, "#view-check");
+
+    const fix = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
+      .find((button) => button.textContent === "Fix length");
+    expect(fix?.closest("li")?.textContent).toContain("Length");
+    fix!.click();
+    const target = get<HTMLInputElement>(root, '[data-action="capture-edit-raw"][data-field-id="target.top-hps-to-hem"]');
+    expect(stage(root)).toBe("measure");
+    expect(document.activeElement).toBe(target);
+    expect(enabledExports(root)).toEqual([]);
+  }, 60_000);
+
   it("offers Measure when a failed draft cannot produce a Check report", () => {
     const root = teeAtStyle();
     const tee = GARMENTS.find((recipe) => recipe.name === "tee")!;
