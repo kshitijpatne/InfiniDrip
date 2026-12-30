@@ -69,11 +69,13 @@ function node<K extends keyof SVGElementTagNameMap>(
 }
 
 /** Screen placement of SVG centimetres, honouring the default centred meet fit. */
-function screenMap(svg: SVGSVGElement): { readonly scale: number; x(value: number): number; y(value: number): number } {
+/** Null when the drawing has no usable viewBox or no size on screen. */
+function screenMap(svg: SVGSVGElement): { readonly scale: number; x(value: number): number; y(value: number): number } | null {
   const box = (svg.getAttribute("viewBox") ?? "").trim().split(/[ ,]+/).map(Number);
   const rect = svg.getBoundingClientRect();
-  if (box.length !== 4 || !(box[2] > 0) || !(box[3] > 0)) return { scale: 0, x: () => 0, y: () => 0 };
+  if (box.length !== 4 || !(box[2] > 0) || !(box[3] > 0)) return null;
   const scale = Math.min(rect.width / box[2], rect.height / box[3]);
+  if (!(scale > 0)) return null;
   const left = (rect.left ?? 0) + (rect.width - box[2] * scale) / 2;
   const top = (rect.top ?? 0) + (rect.height - box[3] * scale) / 2;
   return { scale, x: (value) => left + (value - box[0]) * scale, y: (value) => top + (value - box[1]) * scale };
@@ -162,7 +164,7 @@ export function mountHemHandle(svg: SVGSVGElement, frame: HemFrame, options: Hem
     const start = event as PointerEvent;
     if (start.button > 0 || endDrag) return;
     const map = screenMap(svg);
-    if (!(map.scale > 0)) return;
+    if (!map) return;
     start.preventDefault();
     start.stopPropagation();
     group.focus({ preventScroll: true });
@@ -204,6 +206,8 @@ export function mountHemHandle(svg: SVGSVGElement, frame: HemFrame, options: Hem
       beyond = null;
       if (clientY === start.clientY && !panned) return options.value;
       const now = screenMap(svg);
+      // A drawing that stops being measurable mid-drag leaves the length where it was.
+      if (!now) return candidate;
       const raw = options.value + (clientY - now.y(frame.y) - grab) / now.scale;
       const snapped = roundTo(raw, shiftKey ? fineStep : step, rule?.min ?? 0);
       if (snapped > max) beyond = "max";
@@ -225,7 +229,9 @@ export function mountHemHandle(svg: SVGSVGElement, frame: HemFrame, options: Hem
       if (push === 0) return false;
       const atLimit = push > 0 ? now >= max : now <= min;
       if (atLimit) {
-        const limitY = screenMap(svg).y(frame.y + ((push > 0 ? max : min) - options.value));
+        const limitMap = screenMap(svg);
+        if (!limitMap) return false;
+        const limitY = limitMap.y(frame.y + ((push > 0 ? max : min) - options.value));
         const halfLabel = (label.offsetHeight || 0) / 2;
         const clear = push > 0 ? limitY + halfLabel <= bottom - EDGE_ZONE_PX : limitY - halfLabel >= top + EDGE_ZONE_PX;
         if (clear) return false;
@@ -239,6 +245,7 @@ export function mountHemHandle(svg: SVGSVGElement, frame: HemFrame, options: Hem
     const placeLabel = (): void => {
       if (!host) return;
       const map = screenMap(svg);
+      if (!map) return;
       const ghostY = map.y(frame.y + (candidate - options.value));
       const hostRect = host.getBoundingClientRect();
       const bounds = (options.viewport ?? host).getBoundingClientRect();

@@ -54,6 +54,60 @@ describe("T03 operation editor renderer", () => {
     }
   });
 
+  it("offers the pattern's real pieces and seams beside the reference fields, labelled and disabled with the form", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const entry = unresolvedTechPackOperation("join-side");
+    const authored = { ...record, operationData: {
+      schemaVersion: 2 as const, recipeId: "tee" as const,
+      operations: [{ ...entry,
+        componentRefs: { status: "USER_DECISION" as const, value: ["manual-front"], rationale: "Existing convention" },
+        seamRefs: { status: "USER_DECISION" as const, value: ["manual-seam"], rationale: "Existing convention" } }],
+    } };
+    const recipe = GARMENTS.find((item) => item.name === "tee")!;
+    const reconciliation = buildTechPackReferenceReconciliation(record, recipe, STANDARD_M, {}, null);
+    const referenceLinkContext = { styleId: STYLE_ID, revisionId: "saved-revision" };
+    for (const disabled of [false, true]) {
+      const host = renderedHost(renderTechPackOperationEditor({ record: authored, referenceReconciliation: reconciliation, referenceLinkContext, disabled }));
+      for (const [field, noun] of [["componentRefs", "piece"], ["seamRefs", "seam"]] as const) {
+        const picker = host.querySelector(`[data-t03-reference-picker="${field}"]`)!;
+        expect(picker.getAttribute("data-t03-reference-style")).toBe(STYLE_ID);
+        expect(picker.getAttribute("data-t03-reference-revision")).toBe("saved-revision");
+        const options = [...picker.querySelectorAll("option")];
+        expect(options[0]!.textContent).toBe(`Choose a ${noun}`);
+        expect(options.length).toBeGreaterThan(1);
+        expect(options[1]!.textContent).toMatch(noun === "piece" ? /^Piece 1: \S/ : /^Seam 1: \S/);
+        expect(picker.querySelector("select")!.disabled).toBe(disabled);
+        expect(picker.querySelector<HTMLButtonElement>("[data-t03-reference-add]")!.textContent).toBe(`Add ${noun}`);
+      }
+    }
+  });
+
+  it("offers only the picker that has usable entries", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const entry = unresolvedTechPackOperation("join-side");
+    const authored = { ...record, operationData: {
+      schemaVersion: 2 as const, recipeId: "tee" as const,
+      operations: [{ ...entry,
+        componentRefs: { status: "USER_DECISION" as const, value: ["manual-front"], rationale: "Existing convention" },
+        seamRefs: { status: "USER_DECISION" as const, value: ["manual-seam"], rationale: "Existing convention" } }],
+    } };
+    const recipe = GARMENTS.find((item) => item.name === "tee")!;
+    const reconciliation = buildTechPackReferenceReconciliation(record, recipe, STANDARD_M, {}, null);
+    const noPieces = { ...reconciliation, inventory: { ...reconciliation.inventory,
+      components: reconciliation.inventory.components.map((part) => ({ ...part, valid: false })) } };
+    const noSeams = { ...reconciliation, inventory: { ...reconciliation.inventory,
+      seams: reconciliation.inventory.seams.map((seam) => ({ ...seam, valid: false })) } };
+    const referenceLinkContext = { styleId: STYLE_ID, revisionId: "saved-revision" };
+    const host = (inventory: typeof reconciliation) =>
+      renderedHost(renderTechPackOperationEditor({ record: authored, referenceReconciliation: inventory, referenceLinkContext }));
+    const withoutPieces = host(noPieces);
+    expect(withoutPieces.querySelector('[data-t03-reference-picker="componentRefs"]')).toBeNull();
+    expect(withoutPieces.querySelector('[data-t03-reference-picker="seamRefs"]')).not.toBeNull();
+    const withoutSeams = host(noSeams);
+    expect(withoutSeams.querySelector('[data-t03-reference-picker="seamRefs"]')).toBeNull();
+    expect(withoutSeams.querySelector('[data-t03-reference-picker="componentRefs"]')).not.toBeNull();
+  });
+
   it("escapes operation content and lists each validation origin with actionable guidance", () => {
     const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
     const operation = {

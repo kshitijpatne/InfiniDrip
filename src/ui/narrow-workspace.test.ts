@@ -197,3 +197,29 @@ describe("narrow-workspace.css", () => {
     expect(css).not.toMatch(/z-index/);
   });
 });
+
+describe("mountNarrowWorkspace toggle naming", () => {
+  it("uses a more specific name while the pane holds it, falls back to the default, and rereads on refresh", () => {
+    const root = mountShell();
+    let specific: string | undefined = "Return to pattern from Measure";
+    const controller = mountNarrowWorkspace(root, { label: (pane) => pane === "controls" ? specific : undefined });
+
+    expect(toggle(root)!.textContent).toBe("Show design controls");
+    controller.showControls();
+    expect(toggle(root)!.textContent).toBe("Return to pattern from Measure");
+    expect(toggle(root)!.getAttribute("aria-expanded")).toBe("true");
+
+    specific = "Return to pattern from Style";
+    controller.refresh();
+    expect(toggle(root)!.textContent).toBe("Return to pattern from Style");
+
+    specific = undefined;
+    controller.refresh();
+    expect(toggle(root)!.textContent).toBe("Return to pattern");
+
+    controller.dispose();
+    specific = "Ignored after dispose";
+    controller.refresh();
+    expect(toggles(root)).toHaveLength(0);
+  });
+});

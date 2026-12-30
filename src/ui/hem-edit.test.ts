@@ -429,6 +429,54 @@ describe("Tee hem handle", () => {
     expect(options.commit).not.toHaveBeenCalled();
   });
 
+  it("still changes the length from the keyboard when the drawing cannot be measured for the pointer", () => {
+    for (const svg of [drawing("", 500), drawing("0 0 0 100", 500), drawing("0 0 100 100", 0)]) {
+      const { element, options } = handle(svg);
+      key(element, "ArrowDown");
+      expect(options.commit.mock.calls).toEqual([[70.5]]);
+      expect(options.refuse).not.toHaveBeenCalled();
+      expect(label()).toBeNull();
+    }
+  });
+
+  it("keeps the last length when the drawing stops being measurable during a drag", () => {
+    const { element, options, svg } = handle();
+    pointer(element, "pointerdown", 400);
+    move(420);
+    expect(label()!.textContent).toBe("74 cm (+4)");
+    svg.removeAttribute("viewBox");
+    move(900);
+    expect(label()!.textContent).toBe("74 cm (+4)");
+    pointer(window, "pointerup", 900);
+    expect(options.commit.mock.calls).toEqual([[74]]);
+  });
+
+  it("stops scrolling toward a limit when the drawing stops being measurable", () => {
+    const viewport = document.createElement("div");
+    let scroll = 5;
+    Object.defineProperty(viewport, "scrollTop", { get: () => scroll, set: (value: number) => { scroll = value; } });
+    Object.defineProperty(viewport, "clientHeight", { value: 400 });
+    viewport.getBoundingClientRect = () => ({ left: 0, top: 0, right: 500, bottom: 400, width: 500, height: 400 }) as DOMRect;
+    const svg = drawing();
+    svg.getBoundingClientRect = () => ({ left: 0, top: -scroll, width: 500, height: Number.parseFloat(svg.style.height) || 500 }) as DOMRect;
+    const options = {
+      pieceName: "front", value: 99.5, range: { min: 40, max: 100 }, viewport,
+      validate: () => null, commit: vi.fn(), refuse: vi.fn(),
+    } satisfies HemHandleOptions;
+    const mounted = mountHemHandle(svg, { x: 5, y: 76, width: 27 }, options);
+    handles.push(mounted);
+    pointer(mounted.element, "pointerdown", 380);
+    pointer(window, "pointermove", 399);
+    flush();
+    svg.removeAttribute("viewBox");
+    const held = scroll;
+    pointer(window, "pointermove", 399);
+    flush();
+    expect(scroll).toBe(held);
+    key(window, "Escape");
+    expect(options.commit).not.toHaveBeenCalled();
+  });
+
   it("ignores secondary buttons, a second pointer and drawings it cannot measure", () => {
     for (const svg of [drawing("", 500), drawing("0 0 0 100", 500), drawing("0 0 100 100", 0)]) {
       const { element, options } = handle(svg);

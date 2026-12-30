@@ -1175,7 +1175,7 @@ export function garmentToggleMarkup(
       `</button>` +
       `<details id="${limitsId}" class="starter-entry-limits"><summary>About this starter</summary>` +
       `<p>${escapeAttr(words.about)}</p>` +
-      (words.startsWith ? `<p>${escapeAttr(words.startsWith)}</p>` : "") +
+      `<p>${escapeAttr(words.startsWith)}</p>` +
       `<ul>${controls}</ul></details></article>`;
   }).join("");
   const blankEntries = STARTER_REGISTRY.entries.filter((entry) => entry.catalogKind === "blank");

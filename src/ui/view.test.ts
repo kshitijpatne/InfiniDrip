@@ -7,6 +7,7 @@ import { DEFAULT_FABRIC } from "../render";
 import { UI_CANVAS_DARK, UI_CANVAS_LIGHT, UI_INLINE } from "./ui-theme";
 import { refreshCatalogThumbnails } from "./view";
 import { matchStyle, styleNames, SKIRT_STYLES, TEE_STYLES, TROUSER_STYLES } from "../style";
+import { starterScreenText } from "./starter-screen-text";
 import { DEFAULT_TROUSER_OPTIONS } from "../drafting/trouser-contract";
 import { controlsMarkup, appShellMarkup, guidanceMarkup, styleMarkup, surfaceMarkup, nestIntelMarkup, nestIntelReadout, fabricSwatchesMarkup, fabricStretchMarkup, specTableMarkup, viewToggleMarkup, bodyCroquisToggleMarkup, technicalFlatFaceToggleMarkup, fabricWidthMarkup, checkMarkup, editorHintMarkup, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup } from "./view";
 import { ARTWORK_CATALOG, ARTWORK_CATEGORIES } from "../surface/artwork-library/catalog";
@@ -1630,5 +1631,17 @@ describe("screen theme in the shell markup", () => {
   it("puts the check banner text on its accent fill in the on-accent role", () => {
     const html = checkMarkup(buildReport([present("Seam", false, "detail")]), true);
     expect(html).toContain(`color:${UI_INLINE.onActive};background:${UI_INLINE.lineActive}`);
+  });
+});
+
+describe("starter cards state what each starter starts with", () => {
+  it("has a 'Starts with' sentence for every registered starter, so every card shows one", () => {
+    expect(STARTER_REGISTRY.entries.length).toBeGreaterThan(40);
+    for (const entry of STARTER_REGISTRY.entries) {
+      expect(starterScreenText(entry).startsWith, entry.entryId).toMatch(/^Starts with .+\.$/);
+    }
+    const markup = garmentToggleMarkup("tee", STARTER_REGISTRY.entries[0]!.entryId);
+    expect(markup.match(/<summary>About this starter<\/summary>/g)?.length).toBe(STARTER_REGISTRY.entries.length);
+    expect(markup.match(/<p>Starts with /g)?.length).toBe(STARTER_REGISTRY.entries.length);
   });
 });
