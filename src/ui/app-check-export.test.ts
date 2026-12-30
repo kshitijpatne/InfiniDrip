@@ -680,6 +680,32 @@ describe("Tee Export", () => {
     expect(workflow!.snapshot.activeStyle.revisionHeadId).toBe(saved);
     expect(get<HTMLInputElement>(root, length).value).toBe("");
     expect(enabledExports(root)).toEqual([]);
+
+    const recordHistory = workflow!.recordFieldHistory.bind(workflow);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const history = vi.spyOn(workflow!, "recordFieldHistory").mockImplementationOnce(async (...args) => {
+      await pending;
+      return recordHistory(...args);
+    });
+    try {
+      click(root, "#journey-step-measure");
+      edit(root, length, "74");
+      await vi.waitFor(() => expect(history).toHaveBeenCalled());
+      click(root, "#view-check");
+      save().click();
+      expect(get(root, "#tech-pack-save-result").textContent).toBe("");
+      edit(root, length, "");
+      release();
+
+      await vi.waitFor(() => expect(get(root, "#tech-pack-save-result").textContent)
+        .toMatch(/Save failed:.*Length/));
+      expect(workflow!.snapshot.activeStyle.revisionHeadId).toBe(saved);
+      expect(get<HTMLInputElement>(root, length).value).toBe("");
+      expect(document.activeElement).toBe(save());
+    } finally {
+      release();
+    }
   }, 60_000);
 
   it("says the pattern changed since the saved version and saves it as the next version", async () => {
@@ -1254,6 +1280,50 @@ it("reads the focused inline Pack and discards its second saved read when leavin
 
 
 describe("Saved Pack reader recovery", () => {
+  it("drops a pending inline Pack read when the selected preset changes", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
+    const repository = workflow!.repository;
+    const loadProject = repository.loadProject.bind(repository);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const reads = vi.spyOn(repository, "loadProject").mockImplementationOnce(loadProject)
+      .mockImplementationOnce(async (id) => {
+        const loaded = await loadProject(id);
+        await gate;
+        return loaded;
+      });
+    try {
+      opener.click();
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+      click(root, "#tech-pack-open");
+      const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+      const preset = () => get<HTMLSelectElement>(root, "#production-pack-preset");
+      await vi.waitFor(() => expect(preset()?.disabled).toBe(false), { timeout: 20_000 });
+      const prior = preset().value;
+      const replacement = [...preset().options].find((item) => item.value !== prior)!.value;
+      preset().value = replacement;
+      preset().dispatchEvent(new Event("change", { bubbles: true }));
+      expect(preset().value).toBe(replacement);
+      click(reader, '[data-tech-pack-reader="close"]');
+      release();
+      await reads.mock.results[1]!.value;
+      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent).toBe(""));
+      expect(panel.hidden).toBe(true);
+      expect(panel.childElementCount).toBe(0);
+
+      opener.click();
+      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
+    } finally {
+      release();
+    }
+  }, 60_000);
+
   it("preserves earlier-version focus on redraw and returns focus from the reader", async () => {
     const root = await savedProjectTee();
     next(root);
