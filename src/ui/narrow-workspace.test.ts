@@ -21,6 +21,23 @@ afterEach(() => {
 });
 
 describe("mountNarrowWorkspace", () => {
+  it("leaves a host without studio panes untouched", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<p>Project overview</p>";
+    const onChange = vi.fn();
+    const controller = mountNarrowWorkspace(root, { onChange });
+
+    controller.showControls();
+    controller.showPattern();
+    controller.refresh();
+    controller.dispose();
+
+    expect(root.innerHTML).toBe("<p>Project overview</p>");
+    expect(root.dataset.narrowPane).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+
   it("adds one labelled toggle before the panes, starting on the pattern", () => {
     const root = mountShell();
     mountNarrowWorkspace(root);

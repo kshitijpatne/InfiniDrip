@@ -32,6 +32,17 @@ describe("starter screen text", () => {
     }
   });
 
+  it("describes a starter with new copy and no or one editable design default", () => {
+    const tee = STARTER_REGISTRY.entries.find((entry) => entry.entryId === "tee-classic-digital-v1")!;
+    const entry = { ...tee, entryId: "named-trial-tee", label: "Trial tee · software defaults" };
+    const measurement = tee.supportedControls.find((control) => control.kind === "measurement")!;
+    const ease = tee.supportedControls.find((control) => control.label === "Ease")!;
+    expect(starterScreenText({ ...entry, supportedControls: [measurement] })).toMatchObject({
+      summary: "Trial tee.", about: "A starting point for the trial tee.", startsWith: "",
+    });
+    expect(starterScreenText({ ...entry, supportedControls: [measurement, ease] }).startsWith).toBe("Starts with ease 7 cm.");
+  });
+
   it("builds the starting values from the registry's defaults", () => {
     const tee = STARTER_REGISTRY.entries.find((entry) => entry.entryId === "tee-classic-digital-v1")!;
     const text = starterScreenText(tee);

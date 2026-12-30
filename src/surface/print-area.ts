@@ -193,7 +193,6 @@ function hull(points: readonly Pt[]): Pt[] {
 
 /** Distance from the mark to a convex polygon: zero when they touch. */
 function hullDistance(mark: readonly Pt[], polygon: readonly Pt[]): number {
-  if (polygon.length === 1) return pointToMark(mark, polygon[0]!).d;
   if (polygon.length >= 3 && mark.some((corner) => inConvex(corner, polygon))) return 0;
   let best = Infinity;
   for (let i = 0; i < polygon.length; i++) {

@@ -30,6 +30,30 @@ describe("T03 operation editor renderer", () => {
     expect(html).toContain("Not provided 1");
   });
 
+  it("keeps manual construction references editable when no usable picker entries exist", () => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const entry = unresolvedTechPackOperation("join-side");
+    const authored = { ...record, operationData: {
+      schemaVersion: 2 as const, recipeId: "tee" as const,
+      operations: [{ ...entry, componentRefs: { status: "USER_DECISION" as const, value: ["manual-front"], rationale: "Existing convention" } }],
+    } };
+    const recipe = GARMENTS.find((item) => item.name === "tee")!;
+    const reconciliation = buildTechPackReferenceReconciliation(record, recipe, STANDARD_M, {}, null);
+    const missing = buildTechPackReferenceReconciliation(record, null, STANDARD_M, {}, null);
+    const blank = { ...reconciliation, inventory: { ...reconciliation.inventory,
+      components: reconciliation.inventory.components.map((part) => ({ ...part, pieceName: " ", valid: true })),
+    } };
+    for (const inventory of [missing, blank]) {
+      const host = renderedHost(renderTechPackOperationEditor({
+        record: authored, referenceReconciliation: inventory,
+        referenceLinkContext: { styleId: STYLE_ID, revisionId: "saved-revision" },
+      }));
+      expect(host.querySelector<HTMLTextAreaElement>('textarea[data-professional-path="componentRefs.value"]')?.value)
+        .toBe("manual-front");
+      expect(host.querySelector('[data-t03-reference-picker="componentRefs"]')).toBeNull();
+    }
+  });
+
   it("escapes operation content and lists each validation origin with actionable guidance", () => {
     const record = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
     const operation = {

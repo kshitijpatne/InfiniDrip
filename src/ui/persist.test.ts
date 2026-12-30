@@ -6,6 +6,7 @@ import {
   deserialize,
   saveToStorage,
   loadFromStorage,
+  loadErrorText,
   SAVE_VERSION,
   DEFAULT_WORKSPACE,
   defaultStretchFabricForGarment,
@@ -1067,4 +1068,19 @@ describe("Jogger v8 persistence (S1119)", () => {
     }
     expect(clearRecoveryFromStorage()).toBe(true);
   });
+});
+
+it("reports empty, inaccessible, and unreadable saved work accurately", () => {
+  localStorage.clear();
+  const empty = readFromStorage();
+  if (empty.ok) throw Error("Expected an empty workspace");
+  expect(loadErrorText(empty.error)).toBe("Nothing saved");
+  vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => { throw Error("Storage inaccessible"); });
+  const unavailable = readFromStorage();
+  if (unavailable.ok) throw Error("Expected an unavailable workspace");
+  expect(loadErrorText(unavailable.error)).toBe(unavailable.error);
+  localStorage.setItem("patternworks_save_v1", '{"v":999}');
+  const unsupported = readFromStorage();
+  if (unsupported.ok) throw Error("Expected a version refusal");
+  expect(loadErrorText(unsupported.error)).toBe("This saved file cannot be opened. It may be damaged or from another version.");
 });

@@ -307,6 +307,14 @@ describe("F03 princess-seam fitted Tee", () => {
     expect(notes.map((note) => note.field)).toEqual(expect.arrayContaining([
       "option-princessApexHorizontal", "option-princessApexVertical", "option-princessShoulderOrigin",
     ]));
+    expect(notes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ level: "warn", field: "option-princessApexHorizontal",
+        text: "The princess seam leaves the front panel. Set Seam apex across half-front from 20 to 80%." }),
+      expect.objectContaining({ level: "warn", field: "option-princessApexVertical",
+        text: "The princess seam apex has to sit between the underarm and hem. Set Seam apex from underarm to hem from 20 to 80%." }),
+    ]));
+    expect(invalid.princessApexHorizontal).toBe(81);
+    expect(invalid.princessApexVertical).toBe(81);
   });
 
   it("stops with an actionable warning when a digital control is non-finite", () => {

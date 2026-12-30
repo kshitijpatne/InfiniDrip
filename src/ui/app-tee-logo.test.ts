@@ -98,6 +98,131 @@ const key = (element: Element, name: string, extra: KeyboardEventInit = {}): voi
 const v8Save = (records: object[]): string => serialize(STANDARD_M, "#3A4150", {}, DEFAULT_WORKSPACE, DEFAULT_APPEARANCE,
   { "tee/Classic tee": { styleName: "Classic tee", placements: records } });
 
+describe("staged artwork ownership", () => {
+  const style = (root: HTMLElement, name: string) => press(root, `[data-style-target="${name}"]`);
+
+  it("drops the staged preview when Style changes before Place", async () => {
+    const store = memoryStore();
+    const root = mount({ artworkAssetStore: store });
+    toStyle(root);
+    press(root, "#logo-add");
+    await choose(root, "only-original.svg");
+    expect(root.querySelector("#logo-place")).not.toBeNull();
+    style(root, "Relaxed tee");
+    expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
+    style(root, "Classic tee");
+    expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
+    expect(store.assets.size).toBe(0);
+  });
+
+  it("does not attach a stored upload after switching Style while Place is waiting", async () => {
+    const store = memoryStore();
+    const put = store.put;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const storing = vi.spyOn(store, "put").mockImplementationOnce(async (asset) => { await gate; await put(asset); });
+    const root = mount({ artworkAssetStore: store });
+    toStyle(root);
+    press(root, "#logo-add");
+    await choose(root, "pending.svg");
+    press(root, "#logo-place");
+    expect(storing).toHaveBeenCalledTimes(1);
+    style(root, "Relaxed tee");
+    expect(root.querySelector("#logo-place")).toBeNull();
+    style(root, "Classic tee");
+    release();
+    await storing.mock.results[0]!.value;
+    await vi.waitFor(() => expect(store.assets.size).toBe(0));
+    expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
+    await addLogo(root);
+    expect(mark(root)).not.toBeNull();
+    expect(store.assets.size).toBe(1);
+  });
+
+  it("discards a replacement when its target moves and keeps replacement on the same target", async () => {
+    const store = memoryStore();
+    const original = mount({ artworkAssetStore: store });
+    toStyle(original);
+    await addLogo(original, "15");
+    await save(original);
+    const [first] = saved();
+    localStorage.setItem(SAVE_KEY, v8Save([first!, { ...first!, id: "logo-2", sourceName: "second.svg" }]));
+    unmountApp();
+    original.remove();
+    const root = mount({ artworkAssetStore: store });
+    toStyle(root);
+    await flush();
+    type(root, "#logo-select", "1");
+    press(root, "[data-logo-action=replace]");
+    await choose(root, "wrong-slot.svg");
+    type(root, "#logo-select", "0");
+    press(root, "[data-logo-action=remove]");
+    expect(root.querySelector("#logo-place")).toBeNull();
+    await save(root);
+    expect(saved().map((item) => item.sourceName)).toEqual(["second.svg"]);
+    const [before] = saved();
+    press(root, "[data-logo-action=replace]");
+    await choose(root, "correct.svg");
+    press(root, "#logo-place");
+    await flush();
+    await save(root);
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]).toMatchObject({ id: before!.id, sourceName: "correct.svg" });
+    expect(saved()[0]?.assetId).not.toBe(before?.assetId);
+  });
+});
+
+describe("pointer placement on the assembled Tee", () => {
+  const pointer = (target: Element, phase: string, x: number, y: number, options: MouseEventInit = {}) =>
+    target.dispatchEvent(new MouseEvent("pointer" + phase, { bubbles: true, cancelable: true, clientX: x, clientY: y, ...options }));
+  const matrix = (group: SVGGElement): void => {
+    Object.defineProperty(group, "getScreenCTM", { configurable: true,
+      value: () => ({ inverse: () => ({ a: 0.5, b: 0, c: 0, d: 0.5, e: -10, f: -20 }) }) });
+  };
+  it("snaps the mark by default, preserves Alt movement, and cancels without committing", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    const drag = (options: MouseEventInit, end = "up") => {
+      const group = mark(root);
+      matrix(group);
+      pointer(group, "down", 20, 40, options);
+      pointer(group, "move", 20.4, 44, options);
+      pointer(group, end, 20.4, 44, options);
+    };
+    drag({ button: 2 });
+    expect(Number(value(root, "down"))).toBe(7.5);
+    drag({}, "cancel");
+    expect(Number(value(root, "down"))).toBe(7.5);
+    drag({});
+    expect(Number(value(root, "across"))).toBe(0);
+    expect(Number(value(root, "down"))).toBe(9.5);
+    drag({ altKey: true });
+    expect(Number(value(root, "across"))).toBe(0.2);
+    expect(Number(value(root, "down"))).toBe(11.5);
+    press(root, "#undo-pattern");
+    expect(Number(value(root, "down"))).toBe(9.5);
+  });
+
+  it.each(["nw", "ne", "sw", "se"])("resizes one %s corner around its opposite, keeping the image proportions", async (corner) => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    const group = mark(root);
+    matrix(group);
+    const handle = q(root, `[data-logo-handle="${corner}"]`);
+    const west = corner.includes("w");
+    const north = corner.includes("n");
+    pointer(handle, "down", 20, 40);
+    pointer(group, "move", west ? 18 : 22, north ? 39.2 : 40.8);
+    pointer(group, "up", west ? 18 : 22, north ? 39.2 : 40.8);
+    expect(Number(value(root, "width"))).toBe(16);
+    expect(Number(value(root, "height"))).toBe(6.4);
+    expect(Number(value(root, "down"))).toBe(north ? 7.1 : 7.5);
+    expect(Math.abs(Number(value(root, "across")))).toBe(0.5);
+  });
+});
+
 describe("Classic Tee logo", () => {
   it("places the visible mark at the typed size on the garment's neck landmark, and keeps the original bytes", async () => {
     const store = memoryStore();

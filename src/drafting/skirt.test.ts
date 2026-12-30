@@ -438,6 +438,8 @@ describe("K03 gathered pull-on skirt draft", () => {
     expect(gatheredSkirtOptions({ [SKIRT_GATHER_RATIO_OPTION_ID]: 1.4 }).gatherRatio).toBe(1.4);
     expect(gatheredSkirtOptions({ [SKIRT_CASING_DEPTH_OPTION_ID]: 5.5 }).casingDepthCm).toBe(5.5);
     expect(() => gatheredSkirtOptions({ [SKIRT_GATHER_RATIO_OPTION_ID]: Number.NaN })).toThrow(/enter a number/);
+    expect(() => gatheredSkirtOptions({ [SKIRT_CASING_DEPTH_OPTION_ID]: Number.NaN }))
+      .toThrow(new RangeError("Casing depth: enter a number."));
     expect(() => draftSkirt(STANDARD_M, {
       ...options,
       [SKIRT_A_LINE_HEM_SWEEP_OPTION_ID]: 4,

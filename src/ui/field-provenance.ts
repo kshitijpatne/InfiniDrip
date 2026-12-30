@@ -344,22 +344,6 @@ function validationStatus(
     ? "VALID" : "INVALID";
 }
 
-/** Screen wording for a stored value source. The stored text is not changed. */
-export function sourceLabelText(stored: string): string {
-  if (stored === OPTIONAL_INHERITANCE_SOURCE) return "Not set. It follows the shared measurement.";
-  if (stored === OPTIONAL_INACTIVE_SOURCE) return "Not selected, so it has no effect.";
-  if (stored.startsWith("Built-in digital starting value")) return "A starting value, not your measurement.";
-  if (stored.startsWith("Imported legacy SaveFile") || stored.startsWith("Existing local style predates")
-    || stored.startsWith("Imported package version 1")) return "Carried over from earlier work. Where it came from was not recorded.";
-  if (stored.startsWith("Inherited from another local style")) return "Copied from another style.";
-  if (stored.startsWith("The shared legacy control value")) return "Carried over from another garment, where it meant something different. Check it.";
-  if (stored.startsWith("Value entered or selected in the InfiniDrip control")) return "Entered or chosen here.";
-  if (stored.startsWith("Value carried by the current design") || stored.startsWith("Saved design value differs")) {
-    return "This value was carried over from your design; no one has confirmed it.";
-  }
-  return stored;
-}
-
 function sourceLabel(origin: InitialObservationOrigin): string {
   switch (origin) {
     case "first-run-default": return "Built-in digital starting value; not a user measurement or fit validation.";

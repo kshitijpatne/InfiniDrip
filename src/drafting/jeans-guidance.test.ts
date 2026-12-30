@@ -192,3 +192,12 @@ describe("Jeans guidance and size-run gates", () => {
     expect(relationshipRun.notes.some(({ field }) => field === "option-backRiseEase")).toBe(true);
   });
 });
+
+it("links a failed Jeans pocket draft to the adjustable control", () => {
+  const note = jeansDraftFailure(new RangeError("backPocketWidth must be from 8 to 20"));
+  expect(note.field).toBe("option-backPocketWidth");
+  expect(note.text).toContain("Back pocket width");
+  const shape = jeansDraftFailure(new RangeError("backPocketWidth cannot fit here"));
+  expect(shape).toMatchObject({ field: "option-backPocketWidth", level: "warn" });
+  expect(shape.text).toContain("Change Back pocket width");
+});

@@ -15,6 +15,7 @@ import {
   teeNecklineNotes,
   teeScoopNeckNotes,
   teeVNeckNotes,
+  neckbandErrorText,
   fittedScoopNeckbandTemplateSvg,
   teeNeckbandTemplateSvg,
   teeVNeckbandTemplateSvg,
@@ -23,6 +24,17 @@ import {
 } from "./tshirt";
 import { rolePiece } from "./block";
 import { draftFitted, FITTED_SCOOP_ENTRY_ID, FITTED_VNECK_ENTRY_ID } from "./fitted";
+
+describe("neckband refusal guidance", () => {
+  it("distinguishes invalid band dimensions from an invalid V join", () => {
+    expect(neckbandErrorText("Neckband length must be a finite number"))
+      .toBe("Neckband length must be 75–90% of the neckline.");
+    expect(neckbandErrorText("Finished neckband width must be a finite number"))
+      .toBe("Band width must be 1.5–3 cm.");
+    expect(neckbandErrorText("The center-front band join crosses itself"))
+      .toBe("The V is too sharp for this band: make the V shallower or change the band length.");
+  });
+});
 
 describe("draftFront", () => {
   const front = draftFront(STANDARD_M);

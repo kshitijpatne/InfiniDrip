@@ -26,6 +26,19 @@ const base = {
 };
 
 describe("technicalFlatPanelMarkup", () => {
+  it("names the affected part for a non-geometry refusal and escapes its message", () => {
+    const markup = technicalFlatIssueList([{
+      stage: "overlay",
+      sourceId: "pattern:tee:role:front",
+      message: "cannot show <artwork>",
+    }]);
+
+    expect(markup).toContain("<strong>The front:</strong> Cannot show &lt;artwork&gt;");
+    expect(markup).not.toContain("<artwork>");
+    expect(markup).not.toContain("Affects");
+  });
+
+
   it("renders K03 casing fold and stitch guides on their front and back technical flats", () => {
     const skirt = GARMENTS.find((candidate) => candidate.name === "skirt")!;
     const rawOptions = defaultGarmentOptions(skirt.options ?? [], SKIRT_GATHERED_ENTRY_ID);

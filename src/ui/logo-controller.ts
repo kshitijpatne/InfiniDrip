@@ -36,6 +36,7 @@ export interface LogoHost {
   isTee(): boolean;
   /** Surface-book key of the style on screen, and its name. */
   key(): string;
+  projectStyleId(): string | null;
   styleName(): string;
   book(): SurfaceBook;
   setBook(book: SurfaceBook): void;
@@ -88,6 +89,12 @@ export interface LogoEntry {
   readonly asset: Asset | null;
 }
 
+interface UploadIntent {
+  readonly key: string;
+  readonly styleId: string | null;
+  readonly replacement: { readonly index: number; readonly id: string; readonly assetId: string | undefined } | null;
+}
+
 const KEY_GESTURE = "tee:logo:keys";
 /** The empty-state prompt, in the same neck-point cm the first logo is placed in. */
 const PROMPT = { width: 19, height: 7.5, down: 7.5 } as const;
@@ -137,9 +144,10 @@ export class LogoController {
   private selected = 0;
   private keepShape = true;
   private refused: { field: FieldId; text: string } | null = null;
-  private pending: { inspected: InspectedArtworkFile; measured: MeasuredArtwork; replace: number | null; url: string } | null = null;
+  private pending: { inspected: InspectedArtworkFile; measured: MeasuredArtwork; url: string } | null = null;
   private fileMessage = "";
-  private replaceIndex: number | null = null;
+  private pickerIntent: UploadIntent | null | false = null;
+  private uploadIntent: UploadIntent | null = null;
   private busy = false;
   private drag: {
     readonly index: number; readonly mode: string; readonly start: { x: number; y: number };
@@ -182,6 +190,8 @@ export class LogoController {
   private clearPending(): void {
     if (this.pending?.url) URL.revokeObjectURL?.(this.pending.url);
     this.pending = null;
+    this.uploadIntent = null;
+    this.busy = false;
   }
 
   dispose(): void {
@@ -224,6 +234,11 @@ export class LogoController {
 
   /** Remember what each record was saved against, and fetch its image. Reads only. */
   prime(): void {
+    if (this.pickerIntent && !this.uploadIsCurrent(this.pickerIntent)) this.pickerIntent = false;
+    if (this.uploadIntent && !this.uploadIsCurrent(this.uploadIntent)) {
+      this.clearPending();
+      this.fileMessage = "";
+    }
     if (!this.host.bodyValid()) return;
     for (const { record, styleName } of this.teeRecords()) {
       this.memory(record, styleName);
@@ -494,23 +509,44 @@ export class LogoController {
     this.focusFirst("#logo-add", "[data-logo-action=remove]", "[data-logo-mark]", "#narrow-workspace-toggle");
   }
 
-  private async choose(file: File): Promise<void> {
-    const replace = this.replaceIndex;
-    this.replaceIndex = null;
+  private intentFor(replacement: LogoEntry | null): UploadIntent {
+    return { key: this.host.key(), styleId: this.host.projectStyleId(), replacement: replacement && {
+      index: replacement.index, id: replacement.record.id, assetId: replacement.record.assetId,
+    } };
+  }
+
+  private uploadIsCurrent(intent: UploadIntent): boolean {
+    if (intent.key !== this.host.key() || intent.styleId !== this.host.projectStyleId()) return false;
+    if (!intent.replacement) return true;
+    const { index, id, assetId } = intent.replacement;
+    const target = surfaceList(this.host.book(), intent.key)[index];
+    return target?.id === id && target.assetId === assetId;
+  }
+
+  private replacementFor(intent: UploadIntent): LogoEntry | null {
+    return intent.replacement ? this.logos().find((logo) => logo.index === intent.replacement!.index) ?? null : null;
+  }
+
+  private async choose(file: File, intent: UploadIntent): Promise<void> {
+    if (!this.uploadIsCurrent(intent)) return;
     this.clearPending();
+    this.uploadIntent = intent;
     this.host.revealControls?.();
     this.busy = true;
     this.fileMessage = `Checking ${file.name}…`;
     this.render();
     try {
       const inspected = await this.host.inspect(file);
+      if (this.uploadIntent !== intent) return;
       const measured = await this.host.measure(inspected.blob, inspected.mimeType);
+      if (this.uploadIntent !== intent || !this.uploadIsCurrent(intent)) return;
       this.pending = {
-        inspected, measured, replace,
+        inspected, measured,
         url: typeof URL.createObjectURL === "function" ? URL.createObjectURL(measured.drawable) : "",
       };
       this.fileMessage = "";
     } catch (error) {
+      if (this.uploadIntent !== intent) return;
       this.fileMessage = `${file.name}: ${logoFileProblem(error)}`;
     }
     this.busy = false;
@@ -520,18 +556,18 @@ export class LogoController {
 
   private async place(): Promise<void> {
     const pending = this.pending;
-    const live = this.host.liveFrame();
-    if (!pending || !live || this.busy) return;
+    const intent = this.uploadIntent;
+    if (!pending || !intent || this.busy) return;
     const { inspected, measured } = pending;
-    const replaced = pending.replace === null ? null : this.logos().find((logo) => logo.index === pending.replace) ?? null;
-    if (pending.replace !== null && !replaced) {
+    if (!this.uploadIsCurrent(intent)) {
       // Undo or Remove took the logo away while the new file was waiting.
       this.clearPending();
       this.render();
       return;
     }
     const input = this.element.querySelector<HTMLInputElement>("#logo-new-width")!;
-    const width = replaced ? replaced.placement.widthCm : input.value.trim() === "" ? NaN : Number(input.value);
+    const initialReplacement = this.replacementFor(intent);
+    const width = initialReplacement ? initialReplacement.placement.widthCm : input.value.trim() === "" ? NaN : Number(input.value);
     if (!(width > 0) || width > 60) {
       this.fileMessage = `${FIELDS.width.message} Nothing was placed.`;
       input.setAttribute("aria-invalid", "true");
@@ -539,25 +575,37 @@ export class LogoController {
       input.focus();
       return;
     }
+    if (!this.host.liveFrame()) return;
     this.busy = true;
-    const key = this.host.key();
+    const { key } = intent;
     let assetId: string;
     try {
       assetId = await storeArtworkFile(inspected, this.host.assetStore);
     } catch {
+      if (this.uploadIntent !== intent) return;
       this.busy = false;
       this.fileMessage = "The image could not be stored, so nothing was added. Try again.";
       this.render();
       return;
     }
-    this.busy = false;
-    if (key !== this.host.key()) return;
+    const live = this.uploadIntent === intent && this.uploadIsCurrent(intent) ? this.host.liveFrame() : null;
+    if (!live) {
+      if (this.uploadIntent === intent) {
+        this.clearPending();
+        this.render();
+      }
+      // This id has never been attached to a placement.
+      await this.host.assetStore.remove(assetId).catch(() => undefined);
+      return;
+    }
+    const replaced = this.replacementFor(intent);
+    const placedWidth = replaced?.placement.widthCm ?? width;
     const asset: Asset = { state: "loading", name: inspected.name, blob: inspected.blob };
     this.show(asset, measured);
     this.assets.set(assetId, asset);
     const ratio = measured.ink.h / measured.ink.w;
     const sized = {
-      widthCm: width, heightCm: width * ratio, ink: measured.ink,
+      widthCm: placedWidth, heightCm: placedWidth * ratio, ink: measured.ink,
       sourcePx: inspected.widthPx && inspected.heightPx
         ? { sourcePxWidth: inspected.widthPx, sourcePxHeight: inspected.heightPx } : {},
     };
@@ -604,10 +652,10 @@ export class LogoController {
       : `<p class="logo-note">Size is the visible mark: ${tenth(ink.w)} × ${tenth(ink.h)} of ${tenth(ink.unitsW)} × ${tenth(ink.unitsH)} ${unit}.</p>`;
     return `<div class="logo-new">${p.url ? `<img src="${p.url}" alt="">` : ""}<p class="logo-note">${esc(p.inspected.name)}</p>${mark}`
       + p.measured.warnings.map((warning) => `<p class="logo-warn">${esc(warning)}</p>`).join("")
-      + (p.replace === null ? '<label class="logo-field"><span>Printed width, cm</span><input id="logo-new-width" type="number" min="0.1" max="60" step="0.1" value="20"></label>'
+      + (this.uploadIntent?.replacement == null ? '<label class="logo-field"><span>Printed width, cm</span><input id="logo-new-width" type="number" min="0.1" max="60" step="0.1" value="20"></label>'
         + `<p class="logo-note" id="logo-new-height">Height ${cm1(20 * ink.h / ink.w)} cm</p>` : "")
       + '<p class="logo-error" id="logo-new-message" role="alert"></p>'
-      + `<div class="logo-actions"><button type="button" id="logo-place" data-logo-action="place">${p.replace === null ? "Place on Tee" : "Use this image"}</button>`
+      + `<div class="logo-actions"><button type="button" id="logo-place" data-logo-action="place">${this.uploadIntent?.replacement == null ? "Place on Tee" : "Use this image"}</button>`
       + '<button type="button" data-logo-action="cancel">Cancel</button></div></div>';
   }
 
@@ -798,7 +846,7 @@ export class LogoController {
     if (action !== "discard" && button.dataset.logoIndex !== undefined) this.selected = Number(button.dataset.logoIndex);
     const logo = this.current();
     if (action === "add" || action === "replace") {
-      this.replaceIndex = action === "replace" ? logo?.index ?? null : null;
+      this.pickerIntent = this.intentFor(action === "replace" ? logo : null);
       this.picker.value = "";
       this.picker.click();
     } else if (action === "place") void this.place();
@@ -830,8 +878,7 @@ export class LogoController {
       this.render();
       return;
     }
-    this.replaceIndex = this.current()?.index ?? null;
-    void this.choose(files[0]!);
+    void this.choose(files[0]!, this.intentFor(this.current()));
   }
 
   private onInput(event: Event): void {
@@ -847,7 +894,9 @@ export class LogoController {
     const target = event.target as HTMLInputElement;
     if (target === this.picker) {
       const file = target.files?.[0];
-      if (file) void this.choose(file);
+      const intent = this.pickerIntent ?? this.intentFor(null);
+      this.pickerIntent = null;
+      if (file && intent !== false) void this.choose(file, intent);
       return;
     }
     if (target.id === "logo-keep") { this.keepShape = target.checked; return; }
@@ -961,7 +1010,7 @@ export class LogoController {
       make("rect", { ...frame, class: "logo-prompt-frame" }),
       make("text", { x: 0, y: PROMPT.down + PROMPT.height / 2 + 0.85, class: "logo-prompt-text", "text-anchor": "middle" }, "Add your logo"));
     const open = (): void => {
-      this.replaceIndex = null;
+      this.pickerIntent = this.intentFor(null);
       this.picker.value = "";
       this.picker.click();
     };

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createEmptyTechPackRecord, parseTechPackRecord, type TechPackField, type TechPackRecord } from "./tech-pack-records";
 import { coverActionText, coverFieldText, coverReasonText, EMPTY_COVER_ACTION, EMPTY_COVER_REASON } from "./tech-pack-screen-text";
 import { projectErrorText } from "./screen-errors";
+import { ProjectPackageError } from "./project-package";
+import { ProductionPackError } from "./tech-pack-output";
+import { CanonicalJsonError } from "./style-revisions";
 import { ProjectRepositoryError } from "./project-repository";
 
 const TIME = "2026-10-01T00:00:00.000Z";
@@ -190,4 +193,20 @@ describe("cover field states and their words (S1347 FIX6, COVER-STATES.md)", () 
     const text = projectErrorText(new ProjectRepositoryError("invalid-data", "This style has T01 data for its current recipe. Create a separate style instead of moving pack facts across recipes."));
     expect(text).toBe("This style already has specification details for its garment. Create a separate style for a different garment.");
   });
+});
+
+it("distinguishes saved-pack, backup, and storage refusals", () => {
+  expect(projectErrorText(new ProductionPackError("head-mismatch", "Different head"))).toContain("older than your saved version");
+  expect(projectErrorText(new ProductionPackError("invalid-package", "ZIP end record missing"))).toContain("Choose the ZIP, not the PDF");
+  expect(projectErrorText(new ProductionPackError("invalid-package", "Unknown layout"))).toContain("not a usable production pack");
+  expect(projectErrorText(new CanonicalJsonError("Inconsistent saved version"))).toContain("could not be checked");
+  expect(projectErrorText(new ProjectRepositoryError("quota-exceeded", "Capacity exhausted"))).toContain("Your last save is safe");
+  expect(projectErrorText(new ProjectRepositoryError("blocked", "Upgrade blocked"))).toContain("Close other InfiniDrip tabs");
+  expect(projectErrorText(new ProjectRepositoryError("unsupported-version", "Unknown store version"))).toContain("Open the latest");
+  expect(projectErrorText(new ProjectRepositoryError("transaction", "Aborted"))).not.toBeNull();
+  expect(projectErrorText(new ProjectPackageError("missing-asset", "Artwork unavailable"))).toContain("Add it again");
+  expect(projectErrorText(new ProjectPackageError("limit-exceeded", "Zip too large"))).toContain("256 MB");
+  expect(projectErrorText(new ProjectPackageError("storage", "No storage"))).toContain("Nothing was changed");
+  expect(projectErrorText(new ProjectPackageError("invalid-package", "Hash mismatch during backup creation"))).toContain("a saved file changed");
+  expect(projectErrorText(new ProjectPackageError("invalid-package", "Bad central directory"))).toContain("not a usable InfiniDrip backup");
 });

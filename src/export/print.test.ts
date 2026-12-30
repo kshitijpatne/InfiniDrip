@@ -13,6 +13,27 @@ const square: Piece = { name: "test square", onFold: false, edges: [
 const streams = (pdf: string): string[] => [...pdf.matchAll(/stream\n([\s\S]*?)\nendstream/g)].map(m => m[1]);
 
 describe("current printable PDF", () => {
+  it("preserves a drafted label anchor relative to a piece after packing", () => {
+    const anchored = { ...square, labelAnchor: { x: 2, y: 0.8 } };
+    const shifted = {
+      ...anchored,
+      labelAnchor: { x: 32, y: 20.8 },
+      edges: square.edges.map(edge => {
+        if (edge.kind !== "line") throw new Error("Expected square line edge");
+        return { ...edge, start: { x: edge.start.x + 30, y: edge.start.y + 20 },
+          end: { x: edge.end.x + 30, y: edge.end.y + 20 } };
+      }),
+    };
+    const anchoredPage = streams(exportPrintPdf([anchored], { default: 0 }))[1];
+    const shiftedPage = streams(exportPrintPdf([shifted], { default: 0 }))[1];
+    const defaultPage = streams(exportPrintPdf([square], { default: 0 }))[1];
+
+    expect(anchoredPage).toContain("(TEST SQUARE)");
+    expect(shiftedPage).toBe(anchoredPage);
+    expect(anchoredPage).not.toBe(defaultPage);
+  });
+
+
   it.each([PAGE_A4, PAGE_LETTER])("places a true-scale piece one centimetre from the page edges on %j", page => {
     const before = JSON.stringify(square);
     const pdf = exportPrintPdf([square], { default: 0 }, page);

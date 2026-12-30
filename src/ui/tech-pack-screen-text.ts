@@ -87,7 +87,6 @@ const listed = (names: readonly string[]): string =>
 
 function missingDetails(field: CoverFieldState, provenance: string): SourceDetailKey[] {
   return (SOURCE_DETAILS_BY_SOURCE[provenance] ?? []).filter((key) => {
-    if (key === "unit") return false; // a text field cannot have one; Calculated is its own step
     const value = (field as unknown as Record<string, unknown>)[key];
     return value === null || (Array.isArray(value) && value.length === 0);
   });

@@ -1117,6 +1117,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     readPixels: options.readArtworkPixels ?? readPixels,
     isTee: () => recipe.name === "tee",
     key: () => surfaceKeyNow(),
+    projectStyleId: () => projectWorkflow?.snapshot.activeStyle.id ?? null,
     styleName: () => targetStyle,
     book: () => surfaceBook,
     setBook: (book) => { surfaceBook = book; },
@@ -3695,11 +3696,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const optionLabel = field.startsWith("option-")
       ? activeOptionDefinitions().find((option) => option.id === field.slice("option-".length))?.label
       : undefined;
-    // COPY-QUARANTINE (owner content review pending): cue names the row's own label instead of the internal name
-    // M2-8: the field is named as its own row names it ("Target underarm drop"), never by its internal name.
-    const rowName = field.startsWith("option-") ? null
-      : root.querySelector(`#controls-panel input[data-field="${field}"]`)?.getAttribute("aria-label") ?? null;
-    const label = (M2_COPY_CANDIDATE ? rowName : null) ?? screenLabel(optionLabel ?? (field.startsWith("option-")
+    const label = screenLabel(optionLabel ?? (field.startsWith("option-")
       ? field.slice("option-".length).replace(/([A-Z])/g, " $1").toLowerCase()
       : FIELDS.find((candidate) => candidate.id === field)?.label ?? field));
     // On the edit steps a cue with nothing to open is noise while typing.
@@ -4320,44 +4317,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ?.getAttribute("aria-label")
     ?? measurementHelp.measurementHelpFor(recipe.name, field)?.label
     ?? outputName(field);
-  /** COPY-QUARANTINE (owner content review pending): the M2 candidate sentences are off by default; base wording
-   * is shown. Flip only in a scratch candidate. See m2implCOPY-QUARANTINE.md. */
-  const M2_COPY_CANDIDATE = false;
   /** The fields in the order the measurement panel shows them (M2-1: "panel order"). */
   const inPanelOrder = (ids: readonly string[]): string[] => {
     const shown = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field]")]
       .map((input) => input.dataset.field!);
     const rank = (id: string): number => { const at = shown.indexOf(id); return at < 0 ? shown.length : at; };
     return [...ids].sort((left, right) => rank(left) - rank(right));
-  };
-  /** The range Continue currently requires for a field: the plausible range narrowed by the
-   * field's own range and by a starter's cap (M2-1; plausibility.ts stays the single source). */
-  const continueRange = (field: string): { readonly lo: number; readonly hi: number } => {
-    const bound = MEASUREMENT_BOUNDS[field as keyof Measurements]!;
-    const own = FIELDS.find((candidate) => candidate.id === field)!;
-    const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === field);
-    return { lo: Math.max(bound.min, rule?.min ?? own.min), hi: Math.min(bound.max, rule?.max ?? own.max) };
-  };
-  /** "Continue requires Length between 45 and 95 cm." One clause per outside field, panel order. */
-  // COPY-QUARANTINE (owner content review pending): "Continue requires {Field} between {lo} and {hi} cm." (see m2implCOPY-QUARANTINE.md)
-  const continueRangeSentence = (fields: readonly string[]): string => {
-    const clauses = inPanelOrder(fields).map((field) => {
-      const { lo, hi } = continueRange(field);
-      return `${fieldScreenName(field)} between ${lo} and ${hi} cm`;
-    });
-    const joined = clauses.length < 2 ? clauses.join("")
-      : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
-    return `Continue requires ${joined}.`;
-  };
-  /** M2-3: the placeholder names what to fix, in panel order: one, two, three, or three and "n more". */
-  // COPY-QUARANTINE (owner content review pending): "To see your pattern, fix {names}." placeholder
-  const pausedPatternMessage = (keys: readonly string[]): string => {
-    const names = inPanelOrder(keys).map((key) => fieldScreenName(key.startsWith("option-") ? key.slice("option-".length) : key));
-    const shown = names.slice(0, 3);
-    const more = names.length - 3;
-    const list = more > 0 ? `${shown.join(", ")} and ${more} more`
-      : shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
-    return M2_COPY_CANDIDATE ? `To see your pattern, fix ${list}.` : "Fix the highlighted values to see your pattern.";
   };
   const stageBlocker = (): StageBlocker | undefined => {
     if (journey.step === "start") return undefined;
@@ -4382,7 +4347,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const outside = inPanelOrder(implausibleFields(measurements, activeMeasurementFields()));
       return {
         message: recipe.name === "tee" ? teeBandUnusual(implausible)
-          : M2_COPY_CANDIDATE ? continueRangeSentence(outside) : "One measurement looks unusual. Check the highlighted field.",
+          : "One measurement looks unusual. Check the highlighted field.",
         field: recipe.name === "tee" ? implausible : outside[0], step: "measure",
       };
     }
@@ -4558,11 +4523,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : recipe.name === "tee" && blocker?.field !== undefined
             ? `Go to ${fieldScreenName(blocker.field)}`
             : slottedTop() && blocker?.field === "ease" ? "Adjust ease"
-              // M2-9: on Measure the correction action names the field it goes to.
-              // COPY-QUARANTINE (owner content review pending): "Go to {Field}" on non-Tee Measure
-              : M2_COPY_CANDIDATE && journey.step === "measure" && blocker?.field !== undefined && blocker.step === "measure"
-                ? `Go to ${fieldScreenName(blocker.field)}`
-                : undefined,
+              : undefined,
       hideNextWhenBlocked: tutorialActive && journey.step === "refine",
       blockerAction: blocker && blocker.message === unappliedRecordedValues()?.message
         ? { id: "journey-use-recorded", label: "Use recorded values" } : undefined,
@@ -6954,7 +6915,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
     if (errors.size > 0) {
       if (recipe.name === "tee") syncSpatialCue(activeDim);
-      const pausedMessage = pausedPatternMessage([...errors.keys()]);
+      const pausedMessage = "Fix the highlighted values to see your pattern.";
       if (lastDrawingHeld()) {
         holdLastDrawing();
       } else {

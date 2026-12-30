@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { INK_ALPHA, UnusableArtwork, measureArtwork, scanInk, svgAnalysisCopy, type ReadPixels } from "./visible-mark";
+import { INK_ALPHA, UnusableArtwork, measureArtwork, readPixels, scanInk, svgAnalysisCopy, type ReadPixels } from "./visible-mark";
 
 const SVG_NS = 'xmlns="http://www.w3.org/2000/svg"';
 const pixels = (width: number, height: number, alphaAt: (x: number, y: number) => number): Uint8ClampedArray => {
@@ -18,6 +18,11 @@ describe("visible mark (D11)", () => {
     expect(found).toMatchObject({ x0: 1, y0: 1, x1: 2, y1: 2, opaque: false, faint: 3 });
     expect(scanInk(pixels(4, 4, () => INK_ALPHA - 1), 4, 4)).toBeNull();
     expect(scanInk(pixels(4, 4, () => 255), 4, 4)).toMatchObject({ x0: 0, x1: 4, y1: 4, opaque: true, faint: 0 });
+  });
+
+  it("ignores faint pixels inside the already visible bounds", () => {
+    const found = scanInk(pixels(5, 4, (x, y) => x === y && (x === 0 || x === 3) ? 255 : 10), 5, 4)!;
+    expect(found).toMatchObject({ x0: 0, y0: 0, x1: 4, y1: 4, faint: 4, opaque: false });
   });
 
   it("measures a raster in its own pixels and warns when the whole frame prints", async () => {
@@ -71,4 +76,48 @@ describe("visible mark (D11)", () => {
     expect(() => svgAnalysisCopy(text)).toThrow(UnusableArtwork);
     expect(() => svgAnalysisCopy(text)).toThrow(message);
   });
+});
+
+it.each(["ready", "decode", "canvas", "pixels"] as const)("decodes a local image and releases its URL: %s", async (path) => {
+  const revoke = vi.fn();
+  const drawn = vi.fn();
+  const rgba = pixels(3, 2, () => 255);
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:artwork"; }
+    static revokeObjectURL = revoke;
+  });
+  vi.stubGlobal("Image", class {
+    onload!: () => void;
+    onerror!: () => void;
+    naturalWidth = 3;
+    naturalHeight = 2;
+    set src(_url: string) { queueMicrotask(() => path === "decode" ? this.onerror() : this.onload()); }
+  });
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(path === "canvas" ? null : {
+    drawImage: drawn,
+    getImageData: () => { if (path === "pixels") throw Error("tainted"); return { data: rgba }; },
+  } as unknown as CanvasRenderingContext2D);
+  try {
+    const result = readPixels(new Blob(["file"]), path === "ready" ? 3 : undefined, path === "ready" ? 2 : undefined);
+    if (path === "ready") {
+      await expect(result).resolves.toEqual({ width: 3, height: 2, data: rgba });
+      expect(drawn).toHaveBeenCalledWith(expect.anything(), 0, 0, 3, 2);
+    } else await expect(result).rejects.toThrow(UnusableArtwork);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith("blob:artwork");
+  } finally {
+    context.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("refuses an SVG when the legacy FileReader cannot open it", async () => {
+  const read = vi.spyOn(FileReader.prototype, "readAsText").mockImplementation(function (this: FileReader) {
+    this.dispatchEvent(new Event("error"));
+  });
+  try {
+    const svg = new Blob(["<svg/>"]);
+    Object.defineProperty(svg, "text", { value: undefined });
+    await expect(measureArtwork(svg, "image/svg+xml")).rejects.toThrow("This image could not be read.");
+  } finally { read.mockRestore(); }
 });

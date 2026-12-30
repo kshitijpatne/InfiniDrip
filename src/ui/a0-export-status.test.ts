@@ -18,6 +18,13 @@ describe("A0 export availability copy", () => {
     });
   });
 
+  it("names every oversized piece in the tiled-PDF correction", () => {
+    const status = a0ExportStatus(["trouser front", "trouser back"], false);
+    expect(status.disabled).toBe(true);
+    expect(status.description).toBe("trouser front, trouser back are too big for one A0 sheet. Use the tiled PDF.");
+    expect(status.title).toBe(status.description);
+  });
+
   it("explains true-scale tile assembly when the recipe allows it", () => {
     expect(a0ExportStatus(["Circle skirt front"], true)).toEqual({
       disabled: false,

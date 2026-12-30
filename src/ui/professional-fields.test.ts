@@ -32,6 +32,21 @@ function apply(json: string, kind: ProfessionalKind, id: string, edits: Readonly
   return edits.reduce((draft, [path, raw = ""]) => editProfessionalJsonDraft(draft, kind, id, path, raw), json);
 }
 
+it("leaves construction references unchanged when an open picker outlives their origin", () => {
+  const authored = apply(operationsDraft(), "operations", "join-side", [
+    ["componentRefs.status", "USER_DECISION"], ["componentRefs.value", "back"], ["componentRefs.rationale", "Main fabric"],
+  ]);
+  const append = (draft: string, origin: string) =>
+    editProfessionalJsonDraft(draft, "operations", "join-side", "componentRefs.value", "front", undefined, origin);
+
+  expect(() => append(authored, "RECIPE_DEFAULT")).toThrow("This reference field has changed.");
+  const updated = append(authored, "USER_DECISION");
+  expect(JSON.parse(updated).operations[0].componentRefs).toMatchObject({
+    status: "USER_DECISION", value: ["back", "front"], rationale: "Main fabric",
+  });
+  expect(append(updated, "USER_DECISION")).toBe(updated);
+});
+
 function source(prefix: string): Array<readonly [string, string]> {
   return [[`${prefix}.uri`, "https://example.test/spec"], [`${prefix}.title`, "Brand spec v3"], [`${prefix}.locator`, "Table 2"]];
 }

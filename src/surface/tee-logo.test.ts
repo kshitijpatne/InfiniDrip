@@ -256,3 +256,35 @@ describe("print area (D2)", () => {
     expect(high).toEqual(level(10, 5, 0, -0.5));
   });
 });
+
+it("requires the centre fold and measures against a reversed fold and renamed hem", () => {
+  const front = draftTshirt(STANDARD_M).roles.front!;
+  const fold = front.edges.find((edge) => edge.name === "centerFront")!;
+  if (fold.kind !== "line") throw Error("Expected straight centre fold");
+  expect(() => teePrintArea({ ...front, edges: front.edges.filter((edge) => edge !== fold) })).toThrow("no centre-front fold");
+  const reversed = teePrintArea({ ...front, edges: front.edges.map((edge) =>
+    edge === fold ? { ...fold, start: fold.end, end: fold.start } : edge) });
+  expect(reversed).toEqual(area);
+  const altered = teePrintArea({ ...front, edges: front.edges.map((edge) =>
+    edge.name === "hem" ? { ...edge, name: "bottom" } : edge) });
+  expect(altered.elements.filter((element) => element.seam === "seam")).toHaveLength(2);
+  const bottom = Math.max(...area.outline.map(({ y }) => y));
+  const near = checkPlacement(area, level(5, 2, 0, bottom - 2.25));
+  expect(near).toMatchObject({ ok: false, seam: "hem", outside: false });
+  expect(clearanceText(near)).toMatch(/^Too close to the hem/);
+  expect(clearanceText(checkPlacement(area, level(8, 3, 0, 12)))).toBe("");
+});
+
+it("preserves unreadable legacy artwork without repairing malformed anchors", () => {
+  const frame = v8TeeFrontFrame(frameInput(STANDARD_M));
+  const written = writeRecord(base, level(15, 6, 0, 7.5), frame);
+  const { anchor: savedAnchor } = written as ArtworkPlacement & { readonly anchor: Readonly<Record<string, unknown>> };
+  for (const anchor of [null, { ...savedAnchor, markWidthCm: -1 },
+    { ...savedAnchor, ink: { ...PADDED, method: undefined } },
+    { ...savedAnchor, ink: { ...PADDED, w: 0 } }]) {
+    const malformed = { ...written, anchor };
+    expect(frontRecordKind(malformed)).toBe("unreadable");
+  }
+  expect(frontRecordKind({ ...written, widthCm: 0 })).toBe("unreadable");
+  expect(frontRecordKind(written)).toBe("logo");
+});

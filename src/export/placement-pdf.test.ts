@@ -1,5 +1,5 @@
 import { inflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { exportPlacementPdf, placementNotReadyPdf, trueSizeSheet, type PlacementReference } from "./placement-pdf";
 
@@ -126,4 +126,38 @@ describe("placement reference PDF (D5)", () => {
     expect(pdf).toContain("Too close to the hem.");
     expect(pdf).not.toContain("/XObject /Subtype");
   });
+});
+
+it.each(["CompressionStream", "Response"])("keeps image bytes and scale without %s", async (missing) => {
+  const data = reference();
+  const logo = data.logos[0]!;
+  const rgba = new Uint8ClampedArray(40 * 4);
+  const rgb: number[] = [];
+  const alpha: number[] = [];
+  for (let i = 0; i < 40; i++) {
+    const color = i < 2 ? [0, 0, 0, 0] : [5 * i, 4 * i, 3 * i, 255];
+    rgba.set(color, i * 4);
+    rgb.push(...color.slice(0, 3));
+    alpha.push(color[3]!);
+  }
+  vi.stubGlobal(missing, undefined);
+  try {
+    const pdf = await exportPlacementPdf({ ...data, logos: [
+      { ...logo, image: { width: 40, height: 1, rgba } },
+      { ...logo, fileName: "second.svg" },
+    ] });
+    expect(pdf).not.toContain("/FlateDecode");
+    expect(pdf).toContain("Logo 1 of 2.");
+    expect(pdf).toContain("Logo 2 of 2.");
+    const images = [...pdf.matchAll(/\/Subtype \/Image[^>]*>>\nstream\n([\s\S]*?)\nendstream/g)];
+    expect(images).toHaveLength(4);
+    expect(images[0]![1]).toMatch(/^z/);
+    expect(images[0]![1]!.split("\n")[0]).toHaveLength(80);
+    expect([...ascii85(images[0]![1]!)]).toEqual(rgb);
+    expect([...ascii85(images[1]![1]!)]).toEqual(alpha);
+    expect([...pdf.matchAll(/% calibration\n/g)]).toHaveLength(2);
+    expect(rectAfter(pdf, "calibration")).toMatchObject({ w: expect.closeTo(10, 4), h: expect.closeTo(10, 4) });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
