@@ -319,6 +319,24 @@ describe("Classic Tee logo", () => {
 });
 
 describe("logo outputs", () => {
+  it("keeps sewing files available and sends a blocked placement back to its artwork", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root, "50");
+    press(root, "#journey-next");
+    press(root, "#journey-next");
+    expect(q(root, "#infini-shell").getAttribute("data-stage")).toBe("output");
+    expect(q<HTMLButtonElement>(root, "#export-pdf").disabled).toBe(false);
+    expect(q<HTMLButtonElement>(root, "#export-surface-sheet").disabled).toBe(true);
+    const action = q<HTMLButtonElement>(root, "[data-export-add-artwork]");
+    expect(action.textContent).toBe("Show on the Tee");
+    expect(action.parentElement!.textContent).toMatch(/Not ready: Too close to the armhole seam/);
+    action.click();
+    expect(q(root, "#infini-shell").getAttribute("data-stage")).toBe("fit");
+    expect(q<HTMLDetailsElement>(root, "#style-artwork").open).toBe(true);
+    expect(document.activeElement).toBe(mark(root));
+  }, 60_000);
+
   it("offers the placement PDF, the original image and a Tech Pack with the same numbers", async () => {
     const names: string[] = [];
     const texts: Blob[] = [];

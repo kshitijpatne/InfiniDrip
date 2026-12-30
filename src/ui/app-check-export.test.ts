@@ -7,8 +7,12 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountApp, unmountApp } from "./app";
 import { SHARE_UNCHECKED_NOTE } from "./check-export";
-import { STANDARD_M } from "../drafting";
+import { GARMENTS, STANDARD_M } from "../drafting";
+import * as patternExports from "../export";
 import { DEFAULT_APPEARANCE } from "./appearance";
+import { materializeCustomSizeDesign } from "./custom-size-materialization";
+import { getCaptureFieldDefinitions } from "./field-provenance";
+import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
 import { serialize, DEFAULT_WORKSPACE } from "./persist";
 import { openProjectWorkflow, type ProjectWorkflow } from "./project-workflow";
 
@@ -94,6 +98,114 @@ afterEach(() => {
 });
 
 describe("Tee Check", () => {
+  it("keeps the sleeve-cap correction and open disclosures when artwork advice is set aside", () => {
+    const root = teeWithWideLogo();
+    const bicep = '#controls-panel input[data-field="bicep"]';
+    edit(root, bicep, "60");
+    click(root, "#view-check");
+    expect(rows(root, "blocker").filter((row) => row.includes("sleeve top (cap)"))).toHaveLength(1);
+    expect(rows(root, "blocker").join()).not.toContain("Sleeve-cap ease:");
+    expect(get(root, '[data-output-check="fail"]').textContent).toContain("Sleeve-cap ease");
+    const checks = () => get<HTMLDetailsElement>(root, '[data-output-section="checks"]');
+    const more = () => get<HTMLDetailsElement>(root, '[data-output-section="more"]');
+    checks().open = true;
+    more().open = true;
+    const dismiss = get<HTMLButtonElement>(root, '[data-output-dismiss="surface-0-scale"]');
+    dismiss.focus();
+    dismiss.click();
+    expect(checks().open).toBe(true);
+    expect(more().open).toBe(true);
+    expect(document.activeElement).toBe(get(root, "#output-title"));
+    expect(rows(root, "dismissed").join()).toContain('Artwork "logo"');
+    expect(rows(root, "blocker").join()).toContain("sleeve top (cap)");
+    expect(enabledExports(root)).toEqual([]);
+  }, 60_000);
+
+  it("takes a custom-size Tee from the whole-run refusal to its size plan", async () => {
+    workflow = await openTeeWorkflow();
+    const at = "2026-11-30T00:00:00.000Z";
+    const active = workflow.snapshot.activeStyle;
+    await workflow.loadMeasurementCapture("tee");
+    let capture = createMeasurementCaptureSession(webcrypto.randomUUID(), "tee", at, active.id);
+    for (const [index, field] of getCaptureFieldDefinitions("tee").entries()) {
+      capture = addCaptureReadingForField(capture, field.id, {
+        id: webcrypto.randomUUID(),
+        rawValue: String(field.defaultValue),
+        enteredUnit: field.unit,
+        provenance: field.semanticKind === "BODY_MEASURE" ? "USER_CAPTURED" : "USER_SELECTED",
+        evidenceStatus: "UNCONFIRMED",
+        sourceLabel: "Digital test measurements",
+        captureMethod: null, capturedAt: null, measurer: null,
+      }, new Date(Date.parse(at) + index + 1).toISOString());
+    }
+    await workflow.saveMeasurementCapture(capture, []);
+    const design = materializeCustomSizeDesign(active.design, capture);
+    await workflow.createCustomSizeStyle("One-size Tee", design);
+    const root = mount({ projectWorkflow: workflow });
+    click(root, "#journey-step-fit");
+    next(root);
+    expect(stage(root)).toBe("refine");
+    const action = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
+      .find((button) => button.textContent === "Review size plan")!;
+    expect(action.closest("li")!.textContent).toContain("All-size files need a size plan you have approved.");
+    action.click();
+    expect(stage(root)).toBe("fit");
+    expect(document.activeElement).toBe(get(root, "#grade-plan-title"));
+  }, 60_000);
+
+  it("returns from Check to the first unfinished guided measurement", () => {
+    const root = mount();
+    click(root, "#garment-tee");
+    click(root, "#journey-guided");
+    expect(stage(root)).toBe("measure");
+    const first = get<HTMLInputElement>(root, 'input[data-action="capture-edit-raw"]');
+    const fieldId = first.dataset.fieldId;
+    click(root, "#view-check");
+    expect(stage(root)).toBe("refine");
+    const action = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
+      .find((button) => button.textContent === "Fix guided readings")!;
+    action.click();
+    expect(stage(root)).toBe("measure");
+    expect(document.activeElement).toBe(get(root, `input[data-action="capture-edit-raw"][data-field-id="${fieldId}"]`));
+    expect(enabledExports(root)).toEqual([]);
+  }, 60_000);
+
+  it("offers Measure when a failed draft cannot produce a Check report", () => {
+    const root = teeAtStyle();
+    const tee = GARMENTS.find((recipe) => recipe.name === "tee")!;
+    vi.spyOn(tee, "draft").mockImplementation(() => { throw new Error("The draft could not be evaluated"); });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    click(root, "#view-check");
+    expect(stage(root)).toBe("refine");
+    expect(get(root, "[data-render-failed]").textContent).toContain("cannot be drawn");
+    expect(rows(root, "blocker")).toEqual([expect.stringContaining("cannot be drawn")]);
+    expect(enabledExports(root)).toEqual([]);
+    const action = get<HTMLButtonElement>(root, "[data-output-blocker]");
+    expect(action.textContent).toBe("Review Measure");
+    action.click();
+    expect(stage(root)).toBe("measure");
+    expect(document.activeElement).toBe(get(root, "#controls-panel input[data-field]"));
+  }, 60_000);
+
+  it("updates a refused Save as each unfinished measurement is fixed", () => {
+    const root = teeAtStyle();
+    click(root, "#journey-step-measure");
+    const chest = '#controls-panel input[data-field="chest"]';
+    const bicep = '#controls-panel input[data-field="bicep"]';
+    edit(root, chest, "");
+    edit(root, bicep, "");
+    click(root, "#save-pattern");
+    const status = get(root, "#persist-status");
+    expect(status.textContent).toContain("Chest: enter a number");
+    edit(root, chest, "100");
+    expect(status.textContent).toMatch(/Save failed: Bicep.*enter a number/);
+    expect(localStorage.getItem("patternworks_save_v1")).toBeNull();
+    edit(root, bicep, "38");
+    expect(status.textContent).not.toContain("Save failed");
+    click(root, "#save-pattern");
+    expect(localStorage.getItem("patternworks_save_v1")).not.toBeNull();
+  }, 60_000);
+
   it("shows one blocker and one advice beside the drawing, and the blocker's action leads to the fix", () => {
     const root = teeWithWideLogo();
     ease(root, "-8");
@@ -232,6 +344,36 @@ describe("Tee Check", () => {
 });
 
 describe("Tee Export", () => {
+  it("keeps A0 limits in Check and takes the user to the tiled PDF after review", () => {
+    vi.spyOn(patternExports, "a0OversizedPieceNames").mockReturnValue(["front"]);
+    const root = teeAtStyle();
+    next(root);
+    const action = [...root.querySelectorAll<HTMLButtonElement>("#output-body button")]
+      .find((button) => button.textContent === "Use the tiled PDF")!;
+    expect(action.closest("li")!.textContent).toContain("front");
+    expect(get<HTMLButtonElement>(root, "#export-a0").disabled).toBe(true);
+    action.click();
+    expect(stage(root)).toBe("refine");
+    expect(document.activeElement).toBe(get(root, "#journey-next"));
+    next(root);
+    expect(stage(root)).toBe("output");
+    expect(document.activeElement).toBe(get(root, "#export-pdf"));
+    click(root, "#export-pdf");
+    expect(result(root, "export-pdf")).toContain("tee-M.pdf");
+    expect(blobs[blobs.length - 1]?.type).toBe("application/pdf");
+  }, 60_000);
+
+  it("gives a CAD correction on a rejected package and keeps the ordinary drawing files available", async () => {
+    const root = teeAtExport();
+    vi.spyOn(patternExports, "createDxfInterchangePackage").mockRejectedValueOnce(new Error("Recipe identity does not match"));
+    click(root, "#export-cad-dxf");
+    await vi.waitFor(() => expect(result(root, "export-cad-dxf")).toContain("Review Measure and Style, then export again."));
+    expect(blobs).toHaveLength(0);
+    click(root, "#export-svg");
+    expect(result(root, "export-svg")).toContain("tee-M.svg");
+    expect(blobs[blobs.length - 1]?.type).toBe("image/svg+xml");
+  }, 60_000);
+
   it("confirms each download once, beside its button, naming the file", () => {
     const root = teeAtExport();
     click(root, "#export-pdf");
@@ -840,14 +982,18 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
   }, 60_000);
 });
 
-async function projectTee(): Promise<HTMLElement> {
+async function openTeeWorkflow(): Promise<ProjectWorkflow> {
   vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
-  workflow = await openProjectWorkflow({
+  return openProjectWorkflow({
     repositoryOptions: { name: `tee-output-${Date.now()}-${Math.random()}`, factory: new IDBFactory(),
       crypto: webcrypto as unknown as Crypto },
     storage: localStorage,
     now: () => "2026-11-30T00:00:00.000Z",
   });
+}
+
+async function projectTee(): Promise<HTMLElement> {
+  workflow = await openTeeWorkflow();
   const root = teeAtStyle({ projectWorkflow: workflow });
   await vi.waitFor(() => expect(get(root, "#project-persistence-state").textContent).toBeTruthy());
   return root;
@@ -1032,3 +1178,118 @@ it("reads the focused inline Pack and discards its second saved read when leavin
     release();
   }
 }, 60_000);
+
+
+describe("Saved Pack reader recovery", () => {
+  it("withholds Tee measurements and files from a version saved for another garment", async () => {
+    workflow = await openTeeWorkflow();
+    const tee = workflow.snapshot.activeStyle.design;
+    const skirt = GARMENTS.find((recipe) => recipe.name === "skirt")!;
+    const savedSkirt = await workflow.saveActiveDesign({
+      ...tee, workspace: { ...tee.workspace, garment: "skirt", targetStyle: skirt.styles[0]!.name },
+    });
+    const version = savedSkirt.styleRevisions.find((row) => row.revisionId === savedSkirt.activeStyle.revisionHeadId)!;
+    await workflow.saveActiveDesign(tee);
+    const root = mount({ projectWorkflow: workflow });
+    click(root, "#journey-step-fit");
+    next(root);
+    next(root);
+    expect(stage(root)).toBe("output");
+    const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
+    earlier.open = true;
+    const opener = get<HTMLButtonElement>(earlier, `[data-pack-open-version="${version.revisionNumber}"]`);
+    opener.click();
+    const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+    expect(reader.textContent).toContain("This version was saved for another garment. Open it from Projects.");
+    expect(reader.textContent).not.toContain("Length (shoulder to hem)");
+    expect(get(reader, "#export-techpack").closest("[hidden]")).not.toBeNull();
+    click(reader, "[data-tech-pack-reader=close]");
+    expect(document.activeElement).toBe(opener);
+  }, 60_000);
+
+  it("shows the earlier version's measurements and returns to the latest files", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+    const first = workflow!.snapshot.activeStyle.design.measurements.length;
+    edit(root, '#controls-panel input[data-field="length"]', String(first + 2));
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+
+    const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
+    earlier.open = true;
+    earlier.dispatchEvent(new Event("toggle"));
+    const opener = get<HTMLButtonElement>(earlier, '[data-pack-open-version="1"]');
+    opener.click();
+    expect(get(reader, '[data-pack-badge="earlier"]').textContent).toBe("Earlier version");
+    expect(reader.textContent).toContain("From the pattern saved in version 1.");
+    const length = () => [...reader.querySelectorAll("tr")]
+      .find((row) => row.textContent?.includes("Length (shoulder to hem)"))!;
+    expect(length().textContent).toContain(first + " cm");
+    expect(get(reader, "#export-techpack").closest("[hidden]")).not.toBeNull();
+
+    click(reader, '[data-pack-open-version="2"]');
+    expect(get(reader, '[data-pack-badge="latest"]').textContent).toContain("Latest");
+    expect(length().textContent).toContain((first + 2) + " cm");
+    expect(get(reader, "#export-techpack").closest("[hidden]")).toBeNull();
+    click(reader, '[data-tech-pack-reader="close"]');
+    expect(document.activeElement).toBe(opener);
+    expect(earlier.open).toBe(true);
+  }, 60_000);
+
+  it("moves inline Pack focus to Export when the reader opener disappears from the pane", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const title = get<HTMLElement>(root, "#output-title");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    const shown = [new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList;
+    const layout = vi.spyOn(opener, "getClientRects").mockReturnValue(shown);
+    vi.spyOn(title, "getClientRects").mockReturnValue(shown);
+    opener.click();
+    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    expect(document.activeElement).toBe(get(panel, "#inline-pack-title"));
+
+    layout.mockReturnValue([] as unknown as DOMRectList);
+    opener.hidden = true;
+    await vi.waitFor(() => expect(panel.hidden).toBe(true));
+    expect(document.activeElement).toBe(title);
+    expect(panel.childElementCount).toBe(0);
+  }, 60_000);
+
+  it("keeps a verified inline record on focus and closes it when the saved read fails", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    const status = get<HTMLElement>(root, "[data-inline-pack-status]");
+    vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
+    const reads = vi.spyOn(workflow!.repository, "loadProject");
+    opener.click();
+    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    const heading = get<HTMLElement>(panel, "#inline-pack-title");
+
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(get(panel, "#inline-pack-title")).toBe(heading);
+
+    reads.mockRejectedValueOnce(new Error("Device could not read the saved project"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(status.textContent).toContain("Reload the project, then try again."));
+    expect(panel.hidden).toBe(true);
+    expect(panel.childElementCount).toBe(0);
+    expect(document.activeElement).toBe(opener);
+
+    reads.mockRejectedValueOnce(new Error("Device is still unavailable"));
+    opener.click();
+    await vi.waitFor(() => expect(status.textContent).toContain("Reload the project, then try again."));
+    expect(panel.hidden).toBe(true);
+
+    opener.click();
+    await vi.waitFor(() => expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1"));
+    expect(status.textContent).toBe("");
+  }, 60_000);
+});

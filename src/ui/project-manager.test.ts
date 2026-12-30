@@ -7456,6 +7456,53 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
     }
   }, 30_000);
 
+  it("clears the link picker when a construction draft belongs to an earlier saved revision", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      clickT03Action(host, "add-unresolved-operation");
+      const editor = () => host.querySelector<HTMLTextAreaElement>("[data-t03-input=operations]")!;
+      const draft = JSON.parse(editor().value);
+      draft.operations[0].componentRefs = { status: "USER_DECISION", value: ["front"], rationale: "Use the front" };
+      editor().value = JSON.stringify(draft);
+      editor().dispatchEvent(new Event("input", { bubbles: true }));
+      const picker = () => host.querySelector('[data-t03-reference-picker="componentRefs"]');
+      expect(picker()).not.toBeNull();
+      expect(status(host)).toContain("Unsaved changes");
+      const design = workflow.snapshot.activeStyle.design;
+      const prior = workflow.snapshot.activeStyle.revisionHeadId;
+      const latest = await workflow.saveActiveDesign({ ...design, measurements: { ...design.measurements, length: design.measurements.length + 1 } });
+      expect(latest.activeStyle.revisionHeadId).not.toBe(prior);
+
+      draft.operations[0].componentRefs.rationale = "Keep the original reference for review";
+      editor().value = JSON.stringify(draft);
+      editor().dispatchEvent(new Event("input", { bubbles: true }));
+      expect(picker()).toBeNull();
+      expect(editor().value).toContain("Keep the original reference for review");
+      expect(workflow.snapshot.activeStyle.techPack.operationData).toBeUndefined();
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
+  it("reports a non-Error storage refusal without replacing it with a field warning", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      const saved = workflow.snapshot.activeStyle.revisionHeadId;
+      vi.spyOn(workflow, "saveActiveTechPack").mockRejectedValueOnce("write interrupted");
+      editT01Field(host, FIELD, "value", "TS-2");
+      origin(host, FIELD, "USER_SELECTED");
+      editT01Field(host, FIELD, "method", "");
+      save(host).click();
+      await vi.waitFor(() => expect(status(host)).toBe("The style change failed. The saved project was left unchanged."));
+      expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(saved);
+      expect(control(host, FIELD, "value").value).toBe("TS-2");
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
   it.each(["construction", "measurement"] as const)(
     "does not blame a material problem on the %s editor", async (editor) => {
       const state = await techPackHarness({ techPackIdFactory: ids() });

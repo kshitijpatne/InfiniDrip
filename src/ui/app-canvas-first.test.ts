@@ -42,7 +42,7 @@ function drag(root: HTMLElement, pixels: number): void {
   const box = svg.getAttribute("viewBox")!.split(" ").map(Number);
   svg.getBoundingClientRect = () => {
     const now = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    return { width: box[2] * 5, height: now[3] * 5 } as DOMRect;
+    return new DOMRect(0, 0, box[2] * 5, now[3] * 5);
   };
   hem(root).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 300 }));
   window.dispatchEvent(new MouseEvent("pointermove", { clientY: 300 + pixels }));
@@ -173,6 +173,40 @@ describe("Tee hem edit", () => {
     undo(root).click();
     expect(drawing(root)).toBe(original);
     expect(redo(root).disabled).toBe(false);
+  });
+
+  it("keeps the last measurable hem position when the drawing collapses mid-drag", async () => {
+    const root = chooseTee();
+    const svg = get<SVGSVGElement>(root, "#analysis-host > svg");
+    let measured = true;
+    svg.getBoundingClientRect = () => {
+      if (!measured) return new DOMRect();
+      const [, , width, height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      return new DOMRect(0, 0, width * 5, height * 5);
+    };
+    hem(root).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 300 }));
+    window.dispatchEvent(new MouseEvent("pointermove", { clientY: 320 }));
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    expect(get(root, ".hem-drag-label").textContent).toContain("74 cm");
+    measured = false;
+    window.dispatchEvent(new MouseEvent("pointermove", { clientY: 700 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientY: 700 }));
+    expect(measureField(root).value).toBe("74");
+    expect(panelField(root).value).toBe("74");
+    undo(root).click();
+    expect(measureField(root).value).toBe("70");
+    expect(undo(root).disabled).toBe(true);
+  });
+
+  it("clears the hem key limit when focus leaves the grip", () => {
+    const root = chooseTee();
+    enter(panelField(root), "100", ["change"]);
+    hem(root).focus();
+    key(hem(root), "ArrowDown");
+    expect(get(root, "#hem-length-error").textContent).toBe("100 cm is the longest length.");
+    panelField(root).focus();
+    expect(get(root, "#hem-length-error").textContent).toBe("");
+    expect(panelField(root).value).toBe("100");
   });
 
   it("applies a typed panel length once", () => {
@@ -503,9 +537,9 @@ describe("Tee hem edit on a template", () => {
       const svg = get<SVGSVGElement>(root, "#analysis-host > svg");
       const box = svg.getAttribute("viewBox")!.split(" ").map(Number);
       svg.getBoundingClientRect = () => {
-    const now = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    return { width: box[2] * 5, height: now[3] * 5 } as DOMRect;
-  };
+        const now = svg.getAttribute("viewBox")!.split(" ").map(Number);
+        return new DOMRect(0, 0, box[2] * 5, now[3] * 5);
+      };
       hem(root).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 300 }));
       window.dispatchEvent(new MouseEvent("pointermove", { clientY: 308, shiftKey: true }));
       window.dispatchEvent(new MouseEvent("pointerup", { clientY: 308 }));
