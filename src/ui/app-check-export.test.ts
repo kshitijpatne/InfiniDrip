@@ -1332,6 +1332,30 @@ describe("Saved Pack reader recovery", () => {
     expect(earlier.open).toBe(true);
   }, 60_000);
 
+  it("keeps a stale Production Pack closed after freshness checking fails", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    click(root, "#tech-pack-open");
+    const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+    const download = () => get<HTMLButtonElement>(root, `[data-production-pack-download="pdf"]`);
+    await vi.waitFor(() => expect(download()?.disabled).toBe(false), { timeout: 30_000 });
+    const reads = vi.spyOn(workflow!.repository, "loadProject").mockRejectedValueOnce(new Error("Saved project offline"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(get(root, "[data-production-pack-status]").textContent)
+      .toContain("Reopen the project before downloading this preview."));
+    expect(download()?.disabled ?? true).toBe(true);
+    click(reader, '[data-tech-pack-reader="close"]');
+
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
+    reads.mockClear();
+    opener.click();
+    expect(get(root, "[data-inline-pack-status]").textContent).toContain("Reload the project, then try again.");
+    expect(get<HTMLElement>(root, "[data-inline-pack-region]").hidden).toBe(true);
+    expect(reads).not.toHaveBeenCalled();
+  }, 60_000);
+
   it("moves inline Pack focus to Export when the reader opener disappears from the pane", async () => {
     const root = await savedProjectTee();
     next(root);

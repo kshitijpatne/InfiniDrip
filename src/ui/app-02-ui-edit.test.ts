@@ -133,6 +133,32 @@ describe("garment toggle", () => {
 
 
 describe("fitted graded dart clearance", () => {
+  it("takes a refused fitted size to the existing size picker and keeps other sizes available", () => {
+    localStorage.clear();
+    const fitted = GARMENTS.find((candidate) => candidate.name === "fitted")!;
+    expect(saveToStorage({ ...STANDARD_M, length: 53, armholeDepth: 32 }, "#4C5A6A",
+      { fitted: { dartIntake: 8, bustApexVertical: 20 } },
+      { ...DEFAULT_WORKSPACE, garment: "fitted", targetStyle: fitted.styles[0]!.name })).toBe(true);
+    const root = mount();
+    document.body.append(root);
+    reachExportStage(root);
+    const picker = root.querySelector<HTMLSelectElement>("#export-size")!;
+    const select = (name: string): void => {
+      picker.value = [...picker.options].find((option) => option.textContent === name)!.value;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    select("XS");
+    const refusal = root.querySelector<HTMLElement>("#export-size-refusal")!;
+    expect(refusal.textContent).toContain("Size XS cannot be made yet");
+    expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
+    refusal.querySelector("button")!.click();
+    expect(document.activeElement).toBe(picker);
+    select("M");
+    expect(root.querySelector("#export-size-refusal")).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>("#export-techpack")!.disabled).toBe(true);
+  }, 60_000);
+
   it("gates the selected invalid size and whole run while keeping a valid selected size available", () => {
     localStorage.clear();
     const root = mount();
