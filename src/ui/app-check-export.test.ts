@@ -645,6 +645,25 @@ describe("Tee Export", () => {
     expect(get(root, '[data-production-pack-download="archive"]').textContent).toBe("Editable pack (ZIP) · version 1");
   }, 30_000);
 
+  it("refuses an invalid save from the Tech Pack card and keeps the saved version", async () => {
+    const root = await savedProjectTee();
+    const saved = workflow!.snapshot.activeStyle.revisionHeadId;
+    const length = '#controls-panel input[data-field="length"]';
+    ease(root, "11");
+    edit(root, length, "");
+    click(root, "#view-check");
+    const save = () => get<HTMLButtonElement>(root, "#tech-pack-card [data-pack-save]");
+    expect(save().textContent).toBe("Save as version 2");
+    save().click();
+
+    expect(get(root, "#tech-pack-save-result").textContent).toMatch(/Save failed:.*Length/);
+    expect(document.activeElement).toBe(save());
+    expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 1");
+    expect(workflow!.snapshot.activeStyle.revisionHeadId).toBe(saved);
+    expect(get<HTMLInputElement>(root, length).value).toBe("");
+    expect(enabledExports(root)).toEqual([]);
+  }, 60_000);
+
   it("says the pattern changed since the saved version and saves it as the next version", async () => {
     const root = await savedProjectTee();
     const ease = get<HTMLInputElement>(root, "#input-ease");

@@ -532,6 +532,31 @@ describe("guided journey", () => {
     expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("output");
   }, 60_000);
 
+  it("keeps the stored design and typed measurements when local Save cannot write", () => {
+    const root = mount();
+    jclick(root, "welcome-skip");
+    jclick(root, "save-pattern");
+    const storageKey = "patternworks_save_v1";
+    const first = localStorage.getItem(storageKey);
+    expect(first).not.toBeNull();
+    const write = Storage.prototype.setItem;
+    const disk = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key === storageKey) throw new DOMException("Storage is full", "QuotaExceededError");
+      write.call(this, key, value);
+    });
+    try {
+      setChest(root, "104");
+      jclick(root, "save-pattern");
+      expect(root.querySelector("#persist-status")?.textContent).toBe("Save failed");
+      expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')?.value).toBe("104");
+      expect(localStorage.getItem(storageKey)).toBe(first);
+    } finally {
+      disk.mockRestore();
+    }
+    jclick(root, "save-pattern");
+    expect(JSON.parse(localStorage.getItem(storageKey)!).measurements.chest).toBe(104);
+  }, 60_000);
+
   it("never celebrates green while a measurement is implausible", () => {
     mockDownloads();
     const root = mount();
