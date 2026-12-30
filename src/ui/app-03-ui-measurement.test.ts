@@ -335,6 +335,30 @@ describe("body-view measurement linking", () => {
     expect(root.querySelector("#guidance-details summary")!.textContent).toMatch(/^More suggestions \(\d+\)$/);
   });
 
+  it("restores dismissed layout advice from the Skirt Check view", () => {
+    localStorage.clear();
+    const root = mount();
+    clickIfPresent(root, "welcome-start");
+    clickId(root, "garment-skirt");
+    clickId(root, "view-fabric");
+    const buffer = root.querySelector<HTMLInputElement>("#nest-buffer")!;
+    buffer.value = "-1";
+    buffer.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector<HTMLElement>("#guidance-details summary")!.click();
+    const scope = root.querySelector("#guidance-host")!;
+    const dismiss = () => scope.querySelector<HTMLButtonElement>('[data-ignore-guidance="nesting-buffer"]');
+    expect(dismiss()).not.toBeNull();
+    dismiss()!.click();
+    clickId(root, "view-check");
+
+    const restore = root.querySelector<HTMLButtonElement>('#canvas-host [data-restore-guidance="nesting-buffer"]');
+    expect(restore?.closest("[data-ignored-guidance]")?.textContent).toContain("Dismissed advice");
+    restore!.click();
+    expect(root.querySelector('#canvas-host [data-restore-guidance="nesting-buffer"]')).toBeNull();
+    expect(dismiss()).not.toBeNull();
+    expect(buffer.value).toBe("-1");
+  }, 60_000);
+
   it("handles spatial guidance geometry fallbacks and missing overlay hosts", () => {
     localStorage.clear();
     const missingHost = mount();
