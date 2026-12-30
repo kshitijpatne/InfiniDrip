@@ -830,6 +830,40 @@ describe("the problem strip where only one pane is shown", () => {
 describe("fresh Style entry", () => {
   const garmentShown = (root: HTMLElement): boolean => !q(root, "#garment-host").hidden && q(root, "#analysis-host").hidden;
 
+  it("checks real SVG bytes before placing artwork and opens its controls on a narrow screen", async () => {
+    vi.stubGlobal("innerWidth", 960);
+    const store = memoryStore();
+    const root = mount({ artworkAssetStore: store, inspectArtworkFile: undefined });
+    toStyle(root);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect x="25" y="20" width="150" height="60"/></svg>';
+    const file = new File([svg], "real-mark.svg", { type: "image/svg+xml" });
+    const read = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    // jsdom has FileReader, but its File lacks the browser text() method.
+    Object.defineProperty(file, "text", { value: () => read(file) });
+    press(root, "#logo-add");
+    const picker = q<HTMLInputElement>(root, "#logo-file");
+    Object.defineProperty(picker, "files", { value: [file] });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector("#logo-place")).not.toBeNull());
+    press(root, "#logo-place");
+    await vi.waitFor(() => expect(store.assets.size).toBe(1));
+    expect(await read([...store.assets.values()][0]!.blob)).toBe(svg);
+    const artwork = q<HTMLDetailsElement>(root, "#style-artwork");
+    const scroll = vi.fn();
+    Object.defineProperty(artwork, "scrollIntoView", { value: scroll });
+    const toggle = q<HTMLButtonElement>(root, "#narrow-workspace-toggle");
+    if (!toggle.textContent?.includes("Edit logo size and position")) toggle.click();
+    expect(toggle.textContent).toContain("Edit logo size and position");
+    toggle.click();
+    expect(artwork.open).toBe(true);
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  }, 60_000);
+
   it("opens on the garment with Add your logo and a 10 cm scale, and the prompt opens the file chooser", () => {
     const root = mount();
     toStyle(root);
