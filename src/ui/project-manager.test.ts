@@ -7412,3 +7412,51 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
     }
   }, 30_000);
 });
+
+it("focuses the actual invalid specification control and leaves the persisted version unchanged", async () => {
+  const state = await techPackHarness();
+  const { host, workflow, manager } = state;
+  const field = "cover.styleCode";
+  const selector = (key: string) => `[data-t01-field-id="${field}"][data-t01-field-property="${key}"]`;
+  const control = (key: string) => host.querySelector<HTMLInputElement>(selector(key))!;
+  try {
+    const before = await workflow.repository.readActiveProject();
+    expect(before).not.toBeNull();
+    manager.reveal("specification", selector("value"));
+    expect(document.activeElement).toBe(control("value"));
+    const cases = [
+      { edits: { value: "CODE-DRAFT" }, target: "value", words: "Unresolved fields cannot carry a value" },
+      { edits: { ruleVersion: "v2" }, target: "ruleId", words: "Field rule ID and version" },
+      { edits: { ruleId: "maker-rule" }, target: "ruleVersion", words: "Field rule ID and version" },
+      { edits: { value: "CODE-DRAFT", provenance: "PRESET", ruleId: "maker-rule", ruleVersion: "v2" },
+        target: "sourceRef", words: "Preset values require a source" },
+      { edits: { evidenceStatus: "CONFLICT", validationStatus: "VALID" },
+        target: "validationStatus", words: "Unresolved fields cannot be marked valid" },
+    ] as const;
+
+    for (const { edits, target, words } of cases) {
+      for (const [key, value] of Object.entries(edits)) editT01Field(host, field, key, value);
+      const save = host.querySelector<HTMLButtonElement>("[data-t01-row-save]")!;
+      expect(save.disabled).toBe(false);
+      save.click();
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain(words));
+      expect(control(target).getAttribute("aria-invalid")).toBe("true");
+      expect(control(target).getAttribute("aria-describedby")).toBe("project-manager-status");
+      expect(document.activeElement).toBe(control(target));
+      for (const [key, value] of Object.entries(edits)) expect(control(key).value).toBe(value);
+      expect((await workflow.repository.readActiveProject())!.activeStyle).toEqual(before!.activeStyle);
+      host.querySelector<HTMLButtonElement>("[data-project-action='discard-tech-pack']")!.click();
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Discarded"));
+    }
+
+    state.setUnsavedChanges(true);
+    manager.refresh();
+    expect(host.querySelector<HTMLButtonElement>("[data-project-action='freeze-outputs']")!.disabled).toBe(true);
+    manager.reveal("project", "[data-project-action='freeze-outputs']");
+    const reason = host.querySelector<HTMLElement>("#project-freeze-guidance")!;
+    expect(reason.textContent).toBe("Save your style first.");
+    expect(document.activeElement).toBe(reason);
+  } finally {
+    state.close();
+  }
+}, 30_000);

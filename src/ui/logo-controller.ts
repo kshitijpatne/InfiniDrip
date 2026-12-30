@@ -586,6 +586,9 @@ export class LogoController {
       this.busy = false;
       this.fileMessage = "The image could not be stored, so nothing was added. Try again.";
       this.render();
+      // Keep the staged file and the width the person typed so Try again is one click.
+      const again = this.element.querySelector<HTMLInputElement>("#logo-new-width");
+      if (again) again.value = input.value;
       return;
     }
     const live = this.uploadIntent === intent && this.uploadIsCurrent(intent) ? this.host.liveFrame() : null;
@@ -654,7 +657,7 @@ export class LogoController {
       + p.measured.warnings.map((warning) => `<p class="logo-warn">${esc(warning)}</p>`).join("")
       + (this.uploadIntent?.replacement == null ? '<label class="logo-field"><span>Printed width, cm</span><input id="logo-new-width" type="number" min="0.1" max="60" step="0.1" value="20"></label>'
         + `<p class="logo-note" id="logo-new-height">Height ${cm1(20 * ink.h / ink.w)} cm</p>` : "")
-      + '<p class="logo-error" id="logo-new-message" role="alert"></p>'
+      + `<p class="logo-error" id="logo-new-message" role="alert">${esc(this.fileMessage)}</p>`
       + `<div class="logo-actions"><button type="button" id="logo-place" data-logo-action="place">${this.uploadIntent?.replacement == null ? "Place on Tee" : "Use this image"}</button>`
       + '<button type="button" data-logo-action="cancel">Cancel</button></div></div>';
   }

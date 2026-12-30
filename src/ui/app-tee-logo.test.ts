@@ -858,3 +858,73 @@ it("fits on-garment logo labels to the screen without changing placement", () =>
   expect(svg.getAttribute("viewBox")).toBe("0 0 80 80");
   expect(svg.innerHTML).toBe(placement);
 });
+
+it("does not transfer a staged image to another saved project style using the same Tee cut", async () => {
+  vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+  const store = memoryStore();
+  const workflow = await openProjectWorkflow({
+    repositoryOptions: { name: "same-cut-upload", factory: new IDBFactory(), crypto: webcrypto as unknown as Crypto },
+    storage: localStorage, idFactory: () => webcrypto.randomUUID(), now: () => "2026-12-30T13:00:00.000Z",
+  });
+  try {
+    const original = workflow.snapshot.activeStyle;
+    await workflow.createStyle("Another classic Tee", original.design);
+    const another = workflow.snapshot.activeStyle;
+    expect(another.id).not.toBe(original.id);
+    expect(another.design.workspace).toEqual(original.design.workspace);
+    await workflow.switchStyle(original.id);
+    const root = mount({ projectWorkflow: workflow, artworkAssetStore: store });
+    toStyle(root);
+    q(root, "[data-logo-prompt]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await choose(root, "first-project-only.svg");
+    expect(q(root, "#logo-place").textContent).toBe("Place on Tee");
+
+    press(root, "#studio-nav-projects");
+    const panel = q<HTMLDetailsElement>(root, ".project-manager-details");
+    if (!panel.open) press(panel, ":scope > summary");
+    const switcher = `[data-project-action="switch"][data-style-id="${another.id}"]`;
+    await vi.waitFor(() => expect(q<HTMLButtonElement>(root, switcher)?.disabled).toBe(false));
+    expect(root.querySelector("#logo-place")).not.toBeNull();
+    press(root, switcher);
+    await vi.waitFor(() => {
+      expect(workflow.snapshot.activeStyle.id).toBe(another.id);
+      expect(q(root, "#project-manager-status").textContent).toContain("Switched to Another classic Tee");
+    });
+    press(root, "#studio-nav-design");
+    toStyle(root);
+    expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
+    expect(store.assets.size).toBe(0);
+    expect((await workflow.repository.readActiveProject())?.styles.every((style) => Object.keys(style.design.surface).length === 0)).toBe(true);
+  } finally {
+    unmountApp();
+    workflow.close();
+    vi.unstubAllGlobals();
+  }
+}, 40_000);
+
+it("keeps a staged image available across width errors and a storage rejection", async () => {
+  const store = memoryStore();
+  const put = vi.spyOn(store, "put").mockRejectedValueOnce(new Error("Read-only device"));
+  const root = mount({ artworkAssetStore: store });
+  toStyle(root);
+  press(root, "#logo-add");
+  await choose(root, "retry.svg");
+
+  for (const invalid of ["", "0", "61"]) {
+    type(root, "#logo-new-width", invalid);
+    press(root, "#logo-place");
+    expect(q(root, "#logo-new-message").textContent).toContain("Nothing was placed.");
+    expect(put).not.toHaveBeenCalled();
+    expect(root.querySelector("[data-logo-mark]")).toBeNull();
+  }
+  type(root, "#logo-new-width", "15");
+  press(root, "#logo-place");
+  await vi.waitFor(() => expect(q(root, "#logo-new-message").textContent).toContain("The image could not be stored"));
+  expect(store.assets.size).toBe(0);
+  expect(mark(root)).toBeNull();
+
+  press(root, "#logo-place");
+  await vi.waitFor(() => expect(mark(root)).not.toBeNull());
+  expect(store.assets.size).toBe(1);
+  expect(put).toHaveBeenCalledTimes(2);
+}, 25_000);
