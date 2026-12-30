@@ -523,3 +523,25 @@ describe("Polo sleeve cap is reported once, with the right action", () => {
     expect(poloGuidance(block, m, options).some((note) => /placket/i.test(note.text) && /cap/i.test(note.text))).toBe(false);
   });
 });
+
+it("explains a malformed Polo neckline and a crossing collar without changing the draft", () => {
+  const block = draftPolo(STANDARD_M);
+  const front = rolePiece(block, "front");
+  const malformed = { ...block, roles: { ...block.roles, front: { ...front, edges: front.edges.map((edge) =>
+    edge.name === "neckline" ? { kind: "line" as const, name: edge.name, start: { x: 0, y: -5 }, end: { x: 0, y: 0 } } : edge,
+  ) } } };
+  const before = JSON.stringify(malformed);
+  const rise = poloGuidance(malformed, STANDARD_M);
+  expect(rise).toContainEqual({
+    field: "option-standFrontRise", level: "warn",
+    text: "The collar cannot keep the neckline length with this front rise. Reduce Stand front rise.",
+  });
+  expect(JSON.stringify(malformed)).toBe(before);
+
+  const inputs = { collarLeafDepth: 0 };
+  expect(poloGuidance(block, STANDARD_M, inputs)).toContainEqual({
+    field: "option-collarPointExtension", level: "warn",
+    text: "The collar outline crosses itself. Reduce the point extension or deepen the collar.",
+  });
+  expect(inputs.collarLeafDepth).toBe(0);
+});

@@ -973,3 +973,62 @@ describe("Tech Pack style name from Export (S1347)", () => {
     expect(get(root, "#tech-pack-card").textContent).toContain("Version 2 · Weekend tee");
   }, 30_000);
 });
+
+it("reads the focused inline Pack and discards its second saved read when leaving Export", async () => {
+  const root = await savedProjectTee();
+  next(root);
+  next(root);
+  expect(stage(root)).toBe("output");
+  const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+  const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+  const close = () => click(panel, "[data-inline-pack-close]");
+  const rectangle = new DOMRect(600, 120, 128, 32);
+  Object.defineProperty(opener, "getClientRects", { value: () => ({
+    0: rectangle, length: 1, item: (index: number) => index === 0 ? rectangle : null,
+  }) });
+  const repository = workflow!.repository;
+  const loadProject = repository.loadProject.bind(repository);
+  const reads = vi.spyOn(repository, "loadProject");
+  opener.click();
+  await vi.waitFor(() => expect(panel.hidden).toBe(false));
+  expect(reads).toHaveBeenCalledTimes(2);
+  const heading = get(panel, "#inline-pack-title");
+  expect(heading.textContent).toBe("Production pack for saved version 1");
+  expect(document.activeElement).toBe(heading);
+  heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  expect(panel.hidden).toBe(true);
+  expect(document.activeElement).toBe(opener);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  reads.mockClear().mockImplementationOnce(loadProject).mockImplementationOnce(async (id) => {
+    const original = await loadProject(id);
+    await gate;
+    return original;
+  });
+  try {
+    opener.click();
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+    get<HTMLButtonElement>(root, "#journey-step-measure").focus();
+    click(root, "#journey-step-measure");
+    expect(stage(root)).toBe("measure");
+    release();
+    await reads.mock.results[1]!.value;
+    expect(panel.hidden).toBe(true);
+    expect(panel.childElementCount).toBe(0);
+    expect(root.querySelector("#inline-pack-title")).toBeNull();
+    expect(document.activeElement).not.toBe(opener);
+
+    click(root, "#journey-step-fit");
+    next(root);
+    next(root);
+    opener.click();
+    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
+    close();
+    expect(panel.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    release();
+  }
+}, 60_000);
