@@ -54,6 +54,8 @@ afterEach(() => {
   listeners = [];
   for (const root of roots.splice(0)) root.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
 
 function mount(options: MountAppOptions = {}): HTMLElement {
@@ -705,6 +707,59 @@ describe("the problem strip where only one pane is shown", () => {
     expect(numbers(root)).toEqual(before);
   });
 
+  it("keeps a focused field clear of the strip, follows its height, and lets go when the strip goes or the app unmounts", async () => {
+    const observers: { callback: () => void; disconnected: boolean }[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly entry: { callback: () => void; disconnected: boolean };
+      constructor(callback: () => void) { this.entry = { callback, disconnected: false }; observers.push(this.entry); }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void { this.entry.disconnected = true; }
+    });
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const root = await open();
+    const fields = q(root, "#studio-inspector");
+    expect(observers.length).toBeGreaterThan(0);
+    type(root, "#logo-width", "55");
+    const bar = q(root, ".logo-problem");
+    expect(fields.lastElementChild).toBe(bar);
+    let height = 40;
+    Object.defineProperty(bar, "offsetHeight", { get: () => height });
+    q(root, "#logo-down").focus();
+    const notify = (): void => observers.filter((entry) => !entry.disconnected).forEach((entry) => entry.callback());
+    notify();
+    expect(fields.style.scrollPaddingBottom).toBe("48px");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenLastCalledWith({ block: "nearest" });
+    notify();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    height = 60;
+    notify();
+    expect(fields.style.scrollPaddingBottom).toBe("68px");
+    expect(scroll).toHaveBeenCalledTimes(2);
+    type(root, "#logo-width", "15");
+    expect(root.querySelector(".logo-problem")).toBeNull();
+    expect(fields.style.scrollPaddingBottom).toBe("");
+    unmountApp();
+    expect(observers.every((entry) => entry.disconnected)).toBe(true);
+  });
+
+  it("does not scroll when the focus is inside the strip itself", async () => {
+    vi.stubGlobal("ResizeObserver", class { constructor(public callback: () => void) { latest = callback; } observe(): void {} disconnect(): void {} });
+    let latest: (() => void) | null = null;
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const root = await open();
+    type(root, "#logo-width", "55");
+    const bar = q(root, ".logo-problem");
+    Object.defineProperty(bar, "offsetHeight", { value: 30 });
+    q<HTMLButtonElement>(bar, "button").focus();
+    latest!();
+    expect(q(root, "#studio-inspector").style.scrollPaddingBottom).toBe("38px");
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("shows the reason on the Measure fields when a measurement change causes it", async () => {
     const root = await open();
     type(root, "#logo-width", "45");
@@ -928,3 +983,142 @@ it("keeps a staged image available across width errors and a storage rejection",
   expect(store.assets.size).toBe(1);
   expect(put).toHaveBeenCalledTimes(2);
 }, 25_000);
+
+describe("logo panel entry and keyboard", () => {
+  const enter = (root: HTMLElement, selector: string, text: string): void => {
+    const input = q<HTMLInputElement>(root, selector);
+    input.value = text;
+    key(input, "Enter");
+  };
+
+  it("commits a typed number on Enter, reads a decimal comma, and clears a refusal when the shown number is typed again", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    enter(root, "#logo-across", "2,5");
+    expect(value(root, "across")).toBe("2.5");
+    const shown = value(root, "down");
+    enter(root, "#logo-down", "");
+    expect(q(root, "#logo-down-error").textContent).toBe("Enter a distance from -30 to 80 cm. Nothing was changed.");
+    expect(q(root, "#logo-down").getAttribute("aria-invalid")).toBe("true");
+    enter(root, "#logo-down", "abc");
+    expect(value(root, "down")).toBe("abc");
+    // Typing the number that is already in effect is not an edit, but it ends the refusal.
+    enter(root, "#logo-down", shown);
+    expect(root.querySelector("#logo-down-error")!.textContent).toBe("");
+    expect(q(root, "#logo-down").hasAttribute("aria-invalid")).toBe(false);
+    expect(value(root, "down")).toBe(shown);
+  });
+
+  it("places a staged file on Enter in the width field, and ignores other keys there", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    press(root, "#logo-add");
+    await choose(root);
+    type(root, "#logo-new-width", "12");
+    key(q(root, "#logo-new-width"), "a");
+    await flush();
+    expect(root.querySelector("[data-logo-mark]")).toBeNull();
+    key(q(root, "#logo-new-width"), "Enter");
+    await flush();
+    expect(value(root, "width")).toBe("12.0");
+    key(q(root, "#logo-width"), "Tab");
+    expect(value(root, "width")).toBe("12.0");
+  });
+
+  it("puts the shape back to free when Keep shape is cleared, for typed and keyboard sizes", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    const keep = q<HTMLInputElement>(root, "#logo-keep");
+    keep.checked = false;
+    keep.dispatchEvent(new Event("change", { bubbles: true }));
+    const height = value(root, "height");
+    type(root, "#logo-width", "20");
+    expect([value(root, "width"), value(root, "height")]).toEqual(["20.0", height]);
+    mark(root).focus();
+    key(mark(root), "=");
+    expect([value(root, "width"), value(root, "height")]).toEqual(["20.5", height]);
+    type(root, "#logo-height", "3");
+    expect([value(root, "width"), value(root, "height")]).toEqual(["20.5", "3.0"]);
+    const again = q<HTMLInputElement>(root, "#logo-keep");
+    again.checked = true;
+    again.dispatchEvent(new Event("change", { bubbles: true }));
+    type(root, "#logo-height", "6");
+    expect(Number(value(root, "width"))).toBeCloseTo(20.5 * 2, 1);
+  });
+
+  it("moves and sizes from every key, leaves modified or unknown keys alone, and cannot shrink below 0.5 cm", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    await addLogo(root);
+    mark(root).focus();
+    const start = [value(root, "across"), value(root, "down"), value(root, "width")];
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      key(mark(root), "ArrowLeft", modifier);
+      key(mark(root), "Delete", modifier);
+    }
+    key(mark(root), "x");
+    key(mark(root), "Enter");
+    expect([value(root, "across"), value(root, "down"), value(root, "width")]).toEqual(start);
+    expect(root.querySelector("[data-logo-mark]")).not.toBeNull();
+    key(mark(root), "ArrowLeft");
+    key(mark(root), "ArrowUp", { shiftKey: true });
+    key(mark(root), "_");
+    const moved = [value(root, "across"), value(root, "down"), value(root, "width")];
+    expect(moved).toEqual([(Number(start[0]) - 0.5).toFixed(1), (Number(start[1]) - 0.1).toFixed(1), (Number(start[2]) - 0.5).toFixed(1)]);
+    key(mark(root), "-");
+    expect(value(root, "width")).toBe("14.0");
+    for (let i = 0; i < 28; i++) key(mark(root), "-");
+    expect(value(root, "width")).toBe("0.5");
+    key(mark(root), "Backspace");
+    expect(root.querySelector("[data-logo-mark]")).toBeNull();
+  });
+
+  it("leaves a legacy rotated logo to the Level button instead of moving it from the keyboard", async () => {
+    const stored = memoryStore();
+    stored.assets.set("local-" + "a".repeat(32) + "-svg", {
+      assetId: "local-" + "a".repeat(32) + "-svg", name: "tilted.svg", mimeType: "image/svg+xml", blob: new Blob(["<svg/>"], { type: "image/svg+xml" }),
+    });
+    const tilted = {
+      id: "tilted", kind: "print", pieceRole: "front", widthCm: 10, heightCm: 5,
+      transform: { dx: -14, dy: -18, scale: 1, rotationDeg: 10 }, zOrder: 0, sourceName: "tilted.svg", assetId: "local-" + "a".repeat(32) + "-svg",
+    };
+    localStorage.setItem(SAVE_KEY, v8Save([tilted]));
+    const root = mount({ artworkAssetStore: stored });
+    toStyle(root);
+    await flush();
+    mark(root).focus();
+    key(mark(root), "ArrowLeft");
+    key(mark(root), "+");
+    await save(root);
+    expect(saved()).toEqual([tilted]);
+    press(root, '[data-logo-action="level"]');
+    mark(root).focus();
+    const across = value(root, "across");
+    key(mark(root), "ArrowLeft");
+    expect(value(root, "across")).toBe((Number(across) - 0.5).toFixed(1));
+  }, 20_000);
+
+  it("returns focus to Add logo on Cancel, ignores a drop with no files, and refuses two dropped files", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    press(root, "#logo-add");
+    await choose(root);
+    expect(root.querySelector("#logo-place")).not.toBeNull();
+    press(root, '[data-logo-action="cancel"]');
+    expect(root.querySelector("#logo-place")).toBeNull();
+    expect(document.activeElement).toBe(q(root, "#logo-add"));
+    const drop = (files: File[] | undefined): void => {
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: files ? { files } : undefined });
+      q(root, "#logo-add").dispatchEvent(event);
+    };
+    drop(undefined);
+    drop([]);
+    expect(root.querySelector("#logo-place")).toBeNull();
+    expect(root.querySelector("#logo-new-message")).toBeNull();
+    drop([new File(["a"], "a.svg", { type: "image/svg+xml" }), new File(["b"], "b.svg", { type: "image/svg+xml" })]);
+    expect(q(root, "#logo-new-message").textContent).toBe("Choose one artwork file at a time.");
+  });
+});

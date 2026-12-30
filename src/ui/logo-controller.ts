@@ -393,7 +393,8 @@ export class LogoController {
     for (const logo of logos) {
       if (!logo.record.assetId) return "Choose the image for this logo.";
       if (logo.asset?.state === "loading") return "The image is still being checked.";
-      if (logo.asset?.state !== "ready") return logo.asset?.message ?? "Image missing: choose it again.";
+      // A logo with an image always has an asset, and a refused one always says why.
+      if (logo.asset!.state !== "ready") return logo.asset!.message!;
       const result = this.verdict(front, logo.placement);
       if (!result) return "Fix the pattern first.";
       if (!result.ok) return clearanceText(result);
@@ -418,11 +419,11 @@ export class LogoController {
   artworkText(record: ArtworkPlacement): string | null {
     if (!this.host.isTee() || frontRecordKind(record) !== "logo" || !record.assetId) return null;
     const placement = this.placementOf(record, this.host.styleName());
-    const asset = record.assetId ? this.asset(record.assetId, record.sourceName) : null;
-    if (asset?.state === "loading") throw new Error("The logo image is still being checked. Try again.");
+    const asset = this.asset(record.assetId, record.sourceName);
+    if (asset.state === "loading") throw new Error("The logo image is still being checked. Try again.");
     const at = makerNumbers(placement);
     const unfit = this.unfitSizes(placement);
-    const measured = asset?.state === "ready" ? "" : " Image not available: size is the whole file.";
+    const measured = asset.state === "ready" ? "" : " Image not available: size is the whole file.";
     const logos = this.logos();
     const name = logoName(record.id, logos.findIndex((logo) => logo.record === record) + 1, logos.length);
     return `${name} - Tee front. Printed size (visible mark) ${cm1(placement.widthCm)} x ${cm1(placement.heightCm)} cm. `
@@ -520,11 +521,13 @@ export class LogoController {
     if (!intent.replacement) return true;
     const { index, id, assetId } = intent.replacement;
     const target = surfaceList(this.host.book(), intent.key)[index];
-    return target?.id === id && target.assetId === assetId;
+    // The record must still be a logo this panel can place, not only carry the same id and image.
+    return target?.id === id && target.assetId === assetId && this.logos().some((logo) => logo.index === index);
   }
 
   private replacementFor(intent: UploadIntent): LogoEntry | null {
-    return intent.replacement ? this.logos().find((logo) => logo.index === intent.replacement!.index) ?? null : null;
+    const target = intent.replacement;
+    return target ? this.logos().find((logo) => logo.index === target.index)! : null;
   }
 
   private async choose(file: File, intent: UploadIntent): Promise<void> {
@@ -978,8 +981,9 @@ export class LogoController {
     const layer = this.element.ownerDocument.createElementNS(SVG, "g") as SVGGElement;
     layer.setAttribute("data-logo-layer", "");
     layer.setAttribute("transform", `translate(0 ${area.neckY})`);
+    const selected = this.current()!.index;
     for (const logo of [...logos].sort((a, b) => a.record.zOrder - b.record.zOrder)) {
-      layer.append(this.mark(logo, area, logo.index === (this.current()?.index ?? -1)));
+      layer.append(this.mark(logo, area, logo.index === selected));
     }
     figure.append(layer);
     if (refocus !== null && refocus !== undefined) {
