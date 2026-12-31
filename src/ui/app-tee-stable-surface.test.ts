@@ -379,6 +379,23 @@ describe("Tee drafting surface", () => {
     commit(chest);
     expect(get(root, "#journey-host").hasAttribute("data-blocker-at-field")).toBe(false);
   });
+  it("hands a refusal to the band when its field scrolls out of view, and takes it back when it returns", async () => {
+    const root = teeAt("measure");
+    const chest = field(root, "chest");
+    type(chest, "10");
+    commit(chest);
+    const journeyHost = get(root, "#journey-host");
+    expect(journeyHost.hasAttribute("data-blocker-at-field")).toBe(true);
+    const row = chest.closest(".tee-field") ?? chest;
+    let shown = false;
+    Object.defineProperty(row, "checkVisibility", { configurable: true, value: () => shown });
+    window.dispatchEvent(new Event("resize"));
+    await vi.waitFor(() => expect(journeyHost.hasAttribute("data-blocker-at-field")).toBe(false));
+    expect(get(root, "#journey-blocker").textContent).toBe("Chest: enter a number from 60 to 160.");
+    shown = true;
+    window.dispatchEvent(new Event("resize"));
+    await vi.waitFor(() => expect(journeyHost.hasAttribute("data-blocker-at-field")).toBe(true));
+  });
 });
 
 describe("Tee Style says things once", () => {
