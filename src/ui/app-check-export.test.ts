@@ -1535,3 +1535,21 @@ describe("Saved Pack reader recovery", () => {
     expect(status.textContent).toBe("");
   }, 60_000);
 });
+describe("Check reasons from a failed pattern check", () => {
+  beforeEach(() => { document.body.innerHTML = ""; });
+  it("lists a failed raglan seam as a blocker whose action leads to Measure", () => {
+    localStorage.setItem("patternworks_save_v1", serialize({"neck":41,"chest":63.6,"shoulderWidth":39.7,"bicep":40.9,"length":84.2,"armholeDepth":18.7,"sleeveLength":45.7,"waist":72.9,"hip":146.5,"hipDepth":12.5,"crotchDepth":23.1,"thigh":78.7,"knee":49,"inseam":74.4,"ease":10,"strapWidth":10.9,"neckDrop":7.8,"neckWidthEase":-3.5} as never, "#3A4150", {},
+      { ...DEFAULT_WORKSPACE, garment: "tee", teeConstruction: "raglan" }, DEFAULT_APPEARANCE, {}));
+    const root = mount();
+    click(root, "#journey-step-fit");
+    click(root, "#view-check");
+    const seam = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
+      .find((button) => button.closest("li")?.textContent?.includes("Front raglan seam (body ↔ sleeve): off by"));
+    expect(seam?.closest("li")?.textContent).toContain("off by 0.9 cm (21.6 vs 22.5 cm)");
+    expect(seam?.textContent).toBe("Review Measure");
+    expect(enabledExports(root)).toEqual([]);
+    seam!.click();
+    expect(stage(root)).toBe("measure");
+    expect(document.activeElement).toBe(get(root, "#controls-panel input[data-field]"));
+  }, 60_000);
+});

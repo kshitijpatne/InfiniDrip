@@ -580,6 +580,31 @@ describe("semantic Edit view", () => {
     expect(record().semanticEdits.operations).toEqual(operations);
   }, 60_000);
 
+  it("pauses the Check view instead of grading the drawing while saved pattern edits cannot be applied", async () => {
+    const root = await enterFittedEditor();
+    const coordinate = firstCurveXCoordinate(root);
+    coordinate.value = String(Number(coordinate.value) + 0.05);
+    coordinate.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    vi.stubGlobal("crypto", {
+      subtle: { digest: async () => { throw new Error("rebase hash unavailable"); } },
+    } as unknown as Crypto);
+    try {
+      const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+      chest.value = String(Number(chest.value) + 1);
+      chest.dispatchEvent(new Event("input", { bubbles: true }));
+      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="failed"]')).not.toBeNull());
+      clickId(root, "view-check");
+      const paused = root.querySelector<HTMLElement>("#analysis-host [data-semantic-output-paused]");
+      expect(paused?.getAttribute("role")).toBe("status");
+      expect(paused?.textContent).toBe("Your saved pattern edits need review before checks can run.");
+      expect(root.querySelector("#analysis-host [data-check-row], #analysis-host .check-list")).toBeNull();
+      expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
+    } finally {
+      vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+    }
+  }, 60_000);
+
   it("asks the user to wait when rebase is activated during source verification", async () => {
     const root = await enterFittedEditor({ uiqGuidanceEnabled: true });
     const coordinate = firstCurveXCoordinate(root);
