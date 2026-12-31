@@ -8430,9 +8430,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return;
     }
     patternMeasurementNavigation = { garment: recipe.name, pieceName, destinations };
-    patternMeasurementFeedback = `Related measurements for ${pieceName} are highlighted.`;
+    // Picking a piece only picks it: the stage, the page and the focus stay where they were.
+    // Related measurements on this stage are marked; the others are one link away.
+    const here = destinations.find((destination) => destination.stage === journey.step);
+    patternMeasurementFeedback = here
+      ? `Related measurements for ${pieceName} are highlighted.`
+      : `${pieceName} has related measurements on other stages. Use the links to open them.`;
     syncPatternMeasurementFeedback();
-    focusPatternMeasurementDestination(destinations[0]);
+    if (here) setControlPage(here.pageIndex);
+    syncPatternMeasurementNavigation();
   };
   const navigateToPatternMeasurementPage = (index: number): void => {
     const navigation = patternMeasurementNavigation!;
@@ -8600,8 +8606,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
       ));
       const candidate = appendSemanticEditOperations(document, operations);
-      const refused = blockingGeometryIssue(evaluateSemanticDocument(candidate, source.fingerprint!, source.sourceInputs)
-        .sizes.flatMap((size) => size.issues));
+      // On the shared surface a dangerous edit is refused before it exists. The older Edit view still
+      // keeps such an edit visible and pauses the files until it is fixed.
+      const refused = view === "edit" ? undefined : blockingGeometryIssue(evaluateSemanticDocument(
+        candidate, source.fingerprint!, source.sourceInputs).sizes.flatMap((size) => size.issues));
       if (refused) {
         editedFront = null;
         dragStart = null;

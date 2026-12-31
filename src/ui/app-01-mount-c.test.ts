@@ -262,14 +262,17 @@ describe("mountApp", () => {
       .map((input) => [input.dataset.field ?? input.dataset.option, input.value]);
 
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.click();
+    // Picking a piece only picks it: no stage change, no focus taken. The linked pages are one click away.
+    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).not.toBe("step");
+    expect(document.activeElement).not.toBe(root.querySelector('input[data-field="chest"]'));
+    expect(root.querySelectorAll("#pattern-measurement-navigation [data-pattern-measurement-page]")).toHaveLength(3);
+    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
     expect(root.querySelector<HTMLElement>('[data-control-page][data-control-label="Body measurements"]')!.hidden).toBe(false);
     expect(root.querySelector<HTMLElement>('[data-dim-row="chest"]')!.classList.contains("pattern-measurement-match")).toBe(true);
     expect(root.querySelector<HTMLElement>('[data-dim-row="shoulderWidth"]')!.classList.contains("pattern-measurement-match")).toBe(true);
     expect(root.querySelector<HTMLElement>('[data-dim-row="length"]')!.classList.contains("pattern-measurement-match")).toBe(false);
-    expect(root.querySelectorAll("#pattern-measurement-navigation [data-pattern-measurement-page]")).toHaveLength(3);
     expect(document.activeElement).toBe(root.querySelector('input[data-field="chest"]'));
-    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
 
     clickId(root, "view-pattern");
     expect(root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.getAttribute("aria-pressed")).toBe("true");
@@ -325,6 +328,9 @@ describe("mountApp", () => {
     expect(root.querySelector<HTMLElement>("#pattern-measurement-navigation")!.hidden).toBe(true);
     piece.focus();
     piece.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).not.toBe("step");
+    expect(root.querySelector<HTMLElement>("#pattern-measurement-navigation")!.hidden).toBe(false);
+    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
     expect(document.activeElement).toBe(root.querySelector('input[data-field="chest"]'));
     clickId(root, "view-pattern");
@@ -349,6 +355,7 @@ describe("mountApp", () => {
     const valuesBefore = [...root.querySelectorAll<HTMLInputElement>("input[data-field], input[data-option]")]
       .map((input) => [input.dataset.field ?? input.dataset.option, input.value]);
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.click();
+    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
     expect(root.querySelectorAll(".pattern-measurement-match-badge").length).toBeGreaterThan(0);
     clickId(root, "view-pattern");
@@ -385,7 +392,7 @@ describe("mountApp", () => {
     root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "garment-polo");
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="outer collar stand"]')!.click();
-    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
+    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).not.toBe("step");
 
     clickId(root, "view-body");
     root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
@@ -864,7 +871,7 @@ describe("mountApp", () => {
     }
   });
 
-  it("fits both body figures within a short viewport and preserves their aspect ratios through zoom and reset", () => {
+  it("draws both body figures on the shared surface, keeps their aspect ratios, and zooms and refits them together", () => {
     localStorage.clear();
     const root = mount();
     clickId(root, "garment-hoodie");
@@ -873,17 +880,21 @@ describe("mountApp", () => {
     Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 600 });
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 140 });
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
+    expect(root.querySelector("#canvas-inspection")!.hasAttribute("data-drafting-surface")).toBe(true);
     const figures = [...root.querySelectorAll<SVGSVGElement>("#analysis-host svg")];
     expect(figures).toHaveLength(2);
+    const fitted = parseFloat(figures[0].style.height);
     for (const figure of figures) {
       const [, , width, height] = figure.getAttribute("viewBox")!.split(" ").map(Number);
-      expect(parseFloat(figure.style.height)).toBe(96);
-      expect(parseFloat(figure.style.width)).toBeCloseTo(96 * width / height, 0);
+      expect(parseFloat(figure.style.height)).toBe(fitted);
+      expect(parseFloat(figure.style.width)).toBeCloseTo(fitted * width / height, 0);
     }
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="in"]')!.click();
-    expect(parseFloat(figures[0].style.height)).toBe(120);
+    expect(parseFloat(figures[0].style.height)).toBeCloseTo(fitted * 1.25, 0);
+    expect(parseFloat(figures[1].style.height)).toBeCloseTo(fitted * 1.25, 0);
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(parseFloat(figures[0].style.height)).toBe(96);
+    // Fit draws the figures again, so they are read again.
+    expect(parseFloat(root.querySelector<SVGSVGElement>("#analysis-host svg")!.style.height)).toBeCloseTo(fitted, 0);
   });
 
   it("renders the freeform editor with handles and a reset in the Edit view", () => {
