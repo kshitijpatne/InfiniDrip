@@ -704,6 +704,47 @@ describe("EPIC-19 L02 starter binding", () => {
     }
   });
 
+  it("says an option's range once, in its own slot while shown and in the suggestions list while its page is hidden", () => {
+    localStorage.clear();
+    let root: HTMLDivElement | null = null;
+    try {
+      root = mount();
+      clickIfPresent(root, "welcome-start");
+      clickId(root, "starter-fitted-cap-sleeve-tee-digital-v1");
+      clickId(root, "journey-step-fit");
+      const optionInput = (): HTMLInputElement => root!.querySelector<HTMLInputElement>('input[data-option="capSleeveUnderarmTrimCm"]')!;
+      const select = root.querySelector<HTMLSelectElement>("#control-page-select")!;
+      const showOptionPage = (page: string): void => {
+        select.value = page;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const optionPage = optionInput().closest<HTMLElement>("fieldset[data-control-page]")!.dataset.controlPage!;
+      const otherPage = [...select.options].find((entry) => entry.value !== optionPage)!.value;
+      const sentence = "Underarm taper per side: enter a number from 0 to 1.5 cm.";
+      const suggestions = (): string => root!.querySelector<HTMLElement>("#guidance-details")!.textContent!;
+      const commit = (value: string): void => {
+        optionInput().value = value;
+        optionInput().dispatchEvent(new Event("input", { bubbles: true }));
+        optionInput().dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      showOptionPage(otherPage);
+      expect(optionInput().closest<HTMLElement>("fieldset[data-control-page]")!.hidden).toBe(true);
+      commit("2");
+      expect(root.querySelector<HTMLElement>("#error-option-capSleeveUnderarmTrimCm")!.textContent).toBe("");
+      expect(suggestions()).toContain("More suggestions (1)");
+      expect(suggestions()).toContain(sentence);
+
+      showOptionPage(optionPage);
+      commit("2");
+      expect(root.querySelector<HTMLElement>("#error-option-capSleeveUnderarmTrimCm")!.textContent).toBe(sentence);
+      expect(suggestions()).toContain("More suggestions (0)");
+      expect(suggestions()).not.toContain(sentence);
+    } finally {
+      root?.remove();
+      localStorage.clear();
+    }
+  });
+
   it("selects, edits, saves, reopens, and exports the F06 Cap-Sleeve fitted Tee", async () => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);

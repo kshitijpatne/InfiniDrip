@@ -589,6 +589,27 @@ describe("focus after logo actions", () => {
     focus.mockRestore();
   });
 
+  it("moves to Undo when the last Redo leaves nothing to redo", async () => {
+    const root = mount({ artworkAssetStore: memoryStore() });
+    toStyle(root);
+    const focus = vi.spyOn(SVGElement.prototype, "focus").mockImplementation(() => undefined);
+    await addLogo(root);
+    for (let i = 0; i < 20 && !q<HTMLButtonElement>(root, "#undo-pattern").disabled; i++) {
+      q<HTMLElement>(root, "#undo-pattern").focus();
+      press(root, "#undo-pattern");
+    }
+    expect(document.activeElement?.id).toBe("redo-pattern");
+    expect(q<HTMLButtonElement>(root, "#redo-pattern").disabled).toBe(false);
+    for (let i = 0; i < 20 && !q<HTMLButtonElement>(root, "#redo-pattern").disabled; i++) {
+      q<HTMLElement>(root, "#redo-pattern").focus();
+      press(root, "#redo-pattern");
+    }
+    expect(q<HTMLButtonElement>(root, "#redo-pattern").disabled).toBe(true);
+    expect(q<HTMLButtonElement>(root, "#undo-pattern").disabled).toBe(false);
+    expect(document.activeElement?.id).toBe("undo-pattern");
+    focus.mockRestore();
+  });
+
   it("keeps the logo itself focused where the drawing is displayed", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
     toStyle(root);

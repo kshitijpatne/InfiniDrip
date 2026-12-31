@@ -359,6 +359,42 @@ describe("body-view measurement linking", () => {
     expect(buffer.value).toBe("-1");
   }, 60_000);
 
+  it("lays only the blocking note over the drawing and keeps advice in its list", () => {
+    localStorage.clear();
+    const root = mount();
+    clickIfPresent(root, "welcome-start");
+    clickId(root, "garment-skirt");
+    clickId(root, "view-fabric");
+    const box = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) } as DOMRect);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.id === "canvas-inspection") return box(0, 0, 900, 700);
+      if (this.id === "inspection-viewport") return box(10, 40, 880, 640);
+      if (this.classList.contains("spatial-guidance-note")) {
+        return box(Number.parseFloat(this.style.left) || 0, Number.parseFloat(this.style.top) || 0, 230, 92);
+      }
+      return box(0, 0, 0, 0);
+    });
+    vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue(box(420, 250, 24, 180));
+    const buffer = root.querySelector<HTMLInputElement>("#nest-buffer")!;
+    buffer.value = "-1";
+    buffer.dispatchEvent(new Event("input", { bubbles: true }));
+    clickId(root, "view-body");
+    const waist = root.querySelector<HTMLInputElement>('input[data-field="waist"]')!;
+    waist.value = "130";
+    waist.dispatchEvent(new Event("input"));
+    const overlay = (): string[] => [...root.querySelectorAll<HTMLElement>("#spatial-guidance-host .spatial-guidance-note")]
+      .map((note) => note.dataset.guidanceField!);
+    expect(overlay()).toEqual(["waist"]);
+    root.querySelector<HTMLElement>("#guidance-details summary")!.click();
+    expect(root.querySelector('#guidance-host [data-ignore-guidance="nesting-buffer"]')).not.toBeNull();
+    expect(root.querySelector('#spatial-guidance-host [data-guidance-field="nesting-buffer"]')).toBeNull();
+    waist.value = "80";
+    waist.dispatchEvent(new Event("input"));
+    expect(overlay()).toEqual([]);
+    expect(root.querySelector('#guidance-host [data-ignore-guidance="nesting-buffer"]')).not.toBeNull();
+  });
+
   it("handles spatial guidance geometry fallbacks and missing overlay hosts", () => {
     localStorage.clear();
     const missingHost = mount();
