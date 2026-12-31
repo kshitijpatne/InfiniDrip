@@ -1575,6 +1575,35 @@ describe("Saved Pack reader recovery", () => {
 });
 describe("Check reasons from a failed pattern check", () => {
   beforeEach(() => { document.body.innerHTML = ""; });
+  it("keeps one blocker and one advice row when the browser reports which fields are visible", () => {
+    const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "checkVisibility");
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: function (this: HTMLElement) {
+      return this.closest("[hidden]") === null;
+    } });
+    try {
+      const root = teeWithWideLogo();
+      ease(root, "-8");
+      next(root);
+      expect(stage(root)).toBe("refine");
+      expect(rows(root, "blocker")).toEqual([expect.stringContaining("8 cm smaller than your chest")]);
+      expect(rows(root, "advice").join()).toContain("Artwork \"logo\"");
+      expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(true);
+    } finally {
+      if (previous) Object.defineProperty(HTMLElement.prototype, "checkVisibility", previous);
+      else Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+    }
+  }, 60_000);
+
+  it("takes the Add artwork button away when the garment stops being a Tee", () => {
+    const root = teeAtExport();
+    const add = (): HTMLButtonElement | null => root.querySelector<HTMLButtonElement>("#export-host [data-export-add-artwork]");
+    expect(add()?.textContent).toBe("Add artwork");
+    click(root, "#garment-skirt");
+    expect(root.querySelector("#export-host [data-export-reason='export-surface-sheet']")).toBeNull();
+    expect(add()).toBeNull();
+    expect(root.querySelector("#export-host [data-export-add-artwork]")).toBeNull();
+  }, 60_000);
+
   it("leaves opened print facts as they were while a Check edit has the files waiting for review", () => {
     const root = teeAtExport();
     const help = get<HTMLDetailsElement>(root, "#output-print-help");
