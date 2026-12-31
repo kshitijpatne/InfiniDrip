@@ -1577,7 +1577,9 @@ describe("Check reasons from a failed pattern check", () => {
   beforeEach(() => { document.body.innerHTML = ""; });
   it("keeps one blocker and one advice row when the browser reports which fields are visible", () => {
     const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "checkVisibility");
+    const asked: string[] = [];
     Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: function (this: HTMLElement) {
+      asked.push(this.id || this.tagName);
       return this.closest("[hidden]") === null;
     } });
     try {
@@ -1588,6 +1590,8 @@ describe("Check reasons from a failed pattern check", () => {
       expect(rows(root, "blocker")).toEqual([expect.stringContaining("8 cm smaller than your chest")]);
       expect(rows(root, "advice").join()).toContain("Artwork \"logo\"");
       expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(true);
+      // The Check list asked the browser about the field slots it might repeat.
+      expect(asked.some((name) => name === "ease-slot" || name === "INPUT")).toBe(true);
     } finally {
       if (previous) Object.defineProperty(HTMLElement.prototype, "checkVisibility", previous);
       else Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
