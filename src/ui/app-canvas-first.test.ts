@@ -252,6 +252,70 @@ describe("Tee hem edit", () => {
     expect(band.textContent).toBe("");
   });
 
+  it("lets the band say the hem limit over its Length blocker while both Length slots are out of view", () => {
+    const root = chooseTee();
+    enter(panelField(root), "100", ["change"]);
+    click(root, "#journey-next");
+    expect(get(root, "#infini-shell").dataset.stage).toBe("measure");
+    const journeyHost = get(root, "#journey-host");
+    const correction = get<HTMLElement>(root, "#journey-correction");
+    expect(correction.dataset.correctionField).toBe("length");
+    const goTo = correction.textContent;
+    // A band that is on screen, and both Length slots pushed out of view.
+    const blocker = get<HTMLElement>(root, ".journey-blocker");
+    vi.spyOn(blocker, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 40));
+    let visible = false;
+    const slots = [panelField(root).closest("#hem-panel"), measureField(root).closest(".tee-field") ?? measureField(root)];
+    for (const slot of slots) Object.defineProperty(slot, "checkVisibility", { configurable: true, value: () => visible });
+    const band = get<HTMLElement>(root, "#band-field-note");
+    hem(root).focus();
+    key(hem(root), "ArrowDown");
+    expect(journeyHost.hasAttribute("data-band-note")).toBe(true);
+    expect(band.hidden).toBe(false);
+    expect(band.textContent).toBe("100 cm is the longest length.");
+    expect(get(root, "#journey-correction").textContent).toBe(goTo);
+    expect(get<HTMLElement>(root, "#journey-correction").dataset.correctionField).toBe("length");
+    expect(measureField(root).value).toBe("100");
+    // The slot comes back into view and the focus leaves the grip: the band gives the sentence back.
+    visible = true;
+    hem(root).blur();
+    expect(journeyHost.hasAttribute("data-band-note")).toBe(false);
+    expect(band.hidden).toBe(true);
+    expect(band.textContent).toBe("");
+    expect(get(root, "#journey-correction").textContent).toBe(goTo);
+  });
+
+  it("refuses a hem key that would put the armhole as deep as the tee, and changes nothing", () => {
+    const root = chooseTee();
+    click(root, "#journey-next");
+    const armhole = get<HTMLInputElement>(root, '#controls-panel input[data-field="armholeDepth"]');
+    enter(armhole, "40", ["input", "change"]);
+    enter(measureField(root), "41", ["input", "change"]);
+    expect(measureField(root).value).toBe("41");
+    click(root, "#journey-step-fit");
+    click(root, "#view-pattern");
+    hem(root).focus();
+    key(hem(root), "ArrowUp");
+    expect(measureField(root).value).toBe("40.5");
+    const drawn = drawing(root);
+    const stored = localStorage.getItem("patternworks_save_v1");
+    // 40 cm would make the armhole as deep as the whole top: the key is refused, whoever tipped it.
+    key(hem(root), "ArrowUp");
+    expect(measureField(root).value).toBe("40.5");
+    expect(get(root, "#hem-length-error").textContent).toBe(
+      "The armhole is as deep as the whole top. Reduce Target underarm drop below 40 cm or lengthen the tee; it is 40 cm now. The pattern stays at 40.5 cm.");
+    expect(drawing(root)).toBe(drawn);
+    expect(localStorage.getItem("patternworks_save_v1")).toBe(stored);
+    undo(root).click();
+    expect(measureField(root).value).toBe("41");
+    redo(root).click();
+    expect(measureField(root).value).toBe("40.5");
+    // A length the rule allows still goes through the same field.
+    enter(panelField(root), "42", ["change"]);
+    expect(measureField(root).value).toBe("42");
+    expect(get(root, "#hem-length-error").textContent).toBe("");
+  });
+
   it("clears the hem key limit when focus leaves the grip", () => {
     const root = chooseTee();
     enter(panelField(root), "100", ["change"]);

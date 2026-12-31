@@ -1575,6 +1575,57 @@ describe("Saved Pack reader recovery", () => {
 });
 describe("Check reasons from a failed pattern check", () => {
   beforeEach(() => { document.body.innerHTML = ""; });
+  it("keeps the drawing and offers Measure when guidance fails only after the Check panel is shown", async () => {
+    const root = teeAtStyle();
+    const guidance = await import("../guidance");
+    const original = guidance.guide;
+    const panel = get<HTMLElement>(root, "#output-panel");
+    let failures = 0;
+    // The drawing is made while the panel is still hidden; the panel's own list is read right after it opens.
+    vi.spyOn(guidance, "guide").mockImplementation((...args) => {
+      if (!panel.hidden && failures === 0) { failures++; throw new Error("guidance unavailable"); }
+      return original(...args);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    click(root, "#view-check");
+    expect(failures).toBe(1);
+    expect(stage(root)).toBe("refine");
+    expect(root.querySelector("[data-render-failed]")).toBeNull();
+    expect(root.querySelector("#analysis-host svg")).not.toBeNull();
+    const generic = "✗ This garment cannot be drawn with these values. Check your measurements.";
+    expect(rows(root, "blocker")[0]).toBe(generic);
+    expect(enabledExports(root)).toEqual([]);
+    const action = get<HTMLButtonElement>(root, "[data-output-blocker]");
+    expect(action.textContent).toBe("Review Measure");
+    action.click();
+    expect(stage(root)).toBe("measure");
+    expect(document.activeElement).toBe(get(root, "#controls-panel input[data-field]"));
+    click(root, "#view-check");
+    expect(rows(root, "blocker")).not.toContain(generic);
+    expect(root.querySelector("[data-render-failed]")).toBeNull();
+  }, 60_000);
+
+  it("keeps the drawing and lists no A0 refusal when the A0 size estimate fails after the Export panel is shown", async () => {
+    const root = teeAtStyle();
+    const panel = get<HTMLElement>(root, "#output-panel");
+    const original = patternExports.a0OversizedPieceNames;
+    let failures = 0;
+    vi.spyOn(patternExports, "a0OversizedPieceNames").mockImplementation((...args) => {
+      if (!panel.hidden && failures === 0) { failures++; throw new Error("estimate unavailable"); }
+      return original(...args);
+    });
+    next(root);
+    expect(failures).toBe(1);
+    expect(stage(root)).toBe("refine");
+    expect(root.querySelector("[data-render-failed]")).toBeNull();
+    expect(root.querySelector("#analysis-host svg")).not.toBeNull();
+    expect(rows(root, "blocker")).toEqual([]);
+    next(root);
+    expect(stage(root)).toBe("output");
+    expect(enabledExports(root)).toContain("export-pdf");
+    expect(get<HTMLButtonElement>(root, "#export-a0").disabled).toBe(false);
+  }, 60_000);
+
   it("keeps one blocker and one advice row when the browser reports which fields are visible", () => {
     const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "checkVisibility");
     const asked: string[] = [];
