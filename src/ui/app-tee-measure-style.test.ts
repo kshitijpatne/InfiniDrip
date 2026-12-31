@@ -264,6 +264,8 @@ describe("Tee Measure", () => {
       expect(get(root, "#journey-blocker").hasAttribute("role")).toBe(false);
       expect(held()).toEqual(before);
 
+      // Let any frame the earlier scroll queued run, so the next scroll is the one that schedules.
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
       rowTop = 80;
       const raf = Object.getOwnPropertyDescriptor(window, "requestAnimationFrame");
       Object.defineProperty(window, "requestAnimationFrame", { configurable: true, value: undefined });

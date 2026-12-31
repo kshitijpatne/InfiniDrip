@@ -4947,7 +4947,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     svg.querySelector(":scope > [data-direct-handles]")?.remove();
     content.querySelector("[data-direct-edit-bar]")?.remove();
     const target = directHandleTarget();
-    const transform = svg.querySelectorAll(":scope > g[transform]")[target?.index ?? -1]?.getAttribute("transform");
+    const transform = svg.querySelectorAll(":scope > g[transform]:not([data-direct-handles])")[target?.index ?? -1]?.getAttribute("transform");
     if (!target || !transform) return;
     svg.insertAdjacentHTML("beforeend", renderDirectHandles(
       target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
@@ -4993,7 +4993,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? "Pattern pieces. Activate a piece to select it."
         : "Pattern pieces. Activate a piece to open its related measurements.");
       const keyButtons = [...patternKey.querySelectorAll<HTMLButtonElement>(".pattern-piece-key-select")];
-      [...svg.querySelectorAll<SVGGElement>(":scope > g[transform]")].forEach((group, index) => {
+      [...svg.querySelectorAll<SVGGElement>(":scope > g[transform]:not([data-direct-handles])")].forEach((group, index) => {
         const keyButton = keyButtons[index]!;
         const pieceName = keyButton.dataset.patternPieceName!;
         group.dataset.patternPieceIndex = String(index);
@@ -8666,7 +8666,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const previewDirectDrag = (drag: NonNullable<typeof directDrag>): void => {
     const moved = directMoves(drag.target, drag.gesture, drag.delta).reduce((piece, { handle, delta }) =>
       moveHandle(piece, handle, { x: handle.pos.x + delta.x, y: handle.pos.y + delta.y }), drag.target.piece);
-    const group = drag.svg.querySelectorAll(":scope > g[transform]")[drag.target.index];
+    const group = drag.svg.querySelectorAll(":scope > g[transform]:not([data-direct-handles])")[drag.target.index];
     group?.querySelector("path:not([stroke-dasharray])")?.setAttribute("d", pieceToPath(moved));
     group?.querySelector("path[stroke-dasharray]")?.setAttribute("visibility", "hidden");
     const overlay = drag.svg.querySelector(":scope > [data-direct-handles]");

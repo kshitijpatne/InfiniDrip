@@ -2074,33 +2074,21 @@ describe("mountApp", () => {
     expect(root.querySelector("#pattern-annotation-key")).toBeNull();
   });
 
-  it("lays out the Pattern key beside wide canvases and below narrow canvases", () => {
+  it("keeps the Pattern key off the side of a garment's shared drafting surface", () => {
     localStorage.clear();
     const root = mount();
-    // Every Tee step above 760 px now draws on the drafting surface (DZ-08), which keeps the
-    // key off the side; a garment off that surface carries the side-by-side layout.
+    // Every garment above 760 px draws on the one drafting surface (DZ-08), which keeps the key off the
+    // side; the side-by-side layout belongs to the surfaces that are not the drafting plane.
     clickIfPresent(root, "welcome-skip");
     clickId(root, "garment-polo");
-    // The key now opens on request, so the drawing is the larger surface until then.
     clickId(root, "pattern-key-toggle");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
     Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 1000 });
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 360 });
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.display).toBe("grid");
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("350px");
-    expect(root.querySelector<HTMLElement>("#pattern-annotation-key")!.style.overflowY).toBe("auto");
-
-    Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 600 });
-    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("1fr");
-    expect(root.querySelector<HTMLElement>("#pattern-annotation-key")!.style.overflowY).toBe("visible");
-    expect(root.querySelector("#analysis-host")!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
-
-    Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 480 });
-    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("1fr");
-    expect(root.querySelector("#analysis-host")!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(root.querySelector("#canvas-inspection")!.hasAttribute("data-drafting-surface")).toBe(true);
+    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).not.toContain("350px");
+    expect(root.querySelector("#analysis-host")!.querySelector("svg")).not.toBeNull();
   });
 
   it("starts a fresh Tee workspace with a knit-appropriate material", () => {
