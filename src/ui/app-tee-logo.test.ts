@@ -372,6 +372,27 @@ describe("logo outputs", () => {
     expect(pack).not.toContain("logo-1");
     expect(pack).toContain("centred on centre front");
   }, 20_000);
+
+  it("says a placement PDF that failed after leaving Export where the person now is", async () => {
+    let fail!: (reason: Error) => void;
+    const pixels = new Promise<never>((_resolve, reject) => { fail = reject; });
+    pixels.catch(() => undefined);
+    const readArtworkPixels = vi.fn((): Promise<never> => pixels);
+    const root = mount({ artworkAssetStore: memoryStore(), readArtworkPixels });
+    toStyle(root);
+    await addLogo(root);
+    readArtworkPixels.mockClear();
+    press(root, "#journey-next");
+    press(root, "#journey-next");
+    expect(q(root, "#infini-shell").dataset.stage).toBe("output");
+    q<HTMLButtonElement>(root, "#export-surface-sheet").click();
+    await vi.waitFor(() => expect(readArtworkPixels).toHaveBeenCalled());
+    press(root, "#journey-step-fit");
+    expect(q(root, "#infini-shell").dataset.stage).toBe("fit");
+    fail(new Error("The image could not be read"));
+    await vi.waitFor(() => expect(q(root, "#persist-status").textContent).toBe("No file was made. The image could not be read"));
+    expect(q(root, "#infini-shell").dataset.stage).toBe("fit");
+  }, 20_000);
 });
 
 it.each(["ready", "missing"] as const)("keeps a saved Tee copy while its artwork read settles: %s", async (result) => {
