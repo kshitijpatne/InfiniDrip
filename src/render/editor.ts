@@ -18,21 +18,9 @@ const round = (n: number): number => Math.round(n * 1000) / 1000;
 const CONTROL = "#5FA8D8"; // controls: cool blue, hollow
 const SELECT = "#FFFFFF"; // selection ring
 
-export function renderEditor(
-  piece: Piece,
-  handles: readonly Handle[],
-  vb: ViewBox,
-  selectedId: string | null = null,
-  palette: CanvasPalette = BLUEPRINT
-): string {
-  const T = palette;
-  const controlColor = T === BLUEPRINT ? CONTROL : T.marker;
-  const selectColor = T === BLUEPRINT ? SELECT : T.line;
-  const outline = `<path d="${pieceToPath(piece)}" fill="${T.lineActive}" fill-opacity="0.06" ` +
-    `stroke="${T.line}" stroke-width="0.15" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
-
-  // Tie each control back to the vertex it pulls (that curve's start/end corner).
-  const ties = handles
+/** Tie each curve control back to the vertex it pulls (that curve's start/end corner). */
+function tieMarks(piece: Piece, handles: readonly Handle[], controlColor: string): string {
+  return handles
     .filter((h) => h.kind === "control")
     .map((h) => {
       // Every edge has a vertex handle, so the anchor for a control always exists.
@@ -44,23 +32,57 @@ export function renderEditor(
         `stroke-dasharray="0.4 0.3" opacity="0.5"/>`;
     })
     .join("");
+}
 
-  const dots = handles
-    .map((h) => {
-      const sel = h.id === selectedId;
-      const ring = sel
-        ? `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.4" fill="none" ` +
-          `stroke="${selectColor}" stroke-width="0.25"/>`
-        : "";
-      const dot =
-        h.kind === "vertex"
-          ? `<rect x="${round(h.pos.x - 0.7)}" y="${round(h.pos.y - 0.7)}" width="1.4" height="1.4" ` +
-            `fill="${T.lineActive}"/>`
-          : `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="0.7" fill="none" ` +
-            `stroke="${controlColor}" stroke-width="0.2"/>`;
-      return ring + dot;
-    })
-    .join("");
+/** One handle's mark: a filled square for a corner, a hollow circle for a curve control, a ring when selected. */
+function handleMark(h: Handle, selected: boolean, T: CanvasPalette): string {
+  const controlColor = T === BLUEPRINT ? CONTROL : T.marker;
+  const selectColor = T === BLUEPRINT ? SELECT : T.line;
+  const ring = selected
+    ? `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.4" fill="none" ` +
+      `stroke="${selectColor}" stroke-width="0.25"/>`
+    : "";
+  const dot =
+    h.kind === "vertex"
+      ? `<rect x="${round(h.pos.x - 0.7)}" y="${round(h.pos.y - 0.7)}" width="1.4" height="1.4" ` +
+        `fill="${T.lineActive}"/>`
+      : `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="0.7" fill="none" ` +
+        `stroke="${controlColor}" stroke-width="0.2"/>`;
+  return ring + dot;
+}
+
+/**
+ * The same handles drawn over a piece already on the drafting surface, in that piece's own cm space.
+ * Each handle is a keyboard- and pointer-reachable target with a generous invisible hit area.
+ */
+export function renderDirectHandles(
+  piece: Piece,
+  handles: readonly Handle[],
+  selectedId: string | null,
+  palette: CanvasPalette,
+  describe: (handle: Handle) => string,
+  transform: string,
+): string {
+  const controlColor = palette === BLUEPRINT ? CONTROL : palette.marker;
+  const targets = handles.map((h) =>
+    `<g data-direct-handle="${h.id}" tabindex="0" role="button" aria-label="${describe(h).replace(/"/g, "&quot;")}" ` +
+    `style="cursor:grab">${handleMark(h, h.id === selectedId, palette)}` +
+    `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.6" fill="transparent" stroke="none"/></g>`).join("");
+  return `<g data-direct-handles transform="${transform}" style="touch-action:none">${tieMarks(piece, handles, controlColor)}${targets}</g>`;
+}
+
+export function renderEditor(
+  piece: Piece,
+  handles: readonly Handle[],
+  vb: ViewBox,
+  selectedId: string | null = null,
+  palette: CanvasPalette = BLUEPRINT
+): string {
+  const T = palette;
+  const outline = `<path d="${pieceToPath(piece)}" fill="${T.lineActive}" fill-opacity="0.06" ` +
+    `stroke="${T.line}" stroke-width="0.15" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  const ties = tieMarks(piece, handles, T === BLUEPRINT ? CONTROL : T.marker);
+  const dots = handles.map((h) => handleMark(h, h.id === selectedId, T)).join("");
 
   return `<svg viewBox="${round(vb.minX)} ${round(vb.minY)} ${round(vb.w)} ${round(vb.h)}" ` +
     `width="100%" xmlns="http://www.w3.org/2000/svg" ` +

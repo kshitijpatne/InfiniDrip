@@ -707,7 +707,8 @@ describe("semantic Edit view", () => {
 
   it("supports durable undo and redo as separate semantic history operations", async () => {
     const root = await enterFittedEditor();
-    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')!;
+    // A curve control moves freely; a corner on the fold would be refused, which the direct-edit tests cover.
+    const coordinate = firstCurveXCoordinate(root);
     const initial = Number(coordinate.value);
     coordinate.value = String(initial + 0.1);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));

@@ -7,6 +7,7 @@ import { G04_TECHNICAL_FLAT_MAPPINGS } from "../render/technical-flat-mapping";
 import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipBelowHem, wovenHipBelowHemNote, usesFittedPrincessSeam, fittedArmholeLengthRefusal, wovenShirtBodyHalfWidths, wovenShirtHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, recipeA0OverflowEnabled, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance, dartOf, lineMark } from "../drafting";
 import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, draftRecipeReviewAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
 import { block, blockPieces } from "../drafting";
+import { pieceToPath } from "../render/shape";
 import { grainlineMarkSegments, resolveGrainline } from "../render/notch";
 import { teeNeckbandTechPackOptions, teeVBandTechPackOptions } from "../drafting/vneck-band-output";
 import {
@@ -27,14 +28,16 @@ import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/word
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
 import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
 import { moveHandle, nearestHandle, editorViewBox, viewboxPointToCm, Handle } from "../edit";
 import {
   appendSemanticEditOperations,
+  blockingGeometryIssue,
   createAnchorMoveOperation,
   emptySemanticEditDocument,
+  handleAxisLock,
   evaluateSemanticEditDocument,
   inspectSemanticEditCandidate,
   requireSemanticEditEvaluation,
@@ -2980,11 +2983,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
     return runtime;
   };
-  const currentSemanticState = (): {
+  const evaluateSemanticDocument = (
+    document: SemanticEditDocument, fingerprint: string, sourceInputs: SemanticSourceRuntime["sourceInputs"],
+  ): SemanticEditEvaluation => evaluateSemanticEditDocument(
+    recipe, measurements, recipeOptions(), document, fingerprint, sourceInputs,
+    customOneSizeStyle() ? [{ label: "One size", step: 0 }] : recipe.sizes,
+  );
+  const currentSemanticState = (direct = false): {
     readonly source: SemanticSourceRuntime;
     readonly evaluation: SemanticEditEvaluation | null;
   } | null => {
-    if (!semanticEdits && view !== "edit") return null;
+    if (!semanticEdits && view !== "edit" && !direct) return null;
     const source = resolveSemanticSource();
     if (!semanticEdits || source.status !== "ready" || !source.fingerprint || !source.baseBlock) {
       return { source, evaluation: null };
@@ -2993,10 +3002,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && semanticEvaluationCache.document === semanticEdits) {
       return { source, evaluation: semanticEvaluationCache.result };
     }
-    const result = evaluateSemanticEditDocument(
-      recipe, measurements, recipeOptions(), semanticEdits, source.fingerprint, source.sourceInputs,
-      customOneSizeStyle() ? [{ label: "One size", step: 0 }] : recipe.sizes,
-    );
+    const result = evaluateSemanticDocument(semanticEdits, source.fingerprint, source.sourceInputs);
     semanticEvaluationCache = { sourceKey: source.key, document: semanticEdits, result };
     return { source, evaluation: result };
   };
@@ -3018,9 +3024,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }];
     return [];
   };
+  /** A size with edits stays drawn unless its geometry is unsound; files still wait on every other issue. */
+  const semanticSizeDrawable = (step: number): boolean => !semanticEdits
+    || blockingGeometryIssue(currentSemanticState()?.evaluation?.sizes.find((size) => size.step === step)?.issues ?? []) === null;
   const semanticEditCanMutate = (): boolean => {
-    if (!semanticEdits) return currentSemanticState()?.source.status === "ready";
-    const state = currentSemanticState();
+    if (!semanticEdits) return currentSemanticState(true)?.source.status === "ready";
+    const state = currentSemanticState(true);
     return state?.source.status === "ready"
       && state.evaluation !== null
       && state.evaluation.sizes.length > 0
@@ -4905,6 +4914,47 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const label = `${Math.round(inspectionZoom * 100)}%`;
     if (output && output.textContent !== label) output.textContent = label;
   };
+  // Direct manipulation on the shared drafting surface: the selected piece's corners and curve controls are
+  // handles drawn in that piece's own cm space. A finished gesture is one semantic operation (one Undo step).
+  const directHandleTarget = (): { readonly roleId: string; readonly piece: Piece; readonly index: number } | null => {
+    if (view !== "pattern" || previewActive || journey.step === "start" || !drawnBlock
+      || inputErrors().size > 0 || !semanticEditCanMutate()) return null;
+    const roles = drawnBlock.roles;
+    const roleId = Object.keys(roles).find((id) => roles[id]!.name === selectedPieceName);
+    const index = drawnPieces().findIndex((piece) => piece.name === selectedPieceName);
+    return roleId && index >= 0 ? { roleId, piece: roles[roleId]!, index } : null;
+  };
+  const directHandleLabel = (piece: Piece, handle: Handle): string => {
+    const plain = (name: string): string => name.replace(/[-_]+/g, " ");
+    const count = piece.edges.length;
+    const nudge = " Arrow keys move it 0.1 cm; Shift moves 1 cm.";
+    return handle.kind === "vertex"
+      ? `Move the corner where ${plain(piece.edges[(handle.edge - 1 + count) % count]!.name)} meets ${plain(piece.edges[handle.edge]!.name)}.${nudge}`
+      : `Shape the ${plain(piece.edges[handle.edge]!.name)} curve.${nudge}`;
+  };
+  const directHandlesFor = (target: { readonly roleId: string; readonly piece: Piece }): Handle[] =>
+    semanticEditorHandles(recipe.name, block({ [target.roleId]: target.piece }, []), target.roleId);
+  const directEditNote = (): string => semanticEdits && !semanticSizeReady(selectedOutputStep())
+    ? `Files wait: ${semanticOutputIssues()[0]?.message ?? "your edits are being checked."}` : "";
+  const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
+    svg.querySelector(":scope > [data-direct-handles]")?.remove();
+    content.querySelector("[data-direct-edit-bar]")?.remove();
+    const target = directHandleTarget();
+    const transform = svg.querySelectorAll(":scope > g[transform]")[target?.index ?? -1]?.getAttribute("transform");
+    if (!target || !transform) return;
+    svg.insertAdjacentHTML("beforeend", renderDirectHandles(
+      target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
+      (handle) => directHandleLabel(target.piece, handle), transform));
+    const done = semanticEdits?.past.length ?? 0;
+    const undone = semanticEdits?.future.length ?? 0;
+    content.insertAdjacentHTML("afterbegin",
+      `<div data-direct-edit-bar role="toolbar" aria-label="Pattern edits" class="direct-edit-bar">` +
+      `<span>Drag a corner or curve handle of the selected piece, or focus one and use the arrow keys.</span>` +
+      `<button type="button" id="editor-undo"${done ? "" : " disabled"}>Undo edit</button>` +
+      `<button type="button" id="editor-redo"${undone ? "" : " disabled"}>Redo edit</button>` +
+      `<button type="button" id="editor-reset"${semanticEdits?.operations.length ? "" : " disabled"}>Clear edits</button>` +
+      `<output role="status" data-direct-edit-status>${escapeUiText(semanticEditFeedback || directEditNote())}</output></div>`);
+  };
   const applyInspectionPresentation = (): void => {
     const section = root.querySelector<HTMLElement>("#canvas-inspection");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport");
@@ -4948,6 +4998,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : `Open related measurements for ${pieceName.toUpperCase()} pattern block`);
         group.setAttribute("aria-pressed", String(keyButton.getAttribute("aria-pressed") === "true"));
       });
+      mountDirectHandles(svg, content);
     }
     const viewportWidth = Math.max(260, viewport.clientWidth - 16 || 560);
     const zoomOutput = root.querySelector<HTMLOutputElement>("#inspection-zoom");
@@ -7267,7 +7318,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const block = semanticSizeBlock(selectedOutputStep());
       if (k04Problem) {
         canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`;
-      } else if (!semanticSizeReady(selectedOutputStep()) || block === null) {
+      } else if (!semanticSizeDrawable(selectedOutputStep()) || block === null) {
         canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see this size.</p>`;
       } else {
         const outputRecipe = recipeForCurrentOutputs();
@@ -8530,7 +8581,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const operation = createAnchorMoveOperation(
         recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
       );
-      semanticEdits = appendSemanticEditOperations(document, [operation]);
+      const candidate = appendSemanticEditOperations(document, [operation]);
+      const refused = blockingGeometryIssue(evaluateSemanticDocument(candidate, source.fingerprint!, source.sourceInputs)
+        .sizes.flatMap((size) => size.issues));
+      if (refused) {
+        editedFront = null;
+        dragStart = null;
+        semanticEditFeedback = `Not applied. ${refused.message.replace(/\s*Undo[^.]*\.$/, "").replace(/\.?$/, ".")}`;
+        draw();
+        return false;
+      }
+      semanticEdits = candidate;
       semanticEvaluationCache = null;
       editedFront = null;
       dragStart = null;
@@ -8547,6 +8608,99 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return false;
     }
   };
+  // Pointer and keyboard gestures on the selected piece's handles (see mountDirectHandles).
+  let directDrag: {
+    readonly handle: Handle; readonly target: { readonly roleId: string; readonly piece: Piece; readonly index: number };
+    readonly svg: SVGSVGElement; readonly transform: string; readonly origin: Point; delta: Point;
+  } | null = null;
+  const directPoint = (svg: SVGSVGElement, transform: string, at: { readonly clientX: number; readonly clientY: number }): Point | null => {
+    const box = (svg.getAttribute("viewBox") ?? "").trim().split(/\s+/).map(Number);
+    const rect = svg.getBoundingClientRect();
+    const shift = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)/.exec(transform);
+    if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || !(rect.width > 0) || !(rect.height > 0) || !shift) return null;
+    const scale = Math.min(rect.width / box[2]!, rect.height / box[3]!);
+    return {
+      x: box[0]! + (at.clientX - rect.left - (rect.width - box[2]! * scale) / 2) / scale - Number(shift[1]),
+      y: box[1]! + (at.clientY - rect.top - (rect.height - box[3]! * scale) / 2) / scale - Number(shift[2]),
+    };
+  };
+  const previewDirectDrag = (drag: NonNullable<typeof directDrag>): void => {
+    const moved = moveHandle(drag.target.piece, drag.handle, {
+      x: drag.handle.pos.x + drag.delta.x, y: drag.handle.pos.y + drag.delta.y,
+    });
+    const group = drag.svg.querySelectorAll(":scope > g[transform]")[drag.target.index];
+    group?.querySelector("path:not([stroke-dasharray])")?.setAttribute("d", pieceToPath(moved));
+    group?.querySelector("path[stroke-dasharray]")?.setAttribute("visibility", "hidden");
+    const overlay = drag.svg.querySelector(":scope > [data-direct-handles]");
+    overlay?.insertAdjacentHTML("afterend", renderDirectHandles(
+      moved, directHandlesFor({ roleId: drag.target.roleId, piece: moved }), drag.handle.id, activeCanvasPalette(screenTheme),
+      (handle) => directHandleLabel(moved, handle), drag.transform));
+    overlay?.remove();
+  };
+  const refocusDirectHandle = (id: string): void => {
+    canvasHost.querySelector<SVGElement>(`[data-direct-handle="${id}"]`)?.focus();
+  };
+  const shiftSemanticHistory = (direction: "undo" | "redo"): void => {
+    if (!semanticEdits || !semanticEditCanMutate()) return;
+    semanticEdits = direction === "undo" ? undoSemanticEdit(semanticEdits) : redoSemanticEdit(semanticEdits);
+    semanticEvaluationCache = null;
+    editedFront = null;
+    semanticEditFeedback = direction === "undo" ? "Last pattern edit undone." : "Pattern edit restored.";
+    markOutputDirty();
+    draw();
+  };
+  canvasHost.addEventListener("pointerdown", (event) => {
+    const handleEl = (event.target as Element | null)?.closest<SVGElement>("[data-direct-handle]");
+    const target = handleEl && (event as MouseEvent).button <= 0 && !refuseWhileHeld() ? directHandleTarget() : null;
+    const svg = handleEl?.closest<SVGSVGElement>("svg");
+    const transform = svg?.querySelector(":scope > [data-direct-handles]")?.getAttribute("transform");
+    const handle = target && directHandlesFor(target).find((candidate) => candidate.id === handleEl!.dataset.directHandle);
+    const origin = svg && transform ? directPoint(svg, transform, event as MouseEvent) : null;
+    if (!target || !svg || !transform || !handle || !origin) return;
+    event.preventDefault();
+    selectedId = handle.id;
+    directDrag = { handle, target, svg, transform, origin, delta: { x: 0, y: 0 } };
+  });
+  addMountWindowListener("pointermove", (event) => {
+    const drag = directDrag;
+    const at = drag ? directPoint(drag.svg, drag.transform, event) : null;
+    if (!drag || !at) return;
+    const lock = handleAxisLock(drag.target.piece, drag.handle);
+    drag.delta = { x: lock.x ? 0 : at.x - drag.origin.x, y: lock.y ? 0 : at.y - drag.origin.y };
+    previewDirectDrag(drag);
+  });
+  addMountWindowListener("pointerup", () => {
+    const drag = directDrag;
+    directDrag = null;
+    if (!drag) return;
+    if (Math.hypot(drag.delta.x, drag.delta.y) < 1e-9) { draw(); return; }
+    if (commitSemanticMove(drag.handle.id, drag.delta)) refocusDirectHandle(drag.handle.id);
+  });
+  addMountWindowListener("pointercancel", () => {
+    if (directDrag) { directDrag = null; draw(); }
+  });
+  addMountWindowListener("keydown", (event) => {
+    if (directDrag && event.key === "Escape") { directDrag = null; draw(); }
+  });
+  canvasHost.addEventListener("keydown", (event) => {
+    const handleEl = (event.target as Element | null)?.closest<SVGElement>("[data-direct-handle]");
+    if (!handleEl) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && (key === "z" || key === "y")) {
+      event.preventDefault();
+      shiftSemanticHistory(key === "y" || event.shiftKey ? "redo" : "undo");
+      return;
+    }
+    const direction = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[key];
+    if (!direction) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 1 : 0.1;
+    const id = handleEl.dataset.directHandle!;
+    const target = directHandleTarget();
+    const handle = target && directHandlesFor(target).find((candidate) => candidate.id === id);
+    const lock = target && handle ? handleAxisLock(target.piece, handle) : { x: false, y: false };
+    if (!refuseWhileHeld() && commitSemanticMove(id, { x: lock.x ? 0 : direction[0]! * step, y: lock.y ? 0 : direction[1]! * step })) refocusDirectHandle(id);
+  });
   canvasHost.addEventListener("mousedown", (e) => {
     if (view !== "edit" || previewActive || inputErrors().size > 0 || !semanticEditCanMutate()) return;
     const piece = editedFront ?? semanticEditorPieceForRole(semanticSizeBlock(selectedOutputStep()), editRoleId);
@@ -8669,20 +8823,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const id = target.id;
     if (id === "editor-reset") {
       clearSemanticEdits();
-    } else if (id === "editor-undo" && semanticEdits && semanticEditCanMutate()) {
-      semanticEdits = undoSemanticEdit(semanticEdits);
-      semanticEvaluationCache = null;
-      editedFront = null;
-      semanticEditFeedback = "Last pattern edit undone.";
-      markOutputDirty();
-      draw();
-    } else if (id === "editor-redo" && semanticEdits && semanticEditCanMutate()) {
-      semanticEdits = redoSemanticEdit(semanticEdits);
-      semanticEvaluationCache = null;
-      editedFront = null;
-      semanticEditFeedback = "Pattern edit restored.";
-      markOutputDirty();
-      draw();
+    } else if (id === "editor-undo" || id === "editor-redo") {
+      shiftSemanticHistory(id === "editor-undo" ? "undo" : "redo");
     } else if (id === "editor-rebase" && semanticEdits) {
       const source = resolveSemanticSource();
       if (source.status !== "ready" || !source.baseBlock || !source.fingerprint) {

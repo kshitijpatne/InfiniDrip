@@ -1,7 +1,7 @@
 import type { Point } from "../geometry";
 import { FOLD_EPS } from "../export/unfold";
 import { polygonArea } from "../export/nesting";
-import { edgeEnd, edgeStart, type Edge } from "../drafting/piece";
+import { edgeEnd, edgeStart, type Edge, type Piece } from "../drafting/piece";
 import type { Block } from "../drafting/block";
 import type { Measurements } from "../drafting/measurements";
 import type { GarmentOptions } from "../drafting/options";
@@ -486,6 +486,22 @@ function hasNonAdjacentCrossing(points: readonly Point[]): boolean {
 
 function foldEdgeName(name: string): boolean {
   return /^center(?:Front|Back)?$/i.test(name) || /^fold$/i.test(name);
+}
+
+/** Geometry that cannot be drawn or exported as a pattern: such an edit is refused, never stored. */
+const BLOCKING_GEOMETRY = /^(?:piece-|fold-|measurement-non-finite$|invalid-operation$|anchor-|identity-conflict$|duplicate-anchor$|target-conflict$)/;
+
+/** The first issue that makes an edited piece geometrically unsound, or null (seam and spec notes do not count). */
+export function blockingGeometryIssue(issues: readonly SemanticEditIssue[]): SemanticEditIssue | null {
+  return issues.find((issue) => BLOCKING_GEOMETRY.test(issue.code)) ?? null;
+}
+
+/** Axes a handle may not leave: a corner on a fold edge keeps its x so the fold stays straight and on the fold line. */
+export function handleAxisLock(piece: Piece, handle: { readonly kind: string; readonly edge: number }): { readonly x: boolean; readonly y: boolean } {
+  const count = piece.edges.length;
+  const onFoldEdge = handle.kind === "vertex" && piece.onFold
+    && (foldEdgeName(piece.edges[handle.edge]!.name) || foldEdgeName(piece.edges[(handle.edge - 1 + count) % count]!.name));
+  return { x: onFoldEdge, y: false };
 }
 
 function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block: Block, sizeLabel: string,
