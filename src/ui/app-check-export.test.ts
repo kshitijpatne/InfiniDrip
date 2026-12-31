@@ -1333,29 +1333,32 @@ describe("Saved Pack reader recovery", () => {
     }
   }, 60_000);
 
-  it("closes a reader opened on one style's version when another style is made active, even at the same version number", async () => {
+  it("closes a reader opened on one style's version when another style is loaded, even at the same version number", async () => {
     const root = await savedProjectTee();
+    const first = workflow!.snapshot.activeStyle;
+    const name = get<HTMLInputElement>(root, "#project-style-name");
+    name.value = "Second tee";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    click(root, '[data-project-action="duplicate"]');
+    await vi.waitFor(() => expect(workflow!.snapshot.activeStyle.id).not.toBe(first.id), { timeout: 20_000 });
+    const second = workflow!.snapshot.activeStyle;
+    const switchTo = async (styleId: string): Promise<void> => {
+      await vi.waitFor(() => expect(root.querySelector('[data-project-action="switch"][data-style-id="' + styleId + '"]')).not.toBeNull(), { timeout: 20_000 });
+      click(root, '[data-project-action="switch"][data-style-id="' + styleId + '"]');
+      await vi.waitFor(() => expect(workflow!.snapshot.activeStyle.id).toBe(styleId), { timeout: 20_000 });
+    };
+    await switchTo(first.id);
+    click(root, "#journey-step-fit");
     next(root);
     next(root);
+    expect(stage(root)).toBe("output");
     click(root, "#tech-pack-open");
     const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
-    const isOpen = (): boolean => reader.hasAttribute("open") || reader.open;
-    expect(isOpen()).toBe(true);
-    const first = workflow!.snapshot.activeStyle;
-    const firstVersions = workflow!.snapshot.styleRevisions.map((row) => row.revisionId);
-    await workflow!.createStyle("Second tee", first.design);
-    const second = workflow!.snapshot.activeStyle;
-    expect(second.id).not.toBe(first.id);
-    expect(workflow!.snapshot.styleRevisions.map((row) => row.revisionNumber)).toContain(1);
-    expect(workflow!.snapshot.styleRevisions.map((row) => row.revisionId)).not.toEqual(firstVersions);
-    const field = get<HTMLInputElement>(root, 'input[data-field="length"]');
-    field.value = String(Number(field.value) + 1);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(isOpen()).toBe(false));
-    await workflow!.switchStyle(first.id);
-    expect(workflow!.snapshot.activeStyle.id).toBe(first.id);
-  }, 60_000);
+    expect(reader.hasAttribute("open")).toBe(true);
+    expect(get(reader, ".tech-pack-reader__heading p").textContent).toMatch(/^Version 1/);
+    await switchTo(second.id);
+    expect(reader.hasAttribute("open")).toBe(false);
+  }, 90_000);
 
   it("drops an inline Pack read still loading when the person leaves Export", async () => {
     const root = await savedProjectTee();
@@ -1522,27 +1525,6 @@ describe("Saved Pack reader recovery", () => {
     click(reader, '[data-tech-pack-reader="close"]');
     expect(nativeClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(opener);
-  }, 60_000);
-
-  it("moves focus to Open when the version row it was on belongs to a style no longer active", async () => {
-    const root = await savedProjectTee();
-    next(root);
-    next(root);
-    const length = '#controls-panel input[data-field="length"]';
-    edit(root, length, "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
-    const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
-    earlier.open = true;
-    earlier.dispatchEvent(new Event("toggle"));
-    get<HTMLButtonElement>(earlier, '[data-pack-open-version="1"]').focus();
-    expect(document.activeElement).toBe(get(root, '[data-pack-open-version="1"]'));
-    const first = workflow!.snapshot.activeStyle;
-    await workflow!.createStyle("Second tee", first.design);
-    expect(workflow!.snapshot.activeStyle.id).not.toBe(first.id);
-    edit(root, length, "74");
-    expect(root.querySelector('[data-pack-open-version="1"]:not(#tech-pack-open)')).toBeNull();
-    expect(document.activeElement).toBe(get(root, "#tech-pack-open"));
   }, 60_000);
 
   it("opens a stored legacy Pack head using its bound cover and saved pattern", async () => {

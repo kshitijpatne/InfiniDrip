@@ -5958,11 +5958,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : active.hasAttribute("data-pack-edit-name") ? "[data-pack-edit-name]"
         : active.id === "tech-pack-open" ? "#tech-pack-open"
           : active.dataset.packOpenVersion ? `[data-pack-open-version="${active.dataset.packOpenVersion}"]:not(#tech-pack-open)`
-            : active.tagName === "SUMMARY" ? ".tech-pack-older > summary" : "";
+            : ".tech-pack-older > summary";
     host.dataset.markup = markup;
     host.innerHTML = markup;
     if (key !== null) {
-      (host.querySelector<HTMLElement>(key || "#tech-pack-open") ?? host.querySelector<HTMLElement>("#tech-pack-open"))
+      (host.querySelector<HTMLElement>(key) ?? host.querySelector<HTMLElement>("#tech-pack-open"))
         ?.focus({ preventScroll: true });
     }
   };
