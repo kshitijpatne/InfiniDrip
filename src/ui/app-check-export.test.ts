@@ -1438,6 +1438,24 @@ describe("Saved Pack reader recovery", () => {
     }
   }, 60_000);
 
+  it("opens nothing when the saved version a button names is not in the active style", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    edit(root, '#controls-panel input[data-field="length"]', "73");
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    const opener = get<HTMLButtonElement>(root, "#tech-pack-open");
+    expect(opener.dataset.packOpenVersion).toBe("2");
+    const first = workflow!.snapshot.activeStyle;
+    await workflow!.createStyle("Second tee", first.design);
+    expect(workflow!.snapshot.activeStyle.id).not.toBe(first.id);
+    opener.click();
+    const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+    expect(reader.hasAttribute("open")).toBe(false);
+    expect(root.querySelector("[inert]")).toBeNull();
+  }, 60_000);
+
   it("drops an inline Pack read still loading when the window narrows on Export", async () => {
     const width = window.innerWidth;
     const resize = (value: number): void => {

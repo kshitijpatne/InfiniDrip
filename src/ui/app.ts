@@ -67,7 +67,7 @@ import type { ReviewNotesStoreOptions } from "./review-notes-store";
 import { mountMeasurementRail, type MeasurementRail } from "./measurement-rail";
 import { mountNarrowWorkspace, type NarrowWorkspaceController } from "./narrow-workspace";
 import { adviceRow } from "./output-advice";
-import { teeFoldNeckY } from "./tee-fold";
+import { teeLiveFrame } from "./tee-fold";
 import "./narrow-workspace.css";
 import "./canvas-first.css";
 import "./check-export.css";
@@ -1148,9 +1148,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const block = teeBlockAt(0);
       if (!block) return null;
       const frame = pieceFrames(block, teeAllowances()).frames.get("front")!;
-      const neckY = teeFoldNeckY(block.roles.front!);
-      if (neckY === null) return null;
-      return { centreX: (frame.minX + frame.maxX) / 2, centreY: (frame.minY + frame.maxY) / 2, neckY };
+      return teeLiveFrame(frame, block.roles.front!);
     },
     catalogAsset: (assetId) => {
       const record = ARTWORK_CATALOG.find((item) => item.assetId === assetId);
