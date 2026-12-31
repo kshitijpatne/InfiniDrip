@@ -2041,6 +2041,35 @@ describe("EPIC-19 L02 starter binding", () => {
     localStorage.clear();
   });
 
+  it("lists the V-neck underarm note once while the V drop field is shown", () => {
+    localStorage.clear();
+    const root = mount();
+    clickIfPresent(root, "welcome-start");
+    clickId(root, "starter-tee-vneck-digital-v1");
+    clickId(root, "journey-step-fit");
+    const page = root.querySelector<HTMLSelectElement>("#control-page-select")!;
+    page.value = root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!
+      .closest<HTMLElement>("fieldset[data-control-page]")!.dataset.controlPage!;
+    page.dispatchEvent(new Event("change", { bubbles: true }));
+    const sentence = "The front V reaches or drops below the underarm. Reduce Front V-neck drop or increase Target underarm drop.";
+    const drop = root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!;
+    expect(drop.closest("[hidden]")).toBeNull();
+    drop.value = "15";
+    drop.dispatchEvent(new Event("input", { bubbles: true }));
+    drop.dispatchEvent(new Event("change", { bubbles: true }));
+    const armholeDepth = root.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!;
+    armholeDepth.value = "22";
+    armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
+    armholeDepth.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#error-option-teeVNeckDropCm")!.textContent).toBe("");
+    const listed = root.querySelector<HTMLElement>("#guidance-host")!.textContent!;
+    expect(listed.split(sentence)).toHaveLength(2);
+    armholeDepth.value = "24";
+    armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
+    armholeDepth.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain(sentence);
+  });
+
   it("selects T06 V-neck Tee, exposes its V-specific band controls, and preserves the option and origin through save and reopen", () => {
     localStorage.clear();
     const root = mount();
