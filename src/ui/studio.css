@@ -420,6 +420,12 @@ body { margin: 0; }
   margin: 0 0 8px; padding: 7px 9px; border-left: 3px solid var(--ui-accent);
   background: var(--ui-sunk); color: var(--ui-ink); font-size: 14px; line-height: 1.4;
 }
+.direct-edit-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 8px; padding: 6px 8px;
+  background: var(--ui-sunk); border: 1px solid var(--ui-rule); border-radius: 8px; font-size: 14px; }
+.direct-edit-bar > span { flex: 1 1 260px; color: var(--ui-ink-2); }
+.direct-edit-bar button { min-height: 32px; }
+.direct-edit-coordinate { display: inline-flex; gap: 4px; align-items: center; }
+.direct-edit-coordinate input { width: 5.5em; min-height: 32px; }
 .pattern-block-control { cursor: pointer; }
 /* Screen pattern groups use the paper palette; exports retain their own colours. */
 /* Selection and focus follow the piece contour; the browser focus box would draw a rectangle around the group. */

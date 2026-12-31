@@ -148,4 +148,25 @@ describe("direct pattern editing", () => {
     expect(pieceOutline(root, 1)).toBe(before);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("sets the picked corner by number, as one undoable edit, and keeps fold corners from moving sideways", async () => {
+    const root = await teeBackSelected();
+    expect(root.querySelector("[data-direct-coordinate]")).toBeNull(); // nothing is picked yet
+    const before = pieceOutline(root, 1);
+    const corner = freeHandle(root);
+    corner.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    const x = q<HTMLInputElement>(root, 'input[data-direct-coordinate="x"]');
+    const afterNudge = pieceOutline(root, 1);
+    x.value = String(Number(x.value) + 0.5);
+    x.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(pieceOutline(root, 1)).not.toBe(afterNudge);
+    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
+    click(root, "#editor-undo");
+    expect(pieceOutline(root, 1)).toBe(afterNudge);
+    click(root, "#editor-undo");
+    expect(pieceOutline(root, 1)).toBe(before);
+    const fold = handles(root).find((handle) => /center/i.test(handle.getAttribute("aria-label")!))!;
+    fold.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    expect(q<HTMLInputElement>(root, 'input[data-direct-coordinate="x"]').disabled).toBe(true);
+  });
 });

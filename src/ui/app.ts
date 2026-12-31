@@ -4954,12 +4954,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target)));
     const done = semanticEdits?.past.length ?? 0;
     const undone = semanticEdits?.future.length ?? 0;
+    // The picked corner or curve handle can also be set by number, for keyboard and precise work.
+    const picked = directHandlesFor(target).find((handle) => handle.id === selectedId);
+    const locked = picked ? handleAxisLock(target.piece, picked) : { x: false, y: false };
+    const numeric = picked
+      ? (["x", "y"] as const).map((axis) => `<label class="direct-edit-coordinate">${axis.toUpperCase()} (cm)` +
+        `<input type="number" step="0.1" data-direct-coordinate="${axis}" value="${Math.round(picked.pos[axis] * 100) / 100}"` +
+        `${locked[axis] ? " disabled" : ""} aria-label="${directHandleLabel(target.piece, picked).split(".")[0]!.replace(/"/g, "")}: ${axis.toUpperCase()} position in cm"></label>`).join("")
+      : "";
     content.insertAdjacentHTML("afterbegin",
       `<div data-direct-edit-bar role="toolbar" aria-label="Pattern edits" class="direct-edit-bar">` +
       `<span>Drag a corner, curve handle or edge diamond of the selected piece, or focus one and use the arrow keys.</span>` +
       `<button type="button" id="editor-undo"${done ? "" : " disabled"}>Undo edit</button>` +
       `<button type="button" id="editor-redo"${undone ? "" : " disabled"}>Redo edit</button>` +
-      `<button type="button" id="editor-reset"${semanticEdits?.operations.length ? "" : " disabled"}>Clear edits</button>` +
+      `<button type="button" id="editor-reset"${semanticEdits?.operations.length ? "" : " disabled"}>Clear edits</button>${numeric}` +
       `<output role="status" data-direct-edit-status>${escapeUiText(semanticEditFeedback || directEditNote())}</output></div>`);
   };
   const applyInspectionPresentation = (): void => {
@@ -8759,6 +8767,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   canvasHost.addEventListener("change", (e) => {
     const target = e.target as HTMLElement;
+    const numberInput = target.closest<HTMLInputElement>("input[data-direct-coordinate]");
+    if (numberInput) {
+      const axis = numberInput.dataset.directCoordinate as "x" | "y";
+      const shown = directHandleTarget();
+      const picked = shown && directHandlesFor(shown).find((handle) => handle.id === selectedId);
+      const value = numberInput.value.trim() === "" ? NaN : Number(numberInput.value);
+      if (!shown || !picked || refuseWhileHeld()) return;
+      if (!Number.isFinite(value)) {
+        numberInput.setAttribute("aria-invalid", "true");
+        semanticEditFeedback = "Enter a number in cm.";
+        draw();
+        return;
+      }
+      commitSemanticMoves([{ anchorId: picked.id, delta: { x: axis === "x" ? value - picked.pos.x : 0, y: axis === "y" ? value - picked.pos.y : 0 } }]);
+      canvasHost.querySelector<HTMLInputElement>(`input[data-direct-coordinate="${axis}"]`)?.focus();
+      return;
+    }
     const roleSelect = target.closest<HTMLSelectElement>("#editor-role");
     if (roleSelect) {
       if (roleSelect.value !== editRoleId) {
