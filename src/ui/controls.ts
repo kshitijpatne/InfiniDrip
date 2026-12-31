@@ -3,6 +3,7 @@
 // so every rule is tested directly.
 
 import { Measurements } from "../drafting";
+import { rangeCorrection } from "../guidance/wording";
 
 export interface Field {
   readonly id: keyof Measurements;
@@ -37,8 +38,9 @@ export const FIELDS: readonly Field[] = [
 
 /** Shared edit/save validation. Values are never replaced by a hidden bound. */
 export function inputError(value: number, field: Pick<Field, "label" | "min" | "max">): string | null {
-  if (!Number.isFinite(value)) return `${field.label}: enter a finite number.`;
-  if (value < field.min || value > field.max) return `${field.label}: enter ${field.min}–${field.max}.`;
+  if (!Number.isFinite(value) || value < field.min || value > field.max) {
+    return rangeCorrection(field.label, field.min, field.max);
+  }
   return null;
 }
 

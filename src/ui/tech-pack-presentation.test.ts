@@ -11,6 +11,7 @@ import {
 import {
   productionPackOutputMatchesCurrentRevision,
   renderProductionPackPanel,
+  renderProductionPackFooter,
   type ProductionPackPanelInput,
   type ProductionPackRevisionBinding,
 } from "./tech-pack-presentation";
@@ -176,7 +177,7 @@ describe("renderProductionPackPanel", () => {
       controlsDisabled: true,
     }));
     expect(generating).toContain('aria-busy="true"');
-    expect(generating).toContain("Generating the revision-bound PDF and editable ZIP preview");
+    expect(generating).toContain("Making the PDF and ZIP preview");
     expect(generating).toContain('data-production-pack-action="generate" disabled');
   });
 
@@ -251,8 +252,8 @@ describe("renderProductionPackPanel", () => {
     (actualRecord.cover as unknown as Record<string, unknown>).cycle = actualRecord;
     const outputs = outputsFor(actualRecord);
     const markup = renderProductionPackPanel(panel({ state: { kind: "ready", outputs } }));
-    expect(markup).toContain("Generated snapshot for saved revision r4.");
-    expect(markup).toContain("Save a new revision and regenerate the preview");
+    expect(markup).toContain("Preview of saved version r4.");
+    expect(markup).toContain("save and make the preview again");
     expect(markup).toContain("PDF SHA-256:");
     expect(markup).toContain("Editable ZIP size: 4 bytes");
     expect(markup).toContain("Style and revision identity");
@@ -298,12 +299,12 @@ describe("renderProductionPackPanel", () => {
     expect(markup).toContain("No materials are recorded.");
     expect(markup).toContain("No bill of materials are recorded.");
     expect(markup).toContain("No colorways are recorded.");
-    expect(markup).toContain("No T02 measurement or sample-QA record is present.");
-    expect(markup).toContain("No T03 construction operation record is present.");
+    expect(markup).toContain("No measurements or sample checks are recorded in this version.");
+    expect(markup).toContain("No construction steps are recorded in this version.");
     expect(markup).toContain("No local artwork attachment is included in this output.");
-    expect(markup).toContain("No review state is linked to this saved revision.");
-    expect(markup).toContain("Any review state from another revision is not shown.");
-    expect(markup).toContain("No unresolved or conflicting field state is recorded in this revision.");
+    expect(markup).toContain("No review is recorded for this saved version.");
+
+    expect(markup).toContain("Nothing is open or conflicting in this version.");
   });
 
   it("shows exact matching review scope and artwork manifest provenance, and omits empty review scope", () => {
@@ -327,7 +328,7 @@ describe("renderProductionPackPanel", () => {
     } } }));
     expect(markup).toContain("Review state for this revision");
     expect(markup).toContain("APPROVED");
-    expect(markup).toContain("No field IDs are included in this review scope.");
+    expect(markup).toContain("No fields were included in this review.");
     expect(markup).toContain("Revision-bound local artwork attachments");
     expect(markup).toContain("local &amp; art.png");
     expect(markup).toContain("Source label not recorded");
@@ -358,6 +359,73 @@ describe("renderProductionPackPanel", () => {
     expect(noPdfIdentity).toContain("PDF SHA-256: <code>Unavailable</code>");
   });
 
+  it("puts the ready document in one closed reader dialog with a named opener and section jumps", () => {
+    const named = record();
+    const outputs = outputsFor({
+      ...named,
+      cover: { ...named.cover, styleName: { ...named.cover.styleName, value: "Tee <study> & co" } },
+    }, ["identity", "construction", "sources-open-items", "approval-disclaimer"]);
+    const markup = renderProductionPackPanel(panel({ state: { kind: "ready", outputs } }));
+
+    expect(markup.match(/<dialog\b/g)).toHaveLength(1);
+    expect(markup).toContain('<dialog id="production-pack-reader" class="tech-pack-reader" aria-modal="true" aria-labelledby="production-pack-reader-title">');
+    expect(markup).not.toMatch(/<dialog[^>]*\sopen/);
+    expect(markup).toContain('data-production-pack-action="read" aria-haspopup="dialog" aria-controls="production-pack-reader">Read production pack</button>');
+    expect(markup).toContain("Tee &lt;study&gt; &amp; co · saved revision r4 · generated snapshot");
+    expect(markup).not.toContain("Tee <study>");
+
+    // The launcher, downloads and file identities stay outside the dialog; the
+    // document body, section jumps and disclaimer are only inside it.
+    const [rail, reader] = markup.split("<dialog");
+    expect(rail).toContain('data-production-pack-download="pdf"');
+    expect(rail).toContain("PDF SHA-256:");
+    expect(rail).toContain("data-production-pack-status");
+    expect(rail).not.toContain("data-pack-section=");
+    expect(reader).not.toContain("data-production-pack-download");
+    expect(reader).toContain("Local digital review only");
+
+    const jumps = [...reader!.matchAll(/data-pack-reader-jump="([^"]+)"/g)].map((match) => match[1]);
+    const sections = [...reader!.matchAll(/data-pack-section="([^"]+)"/g)].map((match) => match[1]);
+    expect(jumps).toEqual(["identity", "construction", "sources-open-items", "approval-disclaimer"]);
+    expect(sections).toEqual(jumps);
+    for (const section of jumps) {
+      expect(reader).toContain(`aria-controls="production-pack-section-${section}"`);
+      expect(reader).toContain(`<h3 id="production-pack-section-${section}" tabindex="-1">`);
+    }
+
+    const ids = [...markup.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    expect(renderProductionPackPanel(panel({ state: { kind: "ready", outputs: outputsFor() } })))
+      .toContain("Unnamed style · saved revision r4");
+  });
+
+  it("offers no reader control without a ready snapshot and marks every state message as the focus target", () => {
+    const states: ProductionPackPanelInput["state"][] = [
+      { kind: "unavailable", message: "The production-pack preview could not be generated." },
+      { kind: "stale", message: "Generate a new preview." },
+      { kind: "generating" },
+    ];
+    for (const state of states) {
+      const markup = renderProductionPackPanel(panel({ state }));
+      expect(markup).not.toContain('data-production-pack-action="read"');
+      expect(markup).not.toContain("<dialog");
+      expect(markup.match(/data-production-pack-status/g)).toHaveLength(1);
+      expect(markup).toContain('tabindex="-1" data-production-pack-status');
+    }
+  });
+
+  it("keeps the artwork table a labelled, keyboard-scrollable region", () => {
+    const outputs = outputsFor();
+    const markup = renderProductionPackPanel(panel({ state: { kind: "ready", outputs: {
+      ...outputs,
+      manifest: { ...outputs.manifest, artifacts: [...outputs.manifest.artifacts, {
+        ...outputs.manifest.artifacts[0]!, role: "artwork" as const, path: "attachments/a.png", displayName: "a.png",
+      }] },
+    } } }));
+    expect(markup).toContain('<div class="tech-pack-table-wrap" role="region" tabindex="0" aria-label="Artwork attachments table">');
+  });
+
   it("keeps the unresolved items table readable in narrow panels and keyboard-scrollable", () => {
     const markup = renderProductionPackPanel(panel({
       state: { kind: "ready", outputs: outputsFor(record(), ["identity", "sources-open-items", "approval-disclaimer"]) },
@@ -369,4 +437,48 @@ describe("renderProductionPackPanel", () => {
     expect(markup).toContain('aria-describedby="tech-pack-open-table-hint"');
     expect(markup).toContain('<table class="tech-pack-table tech-pack-open-table">');
   });
+
+  it("words the default record's empty cover items for the reader, not the stored record (S1347 FIX4)", () => {
+    const markup = renderProductionPackPanel(panel({
+      state: { kind: "ready", outputs: outputsFor(record(), ["identity", "sources-open-items", "approval-disclaimer"]) },
+    }));
+    expect(markup).toContain("No base size has been entered for this style yet.");
+    expect(markup).toContain("No style code has been entered for this style yet.");
+    expect(markup).toContain("Under Cover and materials, enter it, choose where it came from in Source, add the details it asks for, then set its Validation status to Valid.");
+    expect(markup).not.toContain("No sourced T01 cover value");
+    expect(markup).not.toContain("Review and enter this cover value in the tech-pack editor.");
+  });
+
+  it("says an entered cover value that keeps the stored reason is not marked valid yet (S1347 FIX5)", () => {
+    const base = record();
+    const entered = { ...base.cover.baseSizeId, value: "M", provenance: "USER_CAPTURED" as const, capturedBy: "Local user", capturedAt: NOW, method: "Typed" };
+    const markup = renderProductionPackPanel(panel({
+      state: { kind: "ready", outputs: outputsFor(record({ cover: { ...base.cover, baseSizeId: entered } }), ["identity", "sources-open-items", "approval-disclaimer"]) },
+    }));
+    expect(markup).toContain("This base size is entered but not marked valid yet.");
+    expect(markup).toContain("Under Cover and materials, set its Validation status to Valid.");
+    expect(markup).not.toContain("No base size has been entered for this style yet.");
+    expect(markup).toContain("No style code has been entered for this style yet.");
+
+    const valid = renderProductionPackPanel(panel({
+      state: { kind: "ready", outputs: outputsFor(record({ cover: { ...base.cover, baseSizeId: { ...entered, validationStatus: "VALID" } } }), ["identity", "sources-open-items", "approval-disclaimer"]) },
+    }));
+    expect(valid).not.toContain("This base size is entered but not marked valid yet.");
+    expect(valid).not.toContain("record.cover.baseSizeId");
+  });
+});
+
+it("offers to remake an old saved pack and retry a failed pack in its reader footer", () => {
+  const stale = renderProductionPackFooter(panel({
+    canGenerate: true, state: { kind: "stale", message: "The pack is for an older version." },
+  }), 4);
+  expect(stale).toContain('aria-label="Production pack, version 4"');
+  expect(stale).toContain('data-production-pack-action="generate">Make the pack again</button>');
+  expect(stale).not.toContain("data-production-pack-download");
+
+  const unavailable = renderProductionPackFooter(panel({
+    canGenerate: true, state: { kind: "unavailable", message: "The saved pack could not be generated." },
+  }), 4);
+  expect(unavailable).toContain('data-production-pack-action="generate">Try again</button>');
+  expect(unavailable).not.toContain("data-production-pack-download");
 });

@@ -104,38 +104,38 @@ describe("embedded feature-flag contract", () => {
       .toMatchObject({ enabled: false, status: "unknown", source: "diagnostic" });
   });
 
-  it("enables UIQ guidance by default and preserves the readiness checklist fallback", () => {
+  it("keeps retired UIQ guidance off by default and preserves the readiness checklist fallback", () => {
     expect(FEATURE_FLAGS.uiq_guidance).toMatchObject({
       key: "uiq_guidance",
       owner: "Codex",
       audience: "public",
-      defaultValue: true,
+      defaultValue: false,
       expiresOn: "2027-01-11",
       rollout: "embedded",
       fallback: "compatible-v1",
     });
     expect(evaluateFeatureFlag("uiq_guidance", CURRENT)).toMatchObject({
-      enabled: true,
-      status: "enabled",
-      source: "embedded-default",
-      diagnostic: FEATURE_FLAGS.uiq_guidance.onBehavior,
-    });
-    expect(evaluateFeatureFlag("uiq_guidance", CURRENT, false)).toMatchObject({
       enabled: false,
       status: "disabled",
-      source: "local-override",
+      source: "embedded-default",
       diagnostic: FEATURE_FLAGS.uiq_guidance.offBehavior,
+    });
+    expect(evaluateFeatureFlag("uiq_guidance", CURRENT, true)).toMatchObject({
+      enabled: true,
+      status: "enabled",
+      source: "local-override",
+      diagnostic: FEATURE_FLAGS.uiq_guidance.onBehavior,
     });
     expect(evaluateFeatureFlag("uiq_guidance", new Date("2027-01-12T00:00:00.000Z"), true))
       .toMatchObject({ enabled: false, status: "stale", source: "diagnostic" });
   });
 
-  it("enables UIQ material clarity by default and preserves the exact legacy controls fallback", () => {
+  it("keeps retired UIQ material clarity off by default and preserves the exact legacy controls fallback", () => {
     expect(FEATURE_FLAGS.uiq_material).toMatchObject({
       key: "uiq_material",
       owner: "Codex",
       audience: "public",
-      defaultValue: true,
+      defaultValue: false,
       expiresOn: "2027-01-11",
       removalRelease: "UIQ material clarity adoption/cleanup; no later than expiry",
       rollout: "embedded",
@@ -143,16 +143,16 @@ describe("embedded feature-flag contract", () => {
       offBehavior: "Keep the existing material and appearance controls with no added disclosure.",
     });
     expect(evaluateFeatureFlag("uiq_material", CURRENT)).toMatchObject({
-      enabled: true,
-      status: "enabled",
-      source: "embedded-default",
-      diagnostic: FEATURE_FLAGS.uiq_material.onBehavior,
-    });
-    expect(evaluateFeatureFlag("uiq_material", CURRENT, false)).toMatchObject({
       enabled: false,
       status: "disabled",
-      source: "local-override",
+      source: "embedded-default",
       diagnostic: FEATURE_FLAGS.uiq_material.offBehavior,
+    });
+    expect(evaluateFeatureFlag("uiq_material", CURRENT, true)).toMatchObject({
+      enabled: true,
+      status: "enabled",
+      source: "local-override",
+      diagnostic: FEATURE_FLAGS.uiq_material.onBehavior,
     });
     expect(evaluateFeatureFlag("uiq_material", new Date("2027-01-12T00:00:00.000Z"), true))
       .toMatchObject({ enabled: false, status: "stale", source: "diagnostic" });

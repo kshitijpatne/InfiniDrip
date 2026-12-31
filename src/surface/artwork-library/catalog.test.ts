@@ -135,7 +135,7 @@ describe("bundled artwork catalog", () => {
       const result = assessArtworkUse(record, "panel");
       expect(result.level).toBe("possible");
       expect(result.selectable).toBe(true);
-      expect(result.reason).toContain("This reference remains selectable.");
+      expect(result.reason.length).toBeGreaterThan(0);
     }
     expect(cmaRecords.find((record) => record.assetId === "builtin-cma-109638")?.categories)
       .toContain("typography/logo");

@@ -15,7 +15,7 @@ describe("selected Tee card contrast", () => {
       '.fit-intent-card[aria-pressed="true"] .fit-intent-card-description,',
     );
     expect(studioCss).toContain(
-      '.material-card[aria-pressed="true"] .material-card-detail { color: #b8e6d0; }',
+      '.material-card[aria-pressed="true"] .material-card-detail { color: var(--ui-ink-2); }',
     );
   });
 });

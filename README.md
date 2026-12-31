@@ -24,7 +24,10 @@ garment patterns.
 3. **Style** — choose how roomy or close-fitting the garment should be, fabric
    and its stretch, color, garment options, and where a design image would go.
    A local artwork image can be added to a placement and previewed in the Style
-   panel; the current version does not apply the artwork to garment geometry.
+   panel. On the Tee it shows at its size and position on the flat garment
+   drawing; the image-bearing Placement PDF has a true-size calibration mark,
+   and the Tech Pack records the placement. Plain sewing files are unchanged,
+   and no fabric drape or cutline change is modelled.
 4. **Check** — review digital warnings and correct issues that affect the
    draft or readiness. Some warnings block Export; others are advisory.
 5. **Export** — choose settings and save the files you need.
@@ -71,8 +74,12 @@ views do not prove physical fit or factory readiness.
   corrections, but cannot replace cutting, sewing, or fitting a physical
   sample. No garment has yet been physically cut, sewn, and fit-tested.
 - Artwork placements can attach local PNG, JPEG, WebP, or sanitized SVG files
-  and preview them in the Style panel. Images stay on this device; the app does
-  not fetch source URLs or place the image onto garment geometry. The curated
+  and preview them in the Style panel. On the Tee, the image appears on the
+  schematic garment front. You can edit its printed size and position and make
+  an image-bearing Placement PDF with a true-size calibration mark when the
+  placement is ready. The Tech Pack records the placement and its dimensions.
+  Artwork stays on this device and leaves the pattern cutlines unchanged. The
+  schematic shows flat placement without fabric deformation. The curated
   artwork library has twelve source-verified local references: eight Met
   textile studies and four CMA textile/print studies. In the Style panel, open
   **Local artwork library** to search, filter, inspect provenance and technical

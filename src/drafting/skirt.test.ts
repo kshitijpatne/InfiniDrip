@@ -232,13 +232,11 @@ describe("skirtPanelChecks", () => {
 });
 
 describe("skirtGuidance", () => {
-  it("is happy with a normal waist < hip and reports an in-range digital ease value", () => {
-    const notes = skirtGuidance(draftSkirt(STANDARD_M), STANDARD_M);
-    expect(notes.every((n) => n.level === "ok")).toBe(true);
-    const ease = notes.find((n) => n.field === "ease")!;
-    expect(ease.text).toContain("inside the 2–12 cm software check range");
-    expect(ease.text).toContain("physical fit, comfort, and wear remain unvalidated");
-    expect(ease.text).not.toMatch(/comfortable|will sit away from the body|needs a little room/i);
+  it("says nothing for a normal waist and hip with ease from 2 to 12 cm", () => {
+    for (const ease of [2, 10, 12]) {
+      const m = { ...STANDARD_M, ease };
+      expect(skirtGuidance(draftSkirt(m), m)).toEqual([]);
+    }
   });
 
   it("warns when the waist is not smaller than the hip", () => {
@@ -253,13 +251,13 @@ describe("skirtGuidance", () => {
   it("warns when the hem does not clear the hip depth", () => {
     const m = { ...STANDARD_M, length: 18, hipDepth: 24 };
     const notes = skirtGuidance(draftSkirt(m), m);
-    expect(notes.some((n) => n.level === "warn" && n.text.includes("clear the hip depth"))).toBe(true);
+    expect(notes.some((n) => n.level === "warn" && n.text.includes("fullest part of the hip"))).toBe(true);
   });
 
   it("warns on the exact boundary (hem level with the hip), not just below it", () => {
     const m = { ...STANDARD_M, length: 20, hipDepth: 20 };
     const notes = skirtGuidance(draftSkirt(m), m);
-    expect(notes.some((n) => n.text.includes("clear the hip depth"))).toBe(true);
+    expect(notes.some((n) => n.text.includes("fullest part of the hip"))).toBe(true);
   });
 
   it("stays silent about hip depth on a normal skirt", () => {
@@ -271,14 +269,11 @@ describe("skirtGuidance", () => {
     const tight = skirtGuidance(draftSkirt(STANDARD_M), { ...STANDARD_M, ease: 0 }).find((n) => n.field === "ease")!;
     const loose = skirtGuidance(draftSkirt(STANDARD_M), { ...STANDARD_M, ease: 20 }).find((n) => n.field === "ease")!;
     expect(tight.level).toBe("warn");
-    expect(tight.text).toContain("below the 2 cm software check threshold");
-    expect(tight.text).toContain("Increase the digital value to at least 2 cm");
     expect(loose.level).toBe("info");
-    expect(loose.text).toContain("above the 12 cm software review threshold");
-    expect(loose.text).toContain("Adjust the digital value if this is not intended");
-    for (const note of [tight, loose]) {
-      expect(note.text).toContain("physical fit, comfort, and wear remain unvalidated");
-      expect(note.text).not.toMatch(/comfortable|will sit away from the body|needs a little room/i);
+    // Too little, just under the limit and negative ease each block; just over the top only informs.
+    for (const [ease, level] of [[-1, "warn"], [1.5, "warn"], [12.5, "info"]] as const) {
+      expect(skirtGuidance(draftSkirt(STANDARD_M), { ...STANDARD_M, ease }).find((n) => n.field === "ease")?.level)
+        .toBe(level);
     }
   });
 });
@@ -442,11 +437,13 @@ describe("K03 gathered pull-on skirt draft", () => {
   it("preserves finite out-of-range settings and keeps the measured waist target independent of hip ease", () => {
     expect(gatheredSkirtOptions({ [SKIRT_GATHER_RATIO_OPTION_ID]: 1.4 }).gatherRatio).toBe(1.4);
     expect(gatheredSkirtOptions({ [SKIRT_CASING_DEPTH_OPTION_ID]: 5.5 }).casingDepthCm).toBe(5.5);
-    expect(() => gatheredSkirtOptions({ [SKIRT_GATHER_RATIO_OPTION_ID]: Number.NaN })).toThrow(/must be finite/);
+    expect(() => gatheredSkirtOptions({ [SKIRT_GATHER_RATIO_OPTION_ID]: Number.NaN })).toThrow(/enter a number/);
+    expect(() => gatheredSkirtOptions({ [SKIRT_CASING_DEPTH_OPTION_ID]: Number.NaN }))
+      .toThrow(new RangeError("Casing depth: enter a number."));
     expect(() => draftSkirt(STANDARD_M, {
       ...options,
       [SKIRT_A_LINE_HEM_SWEEP_OPTION_ID]: 4,
-    })).toThrow(/cannot combine/);
+    })).toThrow(/cannot also flare or taper/);
     const highEase = { ...STANDARD_M, waist: 50, ease: 30 };
     const minimumRatio = draftSkirt(highEase, {
       [SKIRT_GATHER_RATIO_OPTION_ID]: 1.25,
@@ -909,8 +906,7 @@ describe("K07 Circle skirt digital geometry", () => {
 
     const unrelatedHip = { ...STANDARD_M, hip: 40, hipDepth: 100 };
     const guidance = skirtGuidance(draftSkirt(unrelatedHip, options), unrelatedHip, options);
-    expect(guidance).toHaveLength(1);
-    expect(guidance[0]?.field).toBe("ease");
+    expect(guidance).toHaveLength(0);
     expect(guidance.map(({ text }) => text).join(" ")).not.toMatch(/hip/i);
     expect(skirtGuidance(draftSkirt({ ...STANDARD_M, ease: 1 }, options), { ...STANDARD_M, ease: 1 }, options)[0])
       .toMatchObject({ field: "ease", level: "warn" });
@@ -965,7 +961,7 @@ describe("K08 Bias-cut skirt grainline", () => {
       const review = SKIRT.draftReview!(STANDARD_M, options);
       expect(review.block).toBeNull();
       expect(review.notes[0]).toMatchObject({ level: "warn", field: "waist" });
-      expect(review.notes[0]?.text).toContain("Switch to generic Skirt, then reselect K08");
+      expect(review.notes[0]?.text).toContain("Choose plain Skirt");
     }
   });
 

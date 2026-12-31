@@ -199,3 +199,24 @@ describe("TSHIRT_NOTCHES", () => {
     }
   });
 });
+import { grainlineChevronPoints } from "./notch";
+
+describe("grain axis and arrow agreement", () => {
+  it.each([
+    [{ x: 3, y: 2 }, { x: 3, y: 12 }],
+    [{ x: 2, y: 3 }, { x: 12, y: 3 }],
+    [{ x: 2, y: 2 }, { x: 12, y: 12 }],
+    [{ x: 12, y: 12 }, { x: 2, y: 2 }],
+  ])("anchors and rotates both chevrons on the declared axis %j -> %j", (top, bottom) => {
+    const arrows = grainlineChevronPoints({ top, bottom }, 0.8);
+    expect(arrows.top[1]).toEqual(top); expect(arrows.bottom[1]).toEqual(bottom);
+    const dx = bottom.x - top.x, dy = bottom.y - top.y, length = Math.hypot(dx, dy);
+    for (const [points, direction] of [[arrows.top, 1], [arrows.bottom, -1]] as const) {
+      for (const wing of [points[0], points[2]]) {
+        const wx = wing.x - points[1].x, wy = wing.y - points[1].y;
+        expect((wx * dx + wy * dy) / length).toBeCloseTo(direction * 0.8, 10);
+        expect(Math.abs((wx * dy - wy * dx) / length)).toBeCloseTo(0.8, 10);
+      }
+    }
+  });
+});

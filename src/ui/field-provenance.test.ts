@@ -215,7 +215,7 @@ describe("C03 field definitions and append-only observations", () => {
     expect(getFieldDefinition("hoodie", "neckDrop", "measurement")).toBeUndefined();
     expect(getFieldDefinition("hoodie", "neckWidthEase", "measurement")).toBeUndefined();
     expect(options.find(({ inputKey }) => inputKey === "hoodHeight")?.meaning)
-      .toContain("no head measurement is used");
+      .toContain("same for every size");
   });
 
   it("distinguishes body, finished-garment, pattern, and style-control meanings from C03", () => {
@@ -238,29 +238,29 @@ describe("C03 field definitions and append-only observations", () => {
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Target finished thigh girth",
-      captureBoundary: expect.stringContaining("not a wearer thigh capture"),
+      captureBoundary: expect.stringContaining("not your thigh measurement"),
     });
     expect(getFieldDefinition("jeans", "knee")).toMatchObject({
       semanticId: "target.jeans-finished-knee-transition-girth",
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Target finished knee-transition girth",
-      captureBoundary: expect.stringContaining("not a wearer knee landmark"),
+      captureBoundary: expect.stringContaining("not your knee measurement"),
     });
     expect(getFieldDefinition("jeans", "inseam")).toMatchObject({
       semanticId: "target.jeans-crotch-to-hem",
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Crotch-to-hem target",
-      captureBoundary: expect.stringContaining("not a wearer body inseam"),
+      captureBoundary: expect.stringContaining("not your body's inseam"),
     });
     expect(getFieldDefinition("shorts", "thigh")).toMatchObject({
       semanticId: "target.shorts-finished-thigh-girth",
       semanticKind: "GARMENT_MEASURE",
       referenceFrame: "finished-garment",
       label: "Target finished thigh girth",
-      meaning: expect.stringContaining("finished shorts thigh-girth target"),
-      captureBoundary: expect.stringContaining("not a wearer thigh capture"),
+      meaning: expect.stringContaining("finished width you want around each leg"),
+      captureBoundary: expect.stringContaining("not your thigh measurement"),
     });
     expect(getFieldDefinition("shorts", "knee")).toBeUndefined();
     expect(getFieldDefinition("tee", "ease")?.semanticKind).toBe("STYLE_CONTROL");
@@ -273,11 +273,9 @@ describe("C03 field definitions and append-only observations", () => {
     expect(shoulder).toMatchObject({
       semanticKind: "BODY_MEASURE",
       label: "Shoulder width (biacromial breadth)",
-      meaning: expect.stringContaining("lateral borders of the left and right acromial processes"),
-      captureBoundary: expect.stringContaining("do not record who took them"),
+      meaning: expect.stringContaining("outer tips of the shoulder bones"),
+      captureBoundary: expect.stringContaining("does not check who took"),
     });
-    expect(shoulder?.captureBoundary).toContain("not verified by the app");
-    expect(shoulder?.captureBoundary).toContain("Self-measure reliability and garment fit are not established");
   });
 
   it("keeps starter-bound controls out of generic custom-size capture", () => {
@@ -434,6 +432,27 @@ describe("C03 field definitions and append-only observations", () => {
     expect(buttonRows.length).toBeGreaterThan(0);
     expect(buttonRows.every((entry) => entry.provenance === "USER_SELECTED")).toBe(true);
     expect(parseFieldObservationRecord(observations).ok).toBe(true);
+  });
+
+  it("stores converted capture values in the field-history unit and retains original readings", () => {
+    const base = styleFor("tee");
+    const style = { ...base, design: { ...base.design, measurements: { ...base.design.measurements, chest: 101.6 } } };
+    let session = createMeasurementCaptureSession("3f0c6a2e-8d1b-4c5e-9a7f-2b6d8e1c4a90", "tee", TIME, style.id);
+    getCaptureFieldDefinitions("tee").forEach((definition, index) => {
+      const chest = definition.inputKey === "chest";
+      session = addCaptureReadingForField(session, definition.id, {
+        id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        rawValue: chest ? "40" : String(definition.defaultValue), enteredUnit: chest ? "in" : definition.unit,
+        provenance: chest ? "USER_CAPTURED" : "PRESET", evidenceStatus: "UNCONFIRMED",
+        sourceLabel: chest ? "Entered in inches" : "Digital preset", captureMethod: null, capturedAt: null, measurer: null,
+      }, TIME);
+    });
+    const record = createFieldObservationRecordFromCapture(style, TIME, session);
+    expect(parseFieldObservationRecord(record).ok).toBe(true);
+    expect(currentFieldObservation(record, getFieldDefinition("tee", "chest")!)).toMatchObject({
+      rawValue: "101.6", canonicalValue: 101.6, unit: "cm", provenance: "USER_CAPTURED", sourceLabel: "Entered in inches",
+    });
+    expect(session.fields[0]!.readings[0]).toMatchObject({ rawValue: "40", enteredUnit: "in", canonicalValue: 101.6 });
   });
 
   it("rejects capture history with an unresolved session, wrong recipe, or values that differ from the saved style", () => {
@@ -652,7 +671,7 @@ describe("C03 field definitions and append-only observations", () => {
       expect(definitions).toHaveLength(1);
       expect(definitions[0]).toMatchObject({
         inputKind: "option", inputKey: "finishChoice", unit: "cm",
-        meaning: expect.stringContaining("construction/design choice"),
+        meaning: expect.stringContaining("design setting"),
       });
       const source = styleFor();
       const sparseStyle = {
@@ -840,5 +859,67 @@ describe("C03 field definitions and append-only observations", () => {
     expect(currentFieldObservation(next, getFieldDefinition("tee", "chest")!)).toMatchObject({
       rawValue: "", canonicalValue: null, validationStatus: "INVALID", provenance: "UNRESOLVED",
     });
+  });
+});
+
+// Sanitized version 1 history for the Tee controls retired in Slice 895.
+const historicalV1Fixture = {
+  schemaVersion: 1, definitionVersion: 1, styleId: STYLE_ID, revision: 2, updatedAt: TIME,
+  observations: [
+    { revision: 1, definitionVersion: 1, fieldId: "style.tee.tee-neckband-length-percent",
+      semanticId: "style.tee.tee-neckband-length-percent", recipeId: "tee", inputKey: "teeNeckbandLengthPercent",
+      rawValue: "75", canonicalValue: 75, unit: "%", semanticKind: "STYLE_CONTROL", provenance: "UNRESOLVED",
+      evidenceStatus: "UNCONFIRMED", validationStatus: "VALID",
+      sourceLabel: "Imported legacy SaveFile; the original value source and capture method were not recorded.",
+      recordedAt: null, styleRevision: 1, confidence: "NOT_ASSESSED" },
+    { revision: 2, definitionVersion: 1, fieldId: "style.tee.tee-neckband-finished-width-cm",
+      semanticId: "style.tee.tee-neckband-finished-width-cm", recipeId: "tee", inputKey: "teeNeckbandFinishedWidthCm",
+      rawValue: "2", canonicalValue: 2, unit: "cm", semanticKind: "STYLE_CONTROL", provenance: "UNRESOLVED",
+      evidenceStatus: "UNCONFIRMED", validationStatus: "VALID",
+      sourceLabel: "Imported legacy SaveFile; the original value source and capture method were not recorded.",
+      recordedAt: null, styleRevision: 1, confidence: "NOT_ASSESSED" },
+  ],
+};
+
+describe("retired Tee field observation history", () => {
+  it("reads the complete historical record unchanged while current fields and appended history remain current", () => {
+    const original = structuredClone(historicalV1Fixture);
+    const parsed = parseFieldObservationRecord(original);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.value).toEqual(historicalV1Fixture);
+    expect(original).toEqual(historicalV1Fixture);
+    for (const definitions of [getFieldDefinitions("tee"), getAllFieldDefinitions(), getCaptureFieldDefinitions("tee")]) {
+      expect(definitions.some(({ inputKey }) => inputKey === "teeNeckbandLengthPercent"
+        || inputKey === "teeNeckbandFinishedWidthCm")).toBe(false);
+    }
+    const style = styleFor();
+    const appended = appendRecoveryFieldObservations(parsed.value, style, recoveryFor(style, {
+      rawMeasurements: { chest: "101" }, measurements: { chest: 101 },
+    }), TIME, { recipeId: "tee", inputKind: "measurement", inputKey: "chest" });
+    expect(appended.observations.slice(0, 2)).toEqual(historicalV1Fixture.observations);
+    expect(appended.observations.slice(2).find(({ inputKey }) => inputKey === "chest")).toMatchObject({ inputKey: "chest", rawValue: "101", canonicalValue: 101 });
+    expect(parseFieldObservationRecord(appended).ok).toBe(true);
+  });
+
+  it.each([
+    [0, 75, "VALID"], [0, 90, "VALID"], [0, 74.9, "INVALID"], [0, 90.1, "INVALID"],
+    [1, 1.5, "VALID"], [1, 3, "VALID"], [1, 1.4, "INVALID"], [1, 3.1, "INVALID"],
+  ] as const)("validates historical field %i value %s as %s", (index, number, status) => {
+    const candidate = structuredClone(historicalV1Fixture);
+    Object.assign(candidate.observations[index]!, { rawValue: String(number), canonicalValue: number, validationStatus: status });
+    expect(parseFieldObservationRecord(candidate).ok).toBe(true);
+    candidate.observations[index]!.validationStatus = status === "VALID" ? "INVALID" : "VALID";
+    expect(parseFieldObservationRecord(candidate).ok).toBe(false);
+  });
+
+  it.each([
+    ["fieldId", "style.tee.unknown"], ["semanticId", "style.tee.unknown"], ["recipeId", "tank"],
+    ["inputKey", "unknownOption"], ["unit", "cm"], ["semanticKind", "BODY_MEASURE"],
+    ["canonicalValue", 76], ["validationStatus", "INVALID"], ["definitionVersion", 2],
+  ])("rejects a historical observation with tampered %s", (key, value) => {
+    const candidate = structuredClone(historicalV1Fixture);
+    Object.assign(candidate.observations[0]!, { [key]: value });
+    expect(parseFieldObservationRecord(candidate).ok).toBe(false);
   });
 });

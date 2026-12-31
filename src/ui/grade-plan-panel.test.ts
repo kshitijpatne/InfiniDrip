@@ -64,7 +64,7 @@ describe("grade-plan panel markup", () => {
       createBlocker: "Save a measurement capture first.",
       canCreate: false,
     }));
-    expect(blocked).toContain("There is no grade plan for this Woven tee style yet.");
+    expect(blocked).toContain("There is no size plan for this Woven tee style yet.");
     expect(blocked).toContain("Save a measurement capture first.");
     expect(blocked).toContain("data-grade-plan-action=\"create\" disabled");
 
@@ -96,8 +96,8 @@ describe("grade-plan panel markup", () => {
     };
     const html = gradePlanPanelMarkup(model(draft));
 
-    expect(html).toContain("On narrow screens, scroll horizontally to review every size.");
-    expect(html).toContain('role="region" aria-label="Grade plan target and size matrix" tabindex="0"');
+    expect(html).toContain("Scroll sideways to see every size.");
+    expect(html).toContain('role="region" aria-label="Size plan: measurements by size" tabindex="0"');
     expect(html).toContain('data-grade-plan-basis-fields="population-source" hidden');
     expect(html).toContain('data-grade-plan-basis-fields="user-authored-digital-rule">');
     expect(html).toContain('data-grade-plan-decision maxlength="240" value="Design-led"');
@@ -123,7 +123,7 @@ describe("grade-plan panel markup", () => {
     expect(markup).toContain("data-grade-plan-basis-fields=\"population-source\"");
     expect(markup).toContain("data-grade-plan-action=\"save-draft\"");
     expect(markup).toContain("data-grade-plan-action=\"review\"");
-    expect(markup).toContain("Approval records your review");
+    expect(markup).toContain("Each size is checked before its files can be made.");
   });
 
   it("shows stale plans as unusable and offers a base refresh", () => {
@@ -131,7 +131,7 @@ describe("grade-plan panel markup", () => {
       stale: true,
       message: "The current base changed.",
     }));
-    expect(markup).toContain("Stale — approval cannot be used");
+    expect(markup).toContain("Out of date. Refresh and approve again");
     expect(markup).toContain("The current base changed.");
     expect(markup).toContain("data-grade-plan-action=\"refresh\"");
     expect(markup).toMatch(/data-grade-plan-action="approve" disabled/);
@@ -141,14 +141,41 @@ describe("grade-plan panel markup", () => {
     const approved = completePlan();
     const reviewed: GradePlanRecord = { ...approved, status: "reviewed", approvedAt: null };
     const reviewMarkup = gradePlanPanelMarkup(model(reviewed));
-    expect(reviewMarkup).toContain("Reviewed; approval still required");
+    expect(reviewMarkup).toContain("Reviewed. Approve it to use it");
     expect(reviewMarkup).toContain("data-grade-plan-action=\"approve\"");
 
     const approvedMarkup = gradePlanPanelMarkup(model(approved));
-    expect(approvedMarkup).toContain("Approved grade-plan record");
+    expect(approvedMarkup).toContain("Approved size plan");
     expect(approvedMarkup).toContain("data-grade-plan-delta");
     expect(approvedMarkup).toContain("Chest");
     expect(approvedMarkup).toContain("S change from base");
     expect(approvedMarkup).toContain("value=\"-2\"");
+    expect(approvedMarkup).toContain("measurement · base 96.0 cm");
+  });
+
+  it("reads the base label at 0.1 cm while inputs and the record keep exact values", () => {
+    const approved = completePlan();
+    const exactBase = 16.00781059358212;
+    const plan: GradePlanRecord = {
+      ...approved,
+      targets: [
+        { ...approved.targets[0]!, baseValue: exactBase, deltas: [
+          { sizeLabel: "S", deltaFromBase: -0.123456789 },
+          { sizeLabel: "M", deltaFromBase: 0 },
+          { sizeLabel: "L", deltaFromBase: 2.25 },
+        ] },
+        { ...approved.targets[0]!, targetId: "option.apex", kind: "option", label: "Apex", unit: "%", baseValue: 55.25 },
+      ],
+    };
+    const markup = gradePlanPanelMarkup(model(plan));
+
+    expect(markup).toContain("measurement · base 16.0 cm");
+    expect(markup).not.toContain(String(exactBase));
+    expect(markup).toContain('data-target-id="measurement.chest" data-size-label="S" value="-0.123456789"');
+    expect(markup).toContain('data-target-id="measurement.chest" data-size-label="M" value="0" readonly');
+    expect(markup).toContain('data-target-id="measurement.chest" data-size-label="L" value="2.25"');
+    // A non-centimetre unit is neither converted nor rounded.
+    expect(markup).toContain("option · base 55.25 %");
+    expect(plan.targets[0]!.baseValue).toBe(exactBase);
   });
 });

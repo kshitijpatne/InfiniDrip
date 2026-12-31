@@ -2678,6 +2678,122 @@ describe("transactional project repository", () => {
     repository.close();
   });
 
+  it("opens an existing recovery row written before Tee construction without rewriting it or the saved design", async () => {
+    const factory = newFactory();
+    const name = databaseName();
+    const repository = await openProjectRepository({ name, factory, crypto: webcrypto });
+    const bundle = newBundle();
+    await repository.saveProjectBundle({ project: bundle.project, styles: [bundle.style], expectedProjectRevision: null });
+    repository.close();
+    const current = recovery();
+    const historicalWorkspace = { ...current.payload.workspace } as Record<string, unknown>;
+    delete historicalWorkspace.teeConstruction;
+    const historical = {
+      schemaVersion: 2,
+      styleId: STYLE_ID,
+      payload: {
+        ...current.payload,
+        rawMeasurements: { chest: "", neck: "4o" },
+        rawOptions: { tee: { sleeveEase: "" } },
+        workspace: historicalWorkspace,
+      },
+    };
+    await rawPut(factory, name, PROJECT_STORES.recoveries, historical);
+    const snapshot = async () => Object.fromEntries(await Promise.all(Object.values(PROJECT_STORES)
+      .map(async (store) => [store, await rawGetAll(factory, name, store)] as const)));
+    const before = await snapshot();
+
+    for (let open = 0; open < 2; open += 1) {
+      const reopened = await openProjectRepository({ name, factory, crypto: webcrypto });
+      const loaded = await reopened.readActiveProject();
+      expect(loaded?.project).toEqual(bundle.project);
+      expect(loaded?.activeStyle).toEqual(bundle.style);
+      expect(loaded?.activeRecovery).toMatchObject({
+        schemaVersion: 2,
+        styleId: STYLE_ID,
+        payload: {
+          measurements: { chest: null, neck: current.payload.measurements.neck },
+          rawMeasurements: { chest: "", neck: "4o" },
+          rawOptions: { tee: { sleeveEase: "" } },
+          workspace: { ...historicalWorkspace, teeConstruction: "set-in" },
+        },
+      });
+      expect((await reopened.loadProject(PROJECT_ID))?.activeRecovery).toEqual(loaded?.activeRecovery);
+      reopened.close();
+      expect(await rawGet(factory, name, PROJECT_STORES.recoveries, STYLE_ID)).toEqual(historical);
+      expect(await snapshot()).toEqual(before);
+    }
+  });
+
+  it("accepts a SHA-verified revision head written before Tee construction without rewriting its bytes", async () => {
+    const factory = newFactory();
+    const name = databaseName();
+    const headId = "11111111-1111-4111-8111-111111111111";
+    const repository = await openProjectRepository({ name, factory, crypto: webcrypto });
+    await repository.initializeFirstRun(PROJECT_ID, STYLE_ID, TIME);
+    const initial = await repository.readProjectBundle(PROJECT_ID);
+    if (!initial) throw new Error("First-run project was not persisted.");
+    const style = initial.styles[0]!;
+    const observations = initial.fieldObservations![0]!;
+    const first = await testRevision(style, observations, headId);
+    await repository.saveProjectBundle({
+      project: { ...initial.project, revision: initial.project.revision + 1, updatedAt: NEXT_TIME },
+      styles: [{ ...style, revision: style.revision + 1, revisionHeadId: headId }],
+      fieldObservations: [observations],
+      styleRevisions: [first],
+      expectedProjectRevision: initial.project.revision,
+    });
+    repository.close();
+
+    // Rewrite the style and its only revision as an older profile stored them:
+    // no workspace.teeConstruction key, with the digest of those original bytes.
+    const storedStyle = await rawGet(factory, name, PROJECT_STORES.styles, STYLE_ID) as StyleRecord;
+    const storedHead = await rawGet(factory, name, PROJECT_STORES.styleRevisions, headId) as StyleRevisionRecord;
+    const historicalWorkspace = { ...storedStyle.design.workspace } as Record<string, unknown>;
+    expect(historicalWorkspace.teeConstruction).toBe("set-in");
+    delete historicalWorkspace.teeConstruction;
+    const historicalDesign = { ...storedStyle.design, workspace: historicalWorkspace };
+    const historicalPayload = { ...storedHead.payload, design: historicalDesign };
+    const historicalHead = { ...storedHead, payload: historicalPayload, revisionContentDigest: await jcsSha256Hex(historicalPayload, webcrypto) };
+    expect(historicalHead.revisionContentDigest).not.toBe(storedHead.revisionContentDigest);
+    const historicalStyle = { ...storedStyle, design: historicalDesign };
+    await rawPut(factory, name, PROJECT_STORES.styles, historicalStyle);
+    await rawPut(factory, name, PROJECT_STORES.styleRevisions, historicalHead);
+    const snapshot = async () => Object.fromEntries(await Promise.all(Object.values(PROJECT_STORES)
+      .map(async (store) => [store, await rawGetAll(factory, name, store)] as const)));
+    const before = await snapshot();
+
+    for (let open = 0; open < 2; open += 1) {
+      const reopened = await openProjectRepository({ name, factory, crypto: webcrypto });
+      const loaded = await reopened.readActiveProject();
+      expect(loaded?.activeStyle.revisionHeadId).toBe(headId);
+      expect(loaded?.activeStyle.design).toEqual(storedStyle.design);
+      expect(loaded?.styleRevisions).toEqual([historicalHead]);
+      expect((await reopened.loadProject(PROJECT_ID))?.styleRevisions).toEqual([historicalHead]);
+      reopened.close();
+      expect(await snapshot()).toEqual(before);
+    }
+
+    const rejects = async (message: string) => {
+      const reopened = await openProjectRepository({ name, factory, crypto: webcrypto });
+      try {
+        await expect(reopened.readActiveProject()).rejects.toMatchObject({ code: "invalid-data", message: expect.stringContaining(message) });
+      } finally {
+        reopened.close();
+      }
+    };
+    const editedMeasurements = { ...historicalDesign.measurements, chest: historicalDesign.measurements.chest + 1 };
+    await rawPut(factory, name, PROJECT_STORES.styles, { ...historicalStyle, design: { ...historicalDesign, measurements: editedMeasurements } });
+    await rejects("does not match its immutable revision head");
+    await rawPut(factory, name, PROJECT_STORES.styles, historicalStyle);
+    await rawPut(factory, name, PROJECT_STORES.styleRevisions, {
+      ...historicalHead, payload: { ...historicalPayload, design: { ...historicalDesign, measurements: editedMeasurements } },
+    });
+    await rejects("failed its SHA-256 integrity check");
+    await rawPut(factory, name, PROJECT_STORES.styleRevisions, historicalHead);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it("cannot make an archived style active through the repository boundary", async () => {
     const factory = newFactory();
     const repository = await openProjectRepository({ name: databaseName(), factory, crypto: webcrypto });

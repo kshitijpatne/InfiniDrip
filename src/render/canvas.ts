@@ -4,14 +4,21 @@
 
 import { Piece, AllowanceSpec } from "../drafting";
 import { pieceToPath, pieceBounds } from "./shape";
-import { seamAllowancePath } from "./allowance";
-import { BLUEPRINT as T } from "./theme";
+import { seamAllowance, seamAllowancePath } from "./allowance";
+import { BLUEPRINT } from "./theme";
 import { resolveNotch, resolveGrainline, notchSvg, grainlineSvg } from "./notch";
 import { PieceNotches } from "../drafting/tshirt-notches";
 import { dartOf } from "../drafting";
 import { patternMarksSvg } from "./pattern-mark";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/**
+ * The colour roles of the Blueprint canvas. A screen theme supplies its own
+ * value for every role; the drawing itself (paths, positions, marks) is
+ * unchanged. BLUEPRINT is the default and the only palette exports see.
+ */
+export type CanvasPalette = { readonly [Role in keyof typeof BLUEPRINT]: string };
 
 // --- low-level SVG string helpers -------------------------------------------
 function svgLine(x1: number, y1: number, x2: number, y2: number,
@@ -109,7 +116,7 @@ function placePolo(pieces: readonly Piece[]): { placed: Placed[]; width: number;
 }
 
 // --- per-piece decorations --------------------------------------------------
-function foldMark(x: number, top: number, height: number, showLabel: boolean): string {
+function foldMark(x: number, top: number, height: number, showLabel: boolean, T: CanvasPalette): string {
   return svgLine(x, top, x, top + height, T.gridStrong, 1.4, "1.4 1.2") +
          (showLabel ? svgText(x + 1.6, top + height / 2, "FOLD", T.marker, 2.2) : "");
 }
@@ -120,6 +127,7 @@ function renderPiece(
   notchTable: readonly PieceNotches[],
   allowances: AllowanceSpec,
   annotationMode: "inline" | "external",
+  T: CanvasPalette,
 ): string {
   const stroke = isActive ? T.lineActive : T.line;
   const fill = isActive ? T.fillActive : T.fill;
@@ -156,11 +164,11 @@ function renderPiece(
   const label = annotationMode === "inline"
     ? svgText(p.vx + p.w / 2, p.vy - 2.5, p.piece.name.toUpperCase(), T.label, 2.6)
     : "";
-  const fold = p.piece.onFold ? foldMark(p.vx, p.vy, p.h, annotationMode === "inline") : "";
+  const fold = p.piece.onFold ? foldMark(p.vx, p.vy, p.h, annotationMode === "inline", T) : "";
   return group + fold + label;
 }
 
-function buildGrid(width: number, height: number): string {
+function buildGrid(width: number, height: number, T: CanvasPalette): string {
   const step = 5;
   const lines: string[] = [];
   for (let x = 0; x <= width + 0.001; x += step) {
@@ -181,6 +189,12 @@ export interface RenderOptions {
   readonly layout?: "linear" | "polo";
   /** Screen views can move all text outside the pattern geometry into a responsive key. */
   readonly annotationMode?: "inline" | "external";
+  /** On-screen colour roles; omitted means BLUEPRINT. */
+  readonly palette?: CanvasPalette;
+  /** Small catalog previews omit the measured grid; full canvases keep it. */
+  readonly showGrid?: boolean;
+  /** Screen framing only: start the view just above the highest cutting line, leaving out the label band. */
+  readonly trimTop?: boolean;
 }
 
 // Only used when a caller draws pieces with no garment behind them (a bare piece
@@ -193,14 +207,25 @@ export function renderBlueprint(pieces: readonly Piece[], options: RenderOptions
   const notchTable = options.notches ?? [];
   const allowances = options.allowances ?? PLAIN_ALLOWANCE;
   const annotationMode = options.annotationMode ?? "inline";
+  const T = options.palette ?? BLUEPRINT;
   const { placed, width, height } = place(pieces, options.layout);
-  const body = placed.map((p) => renderPiece(p, p.piece.name === active, notchTable, allowances, annotationMode)).join("");
+  const body = placed.map((p) => renderPiece(p, p.piece.name === active, notchTable, allowances, annotationMode, T)).join("");
   const label = annotationMode === "external"
     ? "Pattern shapes. Piece names, construction labels, and instructions are listed in the pattern key."
     : "";
-  return `<svg viewBox="0 0 ${round(width)} ${round(height)}" width="100%" ` +
+  const top = options.trimTop
+    ? Math.max(0, Math.min(...placed.flatMap((p) => seamAllowance(p.piece, allowances).map((point) => p.ty + point.y))) - 1)
+    : 0;
+  return `<svg viewBox="0 ${round(top)} ${round(width)} ${round(height - top)}" width="100%" ` +
     `xmlns="http://www.w3.org/2000/svg"${label ? ` aria-label="${label}"` : ""} ` +
     `style="background:${T.background};border-radius:8px">` +
     `<rect x="0" y="0" width="${round(width)}" height="${round(height)}" fill="${T.background}"/>` +
-    buildGrid(width, height) + body + `</svg>`;
+    (options.showGrid === false ? "" : buildGrid(width, height, T)) + body + `</svg>`;
+}
+
+/** Where renderBlueprint puts each piece, in the SVG's own centimetre units.
+ *  Screen overlays use this to sit on a drawn edge; the drawing is unchanged. */
+export function blueprintFrames(pieces: readonly Piece[], layout: "linear" | "polo" = "linear"):
+readonly { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] {
+  return place(pieces, layout).placed.map((p) => ({ name: p.piece.name, x: p.vx, y: p.vy, width: p.w, height: p.h }));
 }

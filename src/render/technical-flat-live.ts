@@ -13,7 +13,7 @@ import {
   type TechnicalFlatViewKind,
 } from "./technical-flat";
 import { technicalFlatMappingForBlock } from "./technical-flat-mapping";
-import { createG04TechnicalFlatProjectionMap, type FlatProjectionPhysicalPairReflection,
+import { createG04TechnicalFlatProjectionMap, type FlatProjectionCrewneckSleeveCapRepresentation, type FlatProjectionPhysicalPairReflection,
   type FlatProjectionOppositeSideReflection, type FlatProjectionViewPairReflection } from "./technical-flat-projection";
 import { compileTechnicalFlatSourceGeometry } from "./technical-flat-geometry";
 import { assembleTechnicalFlatRoles, type FlatRoleTransform } from "./technical-flat-assembly";
@@ -187,21 +187,53 @@ export function projectWovenSleeveFillClosures(transformed: TechnicalFlatPrimiti
   return closureIssues;
 }
 
+/** Approved set-in sleeve cap views whose fill closes on the receiving body
+ * armhole at normalized-arclength stations rather than on the eased cap. */
+interface SleeveArmholeClosureContract {
+  readonly recipeId: "polo" | "crewneck";
+  readonly label: "Polo" | "Crewneck";
+  readonly sleeveRoleId: string;
+  readonly decisionId: string;
+  readonly closureBoundaryId: string;
+}
+
+const POLO_SLEEVE_ARMHOLE_CLOSURE: SleeveArmholeClosureContract = { recipeId: "polo", label: "Polo",
+  sleeveRoleId: "sleeve", decisionId: "G04-S351-POLO-CAP-ARMHOLE-ARCLENGTH",
+  closureBoundaryId: "approved-sleeve-area-closure" };
+
 /** Close the Polo reflected sleeve colorway contours on the exact receiving
  * armhole shoulder stations chosen by its normalized-arclength view map. The
  * pattern cap endpoint and receiving endpoint may differ because of ease. */
 export function projectPoloSleeveFillClosures(
   transformed: TechnicalFlatPrimitive[], revisionId: string,
 ): TechnicalFlatLiveIssue[] {
+  return projectSleeveArmholeFillClosures(transformed, revisionId, POLO_SLEEVE_ARMHOLE_CLOSURE);
+}
+
+/** Close the Crewneck face sleeve and its view pair on the receiving body
+ * armhole named by the mapped G07 cap representation, as for Polo. */
+export function projectCrewneckSleeveFillClosures(
+  transformed: TechnicalFlatPrimitive[], revisionId: string,
+  representation: Pick<FlatProjectionCrewneckSleeveCapRepresentation, "sleeveRoleId" | "decisionId">,
+): TechnicalFlatLiveIssue[] {
+  return projectSleeveArmholeFillClosures(transformed, revisionId, { recipeId: "crewneck", label: "Crewneck",
+    sleeveRoleId: representation.sleeveRoleId, decisionId: representation.decisionId,
+    closureBoundaryId: "crewneck-approved-sleeve-area-closure" });
+}
+
+function projectSleeveArmholeFillClosures(
+  transformed: TechnicalFlatPrimitive[], revisionId: string, contract: SleeveArmholeClosureContract,
+): TechnicalFlatLiveIssue[] {
+  const { recipeId, label, sleeveRoleId, decisionId } = contract;
   const issues: TechnicalFlatLiveIssue[] = [];
   const seamPaths = transformed.filter((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
-    primitive.kind === "path" && primitive.id.includes(":view-seam:polo-sleeve-cap:"));
+    primitive.kind === "path" && primitive.id.includes(`:view-seam:${recipeId}-sleeve-cap:`));
   const closures = transformed.filter((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
     primitive.kind === "path" && primitive.colorwayBoundaryOnly === true
-      && primitive.id.includes(":view-boundary:approved-sleeve-area-closure")
-      && primitive.source.sourceId.includes("G04-S351-POLO-CAP-ARMHOLE-ARCLENGTH"));
+      && primitive.id.includes(`:view-boundary:${contract.closureBoundaryId}`)
+      && primitive.source.sourceId.includes(decisionId));
   const sleeveOutlines = transformed.filter((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
-    primitive.kind === "path" && primitive.id.includes(":component:sleeve:outline"));
+    primitive.kind === "path" && primitive.id.includes(`:component:${sleeveRoleId}:outline`));
   const endpoints = (primitive: Extract<TechnicalFlatPrimitive, { kind: "path" }>) => {
     const first = primitive.commands.find((command) => command.op === "move");
     const last = primitive.commands[primitive.commands.length - 1];
@@ -214,7 +246,7 @@ export function projectPoloSleeveFillClosures(
     const last = closure.commands[closure.commands.length - 1];
     if (start?.op !== "move" || last?.op !== "line") {
       issues.push({ stage: "transform", sourceId: closure.source.sourceId,
-        message: "The approved Polo sleeve colorway closure must have exact hem and shoulder endpoints." });
+        message: `The approved ${label} sleeve colorway closure must have exact hem and shoulder endpoints.` });
       continue;
     }
     const outline = sleeveOutlines.find((candidate) => {
@@ -223,7 +255,7 @@ export function projectPoloSleeveFillClosures(
     });
     if (!outline || closure.source.revisionId !== revisionId) {
       issues.push({ stage: "transform", sourceId: closure.source.sourceId,
-        message: "The approved Polo sleeve colorway closure has no exact same-revision reflected sleeve contour." });
+        message: `The approved ${label} sleeve colorway closure has no exact same-revision reflected sleeve contour.` });
       continue;
     }
     const candidates = seamPaths.flatMap((seam) => {
@@ -235,29 +267,29 @@ export function projectPoloSleeveFillClosures(
     if (!nearest || usedSeams.has(nearest.seam.id)
       || (candidates[1] && Math.abs(candidates[1].distance - nearest.distance) <= 1e-7)) {
       issues.push({ stage: "transform", sourceId: closure.source.sourceId,
-        message: "The approved Polo sleeve colorway closure does not resolve one unique receiving armhole shoulder station." });
+        message: `The approved ${label} sleeve colorway closure does not resolve one unique receiving armhole shoulder station.` });
       continue;
     }
-    const armholeSource = /^pattern:polo:role:(front|back):edge:armhole$/u.exec(nearest.seam.source.sourceId);
+    const armholeSource = new RegExp(`^pattern:${recipeId}:role:(front|back):edge:armhole$`, "u").exec(nearest.seam.source.sourceId);
     if (!armholeSource || (nearest.seam.sourceEdgeIds !== undefined
       && (nearest.seam.sourceEdgeIds.length !== 1 || nearest.seam.sourceEdgeIds[0] !== nearest.seam.source.sourceId))) {
       issues.push({ stage: "transform", sourceId: closure.source.sourceId,
-        message: "The approved Polo sleeve colorway boundary requires the exact mapped same-revision front/back armhole source edge." });
+        message: `The approved ${label} sleeve colorway boundary requires the exact mapped same-revision front/back armhole source edge.` });
       continue;
     }
     usedSeams.add(nearest.seam.id);
     transformed[transformed.indexOf(closure)] = { ...closure,
       commands: [...closure.commands.slice(0, -1), { op: "line", point: nearest.shoulder }] };
     transformed.push({ ...nearest.seam,
-      id: `${nearest.seam.id}:polo-sleeve-colorway-boundary`,
+      id: `${nearest.seam.id}:${recipeId}-sleeve-colorway-boundary`,
       layer: "GARMENT_SILHOUETTE", feature: "silhouette",
-      source: { ...nearest.seam.source, sourceId: `view:polo:role:sleeve:decision:G04-S351-POLO-CAP-ARMHOLE-ARCLENGTH:armhole-boundary:${armholeSource[1]}` },
+      source: { ...nearest.seam.source, sourceId: `view:${recipeId}:role:${sleeveRoleId}:decision:${decisionId}:armhole-boundary:${armholeSource[1]}` },
       sourceEdgeIds: [nearest.seam.source.sourceId], colorwayBoundaryOnly: true,
     });
   }
   if (closures.length !== 2 || seamPaths.length !== 2 || usedSeams.size !== seamPaths.length) {
-    issues.push({ stage: "transform", sourceId: "view:polo:sleeve:cap-armhole-closure",
-      message: "The approved Polo sleeve colorway projection requires two exact reflected sleeve closures and receiving armhole contours." });
+    issues.push({ stage: "transform", sourceId: `view:${recipeId}:sleeve:cap-armhole-closure`,
+      message: `The approved ${label} sleeve colorway projection requires two exact reflected sleeve closures and receiving armhole contours.` });
   }
   return issues;
 }
@@ -1132,6 +1164,11 @@ export function compileTechnicalFlatLiveView(input: TechnicalFlatLiveInput): Tec
     && projectionMap?.faces.find((candidate) => candidate.kind === kind)?.roles
       .some((role) => role.roleId === "sleeve" && role.poloSleeveCapRepresentation !== undefined);
   if (approvedPoloSleeveCap) issues.push(...projectPoloSleeveFillClosures(transformed, input.revisionId));
+  const crewneckSleeveCap = recipe.name === "crewneck"
+    ? projectionMap?.faces.find((candidate) => candidate.kind === kind)?.roles
+      .find((role) => role.crewneckSleeveCapRepresentation !== undefined)?.crewneckSleeveCapRepresentation
+    : undefined;
+  if (crewneckSleeveCap) issues.push(...projectCrewneckSleeveFillClosures(transformed, input.revisionId, crewneckSleeveCap));
   if (recipe.name === "woven-shirt" && kind === "FRONT_FLAT") {
     const sourceCallouts = transformed.filter((primitive): primitive is FlatCalloutPrimitive => primitive.kind === "callout");
     const spacingKey = mapWovenButtonSpacingKeyedCallout(kind, revisionId, sourceCallouts, transformed);

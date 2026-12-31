@@ -50,8 +50,8 @@ function valueFinding(
     operationId: operation.id,
     path,
     status: "SOURCE_CONFIRMED",
-    message: "Source-confirmed value with a recorded source reference.",
-    nextAction: "Keep the source reference intact; component and seam inventory reconciliation is checked in S773.",
+    message: "Confirmed by a recorded source.",
+    nextAction: "Keep the source with this value.",
   };
   if (value.status === "UNRESOLVED") return {
     operationId: operation.id,
@@ -71,22 +71,22 @@ function valueFinding(
     operationId: operation.id,
     path,
     status: "RECIPE_DEFAULT",
-    message: `In-app recipe default (${value.recipeVersionMarker}); it is not source-confirmed construction evidence.`,
-    nextAction: "Confirm this value from an approved source or keep it visibly labeled as a recipe default.",
+    message: `Garment default (${value.recipeVersionMarker}), not confirmed by a source.`,
+    nextAction: "Confirm it from a source, or leave it as the garment default.",
   };
   if (value.status === "ESTIMATE") return {
     operationId: operation.id,
     path,
     status: "ESTIMATE",
     message: `Estimate by ${value.method}; assumptions: ${value.assumptions}`,
-    nextAction: "Add an approved source or retain the method and assumptions with the estimate label.",
+    nextAction: "Add a source, or leave it as an estimate.",
   };
   return {
     operationId: operation.id,
     path,
     status: "USER_DECISION",
-    message: `User decision: ${value.rationale}`,
-    nextAction: "Add an approved source or retain the rationale with the user-decision label.",
+    message: `Your decision: ${value.rationale}`,
+    nextAction: "Add a source, or leave it as your decision.",
   };
 }
 
@@ -96,7 +96,7 @@ function absentFinding(operationId: string | null, path: string, detail: string)
     path,
     status: "ABSENT",
     message: detail,
-    nextAction: "Decide whether this item applies; if it does, record a source-backed value, an explicit unknown, or a clearly labeled non-source value.",
+    nextAction: "If this applies, record a value and where it came from, or mark it unknown.",
   };
 }
 

@@ -58,6 +58,7 @@ import {
   sha256Hex,
   verifyFrozenOutputManifest,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   type FrozenArtifactInput,
   type FrozenOutputManifestRecord,
   type RevisionArtworkDigest,
@@ -569,7 +570,11 @@ export class ProjectWorkflow {
    * The caller submits the exact style/revision snapshot from which the edit
    * began; stale tabs fail at that identity check or the repository CAS.
    */
-  async saveActiveTechPack(candidate: TechPackRecord): Promise<LoadedProject> {
+  async saveActiveTechPack(
+    candidate: TechPackRecord,
+    // A name-only save leaves the draft unsaved, so its version keeps the head's own field history.
+    options: { readonly keepHeadObservations?: boolean } = {},
+  ): Promise<LoadedProject> {
     return this.enqueue(async () => {
       const current = this.loaded;
       const active = current.activeStyle;
@@ -649,7 +654,7 @@ export class ProjectWorkflow {
         parentRevisionId: head.revisionId,
         revisionNumber: head.revisionNumber + 1,
         design: active.design,
-        fieldObservations: observations,
+        fieldObservations: options.keepHeadObservations ? head.payload.fieldObservations : observations,
         artwork: await revisionArtworkDigests(active.design, this.artworkStore, this.cryptoProvider),
         techPack,
         createdAt: time,
@@ -662,7 +667,9 @@ export class ProjectWorkflow {
       await this.repository.saveProjectBundle({
         project,
         styles: current.styles.map((styleRecord) => styleRecord.id === active.id ? style : styleRecord),
-        fieldObservations: [observations],
+        ...(options.keepHeadObservations
+          ? { keepHeadFieldObservationsStyleId: active.id }
+          : { fieldObservations: [observations] }),
         styleRevisions: [revision],
         expectedProjectRevision: current.project.revision,
       });
@@ -680,6 +687,7 @@ export class ProjectWorkflow {
     actorLabel: string,
     scopeFieldIds: readonly string[],
     expectedRevisionId: string,
+    assertWritable?: () => void,
   ): Promise<LoadedProject> {
     return this.enqueue(async () => {
       const current = this.loaded;
@@ -689,11 +697,15 @@ export class ProjectWorkflow {
       }
       const time = monotonicTimestamp(this.now(), current.project.updatedAt, active.updatedAt, active.techPack.updatedAt);
       const reviewed = startScopedTechPackReview(active.techPack, actorLabel, scopeFieldIds, time);
-      return this.saveTechPackApprovalOverlay(reviewed, time, expectedRevisionId);
+      return this.saveTechPackApprovalOverlay(reviewed, time, expectedRevisionId, assertWritable);
     });
   }
 
-  async approveActiveTechPackReview(actorLabel: string, expectedRevisionId: string): Promise<LoadedProject> {
+  async approveActiveTechPackReview(
+    actorLabel: string,
+    expectedRevisionId: string,
+    assertWritable?: () => void,
+  ): Promise<LoadedProject> {
     return this.enqueue(async () => {
       const current = this.loaded;
       const active = current.activeStyle;
@@ -702,11 +714,15 @@ export class ProjectWorkflow {
       }
       const time = monotonicTimestamp(this.now(), current.project.updatedAt, active.updatedAt, active.techPack.updatedAt);
       const approved = approveScopedTechPackReview(active.techPack, actorLabel, time);
-      return this.saveTechPackApprovalOverlay(approved, time, expectedRevisionId);
+      return this.saveTechPackApprovalOverlay(approved, time, expectedRevisionId, assertWritable);
     });
   }
 
-  async freezeTechPackShare(actorLabel: string, output: TechPackShareFreezeInput): Promise<FrozenOutputManifestRecord> {
+  async freezeTechPackShare(
+    actorLabel: string,
+    output: TechPackShareFreezeInput,
+    assertWritable?: () => void,
+  ): Promise<FrozenOutputManifestRecord> {
     return this.enqueue(async () => {
       const current = this.loaded;
       const active = current.activeStyle;
@@ -756,6 +772,7 @@ export class ProjectWorkflow {
         updatedAt: capturedAt,
       };
       const project = { ...current.project, revision: current.project.revision + 1, updatedAt: capturedAt };
+      assertWritable?.();
       await this.repository.saveProjectBundle({
         project,
         styles: current.styles.map((style) => style.id === active.id ? nextStyle : style),
@@ -777,6 +794,7 @@ export class ProjectWorkflow {
     candidate: TechPackRecord,
     time: string,
     expectedRevisionId: string,
+    assertWritable?: () => void,
   ): Promise<LoadedProject> {
     const current = this.loaded;
     const active = current.activeStyle;
@@ -802,6 +820,7 @@ export class ProjectWorkflow {
       updatedAt: time,
     };
     const project = { ...current.project, revision: current.project.revision + 1, updatedAt: time };
+    assertWritable?.();
     await this.repository.saveProjectBundle({
       project,
       styles: current.styles.map((style) => style.id === active.id ? nextStyle : style),
@@ -855,7 +874,7 @@ export class ProjectWorkflow {
       const observations = reconcileDesignFieldObservations(previousObservations, style, design, time);
       const head = current.styleRevisions.find((record) => record.revisionId === current.activeStyle.revisionHeadId);
       if (!head) throw new ProjectRepositoryError("invalid-data", "The active style has no verified immutable revision head.");
-      const designChanged = canonicalizeJcs(head.payload.design) !== canonicalizeJcs(design);
+      const designChanged = !styleRevisionDesignMatches(head, design);
       const techPackChanged = head.payload.payloadVersion === 2
         && canonicalizeJcs(techPackRevisionContent(head.payload.techPack))
           !== canonicalizeJcs(techPackRevisionContent(techPack));

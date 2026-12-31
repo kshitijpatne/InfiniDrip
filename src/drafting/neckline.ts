@@ -105,10 +105,10 @@ export function necklineEdge(
   // decides what to do about it.
   const notes: Note[] = [];
   if (effectiveWidthHalf >= shoulderHalf) {
-    notes.push({ field: "neckWidthEase", level: "warn", text: "The neckline reaches the shoulder seam — reduce neckline width adjustment." });
+    notes.push({ field: "neckWidthEase", level: "warn", text: "The neck opening reaches the shoulder seam, leaving no shoulder to sew. Reduce Neckline width adjustment." });
   }
   if (position === "front" && depth >= armholeDepth) {
-    notes.push({ field: "neckDrop", level: "warn", text: "The front neckline drops below the underarm — reduce neck scoop depth or increase armhole depth." });
+    notes.push({ field: "neckDrop", level: "warn", text: "The front neckline reaches or drops below the underarm. Reduce Neck scoop depth or increase Target underarm drop." });
   }
 
   const cNeck = point(0, depth);
@@ -122,7 +122,9 @@ export function necklineEdge(
       notes.push({
         field: "option-tankSquareNeckCornerRadiusCm",
         level: "warn",
-        text: "Square-corner easing must be finite, non-negative, and leave a straight portion on both neckline legs. Reduce the digital corner value or adjust neckline width/depth; no value was changed.",
+        text: !Number.isFinite(radius) || radius < 0
+          ? "Square-corner easing must be 0 cm or more."
+          : "The corner rounding is too large for this square neck. Reduce Square-corner easing or widen and deepen the neckline.",
       });
     }
     const horizontalEnd = point(effectiveWidthHalf - radius, depth);

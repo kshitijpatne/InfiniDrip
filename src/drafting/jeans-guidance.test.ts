@@ -79,13 +79,13 @@ describe("Jeans guidance and size-run gates", () => {
 
   it("reports non-finite and nonpositive body fields, while allowing finite negative design ease", () => {
     const nonFinite = draftJeansWithGuidance(withMeasurements({ waist: Number.NaN }));
-    expect(nonFinite.notes.some(({ field, text }) => field === "waist" && text.includes("finite"))).toBe(true);
+    expect(nonFinite.notes.some(({ field, text }) => field === "waist" && text.includes("enter a number"))).toBe(true);
     const nonpositive = draftJeansWithGuidance(withMeasurements({ thigh: 0 }));
-    expect(nonpositive.notes.some(({ field, text }) => field === "thigh" && text.includes("positive"))).toBe(true);
+    expect(nonpositive.notes.some(({ field, text }) => field === "thigh" && text.includes("above 0"))).toBe(true);
     const invalidThigh = draftJeansWithGuidance(withMeasurements({ thigh: -100 }));
-    expect(invalidThigh.notes.some(({ field, text }) => field === "thigh" && text.includes("Finished thigh and knee"))).toBe(true);
+    expect(invalidThigh.notes.some(({ field, text }) => field === "thigh" && text.includes("leg closes up"))).toBe(true);
     const invalidKnee = draftJeansWithGuidance(withMeasurements({ knee: -100 }));
-    expect(invalidKnee.notes.some(({ field, text }) => field === "thigh" && text.includes("Finished thigh and knee"))).toBe(true);
+    expect(invalidKnee.notes.some(({ field, text }) => field === "thigh" && text.includes("leg closes up"))).toBe(true);
     const negativeEase = draftJeansWithGuidance(withMeasurements({ ease: -2 }));
     expect(negativeEase.ready).toBe(true);
     expect(negativeEase.notes.some(({ field }) => field === "ease")).toBe(false);
@@ -101,7 +101,7 @@ describe("Jeans guidance and size-run gates", () => {
     expect(result.block).toBeNull();
     expect(result.notes.length).toBeGreaterThan(0);
     expect(result.notes[0]!.field).toMatch(/^option-/);
-    expect(result.notes[0]!.text).toContain("no input value was substituted");
+    expect(result.notes[0]!.level).toBe("warn");
   });
 
   it.each([
@@ -125,17 +125,19 @@ describe("Jeans guidance and size-run gates", () => {
     expect(jeansDraftFailure(new Error(""), "XS")).toMatchObject({
       field: "measurements",
       level: "warn",
-      text: expect.stringContaining("XS: The digital Jeans draft could not be resolved."),
+      text: expect.stringContaining("XS: "),
     });
     expect(jeansDraftFailure("unavailable")).toMatchObject({
       field: "measurements",
       level: "warn",
-      text: expect.stringContaining("The digital Jeans draft could not be resolved."),
+      text: expect.stringContaining("cannot be drawn"),
     });
     const centerBack = jeansDraftFailure(new RangeError(
       "Back pocket and its 1.9 cm allowance envelope reach the center-back seam; increase backPocketOffset or reduce backPocketWidth.",
     ));
-    expect(centerBack.text).toContain("reduce backPocketOffset or reduce backPocketWidth");
+    // The screen names the controls, never the option ids from the component error.
+    expect(centerBack.text).toContain("Back pocket inboard offset");
+    expect(centerBack.text).not.toContain("backPocket");
     expect(centerBack.text).not.toContain("increase backPocketOffset");
   });
 
@@ -189,4 +191,13 @@ describe("Jeans guidance and size-run gates", () => {
     expect(relationshipRun.poms).toEqual([]);
     expect(relationshipRun.notes.some(({ field }) => field === "option-backRiseEase")).toBe(true);
   });
+});
+
+it("links a failed Jeans pocket draft to the adjustable control", () => {
+  const note = jeansDraftFailure(new RangeError("backPocketWidth must be from 8 to 20"));
+  expect(note.field).toBe("option-backPocketWidth");
+  expect(note.text).toContain("Back pocket width");
+  const shape = jeansDraftFailure(new RangeError("backPocketWidth cannot fit here"));
+  expect(shape).toMatchObject({ field: "option-backPocketWidth", level: "warn" });
+  expect(shape.text).toContain("Change Back pocket width");
 });

@@ -213,16 +213,16 @@ describe("G04 receiver-return manifest audit", () => {
     const source = await createDxfInterchangePackage(recipe, graded);
     const wrongSchema = { ...source, manifest: { ...source.manifest, schemaVersion: "infinidrip.g04.dxf-package/4" } };
     expect((await auditDxfInterchangeRoundTrip(wrongSchema as never, source.dxf)).reason)
-      .toBe("Round-trip audit requires a current schema-v5 source package");
+      .toContain("another version");
     expect((await auditDxfInterchangeRoundTrip(source, undefined as never)).passed).toBe(false);
     expect((await auditDxfInterchangeRoundTrip(source, " ")).reason).toBe("Returned DXF is empty");
     expect((await auditDxfInterchangeRoundTrip({ ...source, dxf: `${source.dxf}0\nEOF\n` }, source.dxf)).reason)
-      .toBe("Source package failed its integrity check");
+      .toContain("damaged or was changed");
     expect((await auditDxfInterchangeRoundTrip(source, source.dxf.replace("9\n$INSUNITS\n70\n5\n", ""))).reason)
-      .toBe("Returned DXF does not declare centimeters");
+      .toContain("centimeters");
     const malformed = source.dxf.replace("0\nSECTION\n2\nBLOCKS\n", "0\nSECTION\n2\nBROKEN\n");
     expect((await auditDxfInterchangeRoundTrip(source, malformed)).reason)
-      .toBe("DXF return could not be safely parsed or compared");
+      .toBe("The returned DXF could not be read");
     const insertSection = source.dxf.indexOf("0\nSECTION\n2\nENTITIES\n");
     const insertAt = source.dxf.indexOf("0\nINSERT\n", insertSection);
     const insertionPoint = source.dxf.indexOf("10\n0\n", insertAt);

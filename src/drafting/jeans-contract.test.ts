@@ -53,29 +53,28 @@ describe("Jeans option contract", () => {
 
   it("describes the chosen coin host and lower-yoke back-pocket drop", () => {
     const help = Object.fromEntries(JEANS_OPTION_DEFINITIONS.map(({ id, help: text }) => [id, text]));
-    expect(help.coinPocketWidth).toContain("wearer-right pocket-facing extension");
-    expect(help.coinPocketHeight).toContain("provisional 1 cm margin");
-    expect(help.backPocketDrop).toContain("live lower-yoke seam");
+    expect(help.coinPocketWidth).toContain("coin pocket");
+    expect(help.coinPocketHeight).toContain("coin pocket");
+    expect(help.backPocketDrop).toContain("yoke seam");
     expect(help.backPocketDrop).not.toContain("back waist");
-    expect(help.backPocketWidth).toContain("reduce the width");
-    expect(help.backPocketHeight).toContain("backPocketDrop");
-    expect(help.backPocketOffset).toContain("narrowest live side-seam station");
-    expect(help.backPocketOffset).toContain("provisional 1 cm envelope");
+    expect(help.backPocketWidth).toContain("back pocket");
+    expect(help.backPocketHeight).toContain("back pocket");
+    expect(help.backPocketOffset).toContain("side seam");
   });
 
   it("describes the live asymmetric fly controls and their relationship checks", () => {
     const help = Object.fromEntries(JEANS_OPTION_DEFINITIONS.map(({ id, help: text }) => [id, text]));
-    expect(help.flyLength).toContain("front crotch transition");
-    expect(help.flyLength).toContain("frontPocketOpening");
-    expect(help.flyExtensionWidth).toContain("wearer-right integral fly extension");
-    expect(help.flyExtensionWidth).toContain("front pocket opening");
+    expect(help.flyLength).toContain("fly");
+    expect(help.flyLength).toContain("waist seam");
+    expect(help.flyExtensionWidth).toContain("fly extension");
+    expect(help.flyExtensionWidth).toContain("width");
   });
 
   it("describes the finished loop width and folded raw strip relationship", () => {
     const definition = JEANS_OPTION_DEFINITIONS.find(({ id }) => id === "beltLoopWidth")!;
     expect(definition.help).toContain("six belt loops");
-    expect(definition.help).toContain("folded in thirds");
-    expect(definition.help).toContain("provisional 1 cm");
+    expect(definition.help).toContain("three times");
+    expect(definition.help).toContain("belt loops");
     expect(DEFAULT_JEANS_OPTIONS.beltLoopWidth).toBe(1);
     expect(resolveJeansOptions({ beltLoopWidth: Number.NaN }).beltLoopWidth).toBeNaN();
   });

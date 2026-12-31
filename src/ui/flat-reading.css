@@ -1,0 +1,96 @@
+/* Readable key for technical-flat labels. The list grows with its content; the
+   surrounding panel owns any outer scrolling. Values follow the accepted rail
+   wine/paper palette when no tokens are supplied. */
+.flat-reading {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 8px;
+  border: 1px solid var(--flat-reading-rule-strong, var(--ui-rule-strong, #92816d));
+  border-radius: 3px;
+  background: var(--flat-reading-paper, var(--ui-raised, #fbf8f3));
+  color: var(--flat-reading-ink, var(--ui-ink, #221b18));
+  font: 16px/1.5 Arial, sans-serif;
+}
+.flat-reading__title {
+  margin: 0 8px 8px;
+  font: 20px/1.2 Georgia, serif;
+  color: var(--flat-reading-ink, var(--ui-ink, #221b18));
+}
+.flat-reading__status {
+  margin: 0 8px 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  overflow-wrap: anywhere;
+}
+.flat-reading__status:empty { display: none; }
+.flat-reading__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flat-reading__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 8px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--flat-reading-rule, var(--ui-rule, #d8ccbd));
+  border-radius: 0;
+  background: transparent;
+  color: var(--flat-reading-ink, var(--ui-ink, #221b18));
+  font: 16px/1.4 Arial, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.flat-reading__row:hover { background: var(--flat-reading-hover, var(--ui-paper, #f5efe6)); }
+.flat-reading__row:focus-visible {
+  outline: 3px solid var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  outline-offset: 2px;
+}
+.flat-reading__row[aria-current="true"] {
+  border-left-color: var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  background: var(--flat-reading-selected, var(--ui-wine-tint, #f3e3e1));
+  color: var(--flat-reading-wine-deep, var(--ui-wine-pressed, #5f1621));
+  font-weight: 700;
+}
+.flat-reading__key {
+  flex: 0 0 auto;
+  min-width: 1.75em;
+  padding: 0 4px;
+  border: 1px solid var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  border-radius: 3px;
+  color: var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  font-weight: 700;
+  text-align: center;
+}
+.flat-reading__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* UI-only emphasis on the selected drawing entity; geometry attributes are untouched.
+   The drawing sheet stays white in both themes, so these marks keep the Light wine. */
+svg .flat-reading-target:is(path, line, polyline, polygon, rect, circle, ellipse),
+svg .flat-reading-target :is(path, line, polyline, polygon, rect, circle, ellipse) {
+  stroke: #7b1e2c;
+}
+svg text.flat-reading-target,
+svg .flat-reading-target text {
+  fill: #7b1e2c;
+}
+svg .flat-reading-anchor:is(path, line, polyline, polygon, rect, circle, ellipse),
+svg .flat-reading-anchor :is(path, line, polyline, polygon, rect, circle, ellipse) {
+  stroke: #7b1e2c;
+  stroke-opacity: 0.75;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flat-reading__row { transition: background-color 120ms ease; }
+}

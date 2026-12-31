@@ -14,7 +14,7 @@
 // We give callers the point + the inward normal so they can draw the tick.
 
 import { Point, cubicPoint } from "../geometry";
-import { Edge, Piece, pieceEdge } from "../drafting";
+import { type Edge, type Piece, pieceEdge } from "../drafting/piece";
 
 // ── Point on an edge at parameter t ∈ [0, 1] ────────────────────────────────
 
@@ -172,6 +172,22 @@ export function notchSvg(
   const y2 = round(notch.point.y - notch.normal.y * len);
   return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ` +
     `stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
+}
+
+/** Chevron tips share the actual endpoints; wings follow the declared axis.
+ * Only the home-print writer uses this; SVG, Projector and A0 keep their legacy bytes. */
+export function grainlineChevronPoints(gl: Grainline, size: number): {
+  readonly top: readonly [Point, Point, Point]; readonly bottom: readonly [Point, Point, Point];
+} {
+  const angle = Math.atan2(gl.bottom.x - gl.top.x, gl.bottom.y - gl.top.y);
+  const along = { x: Math.sin(angle) * size, y: Math.cos(angle) * size };
+  const across = { x: Math.cos(angle) * size, y: -Math.sin(angle) * size };
+  return {
+    top: [{ x: gl.top.x + along.x - across.x, y: gl.top.y + along.y - across.y }, gl.top,
+      { x: gl.top.x + along.x + across.x, y: gl.top.y + along.y + across.y }],
+    bottom: [{ x: gl.bottom.x - along.x - across.x, y: gl.bottom.y - along.y - across.y }, gl.bottom,
+      { x: gl.bottom.x - along.x + across.x, y: gl.bottom.y - along.y + across.y }],
+  };
 }
 
 /** SVG for a grainline with double-headed chevrons. */

@@ -89,8 +89,6 @@ export function searchArtworkCatalog(
   return catalog.filter((record) => matchesSearch(record, query) && matchesFilters(record, filters));
 }
 
-const ADVISORY_SUFFIX =
-  " This reference remains selectable. Guidance does not change design values or validate production printing, physical fit, or sewability.";
 const KNOWN_PRESENTATIONS: readonly string[] = ["textile-photograph", "paper-study", "clean-artwork"];
 const KNOWN_DIRECTIONALITIES: readonly string[] = ["upright", "vertical-bands"];
 
@@ -107,7 +105,7 @@ function assessment(
     assetId: record.assetId,
     printUse,
     level,
-    reason: `${reason}${ADVISORY_SUFFIX}`,
+    reason,
     assessedWidthCm: widthCm,
     assessedHeightCm: heightCm,
     estimatedPxPerCm: pxPerCm,

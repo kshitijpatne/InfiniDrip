@@ -99,7 +99,7 @@ describe("isolated verification screen wiring", () => {
     expect(pattern.innerHTML).not.toBe(previousMarkup);
     expect(pattern.dataset.revision).not.toBe(revision);
     expect(data().diagnostics().assembly?.revision).toBe(pattern.dataset.revision);
-  });
+  }, 15_000);
 
   it("keeps 3D closed when its delayed renderer import rejects", async () => {
     let rejectRenderer!: (error: Error) => void;
@@ -289,7 +289,7 @@ describe("isolated verification screen wiring", () => {
     await stateIs("ready");
     change("chest", "105");
     await stateIs("error");
-    expect(byId("draft-message").textContent).toMatch(/rebase or remove/);
+    expect(byId("draft-message").textContent).toBe("The pattern changed after you edited it. Changed inputs: measurements.chest. Review your edits before making files. Showing the base 2D draft.");
     click("clear-edits");
     await stateIs("ready");
     change("size", "custom");

@@ -49,6 +49,7 @@ import {
   verifyFrozenOutputManifestMetadata,
   verifyFrozenOutputManifest,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   GRADE_PLAN_EXPORT_MANIFEST_SCHEMA_VERSION,
   VNECK_BAND_EXPORT_MANIFEST_SCHEMA_VERSION,
   type FrozenOutputManifestRecord,
@@ -158,6 +159,12 @@ export interface SaveProjectBundleInput {
   readonly fieldObservations?: readonly FieldObservationRecord[];
   /** New immutable history rows, validated before the transaction and inserted atomically. */
   readonly styleRevisions?: readonly StyleRevisionRecord[];
+  /**
+   * A style whose new revision freezes its head's field history instead of the
+   * current record, which this save leaves untouched. Only for a save that does
+   * not change the design, so unsaved draft observations stay unrecorded.
+   */
+  readonly keepHeadFieldObservationsStyleId?: string;
   /** New immutable output captures, validated before the transaction and inserted atomically. */
   readonly exportManifests?: readonly FrozenOutputManifestRecord[];
   /**
@@ -897,7 +904,7 @@ async function verifyLoadedHistory(loaded: LoadedProject, crypto?: Crypto): Prom
       }
     }
     const head = revisions[revisions.length - 1]!;
-    if (head.revisionId !== style.revisionHeadId || canonicalizeJcs(head.payload.design) !== canonicalizeJcs(style.design)
+    if (head.revisionId !== style.revisionHeadId || !styleRevisionDesignMatches(head, style.design)
       || (head.payload.payloadVersion === 2
         && canonicalizeJcs(techPackRevisionContent(head.payload.techPack))
           !== canonicalizeJcs(techPackRevisionContent(style.techPack)))) {
@@ -1590,6 +1597,7 @@ export class ProjectRepository {
               throw new ProjectRepositoryError("invalid-data", "A new revision must snapshot this style's design and T01 and extend its current head.");
             }
             const priorRows = await requestValue<unknown[]>(revisionStore.index("styleId").getAll(style.id));
+            let headObservations: FieldObservationRecord | null = null;
             if (existing.revisionHeadId === null) {
               if (priorRows.length !== 0 || next.revisionNumber !== 1 || next.parentRevisionId !== null) {
                 throw new ProjectRepositoryError("conflict", "An unseeded style cannot attach a non-initial revision.");
@@ -1600,14 +1608,18 @@ export class ProjectRepository {
               if (!head || head.revisionNumber + 1 !== next.revisionNumber || next.parentRevisionId !== head.revisionId) {
                 throw new ProjectRepositoryError("conflict", "The immutable style revision head changed; reload before saving.");
               }
-              if (canonicalizeJcs(head.payload.design) !== canonicalizeJcs(existing.design)
+              if (!styleRevisionDesignMatches(head, existing.design)
                 || (head.payload.payloadVersion === 2
                   && canonicalizeJcs(techPackRevisionContent(head.payload.techPack))
                     !== canonicalizeJcs(techPackRevisionContent(existing.techPack)))) {
                 throw new ProjectRepositoryError("conflict", "The stored style revision head no longer matches the saved style; reload before saving.");
               }
+              headObservations = head.payload.fieldObservations;
             }
-            const nextObservations = incomingObservations.get(style.id);
+            const keepsHead = input.keepHeadFieldObservationsStyleId === style.id && !designChanged;
+            const nextObservations = keepsHead
+              ? incomingObservations.has(style.id) ? null : headObservations
+              : incomingObservations.get(style.id);
             if (!nextObservations || canonicalizeJcs(next.payload.fieldObservations) !== canonicalizeJcs(nextObservations)) {
               throw new ProjectRepositoryError("invalid-data", "A new revision must freeze the exact current field-observation record.");
             }

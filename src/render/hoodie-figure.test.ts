@@ -6,7 +6,7 @@ import { STANDARD_M } from "../drafting/measurements";
 import { pieceToPath } from "./shape";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "./index";
 
-const DISCLOSURE = "SCHEMATIC ONLY · NOT PATTERN-LINKED · NO FIT OR MATERIAL CLAIM";
+const DISCLOSURE = "This sketch does not change with your measurements.";
 
 function expectSourcePiece(svg: string, role: string, d: string): void {
   expect(svg).toContain('data-source-role="' + role + '"');

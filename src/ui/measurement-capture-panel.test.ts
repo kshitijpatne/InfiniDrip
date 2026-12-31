@@ -150,10 +150,11 @@ describe("measurement capture panel", () => {
     expect(item.querySelector(".measurement-capture-panel__kind")!.textContent)
       .toBe("Type: Pattern target · Refers to: the flat pattern");
     expect(item.querySelector(".measurement-capture-panel__meaning")!.textContent).toBe("What it means: Supplied meaning text.");
-    expect(item.querySelector(".measurement-capture-panel__use")!.textContent).toBe("How the draft uses it: Supplied current-use text.");
-    expect(item.querySelector(".measurement-capture-panel__caveat")!.textContent).toBe("Source and limits: Supplied caveat text.");
-    expect(item.querySelector(".measurement-capture-panel__guardrail")!.textContent)
-      .toBe("Range: Software guardrail 80–140 cm; not an industry limit.");
+    const about = item.querySelector<HTMLDetailsElement>("details.measurement-capture-panel__about")!;
+    expect(about.querySelector(".measurement-capture-panel__use")!.textContent).toBe("How the draft uses it: Supplied current-use text.");
+    expect(about.querySelector(".measurement-capture-panel__caveat")!.textContent).toBe("Source and limits: Supplied caveat text.");
+    expect(about.querySelector(".measurement-capture-panel__guardrail")!.textContent)
+      .toBe("About the range: Software guardrail 80–140 cm; not an industry limit.");
 
     const kinds: [CapturePanelField["semanticKind"], CapturePanelField["referenceFrame"], string][] = [
       ["BODY_MEASURE", "body", "Type: Body input · Refers to: the wearer's body"],
@@ -165,6 +166,103 @@ describe("measurement capture panel", () => {
       mount(model({ fields: [field({ semanticKind, referenceFrame })] }));
       expect(document.querySelector(".measurement-capture-panel__kind")!.textContent).toBe(text);
     }
+  });
+
+  it("puts status, entry and correction before readings, preset, optional source inputs and on-demand detail", () => {
+    const root = mount(model({ fields: [field({
+      state: "invalid", draftRawValue: "seventy", draftError: "Choose a unit the field accepts.",
+      correction: "Enter a finite numeric value; the original text stays visible.",
+      readings: [reading({ rawValue: "seventy", canonicalValue: null })], selectedReadingId: R1,
+      preset: { label: "Standard M digital preset", valueText: "100 cm" },
+      range: { min: 60, max: 160 },
+    })] }));
+    const item = fieldItem(root, "body.chest-girth");
+    const order = [
+      "legend", ".measurement-capture-panel__kind", ".measurement-capture-panel__state", ".measurement-capture-panel__meaning",
+      ".measurement-capture-panel__range", 'input[data-action="capture-edit-raw"]', 'select[data-action="capture-change-unit"]',
+      '[data-action="capture-add-reading"]', ".measurement-capture-panel__draft-error", ".measurement-capture-panel__correction",
+      ".measurement-capture-panel__readings", '[data-action="capture-accept-preset"]',
+      "details.measurement-capture-panel__optional-details", "details.measurement-capture-panel__about",
+    ].map((selector) => item.querySelector(selector)!);
+    for (let i = 1; i < order.length; i += 1) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `${i}`).toBeTruthy();
+    }
+    expect(item.querySelector<HTMLInputElement>("input")!.value).toBe("seventy");
+    expect(item.querySelector(".measurement-capture-panel__reading-summary")!.textContent)
+      .toBe("Reading 1: “seventy” cm — not a usable number Selected for the draft");
+    // Draft use, source and guardrail live only inside the closed detail.
+    for (const selector of [".measurement-capture-panel__use", ".measurement-capture-panel__caveat", ".measurement-capture-panel__guardrail"]) {
+      expect(item.querySelector(selector)!.closest("details.measurement-capture-panel__about")).not.toBeNull();
+    }
+    expect(item.querySelector(".measurement-capture-panel__help")!.closest("details.measurement-capture-panel__about")).not.toBeNull();
+  });
+
+  it("keeps full source and credit text in an initially closed, keyboard-reachable detail per field", async () => {
+    const credit = "No accepted fit-qualified capture procedure exists for this field. Credit: Korean Agency for Technology and Standards (KATS); " +
+      "KATRI report. Results: https://sizekorea.kr/human-info/meas-report?measDegree=8; protocol: https://sizekorea.kr/support/pds/view?bbsCntntsSeq=725&currentPageNo=1";
+    const root = mount(model({ fields: [
+      field({ sourceCaveat: credit }),
+      field({ fieldId: "target.top-hps-to-hem", label: "Length", semanticKind: "GARMENT_MEASURE", referenceFrame: "finished-garment" }),
+    ] }));
+    const details = [...root.querySelectorAll<HTMLDetailsElement>("details.measurement-capture-panel__about")];
+    expect(details).toHaveLength(2);
+    expect(details.map((node) => node.open)).toEqual([false, false]);
+    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(["About Chest", "About Length"]);
+    expect(details.map((node) => node.id)).toEqual(["guided-capture-f1-body-chest-girth-about", "guided-capture-f2-target-top-hps-to-hem-about"]);
+    expect(details[0].querySelector(".measurement-capture-panel__caveat")!.textContent).toBe(`Source and limits: ${credit}`);
+    expect(root.querySelectorAll("summary[tabindex], details[tabindex]")).toHaveLength(0);
+    for (const summary of root.querySelectorAll("summary")) expect(summary.parentElement!.tagName).toBe("DETAILS");
+    const summary = details[0].querySelector<HTMLElement>("summary")!;
+    summary.focus();
+    expect(document.activeElement).toBe(summary);
+    const result = await axe.run(document.body, WCAG_AXE);
+    expect(result.violations).toEqual([]);
+  });
+
+  it("describes the entry with short actionable text only, never the long on-demand detail", () => {
+    const longCaveat = "Long supplied qualification. ".repeat(40);
+    const root = mount(model({ fields: [field({
+      sourceCaveat: longCaveat, currentUse: "Long supplied formula text.", state: "invalid", draftError: "Choose a unit the field accepts.",
+      correction: "Choose a value from 60 to 160 cm; this is a software guardrail, not an industry limit.", range: { min: 60, max: 160 },
+    })] }));
+    const input = root.querySelector<HTMLInputElement>('input[data-action="capture-edit-raw"]')!;
+    const refs = input.getAttribute("aria-describedby")!.split(" ");
+    expect(refs).toEqual([
+      "guided-capture-f1-body-chest-girth-kind", "guided-capture-f1-body-chest-girth-state", "guided-capture-f1-body-chest-girth-range",
+      "guided-capture-f1-body-chest-girth-correction", "guided-capture-f1-body-chest-girth-draft-error",
+    ]);
+    const described = refs.map((ref) => document.getElementById(ref)!.textContent).join(" ");
+    expect(described).toBe("Type: Body input · Refers to: the wearer's body Status: Invalid — needs correction Range: 60–160 cm " +
+      "To resolve: Choose a value from 60 to 160 cm; this is a software guardrail, not an industry limit. " +
+      "Entry problem: Choose a unit the field accepts.");
+    expect(described).not.toContain("Long supplied");
+    for (const ref of refs) expect(document.getElementById(ref)!.closest("details")).toBeNull();
+  });
+
+  it("shows a numeric range only when the host supplies usable bounds", () => {
+    const rangeText = (overrides: Partial<CapturePanelField>) =>
+      mount(model({ fields: [field(overrides)] })).querySelector(".measurement-capture-panel__range")?.textContent ?? null;
+    expect(rangeText({ range: { min: 60.5, max: 160 } })).toBe("Range: 60.5–160 cm");
+    expect(rangeText({ unit: "", unitOptions: [], draftUnit: "", range: { min: 0, max: 4 } })).toBe("Range: 0–4");
+    expect(rangeText({ unit: "<b>", unitOptions: [], range: { min: 1, max: 2 } })).toBe("Range: 1–2 <b>");
+    expect(document.querySelector(".measurement-capture-panel__range b")).toBeNull();
+    expect(rangeText({})).toBeNull();
+    expect(rangeText({ range: null })).toBeNull();
+    expect(rangeText({ range: { min: 160, max: 60 } })).toBeNull();
+    expect(rangeText({ range: { min: Number.NaN, max: 60 } })).toBeNull();
+    expect(rangeText({ range: { min: 0, max: Number.POSITIVE_INFINITY } })).toBeNull();
+    expect(rangeText({ range: { min: "1" as never, max: 2 } })).toBeNull();
+    // The guardrail wording is never parsed for bounds.
+    expect(rangeText({ guardrail: "Existing software guardrail 60–160 cm; not an industry standard or fit range." })).toBeNull();
+  });
+
+  it("adds no measuring procedure of its own and keeps optional record inputs separately labeled", () => {
+    const root = mount(model({ fields: [field({ meaning: null, currentUse: null, sourceCaveat: null, guardrail: null })] }));
+    expect(root.textContent).not.toMatch(/tape|wrap|breath|stand |snug|around the|fullest/i);
+    const optional = root.querySelector<HTMLDetailsElement>("details.measurement-capture-panel__optional-details")!;
+    expect(optional.querySelector("summary")!.textContent).toBe("Optional source details");
+    expect(optional.querySelector(".measurement-capture-panel__optional-grid > p")!.textContent).toBe("Recorded with the next reading you add.");
+    expect(optional.contains(root.querySelector(".measurement-capture-panel__about"))).toBe(false);
   });
 
   it("uses safe neutral fallbacks for missing or unknown copy and enum values", () => {
@@ -188,7 +286,7 @@ describe("measurement capture panel", () => {
     expect(root.querySelector(".measurement-capture-panel__use")!.textContent)
       .toBe("How the draft uses it: How the current draft uses this value has not been described yet.");
     expect(root.querySelector(".measurement-capture-panel__caveat")!.textContent).toBe(
-      "Source and limits: No source or qualification note is available for this field. A value is recorded as entered and is not confirmed.");
+      "Source and limits: No source note for this field. Your value is recorded as entered.");
     expect(root.querySelector(".measurement-capture-panel__guardrail")).toBeNull();
     expect(root.querySelector(".measurement-capture-panel__correction")!.textContent).toBe("To resolve: Review this field before continuing.");
     expect(root.querySelector(".measurement-capture-panel__reading-details")!.textContent).toBe(
@@ -216,8 +314,7 @@ describe("measurement capture panel", () => {
     expect(input.type).toBe("text");
     expect(input.getAttribute("inputmode")).toBe("decimal");
     expect(input.getAttribute("aria-describedby")).toBe([
-      "guided-capture-f1-body-chest-girth-kind", "guided-capture-f1-body-chest-girth-meaning",
-      "guided-capture-f1-body-chest-girth-state",
+      "guided-capture-f1-body-chest-girth-kind", "guided-capture-f1-body-chest-girth-state",
     ].join(" "));
     const unit = chest.querySelector<HTMLSelectElement>('select[data-action="capture-change-unit"]')!;
     expect(unit.labels![0].textContent).toBe("Unit for Chest");
@@ -227,8 +324,7 @@ describe("measurement capture panel", () => {
     expect(length.querySelector('select[data-action="capture-change-unit"]')).toBeNull();
     expect(length.querySelector("input")!.getAttribute("aria-describedby")).toBe([
       "guided-capture-f4-target-top-hps-to-hem-unit", "guided-capture-f4-target-top-hps-to-hem-kind",
-      "guided-capture-f4-target-top-hps-to-hem-meaning", "guided-capture-f4-target-top-hps-to-hem-state",
-      "guided-capture-f4-target-top-hps-to-hem-correction",
+      "guided-capture-f4-target-top-hps-to-hem-state", "guided-capture-f4-target-top-hps-to-hem-correction",
     ].join(" "));
     expect(document.getElementById("guided-capture-f4-target-top-hps-to-hem-unit")!.textContent).toBe("cm");
 
@@ -274,7 +370,7 @@ describe("measurement capture panel", () => {
     const ambiguous = mount(model({ fields: [field({ state: "ambiguous", readings, selectedReadingId: null })] }));
     const text = ambiguous.textContent!;
     expect(text).not.toContain("31");
-    expect(text).toContain("Readings are kept separate and are never averaged. The draft uses only the reading you select.");
+    expect(text).toContain("Readings are kept separately; the pattern uses the one you pick.");
     expect([...ambiguous.querySelectorAll("button[aria-pressed]")].map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
     expect(ambiguous.querySelector(".measurement-capture-panel__selected")).toBeNull();
     expect([...ambiguous.querySelectorAll(".measurement-capture-panel__reading-summary")].map((node) => node.textContent))
@@ -375,15 +471,15 @@ describe("measurement capture panel", () => {
     const button = withValue.querySelector<HTMLButtonElement>('[data-action="capture-accept-preset"]')!;
     expect(button.type).toBe("button");
     expect(button.dataset.fieldId).toBe("body.chest-girth");
-    expect(button.textContent).toBe("Use digital preset value");
+    expect(button.textContent).toBe("Use starting value");
     const details = document.getElementById(button.getAttribute("aria-describedby")!)!;
-    expect(details.textContent).toBe("Digital preset — Standard M digital preset: 100 cm. " +
-      "Digital starting value — not a measurement of the wearer. It stays labeled as a preset after you use it.");
+    expect(details.textContent).toBe("Starting value — Standard M digital preset: 100 cm. " +
+      "This is not your measurement. It stays labeled as a starting value.");
 
     for (const valueText of [null, "  "]) {
       mount(model({ fields: [field({ preset: { label: "Standard M digital preset", valueText } })] }));
       expect(document.querySelector(".measurement-capture-panel__preset-details")!.textContent)
-        .toMatch(/^Digital preset — Standard M digital preset\. Digital starting value/);
+        .toMatch(/^Starting value — Standard M digital preset\. This is not your measurement/);
     }
 
     const none = mount(model());
@@ -395,7 +491,7 @@ describe("measurement capture panel", () => {
       readings: [reading({ provenance: "PRESET", sourceLabel: "Standard M digital preset; not measured wearer data", captureMethod: null, capturedAt: null, measurer: null })],
     })] }));
     expect(accepted.querySelector(".measurement-capture-panel__reading-details")!.textContent)
-      .toBe("Digital preset — not a measurement of the wearer · Unconfirmed · Source: Standard M digital preset; not measured wearer data");
+      .toBe("Starting value, not your measurement · Unconfirmed · Source: Standard M digital preset; not measured wearer data");
   });
 
   it("escapes every dynamic string and attribute", () => {
@@ -423,6 +519,9 @@ describe("measurement capture panel", () => {
     expect(item.dataset.state).toBe(evil);
     expect(document.querySelector("h2")!.textContent).toBe(evil);
     expect(document.querySelector("legend")!.textContent).toBe(evil);
+    expect(document.querySelector(".measurement-capture-panel__about > summary")!.textContent).toBe(`About ${evil}`);
+    expect(document.querySelector(".measurement-capture-panel__caveat")!.textContent).toBe(`Source and limits: ${evil}`);
+    expect(document.querySelector(".measurement-capture-panel__guardrail")!.textContent).toBe(`About the range: ${evil}`);
     expect(document.querySelector<HTMLInputElement>("input")!.value).toBe(evil);
     expect(document.querySelector<HTMLSelectElement>("select")!.value).toBe(evil);
     expect(document.querySelector<HTMLElement>(".measurement-capture-panel__reading")!.dataset.readingId).toBe(evil);
@@ -512,7 +611,7 @@ describe("measurement capture panel", () => {
     const invalid = fieldItem(mount(toPanel(session3)), chestId);
     expect(invalid.dataset.state).toBe("invalid");
     expect(invalid.querySelector(".measurement-capture-panel__correction")!.textContent)
-      .toBe("To resolve: Enter a finite numeric value; the original text stays visible.");
+      .toBe("To resolve: Enter a number; your text stays here.");
     expect(invalid.querySelector(`[data-reading-id="${R2}"] .measurement-capture-panel__selected`)).not.toBeNull();
   });
 
@@ -593,7 +692,7 @@ describe("measurement capture panel", () => {
     }));
     const item = root.querySelector("li.measurement-capture-panel__field")!;
     expect(item.querySelectorAll("li.measurement-capture-panel__reading")).toHaveLength(2);
-    expect(item.querySelector(".measurement-capture-panel__never-averaged")!.textContent).toContain("never averaged");
+    expect(item.querySelector(".measurement-capture-panel__never-averaged")!.textContent).toContain("kept separately");
     expect(item.querySelector(`[data-reading-id="${R2}"] .measurement-capture-panel__reading-details`)!.textContent)
       .toContain("Conflicting evidence");
     const error = item.querySelector(".measurement-capture-panel__draft-error")!;

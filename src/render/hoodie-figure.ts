@@ -9,7 +9,8 @@ import { draftHoodie } from "../drafting/hoodie";
 import { resolveHoodieOptions, type HoodieOptions } from "../drafting/hoodie-contract";
 import { patternMarksSvg } from "./pattern-mark";
 import { pieceToPath } from "./shape";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 type HoodieBodyPosition = "front" | "back";
 
@@ -31,14 +32,16 @@ const HEADER = 10;
 const LABEL_BAND = 6;
 const GAP = 10;
 const ROW_GAP = 10;
-const DISCLOSURE = "SCHEMATIC ONLY · NOT PATTERN-LINKED · NO FIT OR MATERIAL CLAIM";
-const MARK_STYLE = {
-  stroke: T.marker,
-  width: 0.8,
-  pointSize: 0.55,
-  labelSize: 1.5,
-  labelPlacement: "offset" as const,
-};
+const DISCLOSURE = "This sketch does not change with your measurements.";
+function MARK_STYLE(T: CanvasPalette) {
+  return {
+    stroke: T.marker,
+    width: 0.8,
+    pointSize: 0.55,
+    labelSize: 1.5,
+    labelPlacement: "offset" as const,
+  };
+}
 
 const round = (value: number): number => Math.round(value * 1000) / 1000;
 
@@ -63,7 +66,7 @@ function sourceBounds(piece: Piece): PieceBounds {
 }
 
 
-function edgePath(piece: Piece, edgeName: string): string {
+function edgePath(T: CanvasPalette, piece: Piece, edgeName: string): string {
   const edge = pieceEdge(piece, edgeName);
   if (edge.kind === "line") {
     return '<path d="M ' + round(edge.start.x) + ' ' + round(edge.start.y) + ' L ' +
@@ -78,7 +81,7 @@ function edgePath(piece: Piece, edgeName: string): string {
     '" stroke-width="1.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
 }
 
-function measurementOverlays(piece: Piece, role: string): string {
+function measurementOverlays(T: CanvasPalette, piece: Piece, role: string): string {
   const fields: Record<string, readonly string[]> = role === "front" || role === "back"
     ? {
         chest: ["side"],
@@ -93,7 +96,7 @@ function measurementOverlays(piece: Piece, role: string): string {
         }
       : {};
   return Object.entries(fields).map(([field, edges]) =>
-    '<g data-edge="' + field + '">' + edges.map((name) => edgePath(piece, name)).join("") + '</g>',
+    '<g data-edge="' + field + '">' + edges.map((name) => edgePath(T, piece, name)).join("") + '</g>',
   ).join("");
 }
 
@@ -101,22 +104,23 @@ function carriesBodyEase(role: string): boolean {
   return role === "front" || role === "back" || role === "sleeveLeft" || role === "sleeveRight";
 }
 
-function disclosure(width: number, height: number): string {
+function disclosure(T: CanvasPalette, width: number, height: number): string {
   return '<text data-disclosure="schematic-not-pattern-linked" x="' + round(width / 2) +
     '" y="' + round(height - 2.4) + '" fill="' + T.patternInstruction +
     '" font-size="1.8" font-family="system-ui, sans-serif" text-anchor="middle">' +
     DISCLOSURE + "</text>";
 }
 
-function svgShell(width: number, height: number, label: string, body: string): string {
+function svgShell(T: CanvasPalette, width: number, height: number, label: string, body: string): string {
   return '<svg data-garment="hoodie" data-source-geometry="draftHoodie" aria-label="' + label +
     '" viewBox="0 0 ' + round(width) + " " + round(height) +
     '" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:' + T.background +
     ';border-radius:8px"><rect x="0" y="0" width="' + round(width) + '" height="' +
-    round(height) + '" fill="' + T.background + '"/>' + body + disclosure(width, height) + "</svg>";
+    round(height) + '" fill="' + T.background + '"/>' + body + disclosure(T, width, height) + "</svg>";
 }
 
 function sourcePiece(
+  T: CanvasPalette,
   piece: Piece,
   role: string,
   fill: string,
@@ -129,10 +133,10 @@ function sourcePiece(
     'vector-effect="non-scaling-stroke"/>';
   return '<g data-source-role="' + role + '" data-on-fold="' + String(piece.onFold) +
     '" transform="translate(' + round(translateX) + " " + round(translateY) + ')">' +
-    path + patternMarksSvg(piece.marks, MARK_STYLE) + measurementOverlays(piece, role) + "</g>";
+    path + patternMarksSvg(piece.marks, MARK_STYLE(T)) + measurementOverlays(T, piece, role) + "</g>";
 }
 
-function bodySvg(block: Block, position: HoodieBodyPosition): string {
+function bodySvg(T: CanvasPalette, block: Block, position: HoodieBodyPosition): string {
   const piece = rolePiece(block, position);
   const bounds = sourceBounds(piece);
   const width = Math.max(bounds.width + MARGIN * 2, DISCLOSURE.length * 1.15);
@@ -141,8 +145,8 @@ function bodySvg(block: Block, position: HoodieBodyPosition): string {
   const body = '<text x="' + round(width / 2) + '" y="6" fill="' + T.label +
     '" font-size="2.8" font-family="system-ui, sans-serif" text-anchor="middle">' +
     position.toUpperCase() + " BODY</text>" +
-    sourcePiece(piece, position, T.cloth, pieceX - bounds.minX, BODY_TOP - bounds.minY);
-  return svgShell(width, height, "Hoodie " + position + " body schematic", body);
+    sourcePiece(T, piece, position, T.cloth, pieceX - bounds.minX, BODY_TOP - bounds.minY);
+  return svgShell(T, width, height, "Hoodie " + position + " body schematic", body);
 }
 
 /** One Hoodie Body view drawn from the live front or back draft piece. */
@@ -150,20 +154,24 @@ export function renderHoodieBody(
   measurements: Measurements,
   rawOptions: Partial<HoodieOptions> = {},
   position: HoodieBodyPosition = "front",
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftHoodie(measurements, resolveHoodieOptions(rawOptions));
-  return bodySvg(block, position);
+  return bodySvg(T, block, position);
 }
 
 /** Side-by-side front and back Body views from one shared draft block. */
 export function renderHoodieBodyPair(
   measurements: Measurements,
   rawOptions: Partial<HoodieOptions> = {},
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftHoodie(measurements, resolveHoodieOptions(rawOptions));
   return '<div style="display:flex;gap:8px;width:100%"><div style="flex:1;min-width:0">' +
-    bodySvg(block, "front") + '</div><div style="flex:1;min-width:0">' +
-    bodySvg(block, "back") + "</div></div>";
+    bodySvg(T, block, "front") + '</div><div style="flex:1;min-width:0">' +
+    bodySvg(T, block, "back") + "</div></div>";
 }
 
 function roleRows(block: Block): readonly (readonly { role: string; label: string; piece: Piece }[])[] {
@@ -189,7 +197,7 @@ function roleRows(block: Block): readonly (readonly { role: string; label: strin
   }));
 }
 
-function assembledRows(block: Block, fill: string): { readonly svg: string; readonly width: number; readonly height: number } {
+function assembledRows(T: CanvasPalette, block: Block, fill: string): { readonly svg: string; readonly width: number; readonly height: number } {
   const rows = roleRows(block);
   const fragments: string[] = [];
   let width = MARGIN * 2;
@@ -208,7 +216,7 @@ function assembledRows(block: Block, fill: string): { readonly svg: string; read
         '<text x="' + round(x + slotWidth / 2) + '" y="' + round(y + 2.8) +
         '" fill="' + T.label + '" font-size="2.2" font-family="system-ui, sans-serif" ' +
         'text-anchor="middle">' + entry.label + "</text>" +
-        sourcePiece(entry.piece, entry.role, fill, pieceX - bounds.minX, pieceY - bounds.minY),
+        sourcePiece(T, entry.piece, entry.role, fill, pieceX - bounds.minX, pieceY - bounds.minY),
       );
       rowHeight = Math.max(rowHeight, bounds.height);
       x += slotWidth + GAP;
@@ -230,10 +238,12 @@ export function renderHoodieGarment(
   measurements: Measurements,
   fabric: string,
   rawOptions: Partial<HoodieOptions> = {},
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftHoodie(measurements, resolveHoodieOptions(rawOptions));
-  const assembled = assembledRows(block, fabric);
-  return svgShell(
+  const assembled = assembledRows(T, block, fabric);
+  return svgShell(T,
     assembled.width,
     assembled.height,
     "Hoodie assembled schematic",

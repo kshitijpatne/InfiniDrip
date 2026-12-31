@@ -9,7 +9,8 @@ import { edgeEnd, edgeStart, pieceEdge } from "../drafting/piece";
 import { patternMarksSvg } from "./pattern-mark";
 import { grainlineSvg, notchSvg, resolveGrainline, resolveNotch } from "./notch";
 import { pieceToPath } from "./shape";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 export type JeansViewPosition = "front" | "back";
 
@@ -36,15 +37,16 @@ const GAP = 10;
 const TILE_HEADER = 7;
 const TILE_GAP = 6;
 const TILE_COLUMNS = 4;
-const DISCLOSURE = "PATTERN-LINKED DIGITAL VIEW · NO BODY, FIT, SEWING, DRAPE OR MATERIAL SIMULATION";
-const ASSEMBLED_DISCLOSURE = "PATTERN-LINKED COMPONENT SCHEMATIC · CUT COMPONENTS SHOWN DETACHED, NOT SEWN OR FIT SIMULATED";
-const MARK_STYLE = {
-  stroke: T.marker,
-  width: 0.8,
-  pointSize: 0.55,
-  labelSize: 1.4,
-  labelPlacement: "offset" as const,
-};
+const ASSEMBLED_NOTE = "The pieces are shown apart, not sewn together.";
+function MARK_STYLE(T: CanvasPalette) {
+  return {
+    stroke: T.marker,
+    width: 0.8,
+    pointSize: 0.55,
+    labelSize: 1.4,
+    labelPlacement: "offset" as const,
+  };
+}
 
 const round = (value: number): number => Math.round(value * 1000) / 1000;
 
@@ -52,15 +54,15 @@ function fieldGroup(field: string, content: string): string {
   return `<g data-dim="${field}">${content}</g>`;
 }
 
-function fieldLine(a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }): string {
+function fieldLine(T: CanvasPalette, a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }): string {
   return `<line x1="${round(a.x)}" y1="${round(a.y)}" x2="${round(b.x)}" y2="${round(b.y)}" ` +
     `stroke="${T.marker}" stroke-width="0.85" stroke-dasharray="1.3 0.8" ` +
     `vector-effect="non-scaling-stroke"/>`;
 }
 
-function fieldSourceEdge(piece: Piece, name: string): string {
+function fieldSourceEdge(T: CanvasPalette, piece: Piece, name: string): string {
   const edge = pieceEdge(piece, name);
-  if (edge.kind === "line") return fieldLine(edge.start, edge.end);
+  if (edge.kind === "line") return fieldLine(T, edge.start, edge.end);
   const curve = edge.curve;
   return `<path d="M ${round(curve.start.x)} ${round(curve.start.y)} ` +
     `C ${round(curve.control1.x)} ${round(curve.control1.y)} ${round(curve.control2.x)} ${round(curve.control2.y)} ` +
@@ -71,7 +73,7 @@ function fieldSourceEdge(piece: Piece, name: string): string {
 /** Measurement overlays use actual Jeans seams and stations. The knee input
  * is shown at the current internal lower-leg station, without assigning it an
  * anatomical location. */
-function measurementTargets(block: Block, position: JeansViewPosition): string {
+function measurementTargets(T: CanvasPalette, block: Block, position: JeansViewPosition): string {
   const [leftRole, rightRole] = position === "front"
     ? ["frontLeft", "frontRight"]
     : ["backLowerLeft", "backLowerRight"];
@@ -91,7 +93,7 @@ function measurementTargets(block: Block, position: JeansViewPosition): string {
   const kneeSideRight = edgeEnd(pieceEdge(right, "sideThighToKnee"));
   const kneeInnerLeft = edgeEnd(pieceEdge(left, "inseamLower"));
   const kneeInnerRight = edgeEnd(pieceEdge(right, "inseamLower"));
-  const lowerEdge = (role: Piece, name: string) => fieldSourceEdge(role, name);
+  const lowerEdge = (role: Piece, name: string) => fieldSourceEdge(T, role, name);
   const centerDepth = position === "front"
     ? lowerEdge(left, "centerFront") + lowerEdge(right, "centerFront") +
       lowerEdge(left, "crotch") + lowerEdge(right, "crotch")
@@ -105,30 +107,34 @@ function measurementTargets(block: Block, position: JeansViewPosition): string {
   ].join("")).join("");
   return [
     fieldGroup("waist", lowerEdge(waistLeft, "waist") + lowerEdge(waistRight, "waist")),
-    fieldGroup("hip", fieldLine(hipLeft, hipRight)),
-    fieldGroup("hipDepth", fieldLine(waistSideLeft, hipLeft) + fieldLine(waistSideRight, hipRight)),
+    fieldGroup("hip", fieldLine(T, hipLeft, hipRight)),
+    fieldGroup("hipDepth", fieldLine(T, waistSideLeft, hipLeft) + fieldLine(T, waistSideRight, hipRight)),
     fieldGroup("crotchDepth", centerDepth),
-    fieldGroup("thigh", fieldLine(thighSideLeft, thighInnerLeft) + fieldLine(thighSideRight, thighInnerRight)),
-    fieldGroup("knee", fieldLine(kneeSideLeft, kneeInnerLeft) + fieldLine(kneeSideRight, kneeInnerRight)),
+    fieldGroup("thigh", fieldLine(T, thighSideLeft, thighInnerLeft) + fieldLine(T, thighSideRight, thighInnerRight)),
+    fieldGroup("knee", fieldLine(T, kneeSideLeft, kneeInnerLeft) + fieldLine(T, kneeSideRight, kneeInnerRight)),
     fieldGroup("inseam", inseams),
-    fieldGroup("ease", lowerEdge(waistLeft, "waist") + lowerEdge(waistRight, "waist") + fieldLine(hipLeft, hipRight)),
+    fieldGroup("ease", lowerEdge(waistLeft, "waist") + lowerEdge(waistRight, "waist") + fieldLine(T, hipLeft, hipRight)),
   ].join("");
 }
 
-const FRONT_ROLES = [
-  { role: "frontLeft", fill: T.cloth },
-  { role: "frontRight", fill: T.cloth },
-  { role: "coinPocket", fill: T.fillActive },
-] as const;
+function FRONT_ROLES(T: CanvasPalette) {
+  return [
+    { role: "frontLeft", fill: T.cloth },
+    { role: "frontRight", fill: T.cloth },
+    { role: "coinPocket", fill: T.fillActive },
+  ] as const;
+}
 
-const BACK_ROLES = [
-  { role: "backYokeLeft", fill: T.cloth },
-  { role: "backYokeRight", fill: T.cloth },
-  { role: "backLowerLeft", fill: T.cloth },
-  { role: "backLowerRight", fill: T.cloth },
-  { role: "backPocketLeft", fill: T.fillActive },
-  { role: "backPocketRight", fill: T.fillActive },
-] as const;
+function BACK_ROLES(T: CanvasPalette) {
+  return [
+    { role: "backYokeLeft", fill: T.cloth },
+    { role: "backYokeRight", fill: T.cloth },
+    { role: "backLowerLeft", fill: T.cloth },
+    { role: "backLowerRight", fill: T.cloth },
+    { role: "backPocketLeft", fill: T.fillActive },
+    { role: "backPocketRight", fill: T.fillActive },
+  ] as const;
+}
 
 const COMPONENT_ROWS = [
   ["pocketFacingLeft", "pocketFacingRight", "pocketBagLeft", "pocketBagRight"],
@@ -159,7 +165,7 @@ function sourceBounds(pieces: readonly Piece[]): Bounds {
   return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
 }
 
-function recipeRoleMarks(piece: Piece, role: string, notchTable: readonly PieceNotches[]): string {
+function recipeRoleMarks(T: CanvasPalette, piece: Piece, role: string, notchTable: readonly PieceNotches[]): string {
   const rule = notchTable.find((entry) => entry.pieceName === piece.name);
   if (!rule) throw new Error(`Jeans view requires notch and grainline rules for ${piece.name}.`);
   const notches = rule.notches.map((notch) => notchSvg(resolveNotch(piece, notch), 1.5, T.marker, 1.1)).join("");
@@ -168,22 +174,23 @@ function recipeRoleMarks(piece: Piece, role: string, notchTable: readonly PieceN
     `<g data-role-mark="grainline" data-source-role="${role}">${grainline}</g>`;
 }
 
-function renderRole({ role, fill, piece, recipeMarks }: RenderRole): string {
+function renderRole(T: CanvasPalette, { role, fill, piece, recipeMarks }: RenderRole): string {
   return `<g data-source-role="${role}" aria-label="${role}; authored pattern marks, notch and grainline">` +
     `<path data-role="${role}" d="${pieceToPath(piece)}" fill="${fill}" ` +
     `stroke="${T.line}" stroke-width="1.15" stroke-linejoin="round" ` +
     `vector-effect="non-scaling-stroke"/>` +
-    recipeMarks + patternMarksSvg(piece.marks, MARK_STYLE) +
+    recipeMarks + patternMarksSvg(piece.marks, MARK_STYLE(T)) +
     `</g>`;
 }
 
 function projection(
+  T: CanvasPalette,
   block: Block, position: JeansViewPosition, notchTable: readonly PieceNotches[],
 ): readonly RenderRole[] {
-  const definitions = position === "front" ? FRONT_ROLES : BACK_ROLES;
+  const definitions = position === "front" ? FRONT_ROLES(T) : BACK_ROLES(T);
   return definitions.map(({ role, fill }) => {
     const piece = rolePiece(block, role);
-    return { role, fill, piece, recipeMarks: recipeRoleMarks(piece, role, notchTable) };
+    return { role, fill, piece, recipeMarks: recipeRoleMarks(T, piece, role, notchTable) };
   });
 }
 
@@ -192,17 +199,18 @@ function roleBounds(roles: readonly RenderRole[]): Bounds {
 }
 
 function projectionMarkup(
+  T: CanvasPalette,
   roles: readonly RenderRole[], position: JeansViewPosition, x: number, y: number,
 ): string {
   const bounds = roleBounds(roles);
   const tx = x - bounds.minX;
   const ty = y - bounds.minY;
   return `<g data-projection="${position}" transform="translate(${round(tx)} ${round(ty)})">` +
-    `${roles.map(renderRole).join("")}</g>`;
+    `${roles.map((item) => renderRole(T, item)).join("")}</g>`;
 }
 
-function projectionView(block: Block, position: JeansViewPosition): string {
-  const roles = projection(block, position, jeansNotchesForDraft(block));
+function projectionView(T: CanvasPalette, block: Block, position: JeansViewPosition): string {
+  const roles = projection(T, block, position, jeansNotchesForDraft(block));
   const bounds = roleBounds(roles);
   const minX = bounds.minX - MARGIN;
   const minY = bounds.minY - HEADER;
@@ -216,25 +224,24 @@ function projectionView(block: Block, position: JeansViewPosition): string {
     `<rect x="${round(minX)}" y="${round(minY)}" width="${round(width)}" height="${round(height)}" fill="${T.background}"/>` +
     `<text x="${round((bounds.minX + bounds.maxX) / 2)}" y="${round(bounds.minY - 4)}" ` +
     `fill="${T.patternHeading}" font-size="2.8" font-family="system-ui, sans-serif" text-anchor="middle">${title}</text>` +
-    roles.map(renderRole).join("") + measurementTargets(block, position) +
-    `<text data-disclosure="pattern-linked-digital-view" x="${round((bounds.minX + bounds.maxX) / 2)}" ` +
-    `y="${round(bounds.maxY + 8)}" fill="${T.patternInstruction}" font-size="1.7" ` +
-    `font-family="system-ui, sans-serif" text-anchor="middle">${DISCLOSURE}</text>` +
+    roles.map((item) => renderRole(T, item)).join("") + measurementTargets(T, block, position) +
     `<text data-disclosure="jeans-lower-leg-measurement" x="${round((bounds.minX + bounds.maxX) / 2)}" ` +
     `y="${round(bounds.maxY + 11)}" fill="${T.patternInstruction}" font-size="1.5" ` +
-    `font-family="system-ui, sans-serif" text-anchor="middle">LOWER-LEG WIDTH INPUT IS SHOWN AT ITS DIGITAL MODEL STATION; THIS IS NOT AN ANATOMICAL LANDMARK</text></svg>`;
+    `font-family="system-ui, sans-serif" text-anchor="middle">Lower-leg width is shown where the pattern sets it.</text></svg>`;
 }
 
 /** One Jeans front or back projection from the already-assessed live draft block. */
-export function renderJeansBody(block: Block, position: JeansViewPosition = "front"): string {
-  return projectionView(block, position);
+export function renderJeansBody(block: Block, position: JeansViewPosition = "front", palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
+  return projectionView(T, block, position);
 }
 
 /** Front and back projections share the same assessed block. */
-export function renderJeansBodyPair(block: Block): string {
+export function renderJeansBodyPair(block: Block, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   return `<div style="display:flex;gap:8px;width:100%">` +
-    `<div style="flex:1;min-width:0">${projectionView(block, "front")}</div>` +
-    `<div style="flex:1;min-width:0">${projectionView(block, "back")}</div></div>`;
+    `<div style="flex:1;min-width:0">${projectionView(T, block, "front")}</div>` +
+    `<div style="flex:1;min-width:0">${projectionView(T, block, "back")}</div></div>`;
 }
 
 function componentWidth(block: Block, role: string): number {
@@ -242,7 +249,7 @@ function componentWidth(block: Block, role: string): number {
   return Math.max(bounds.width, role.length * 1.45, 18);
 }
 
-function componentTile(block: Block, notchTable: readonly PieceNotches[], role: string, x: number, y: number, width: number): string {
+function componentTile(T: CanvasPalette, block: Block, notchTable: readonly PieceNotches[], role: string, x: number, y: number, width: number): string {
   const piece = rolePiece(block, role);
   const bounds = sourceBounds([piece]);
   const pieceX = x + (width - bounds.width) / 2 - bounds.minX;
@@ -251,14 +258,15 @@ function componentTile(block: Block, notchTable: readonly PieceNotches[], role: 
     `<text x="${round(x + width / 2)}" y="${round(y + 3)}" fill="${T.patternLabel}" ` +
     `font-size="1.8" font-family="system-ui, sans-serif" text-anchor="middle">${role}</text>` +
     `<g transform="translate(${round(pieceX)} ${round(pieceY)})">` +
-    `${renderRole({ role, fill: T.fill, piece, recipeMarks: recipeRoleMarks(piece, role, notchTable) })}</g></g>`;
+    `${renderRole(T, { role, fill: T.fill, piece, recipeMarks: recipeRoleMarks(T, piece, role, notchTable) })}</g></g>`;
 }
 
 /** Flat front/back component schematic. Separate pieces stay detached in the tray. */
-export function renderJeansAssembled(block: Block): string {
+export function renderJeansAssembled(block: Block, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   const notchTable = jeansNotchesForDraft(block);
-  const front = projection(block, "front", notchTable);
-  const back = projection(block, "back", notchTable);
+  const front = projection(T, block, "front", notchTable);
+  const back = projection(T, block, "back", notchTable);
   const frontBounds = roleBounds(front);
   const backBounds = roleBounds(back);
   const projectionMinY = Math.min(frontBounds.minY, backBounds.minY);
@@ -290,7 +298,7 @@ export function renderJeansAssembled(block: Block): string {
   const tiles = COMPONENT_ROWS.map((row, rowIndex) => {
     let x = trayStartX;
     const content = row.map((role, columnIndex) => {
-      const tile = componentTile(block, notchTable, role, x, rowY, columns[columnIndex]!);
+      const tile = componentTile(T, block, notchTable, role, x, rowY, columns[columnIndex]!);
       x += columns[columnIndex]! + TILE_GAP;
       return tile;
     }).join("");
@@ -306,11 +314,9 @@ export function renderJeansAssembled(block: Block): string {
     `<rect x="0" y="0" width="${round(width)}" height="${round(height)}" fill="${T.background}"/>` +
     `<text x="${round(left + frontWidth / 2)}" y="7" fill="${T.patternHeading}" font-size="2.8" font-family="system-ui, sans-serif" text-anchor="middle">FRONT</text>` +
     `<text x="${round(left + frontWidth + GAP + backWidth / 2)}" y="7" fill="${T.patternHeading}" font-size="2.8" font-family="system-ui, sans-serif" text-anchor="middle">BACK</text>` +
-    projectionMarkup(front, "front", frontX, projectionY) + projectionMarkup(back, "back", backX, projectionY) +
+    projectionMarkup(T, front, "front", frontX, projectionY) + projectionMarkup(T, back, "back", backX, projectionY) +
     `<text x="${round(center)}" y="${round(trayStartY - 5)}" fill="${T.patternHeading}" font-size="2.4" font-family="system-ui, sans-serif" text-anchor="middle">DETACHED CUT COMPONENTS · SOURCE ROLES AND AUTHORED MARKS</text>` +
     tiles +
-    `<text data-disclosure="assembled-component-schematic" x="${round(center)}" y="${round(height - 8)}" ` +
-    `fill="${T.patternInstruction}" font-size="1.65" font-family="system-ui, sans-serif" text-anchor="middle">${ASSEMBLED_DISCLOSURE}</text>` +
-    `<text data-disclosure="material-and-fit-limits" x="${round(center)}" y="${round(height - 3)}" ` +
-    `fill="${T.patternInstruction}" font-size="1.55" font-family="system-ui, sans-serif" text-anchor="middle">FIBER, WEIGHT, RECOVERY, SHRINKAGE AND PHYSICAL FIT ARE UNKNOWN</text></svg>`;
+    `<text data-disclosure="assembled-component-schematic" x="${round(center)}" y="${round(height - 5)}" ` +
+    `fill="${T.patternInstruction}" font-size="1.65" font-family="system-ui, sans-serif" text-anchor="middle">${ASSEMBLED_NOTE}</text></svg>`;
 }

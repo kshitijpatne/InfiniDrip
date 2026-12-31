@@ -153,7 +153,7 @@ describe("explicit grade-plan base context", () => {
       garmentOptions: { ...base.design.garmentOptions, tee: { ...inheritedOptions, chestEase: Number.POSITIVE_INFINITY } },
     }), captureFor())).toMatchObject({
       ok: false,
-      errors: ["Save an explicit value for every recipe control before creating a grade plan."],
+      errors: ["Save a value for every setting before creating a size plan."],
     });
   });
 
@@ -234,24 +234,24 @@ describe("explicit grade-plan base context", () => {
   it("fails closed for legacy styles, mismatched captures, missing revision heads, and missing explicit recipe controls", async () => {
     const custom = styleFor("polo");
     expect(await createGradePlanContext(PROJECT_ID, { ...custom, schemaVersion: STYLE_RECORD_VERSION } as StyleRecord, captureFor("polo")))
-      .toMatchObject({ ok: false, errors: ["Grade plans are available only for a custom one-size style."] });
+      .toMatchObject({ ok: false, errors: ["Size plans are for custom one-size styles."] });
     expect(await createGradePlanContext(PROJECT_ID, custom, { ...captureFor("polo"), styleId: HEAD_ID }))
-      .toMatchObject({ ok: false, errors: ["The grade plan needs the matching saved capture for this project, style and recipe."] });
+      .toMatchObject({ ok: false, errors: ["A size plan needs this style's saved measurements."] });
     expect(await createGradePlanContext(PROJECT_ID, { ...custom, revisionHeadId: null }, captureFor("polo")))
-      .toMatchObject({ ok: false, errors: ["Save the style revision before creating a grade plan."] });
+      .toMatchObject({ ok: false, errors: ["Save the style first."] });
     expect(await createGradePlanContext(PROJECT_ID, styleFor("polo", {
       ...custom.design,
       garmentOptions: { polo: {} },
     }), captureFor("polo"))).toMatchObject({
       ok: false,
-      errors: ["Save an explicit value for every recipe control before creating a grade plan."],
+      errors: ["Save a value for every setting before creating a size plan."],
     });
     expect(await createGradePlanContext(PROJECT_ID, styleFor("polo", {
       ...custom.design,
       garmentOptions: {},
     }), captureFor("polo"))).toMatchObject({
       ok: false,
-      errors: ["Save an explicit value for every recipe control before creating a grade plan."],
+      errors: ["Save a value for every setting before creating a size plan."],
     });
   });
 
@@ -260,7 +260,7 @@ describe("explicit grade-plan base context", () => {
     const unsupportedCapture = { ...captureFor(), recipeId: "future-recipe" };
     expect(await createGradePlanContext(PROJECT_ID, unsupportedStyle, unsupportedCapture)).toMatchObject({
       ok: false,
-      errors: ["The style recipe is not supported by this application version."],
+      errors: ["This version of InfiniDrip does not support that garment."],
     });
 
     const index = FIELDS.findIndex((field) => field.id === "chest");
@@ -294,7 +294,7 @@ describe("explicit grade-plan base context", () => {
     });
     expect(await createGradePlanContext(PROJECT_ID, style, captureFor())).toMatchObject({
       ok: false,
-      errors: ["The saved base measurements are incomplete. Correct and save the style before creating a grade plan."],
+      errors: ["Some saved measurements are missing. Correct them and save the style."],
     });
   });
 
@@ -303,13 +303,13 @@ describe("explicit grade-plan base context", () => {
     const draft = vi.spyOn(recipe, "draft").mockImplementation(() => { throw new Error("test draft failure"); });
     expect(await createGradePlanContext(PROJECT_ID, styleFor(), captureFor())).toMatchObject({
       ok: false,
-      errors: ["The saved base cannot produce its current Tee POM targets: test draft failure"],
+      errors: ["The saved Tee measurements cannot be calculated: test draft failure"],
     });
     draft.mockRestore();
     const unknownDraftFailure = vi.spyOn(recipe, "draft").mockImplementation(() => { throw "draft failure"; });
     expect(await createGradePlanContext(PROJECT_ID, styleFor(), captureFor())).toMatchObject({
       ok: false,
-      errors: ["The saved base cannot produce its current Tee POM targets."],
+      errors: ["The saved Tee measurements cannot be calculated."],
     });
     unknownDraftFailure.mockRestore();
 
@@ -317,7 +317,7 @@ describe("explicit grade-plan base context", () => {
     const measure = vi.spyOn(pom, "measure").mockReturnValue(Number.POSITIVE_INFINITY);
     expect(await createGradePlanContext(PROJECT_ID, styleFor(), captureFor())).toMatchObject({
       ok: false,
-      errors: ["The saved base contains a non-finite measurement, control or POM value."],
+      errors: ["A saved value is not a number. Correct it and save the style."],
     });
     measure.mockRestore();
   });
@@ -336,7 +336,7 @@ describe("explicit grade-plan base context", () => {
     const unknownCryptoFailure = { subtle: { digest: () => Promise.reject("digest unavailable") } } as unknown as Crypto;
     expect(await createGradePlanContext(PROJECT_ID, styleFor(), captureFor(), unknownCryptoFailure)).toMatchObject({
       ok: false,
-      errors: ["The grade-plan base digest could not be calculated."],
+      errors: ["The size plan could not be started. Try again."],
     });
   });
 });

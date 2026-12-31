@@ -1,4 +1,5 @@
 // One door into the export layer.
+export { exportPrintPdf } from "./print";
 export * from "./layout";
 export * from "./svg";
 export * from "./dxf";

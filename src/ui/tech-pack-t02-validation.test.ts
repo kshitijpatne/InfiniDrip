@@ -106,8 +106,8 @@ describe("T02 source-aware callout and size-run checks", () => {
     const result = evaluate(recipe, { data: emptyTechPackPomRecordSet(recipe.name as TechPackPomRecipeId), record: record(recipe.name, null) });
     expect(result.ready).toBe(false);
     expect(result.completeCalloutCount).toBe(0);
-    expect(result.findings.some((finding) => finding.field === "POM definition"
-      && finding.status === "UNRESOLVED" && finding.nextAction.includes("exact label"))).toBe(true);
+    expect(result.findings.some((finding) => finding.field === "Measurement"
+      && finding.status === "UNRESOLVED" && finding.nextAction.includes("exact name"))).toBe(true);
     expect(result.findings.some((finding) => finding.field === "Style base size"
       && finding.nextAction === "Record the base size.")).toBe(true);
     expect(result.findings.some((finding) => finding.field === "Size run" && finding.status === "UNRESOLVED")).toBe(true);
@@ -143,9 +143,9 @@ describe("T02 source-aware callout and size-run checks", () => {
     const duplicate = { ...valid[0]!, id: "pom-duplicate" };
     const extra = definition(recipe, "Unmapped custom callout", 99);
     const result = evaluate(recipe, { data: dataFor(recipe, [duplicate, ...valid.slice(0, -1), extra]) });
-    expect(result.findings.some((finding) => finding.status === "INVALID" && finding.message.includes("More than one"))).toBe(true);
-    expect(result.findings.some((finding) => finding.status === "INVALID" && finding.message.includes("does not match"))).toBe(true);
-    expect(result.findings.some((finding) => finding.status === "UNRESOLVED" && finding.message.includes("No T02 definition"))).toBe(true);
+    expect(result.findings.some((finding) => finding.status === "INVALID" && finding.message.includes("measurement entries have this name"))).toBe(true);
+    expect(result.findings.some((finding) => finding.status === "INVALID" && finding.message.includes("measurement entries have this name"))).toBe(true);
+    expect(result.findings.some((finding) => finding.status === "UNRESOLVED" && finding.message.includes("No measurement entry has this name"))).toBe(true);
   });
 
   it("rejects inconsistent sourced ranges and out-of-range sample sizes without changing the sample", () => {
@@ -170,7 +170,7 @@ describe("T02 source-aware callout and size-run checks", () => {
     const recipe = GARMENTS[0]!;
     const result = evaluate(recipe, { record: record("polo", "S") });
     expect(result.findings.some((finding) => finding.field === "Recipe" && finding.status === "INVALID")).toBe(true);
-    expect(result.findings.some((finding) => finding.field === "Style base size" && finding.message.includes("does not match"))).toBe(true);
+    expect(result.findings.some((finding) => finding.field === "Style base size" && finding.message.includes("differs from"))).toBe(true);
   });
 
   it("reports invalid base-size fields and recipe runs with duplicate sizes or bases", () => {
@@ -185,8 +185,8 @@ describe("T02 source-aware callout and size-run checks", () => {
     const duplicateSizes = [{ label: "M", step: 0 }, { label: "M", step: 0 }];
     const result = evaluate(recipe, { record: invalidRecord, sizeSteps: duplicateSizes });
     expect(result.findings.some((finding) => finding.message === "The selected size is invalid.")).toBe(true);
-    expect(result.findings.some((finding) => finding.message.includes("duplicate size IDs"))).toBe(true);
-    expect(result.findings.some((finding) => finding.message.includes("exactly one base step"))).toBe(true);
+    expect(result.findings.some((finding) => finding.message.includes("same size twice"))).toBe(true);
+    expect(result.findings.some((finding) => finding.message.includes("exactly one base size"))).toBe(true);
 
     const missingUnresolvedDetails = record(recipe.name, null);
     const unresolvedFallbackRecord = {
@@ -198,8 +198,8 @@ describe("T02 source-aware callout and size-run checks", () => {
       } },
     };
     const unresolvedFallback = evaluate(recipe, { record: unresolvedFallbackRecord });
-    expect(unresolvedFallback.findings.some((finding) => finding.message === "The T01 style base size is not recorded.")).toBe(true);
-    expect(unresolvedFallback.findings.some((finding) => finding.nextAction === "Record the style base size before approving a size run.")).toBe(true);
+    expect(unresolvedFallback.findings.some((finding) => finding.message === "The style's base size is not recorded.")).toBe(true);
+    expect(unresolvedFallback.findings.some((finding) => finding.nextAction === "Record the base size under Cover and materials.")).toBe(true);
 
     const invalidFallback = {
       ...baseRecord,
@@ -211,8 +211,8 @@ describe("T02 source-aware callout and size-run checks", () => {
       } },
     };
     const invalidFallbackResult = evaluate(recipe, { record: invalidFallback });
-    expect(invalidFallbackResult.findings.some((finding) => finding.message === "The T01 style base size is marked invalid.")).toBe(true);
-    expect(invalidFallbackResult.findings.some((finding) => finding.nextAction === "Correct the T01 base-size field before approving a size run.")).toBe(true);
+    expect(invalidFallbackResult.findings.some((finding) => finding.message === "The style's base size is marked as wrong.")).toBe(true);
+    expect(invalidFallbackResult.findings.some((finding) => finding.nextAction === "Correct the base size under Cover and materials.")).toBe(true);
   });
 
   it("reports an empty custom size run and emits no recipe predictions", () => {
@@ -220,7 +220,7 @@ describe("T02 source-aware callout and size-run checks", () => {
     const result = evaluate(recipe, { sizeSteps: [] });
     expect(result.sizeIds).toEqual([]);
     expect(result.findings.some((finding) => finding.field === "Size run"
-      && finding.message === "The recipe declares no sizes.")).toBe(true);
+      && finding.message === "This garment lists no sizes.")).toBe(true);
     expect(result.predictions.every((pom) => pom.values.length === 0)).toBe(true);
   });
 
@@ -228,12 +228,12 @@ describe("T02 source-aware callout and size-run checks", () => {
     const recipe = GARMENTS[0]!;
     const throwingRecipe = { ...recipe, draft: () => { throw "unavailable inputs"; } } as GarmentRecipe;
     const result = evaluate(recipe, { recipeOverride: throwingRecipe });
-    expect(result.findings.some((finding) => finding.message.includes("Pattern calculation failed"))).toBe(true);
+    expect(result.findings.some((finding) => finding.message.includes("could not be calculated"))).toBe(true);
     expect(result.predictions.every((pom) => pom.values.every((value) => value.value === null))).toBe(true);
 
     const nonFiniteRecipe = { ...recipe, poms: [{ ...recipe.poms[0]!, measure: () => Number.POSITIVE_INFINITY }, ...recipe.poms.slice(1)] };
     const nonFinite = evaluate(recipe, { recipeOverride: nonFiniteRecipe });
-    expect(nonFinite.findings.some((finding) => finding.field === "Pattern prediction" && finding.message.includes("not finite"))).toBe(true);
+    expect(nonFinite.findings.some((finding) => finding.field === "Pattern prediction" && finding.message.includes("cannot be calculated"))).toBe(true);
   });
 
   it("rejects sourced runs whose size order or base does not match the active recipe", () => {
@@ -247,8 +247,8 @@ describe("T02 source-aware callout and size-run checks", () => {
       };
     });
     const result = evaluate(recipe, { data: dataFor(recipe, definitions) });
-    expect(result.findings.some((finding) => finding.field === "Size run" && finding.message.includes("does not match the recipe run"))).toBe(true);
-    expect(result.findings.some((finding) => finding.field === "Base size" && finding.message.includes("does not match the recipe base"))).toBe(true);
+    expect(result.findings.some((finding) => finding.field === "Size run" && finding.message.includes("differ from this garment's sizes"))).toBe(true);
+    expect(result.findings.some((finding) => finding.field === "Base size" && finding.message.includes("differs from this garment's base size"))).toBe(true);
   });
 
   it("rejects a source range with a base size outside that range", () => {
@@ -261,7 +261,7 @@ describe("T02 source-aware callout and size-run checks", () => {
       } : current;
     });
     const result = evaluate(recipe, { data: dataFor(recipe, definitions) });
-    expect(result.findings.some((finding) => finding.message.includes("base size is not a member"))).toBe(true);
+    expect(result.findings.some((finding) => finding.message.includes("base size is not in its own size range"))).toBe(true);
   });
 
   it("reports a POM measurement exception as an actionable prediction issue", () => {
@@ -270,6 +270,6 @@ describe("T02 source-aware callout and size-run checks", () => {
     const recipeOverride = { ...recipe, poms: [throwingPom, ...recipe.poms.slice(1)] };
     const result = evaluate(recipe, { recipeOverride });
     expect(result.findings.some((finding) => finding.message.includes("missing point mark")
-      && finding.nextAction.includes("no value was substituted"))).toBe(true);
+      && finding.nextAction.includes("Fix the design problems on Check"))).toBe(true);
   });
 });

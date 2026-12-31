@@ -9,11 +9,12 @@
 import { Piece } from "../drafting";
 import { Handle, ViewBox } from "../edit";
 import { pieceToPath } from "./shape";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 
-const VERTEX = T.lineActive; // corners: amber, filled
+// Blueprint-only accents; screen palettes use their own roles for the same marks.
 const CONTROL = "#5FA8D8"; // controls: cool blue, hollow
 const SELECT = "#FFFFFF"; // selection ring
 
@@ -21,8 +22,12 @@ export function renderEditor(
   piece: Piece,
   handles: readonly Handle[],
   vb: ViewBox,
-  selectedId: string | null = null
+  selectedId: string | null = null,
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
+  const controlColor = T === BLUEPRINT ? CONTROL : T.marker;
+  const selectColor = T === BLUEPRINT ? SELECT : T.line;
   const outline = `<path d="${pieceToPath(piece)}" fill="${T.lineActive}" fill-opacity="0.06" ` +
     `stroke="${T.line}" stroke-width="0.15" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
 
@@ -35,7 +40,7 @@ export function renderEditor(
         (a) => a.kind === "vertex" && (a.edge === h.edge || a.edge === (h.edge + 1) % piece.edges.length)
       )!;
       return `<line x1="${round(h.pos.x)}" y1="${round(h.pos.y)}" x2="${round(anchor.pos.x)}" ` +
-        `y2="${round(anchor.pos.y)}" stroke="${CONTROL}" stroke-width="0.08" ` +
+        `y2="${round(anchor.pos.y)}" stroke="${controlColor}" stroke-width="0.08" ` +
         `stroke-dasharray="0.4 0.3" opacity="0.5"/>`;
     })
     .join("");
@@ -45,14 +50,14 @@ export function renderEditor(
       const sel = h.id === selectedId;
       const ring = sel
         ? `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.4" fill="none" ` +
-          `stroke="${SELECT}" stroke-width="0.25"/>`
+          `stroke="${selectColor}" stroke-width="0.25"/>`
         : "";
       const dot =
         h.kind === "vertex"
           ? `<rect x="${round(h.pos.x - 0.7)}" y="${round(h.pos.y - 0.7)}" width="1.4" height="1.4" ` +
-            `fill="${VERTEX}"/>`
+            `fill="${T.lineActive}"/>`
           : `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="0.7" fill="none" ` +
-            `stroke="${CONTROL}" stroke-width="0.2"/>`;
+            `stroke="${controlColor}" stroke-width="0.2"/>`;
       return ring + dot;
     })
     .join("");

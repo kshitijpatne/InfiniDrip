@@ -380,6 +380,13 @@ export function canonicalizeJcs(value: unknown): string {
   return canonical(value, new Set());
 }
 
+/** Compare saved-design meaning after supported migrations without changing the
+ * immutable payload or its digest. Callers still verify the original revision. */
+export function styleRevisionDesignMatches(revision: StyleRevisionRecord, design: SavedDesign): boolean {
+  const parsed = parseSavedDesignRecord(revision.payload.design);
+  return parsed.ok && canonicalizeJcs(parsed.value) === canonicalizeJcs(design);
+}
+
 function subtleCrypto(provider?: Crypto): SubtleCrypto {
   const subtle = (provider ?? globalThis.crypto)?.subtle;
   if (!subtle) throw new Error("SHA-256 is unavailable in this application context.");

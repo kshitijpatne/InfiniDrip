@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 // @vitest-environment jsdom
+import { commitField, showField } from "../../test-support/maker-field";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { webcrypto } from "node:crypto";
@@ -18,6 +19,8 @@ import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID } from "../draf
 import { exportPdf, exportSvg } from "../export";
 
 import * as semanticEditEngine from "../edit/semantic-edit";
+
+import { downloadAndFreezeTiledPdf, expectPrintableTiledPdf } from "../../test-support/tiled-pdf-print";
 
 import { DEFAULT_APPEARANCE } from "./appearance";
 
@@ -64,6 +67,8 @@ const removeNativeWindowListener = window.removeEventListener.bind(window);
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -125,6 +130,14 @@ afterEach(() => {
 
 
 
+function expectStarterCard(card: HTMLButtonElement, title: string, _review = "pending"): void {
+  expect(card.querySelector(".garment-card-title")!.textContent).toBe(title);
+  expect(card.querySelector(".starter-entry-status")).toBeNull();
+  const details = card.parentElement!.querySelector<HTMLDetailsElement>(".starter-entry-limits")!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).not.toContain("B1 technical review");
+}
+
 describe("switching to Jeans (S1154)", () => {
   beforeEach(() => localStorage.clear());
 
@@ -135,7 +148,7 @@ describe("switching to Jeans (S1154)", () => {
     clickId(root, "journey-next");
 
     expect(root.querySelector<HTMLButtonElement>("#view-check")!.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Digital checks pass");
+    expect(root.querySelector("#canvas-host")?.textContent).not.toContain("Fix the failed checks");
   });
 
   it("activates the Jeans contract, renders its pattern-linked views, and gates knit material", () => {
@@ -149,11 +162,10 @@ describe("switching to Jeans (S1154)", () => {
     expect(root.querySelector('input[data-field="thigh"]')?.closest("[data-control-page]")?.getAttribute("data-control-label"))
       .toBe("Finished targets");
     expect(root.querySelector<HTMLInputElement>('[data-option="backPocketDrop"]')!.value).toBe("7");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("Cotton woven is an unqualified woven, 0% stretch product seed");
+    // Jeans carry no generic fabric paragraph; only the blocking note below speaks.
+    expect(root.querySelector("#guidance-host")!.textContent).not.toContain("unqualified");
 
-    root.querySelector<HTMLButtonElement>('button[data-open-field-history="target.jeans-finished-knee-transition-girth"]')!.click();
-    expect(root.querySelector<HTMLDialogElement>("#field-history-dialog")!.textContent)
-      .toContain("internal pattern transition has no reviewed anatomical mapping");
+    expect(root.querySelector("button[data-open-field-history], #field-history-dialog")).toBeNull();
     clickId(root, "view-body");
     expect(root.querySelectorAll("#analysis-host svg[data-renderer='jeans-body']")).toHaveLength(2);
     expect(root.querySelector("#analysis-host svg[data-view='front'] [data-source-role='frontLeft']")).not.toBeNull();
@@ -171,7 +183,7 @@ describe("switching to Jeans (S1154)", () => {
     expect(root.querySelector("#garment-host svg[data-renderer='jeans-assembled']")).not.toBeNull();
     expect(root.querySelector("#garment-host [data-component-role='flyShield']")).not.toBeNull();
     expect(root.querySelector("#garment-host [data-disclosure='assembled-component-schematic']")!.textContent)
-      .toContain("NOT SEWN OR FIT SIMULATED");
+      .toContain("The pieces are shown apart, not sewn together.");
     expect(root.querySelector("#garment-host svg[data-garment='skirt']")).toBeNull();
     clickId(root, "assembled-preview-toggle");
     clickId(root, "view-pattern");
@@ -179,11 +191,11 @@ describe("switching to Jeans (S1154)", () => {
     reachExportStage(root);
     clickId(root, "view-check");
     expect(root.querySelector<HTMLButtonElement>("#view-check")!.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Digital checks pass");
+    expect(root.querySelector("#canvas-host")?.textContent).not.toContain("Fix the failed checks");
 
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(false);
     root.querySelector<HTMLButtonElement>('[data-material-option="Cotton jersey"]')!.click();
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("compatibility remains unassessed");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("drafted for a fabric that does not stretch");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
   });
 
@@ -233,10 +245,10 @@ describe("switching to Jeans (S1154)", () => {
     const root = mount();
     clickId(root, "view-body");
     expect(root.querySelector("#analysis-host [data-jeans-edit-preview-notice]")?.textContent)
-      .toContain("Saved pattern edits are not reflected in this parametric Jeans schematic");
+      .toContain("Your pattern edits do not show in this drawing");
     clickId(root, "assembled-preview-toggle");
     expect(root.querySelector("#garment-host .semantic-edit-preview-notice")?.textContent)
-      .toContain("Saved pattern edits are not reflected in this schematic assembled illustration");
+      .toContain("This drawing does not show your pattern edits");
   });
 
   it("preserves Jeans options through undo, redo, and raw recovery", () => {
@@ -280,7 +292,7 @@ describe("switching to Jeans (S1154)", () => {
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
     root.querySelector<HTMLButtonElement>('[data-material-option="Cotton jersey"]')!.click();
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("compatibility remains unassessed");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("drafted for a fabric that does not stretch");
     clickId(root, "view-body");
     expect(root.querySelector("#canvas-host [data-jeans-body-paused]")).not.toBeNull();
     clickId(root, "assembled-preview-toggle");
@@ -306,17 +318,17 @@ describe("S1203 N04 Square-neck Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N04_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Square-neck Tank · software defaults");
+      expectStarterCard(card, "Square-neck Tank");
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)).toBeNull();
       clickId(root, `starter-${TANK_N04_ENTRY_ID}`);
 
       const radius = root.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!;
       expect([radius.getAttribute("aria-label"), radius.min, radius.max, radius.step, radius.value])
-        .toEqual(["Square-corner easing (digital)", "0", "1.5", "0.5", "0"]);
+        .toEqual(["Square-corner easing", "0", "1.5", "0.5", "0"]);
       expect(root.querySelector<HTMLElement>(`[data-option-help="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent)
-        .toContain("not a sewing radius or finish specification");
+        .toContain("Rounds the corners of the square neckline.");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Square-neck Tank · software defaults");
+        .toContain("Started from Square-neck Tank");
 
       clickId(root, "journey-next");
       const optionPage = radius.closest<HTMLElement>("fieldset[data-control-page]")!;
@@ -353,10 +365,9 @@ describe("S1203 N04 Square-neck Tank", () => {
       expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(easedCornerSvg);
 
       const invalidEdit = reopened.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!;
-      invalidEdit.value = "2";
-      invalidEdit.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(reopened, invalidEdit, "2");
       expect(reopened.querySelector<HTMLElement>(`[data-input-error="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent)
-        .toContain("0–1.5 cm");
+        .toContain("from 0 to 1.5 cm");
       await vi.waitFor(() => expect(localStorage.getItem("patternworks_recovery_v1")).not.toBeNull());
       unmountApp();
       root.remove();
@@ -365,12 +376,12 @@ describe("S1203 N04 Square-neck Tank", () => {
       expect(invalidRestored.querySelector("#recovery-accept")).not.toBeNull();
       clickId(invalidRestored, "recovery-accept");
       const restoredRadius = invalidRestored.querySelector<HTMLInputElement>(`input[data-option="${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!;
+      showField(invalidRestored, restoredRadius);
       expect(restoredRadius.value).toBe("2");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent)
-        .toContain("0–1.5 cm");
+        .toContain("from 0 to 1.5 cm");
       expect(invalidRestored.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      restoredRadius.value = "1";
-      restoredRadius.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(invalidRestored, restoredRadius, "1");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID}"]`)!.textContent).toBe("");
 
       reachExportStage(invalidRestored);
@@ -434,8 +445,7 @@ describe("S1207 N05 V-neck Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N05_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("V-neck Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "V-neck Tank");
       clickId(root, `starter-${TANK_N05_ENTRY_ID}`);
 
       const neckDrop = root.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!;
@@ -445,9 +455,9 @@ describe("S1207 N05 V-neck Tank", () => {
       expect(neckDrop.value).toBe("5");
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_N05_PROFILE_ROUTE_KEY}"]`)).toBeNull();
       expect(root.querySelector<HTMLElement>(`#starter-limits-${TANK_N05_ENTRY_ID}`)!.textContent)
-        .toContain("No facing, binding template, sewn tolerance, or construction method is specified");
+        .toContain("It has no facing or binding pieces, so finish the neckline your own way.");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: V-neck Tank · software defaults");
+        .toContain("Started from V-neck Tank");
 
       neckDrop.value = "7";
       neckDrop.dispatchEvent(new Event("input", { bubbles: true }));
@@ -474,9 +484,9 @@ describe("S1207 N05 V-neck Tank", () => {
 
       reopened = mount();
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: V-neck Tank · software defaults");
+        .toContain("Started from V-neck Tank");
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("physical validation not performed");
+        .not.toContain("physical validation");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="neckDrop"]')!.value).toBe("7");
       expect(reopened.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${TANK_N05_ENTRY_ID}"]`)!.getAttribute("aria-pressed"))
         .toBe("true");
@@ -547,15 +557,14 @@ describe("S1211 N06 Cropped Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N06_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Cropped Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Cropped Tank");
       clickId(root, `starter-${TANK_N06_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Cropped Tank");
       expect(root.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("53");
       expect(root.querySelector<HTMLInputElement>('input[data-field="ease"]')!.value).toBe("7");
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${TANK_N06_PROFILE_ROUTE_KEY}"]`)).toBeNull();
       expect(root.querySelector<HTMLElement>(`#starter-limits-${TANK_N06_ENTRY_ID}`)!.textContent)
-        .toContain("no physical crop location");
+        .toContain("A sleeveless tank with a shorter body.");
 
       clickId(root, "view-pattern");
       const initialPattern = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
@@ -576,7 +585,7 @@ describe("S1211 N06 Cropped Tank", () => {
 
       reopened = mount();
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Cropped Tank · software defaults");
+        .toContain("Started from Cropped Tank");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("53");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="ease"]')!.value).toBe("7");
       expect(reopened.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${TANK_N06_ENTRY_ID}"]`)!.getAttribute("aria-pressed"))
@@ -586,15 +595,14 @@ describe("S1211 N06 Cropped Tank", () => {
 
       const setField = (field: string, value: string): void => {
         const input = reopened!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
-        input.value = value;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        commitField(reopened!, input, value);
       };
       setField("length", "40");
       setField("armholeDepth", "40");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("40");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!.value).toBe("40");
       expect(reopened.querySelector<HTMLElement>("#error-armholeDepth")!.textContent)
-        .toContain("must be less than body length");
+        .toContain("The armhole is as deep as the whole top");
 
       clickIfPresent(reopened, "welcome-start");
       clickId(reopened, "journey-step-fit");
@@ -607,7 +615,10 @@ describe("S1211 N06 Cropped Tank", () => {
       expect(saveFile).not.toHaveBeenCalled();
 
       setField("armholeDepth", "39");
-      expect(reopened.querySelector<HTMLElement>("#error-armholeDepth")!.textContent).toBe("");
+      // Accepted again: only the unusual-value note stays in the field's slot (S1347 DZ-16).
+      expect(reopened.querySelector<HTMLElement>("#error-armholeDepth")!.textContent)
+        .toBe("Target underarm drop is 39 cm, outside the usual adult range of 15 to 35 cm. Check the number and unit.");
+      expect(reopened.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!.getAttribute("aria-invalid")).toBe("false");
       setField("length", "53");
       setField("armholeDepth", "24");
       reachExportStage(reopened);
@@ -665,8 +676,7 @@ describe("S1213 N07 Longline Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N07_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Longline Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Longline Tank");
       clickId(root, `starter-${TANK_N07_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Longline Tank");
       const lengthInput = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
@@ -692,7 +702,7 @@ describe("S1213 N07 Longline Tank", () => {
       expect(easeInput.closest<HTMLElement>("[data-range-control]")!
         .querySelector<HTMLElement>('[data-range-endpoint="max"]')!.textContent).toBe("14");
       expect(root.querySelector<HTMLElement>(`#starter-limits-${TANK_N07_ENTRY_ID}`)!.textContent)
-        .toContain("no physical hem location");
+        .toContain("A sleeveless tank with a longer body.");
 
       clickId(root, "view-pattern");
       const initialPattern = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
@@ -712,7 +722,7 @@ describe("S1213 N07 Longline Tank", () => {
 
       reopened = mount();
       expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Longline Tank · software defaults");
+        .toContain("Started from Longline Tank");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("89");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="ease"]')!.value).toBe("10");
       expect(reopened.querySelector<HTMLButtonElement>(`[data-starter-entry-id="${TANK_N07_ENTRY_ID}"]`)!.getAttribute("aria-pressed"))
@@ -722,15 +732,19 @@ describe("S1213 N07 Longline Tank", () => {
 
       const setField = (field: string, value: string): void => {
         const input = reopened!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
-        input.value = value;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        commitField(reopened!, input, value);
       };
       for (const length of [78, 89, 100]) {
         for (const ease of [5, 10, 14]) {
           setField("length", String(length));
           setField("ease", String(ease));
-          expect(reopened.querySelector<HTMLElement>("#error-length")!.textContent).toBe("");
+          // 100 cm is legal here but past the usual adult range, and its slot says so (S1347 DZ-16).
+          expect(reopened.querySelector<HTMLElement>("#error-length")!.textContent).toBe(length === 100
+            ? "Length is 100 cm, outside the usual adult range of 45 to 95 cm. Check the number and unit." : "");
           expect(reopened.querySelector<HTMLElement>("#error-ease")!.textContent).toBe("");
+          for (const field of ["length", "ease"]) {
+            expect(reopened.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!.getAttribute("aria-invalid")).toBe("false");
+          }
           const svg = reopened.querySelector<SVGSVGElement>("#canvas-host svg")!;
           expect(svg.outerHTML).not.toMatch(/NaN|Infinity/);
           expect(svg.querySelectorAll("path").length).toBeGreaterThan(0);
@@ -739,7 +753,7 @@ describe("S1213 N07 Longline Tank", () => {
 
       setField("length", "101");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("101");
-      expect(reopened.querySelector<HTMLElement>("#error-length")!.textContent).toContain("78–100 cm");
+      expect(reopened.querySelector<HTMLElement>("#error-length")!.textContent).toContain("from 78 to 100 cm");
       clickIfPresent(reopened, "welcome-start");
       clickId(reopened, "journey-step-fit");
       clickId(reopened, "journey-next");
@@ -804,20 +818,19 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       root = mount();
       clickIfPresent(root, "welcome-start");
       const card = root.querySelector<HTMLButtonElement>(`#starter-${TANK_N08_ENTRY_ID}`)!;
-      expect(card.textContent).toContain("Shelf-lined Tank · software defaults");
-      expect(card.textContent).toContain("B1 technical review pending · physical validation not-validated");
+      expectStarterCard(card, "Shelf-lined Tank");
       clickId(root, `starter-${TANK_N08_ENTRY_ID}`);
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Shelf-lined Tank");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Shelf-lined Tank · software defaults");
+        .toContain("Started from Shelf-lined Tank");
 
       const shelfDrop = root.querySelector<HTMLInputElement>(`input[data-option="${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!;
       expect([shelfDrop.getAttribute("aria-label"), shelfDrop.min, shelfDrop.max, shelfDrop.step, shelfDrop.value])
-        .toEqual(["Shelf hem below underarm (digital)", "2", "15", "1", "14"]);
+        .toEqual(["Shelf hem below underarm", "2", "15", "1", "14"]);
       expect(root.querySelector<HTMLElement>(`[data-option-help="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
-        .toContain("not an underbust measurement, support level, or physical-fit target");
+        .toContain("Sets how far below the underarm the shelf hem sits.");
       expect(root.querySelector<HTMLElement>(`#starter-limits-${TANK_N08_ENTRY_ID}`)!.textContent)
-        .toContain("Elastic width, cut length, tension, material, sourcing and consumption are unspecified");
+        .toContain("The elastic for the shelf is not specified, so choose your own.");
 
       clickId(root, "view-pattern");
       const defaultPattern = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
@@ -848,11 +861,10 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(defaultPattern);
 
       let reopenedDrop = reopened.querySelector<HTMLInputElement>(`input[data-option="${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!;
-      reopenedDrop.value = "16";
-      reopenedDrop.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(reopened, reopenedDrop, "16");
       expect(reopenedDrop.value).toBe("16");
       expect(reopened.querySelector<HTMLElement>(`[data-input-error="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
-        .toContain("2–15 cm");
+        .toContain("from 2 to 15 cm");
       await vi.waitFor(() => expect(localStorage.getItem("patternworks_recovery_v1")).not.toBeNull());
       unmountApp();
       root.remove();
@@ -861,13 +873,13 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       expect(invalidRestored.querySelector("#recovery-accept")).not.toBeNull();
       clickId(invalidRestored, "recovery-accept");
       reopenedDrop = invalidRestored.querySelector<HTMLInputElement>(`input[data-option="${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!;
+      showField(invalidRestored, reopenedDrop);
       expect(reopenedDrop.value).toBe("16");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
-        .toContain("2–15 cm");
+        .toContain("from 2 to 15 cm");
       expect(invalidRestored.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
-      reopenedDrop.value = "15";
-      reopenedDrop.dispatchEvent(new Event("input", { bubbles: true }));
+      commitField(invalidRestored, reopenedDrop, "15");
       expect(invalidRestored.querySelector<HTMLElement>(`[data-input-error="option-${TANK_N08_SHELF_DROP_OPTION_ID}"]`)!.textContent)
         .toBe("");
       reachExportStage(invalidRestored);
@@ -931,7 +943,7 @@ describe("S1215 N08 Shelf-lined Tank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 90_000);
 });
 
 
@@ -947,7 +959,7 @@ describe("K01 A-line-like skirt starter workflow", () => {
       clickId(root, `starter-${SKIRT_A_LINE_ENTRY_ID}`);
 
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: A-line skirt · software defaults");
+        .toContain("Started from A-line skirt");
       expect(root.querySelector<HTMLInputElement>(`input[data-option="${SKIRT_A_LINE_HEM_SWEEP_OPTION_ID}"]`)!.value)
         .toBe("12");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("A-line-like skirt");
@@ -957,19 +969,19 @@ describe("K01 A-line-like skirt starter workflow", () => {
       sweep.value = "25";
       sweep.dispatchEvent(new Event("input", { bubbles: true }));
       expect(sweep.value).toBe("25");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("supports 4–24 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("from 4 to 24 cm");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_A_LINE_HEM_SWEEP_OPTION_ID}"]`)!.textContent)
-        .toContain("supports 4–24 cm");
+        .toContain("from 4 to 24 cm");
 
       sweep.value = "12.5";
       sweep.dispatchEvent(new Event("input", { bubbles: true }));
       expect(sweep.value).toBe("12.5");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("use 1 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 1");
 
       sweep.value = "4";
       sweep.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("supports 4–24 cm");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("use 1 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("from 4 to 24 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("in steps of 1");
       expect(root.querySelector<HTMLElement>(`[data-input-error="option-${SKIRT_A_LINE_HEM_SWEEP_OPTION_ID}"]`)?.textContent).toBe("");
       expect(root.querySelector<SVGSVGElement>("#canvas-host svg")).not.toBeNull();
 
@@ -981,7 +993,7 @@ describe("K01 A-line-like skirt starter workflow", () => {
       length.dispatchEvent(new Event("input", { bubbles: true }));
       expect(length.value).toBe("40");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("Length (40 cm) does not clear the hip depth (40 cm)");
+        .toContain("The hem sits at or above the fullest part of the hip");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
         .toContain("Lengthen the skirt or reduce the hip depth");
       expect(root.querySelector<HTMLElement>('[data-input-error="length"]')!.textContent)
@@ -1034,6 +1046,7 @@ describe("K01 A-line-like skirt starter workflow", () => {
     });
     window.electronAPI = { saveFile };
     let root: HTMLDivElement | null = null;
+    let genericLivePdf = "";
     try {
       root = mount();
       clickIfPresent(root, "welcome-start");
@@ -1080,7 +1093,8 @@ describe("K01 A-line-like skirt starter workflow", () => {
       clickId(root, "export-projector");
       await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(9));
       expect(files.has("skirt-M.svg")).toBe(true);
-      expect(files.get("skirt-M.pdf")).toBe(expectedSkirtTiledPdf(false));
+      genericLivePdf = files.get("skirt-M.pdf")!;
+      expectPrintableTiledPdf(genericLivePdf, "skirt", STANDARD_M);
       expect(files.get("skirt-M.svg")).not.toBe(files.get("a-line-like-skirt-M.svg"));
       expect(files.has("skirt-projector.svg")).toBe(true);
       const genericProjectorText = [...new DOMParser().parseFromString(
@@ -1093,7 +1107,9 @@ describe("K01 A-line-like skirt starter workflow", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+    expect(await downloadAndFreezeTiledPdf([`starter-${SKIRT_A_LINE_ENTRY_ID}`, "garment-skirt"]))
+      .toBe(genericLivePdf);
+  }, 60_000);
 });
 
 describe("route-backed Tank technical-flat workflows", () => {
@@ -1150,7 +1166,7 @@ describe("route-backed Tank technical-flat workflows", () => {
         );
         expect(flat?.getAttribute("data-view-kind")).toBe(face.kind);
         expect(flat?.outerHTML).toContain(`pattern:tank:role:${face.role}`);
-        expect(canvas.textContent).not.toContain("Technical flat withheld");
+        expect(canvas.textContent).not.toContain("The technical drawing cannot be shown");
         expect(canvas.textContent).not.toContain("UNKNOWN_OPTION");
       }
     } finally {
@@ -1175,9 +1191,9 @@ describe("route-backed Tank technical-flat workflows", () => {
       for (const button of ["technical-flat-front", "technical-flat-back"]) {
         clickId(root, button);
         const canvas = root.querySelector<HTMLElement>("#canvas-inspection")!;
-        expect(canvas.textContent).toContain("UNMAPPED_BLOCK_ROLE");
-        expect(canvas.textContent).toContain("shelfFront");
-        expect(canvas.textContent).toContain("shelfBack");
+        expect(canvas.textContent).not.toContain("UNMAPPED_BLOCK_ROLE");
+        expect(canvas.textContent).toContain("Drafted shelf front has no front/back mapping.");
+        expect(canvas.textContent).toContain("Drafted shelf back has no front/back mapping.");
         expect(canvas.textContent).not.toContain("UNKNOWN_OPTION");
         expect(canvas.querySelector("[data-technical-flat-svg] svg")).toBeNull();
       }

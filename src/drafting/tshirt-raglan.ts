@@ -10,7 +10,6 @@ import { componentNode, composeBlock, garmentGrammar, type CompositionContext } 
 import { edgeRef, iface, matchedNotch, stitchChecks, type Stitch } from "./stitch";
 import { seam, spanX, spanY, type Pom } from "./pom";
 import { sleevedTopPanelChecks } from "./tshirt-checks";
-import { hasTeeNecklineOverride } from "./tshirt";
 import type { GarmentOptions } from "./options";
 import type { PieceNotches } from "./tshirt-notches";
 
@@ -277,7 +276,9 @@ export const TEE_RAGLAN_POMS: readonly Pom[] = [
 ];
 
 export function raglanTeeGuidance(block: Block, m: Measurements, options: Record<string, number> = {}): Note[] {
-  const notes: Note[] = [easeRange(m, "raglan tee")];
+  const notes: Note[] = [];
+  const ease = easeRange(m, "raglan tee", { chestEase: options.chestEase });
+  if (ease) notes.push(ease);
   const depth = armholeDepthCheck(m);
   if (depth) notes.push(depth);
   const underarmDepth = m.armholeDepth * SLEEVE_UNDERARM_DEPTH_FACTOR;
@@ -285,7 +286,7 @@ export function raglanTeeGuidance(block: Block, m: Measurements, options: Record
     notes.push({
       level: "warn",
       field: "sleeveLength",
-      text: `Sleeve length (${m.sleeveLength} cm) does not extend below the modeled underarm (${underarmDepth.toFixed(1)} cm). Increase sleeve length or reduce armhole depth; the input was kept unchanged.`,
+      text: `The sleeve ends above the underarm, so there is no underarm seam. Increase Sleeve length beyond ${underarmDepth.toFixed(1)} cm or reduce Target underarm drop.`,
     });
   }
   for (const result of stitchChecks(block, block.stitches).filter((check) => !check.ok)) {
@@ -293,14 +294,7 @@ export function raglanTeeGuidance(block: Block, m: Measurements, options: Record
     notes.push({
       level: "warn",
       field: raglan ? "bicep" : "sleeveLength",
-      text: `${result.name}: ${result.detail}. Review bicep width, sleeve length, or armhole depth; the entered measurements were kept unchanged.`,
-    });
-  }
-  if (hasTeeNecklineOverride(options)) {
-    notes.push({
-      level: "info",
-      field: "teeConstruction",
-      text: "Raglan is crew-neck only. Saved V-neck or Scoop settings are inactive while Raglan is selected; choose Set-in to reactivate them.",
+      text: `${result.name}: the two edges do not match, ${result.detail}. Adjust Bicep, Sleeve length or Target underarm drop.`,
     });
   }
   return notes;

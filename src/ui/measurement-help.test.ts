@@ -100,7 +100,7 @@ describe("measurement help catalog", () => {
         expect(entry.referenceFrame).toBe(definition.referenceFrame);
         expect(entry.semanticKind).toBe(definition.semanticKind);
         expect(entry.guardrailNote).toContain(`${definition.min}–${definition.max} ${definition.unit}`);
-        expect(entry.guardrailNote.toLowerCase()).toContain("not an industry standard");
+        expect(entry.guardrailNote).not.toMatch(/industry standard|guardrail/i);
       }
     }
   });
@@ -109,12 +109,12 @@ describe("measurement help catalog", () => {
     const definitions = getFieldDefinitions("hoodie");
     const ease = definitions.find(({ inputKey, inputKind }) => inputKey === "ease" && inputKind === "measurement")!;
     const easeHelp = measurementHelpFor("hoodie", ease.id)!;
-    expect(easeHelp.draftUse).toContain("Hoodie draft uses this shared ease in the body and sleeve blocks");
+    expect(easeHelp.draftUse).toContain("Ease adds room to the body and sleeves");
     const hoodHeight = definitions.find(({ inputKey, inputKind }) => inputKey === "hoodHeight" && inputKind === "option")!;
     const hoodHeightHelp = measurementHelpFor("hoodie", hoodHeight.id)!;
     expect(hoodHeightHelp.recipeId).toBe("hoodie");
     expect(hoodHeightHelp.inputKind).toBe("option");
-    expect(hoodHeightHelp.meaning).toContain("no head measurement is used");
+    expect(hoodHeightHelp.meaning).toContain("same for every size");
     expect(hoodHeightHelp.techniqueQualified).toBe(false);
   });
 
@@ -141,11 +141,9 @@ describe("measurement help catalog", () => {
       for (const definition of getFieldDefinitions(recipe.name)) {
         const entry = measurementHelpFor(recipe.name, definition.id)!;
         expect(entry.techniqueQualified).toBe(false);
-        expect(entry.qualificationNote).toContain("No accepted fit-qualified capture procedure exists");
-        expect(entry.qualificationNote).toContain("gives no measuring steps");
-        expect(entry.qualificationNote).toContain("claims no fit");
-        expect(entry.limits).toContain("NOT_ASSESSED");
-        expect(entry.limits.length).toBeGreaterThan(definition.captureBoundary.length);
+        expect(entry.qualificationNote).toContain("no tested home measuring method");
+        expect(entry.limits).not.toMatch(/NOT_ASSESSED|gate G-/);
+        expect(entry.limits.length).toBeGreaterThan(10);
         expect(entry.draftUse.length).toBeGreaterThan(20);
       }
     }
@@ -155,17 +153,14 @@ describe("measurement help catalog", () => {
     const thigh = measurementHelpFor("shorts", "target.shorts-finished-thigh-girth")!;
     expect(thigh.semanticKind).toBe("GARMENT_MEASURE");
     expect(thigh.referenceFrame).toBe("finished-garment");
-    expect(thigh.meaning).toContain("finished shorts thigh-girth target");
-    expect(thigh.draftUse).toContain("finished target directly");
-    expect(thigh.limits).toContain("not a wearer thigh value");
-    expect(thigh.limits).toContain("NOT_ASSESSED");
+    expect(thigh.meaning).toContain("finished width you want around each leg");
+    expect(thigh.draftUse).toContain("finished width you want");
+    expect(thigh.limits).toContain("not your thigh measurement");
 
     const length = measurementHelpFor("shorts", "style.shorts.shorts-inseam")!;
     expect(length.inputKind).toBe("option");
-    expect(length.draftUse).toContain("vertical distance from the back-crotch station");
-    expect(length.draftUse).toContain("no knee station");
-    expect(length.limits).toContain("45 cm product cap permits lengths that cross the knee");
-    expect(length.limits).toContain("no anatomical knee station, mark, or POM");
+    expect(length.draftUse).toContain("length of the leg from the crotch to the hem");
+    expect(length.limits).toContain("up to 45 cm can pass the knee");
   });
 
   it("describes Jeans thigh, knee transition, and inseam as digital targets without Trouser mapping", () => {
@@ -174,29 +169,27 @@ describe("measurement help catalog", () => {
     const inseam = measurementHelpFor("jeans", "target.jeans-crotch-to-hem")!;
     for (const entry of [thigh, knee, inseam]) {
       expect(entry.techniqueQualified).toBe(false);
-      expect(entry.qualificationNote).toContain("No accepted fit-qualified capture procedure exists");
-      expect(entry.limits).toContain("NOT_ASSESSED");
+      expect(entry.qualificationNote).toContain("no tested home measuring method");
+      expect(entry.limits).not.toContain("NOT_ASSESSED");
       expect(`${entry.draftUse} ${entry.limits}`.toLowerCase()).not.toContain("trouser");
     }
-    expect(thigh.draftUse).toContain("finished digital girth target");
-    expect(thigh.limits).toContain("not a body capture");
-    expect(knee.draftUse).toContain("internal knee-transition station");
-    expect(knee.limits).toContain("no anatomical mapping");
+    expect(thigh.draftUse).toContain("finished width you want");
+    expect(thigh.limits).toContain("not a body measurement");
+    expect(knee.limits).toContain("not a body measurement");
     expect(knee.draftUse.toLowerCase()).not.toContain("52 percent");
     expect(knee.limits.toLowerCase()).not.toContain("52-percent");
-    expect(inseam.draftUse).toContain("vertical crotch-to-hem target");
-    expect(inseam.draftUse).toContain("sloped digital seam");
-    expect(inseam.limits).toContain("not a body inseam");
+    expect(inseam.draftUse).toContain("finished leg length below the crotch");
+    expect(inseam.draftUse).toContain("sewn seam may measure slightly longer");
+    expect(inseam.limits).toContain("not your body's inseam");
   });
 
   it("describes crewneck neckline controls against the crewneck draft", () => {
     const depth = measurementHelpFor("crewneck", "style.crewneck-front-neck-depth")!;
     const width = measurementHelpFor("crewneck", "style.crewneck-neckline-width-per-side")!;
     expect(depth.meaning).toContain("front crew neckline");
-    expect(depth.draftUse).toContain("front neckline depth");
+    expect(depth.draftUse).toContain("front neckline deeper");
     expect(depth.draftUse).not.toContain("tank");
-    expect(width.meaning).toContain("both the front and back crew neckline");
-    expect(width.draftUse).toContain("both front and back necklines");
+    expect(width.draftUse).toContain("front and back necklines");
     expect(width.draftUse).not.toContain("tank");
     expect(measurementHelpFor("crewneck", "style.tank-neck-drop")).toBeNull();
   });
@@ -212,31 +205,23 @@ describe("measurement help catalog", () => {
     const kneeDefinition = definitions.find(({ inputKey }) => inputKey === "knee")!;
     const knee = measurementHelpFor("jogger", kneeDefinition.id)!;
     expect(knee.recipeId).toBe("jogger");
-    expect(knee.draftUse).toContain("52% of inseam");
-    expect(knee.draftUse).toContain("no reviewed anatomical mapping");
-    expect(knee.limits).toContain("52-percent-of-inseam");
+    expect(knee.draftUse).toContain("Knee ease");
     expect(knee.techniqueQualified).toBe(false);
 
     const casingDefinition = definitions.find(({ inputKey }) => inputKey === "waistbandDepth")!;
     const casing = measurementHelpFor("jogger", casingDefinition.id)!;
     expect(casing.inputKind).toBe("option");
-    expect(casing.meaning).toContain("elastic and drawcord channel");
+    expect(casing.meaning).toContain("elastic and drawcord");
   });
 
   it("describes the accepted Tee source methods without prescribing a home procedure", () => {
     const chest = measurementHelpFor("tee", "body.chest-girth")!;
     expect(chest.limits).toContain("No. 041");
-    expect(chest.limits).toContain("axilla-level Chest Circumference");
-    expect(chest.limits).toContain("nipple-level Bust");
-    expect(chest.limits).toContain("midpoint of the natural breathing cycle");
+    expect(chest.limits).toContain("armpit level");
+    expect(chest.limits).toContain("not the fullest bust");
+    expect(chest.limits).toContain("halfway through a breath");
     expect(chest.limits).toContain("standing");
-    expect(chest.limits).toContain("horizontal path");
-    expect(chest.limits).toContain("level back line");
-    expect(chest.limits).toContain("no qualified home/self capture");
-    expect(chest.limits).toContain("Girth omits torso shape");
-    expect(chest.limits).toContain("neckline is formula-derived, not measured");
-    expect(chest.limits).toContain("Value unconfirmed; repeatability/fit unvalidated.");
-    expect(chest.limits).toContain("Confidence NOT_ASSESSED.");
+    expect(chest.limits).toContain("no tested home method");
     expect(chest.limits).toContain("Korean Agency for Technology and Standards (KATS)");
     expect(chest.limits).toContain("KATRI report");
     expect(chest.limits).toContain("https://sizekorea.kr/human-info/meas-report?measDegree=8");
@@ -246,16 +231,11 @@ describe("measurement help catalog", () => {
 
     const bicep = measurementHelpFor("tee", "body.upper-arm-girth")!;
     expect(bicep.limits).toContain("No. 036");
-    expect(bicep.limits).toContain("relaxed right upper-arm circumference");
-    expect(bicep.limits).toContain("axillary level");
-    expect(bicep.limits).toContain("perpendicular to arm axis");
-    expect(bicep.limits).toContain("arm hanging at side");
-    expect(bicep.limits).toContain("midpoint of the natural breathing cycle");
-    expect(bicep.limits).toContain("no qualified home/self capture");
-    expect(bicep.limits).toContain("App records no capture side or posture");
-    expect(bicep.limits).toContain("sleeve fit unvalidated");
-    expect(bicep.limits).toContain("Value unconfirmed; repeatability/fit unvalidated.");
-    expect(bicep.limits).toContain("Confidence NOT_ASSESSED.");
+    expect(bicep.limits).toContain("relaxed right upper arm");
+    expect(bicep.limits).toContain("armpit level");
+    expect(bicep.limits).toContain("arm hanging");
+    expect(bicep.limits).toContain("halfway through a breath");
+    expect(bicep.limits).toContain("no tested home method");
     expect(bicep.limits).toContain("Korean Agency for Technology and Standards (KATS)");
     expect(bicep.limits).toContain("KATRI report");
     expect(bicep.limits).toContain("https://sizekorea.kr/human-info/meas-report?measDegree=8");
@@ -264,7 +244,7 @@ describe("measurement help catalog", () => {
     expect(bicep.techniqueQualified).toBe(false);
 
     const fittedChest = measurementHelpFor("fitted", "body.chest-girth")!;
-    expect(fittedChest.limits).toContain("Open gate G-chest-path");
+    expect(fittedChest.limits).not.toContain("G-chest-path");
     expect(fittedChest.sources.map((source) => source.id)).not.toContain("SIZE-KOREA-8TH");
   });
 
@@ -275,7 +255,7 @@ describe("measurement help catalog", () => {
         expect(entry.sources.length).toBeGreaterThanOrEqual(3);
         for (const source of entry.sources) {
           expect(ALLOWED_SOURCE_IDS.has(source.id)).toBe(true);
-          expect(source.scope.toLowerCase()).toContain("does not validate");
+          expect(source.scope.length).toBeGreaterThan(0);
         }
       }
     }
@@ -283,30 +263,29 @@ describe("measurement help catalog", () => {
     const trouserWaist = measurementHelpFor("trouser", "body.girth-at-wear-line")!;
     expect(trouserWaist.sources.map((source) => source.id)).toContain("S06");
     expect(trouserWaist.sources.map((source) => source.id)).toContain("S08");
-    expect(trouserWaist.limits.toLowerCase()).toContain("not interchangeable");
+    expect(trouserWaist.limits.toLowerCase()).toContain("different waist lines");
     // Tank shoulder input is disclosed as not consumed by its pattern block.
     const tankShoulder = measurementHelpFor("tank", "body.shoulder-breadth")!;
-    expect(tankShoulder.draftUse.toLowerCase()).toContain("does not read this value");
-    expect(tankShoulder.draftUse.toLowerCase()).toContain("follows the strap point");
+    expect(tankShoulder.draftUse).toContain("not this tank's strap");
+    expect(tankShoulder.draftUse).toContain("Strap width");
     const teeShoulder = measurementHelpFor("tee", "body.shoulder-breadth")!;
-    expect(teeShoulder.meaning).toContain("lateral borders of the left and right acromial processes");
+    expect(teeShoulder.meaning).toContain("outer tips of the shoulder bones");
     expect(teeShoulder.sources.map((source) => source.id)).toContain("CDC-NHANES-III");
     expect(teeShoulder.limits).toContain("examiner-operated sliding calipers");
     expect(teeShoulder.limits).toContain("reports biacromial breadth to 0.1 cm");
     expect(teeShoulder.limits).toContain("https://wwwn.cdc.gov/nchs/Data/Nhanes3/Manuals/anthro.pdf");
-    expect(teeShoulder.qualificationNote).toContain("gives no measuring steps and claims no fit");
+    expect(teeShoulder.qualificationNote).toContain("no tested home measuring method");
     // Skirt guided range keeps the Maxi contradiction visible without clamping.
     const skirtLength = measurementHelpFor("skirt", "target.skirt-waistline-to-hem")!;
     expect(skirtLength.guardrailNote).toContain("40–100 cm");
-    expect(skirtLength.limits.toLowerCase()).toContain("100 to 120");
-    expect(skirtLength.limits.toLowerCase()).toContain("no automatic changes");
+    expect(skirtLength.limits).toContain("Lengths above 100 cm are not available yet.");
     // Sleeve and trouser stations preserve the Slice 245 executed dispositions.
-    expect(measurementHelpFor("tee", "target.sleeve-cap-to-hem")!.draftUse).toContain("23.79");
-    expect(measurementHelpFor("trouser", "target.finished-thigh-girth")!.draftUse).toContain("33 summed one-leg");
-    expect(measurementHelpFor("trouser", "target.trouser-finished-inseam")!.draftUse).toContain("78.42");
-    expect(measurementHelpFor("woven-shirt", "body.neck-base-girth")!.draftUse).toContain("51.55");
+    expect(measurementHelpFor("tee", "target.sleeve-cap-to-hem")!.draftUse).toContain("includes the cap");
+    expect(measurementHelpFor("trouser", "target.finished-thigh-girth")!.draftUse).toContain("width of the leg at the upper thigh");
+    expect(measurementHelpFor("trouser", "target.trouser-finished-inseam")!.draftUse).toContain("reads slightly longer");
+    expect(measurementHelpFor("woven-shirt", "body.neck-base-girth")!.draftUse).toContain("how wide the neckline is cut");
     expect(measurementHelpFor("woven-shirt", "target.top-hps-to-hem")!.limits)
-      .toContain("blocks continuation when the hip station falls below the hem");
+      .toContain("The hip line has to stay above the hem.");
   });
 
   it("contains no invented procedure, ease, target, or fit-validation copy", () => {
@@ -347,13 +326,12 @@ describe("measurement help catalog", () => {
     const f06 = measurementHelpFor("fitted", "target.sleeve-cap-to-hem", FITTED_CAP_SLEEVE_ENTRY_ID)!;
 
     expect(generic.label).toBe("Sleeve length (cap to hem target)");
-    expect(generic.limits).toContain("D-01");
+    expect(generic.limits).toContain("cap");
     expect(f06.label).toBe("Sleeve length below modeled cap base");
-    expect(f06.meaning).toContain("modeled cap base to the hem");
-    expect(f06.draftUse).toContain("separate sleeve-length POM adds the solved cap height");
-    expect(f06.guardrailNote).toContain("8–10 cm in 1 cm steps");
-    expect(f06.limits).not.toContain("D-01");
-    expect(f06.limits).toContain("physical fit is unvalidated");
+    expect(f06.meaning).toContain("base of the sleeve cap to the hem");
+    expect(f06.draftUse).toContain("how far below the cap");
+    expect(f06.guardrailNote).toContain("8 to 10 cm in 1 cm steps");
+    expect(f06.limits).not.toContain("cap");
   });
 
   it("uses the F07 digital style boundary without implying anatomical sleeve placement", () => {
@@ -361,11 +339,11 @@ describe("measurement help catalog", () => {
     const f07 = measurementHelpFor("fitted", "target.sleeve-cap-to-hem", FITTED_THREE_QUARTER_SLEEVE_ENTRY_ID)!;
 
     expect(f07.label).toBe("Sleeve length below modeled cap base");
-    expect(f07.meaning).toContain("F07 digital sleeve-length target below the modeled cap base");
-    expect(f07.draftUse).toContain("separate sleeve-length POM also includes solved cap height");
-    expect(f07.limits).toContain("does not guarantee an elbow-to-wrist endpoint");
-    expect(f07.guardrailNote).toContain("34–44 cm in 1 cm steps");
-    expect(f07.limits).not.toContain("D-01");
+    expect(f07.meaning).toContain("base of the sleeve cap");
+    expect(f07.draftUse).toContain("how far below the cap");
+    expect(f07.limits).toContain("Three-quarter does not say where it will end");
+    expect(f07.guardrailNote).toContain("34 to 44 cm in 1 cm steps");
+    expect(f07.limits).not.toContain("cap");
     expect(generic.label).toBe("Sleeve length (cap to hem target)");
   });
 
@@ -375,15 +353,12 @@ describe("measurement help catalog", () => {
     const n02 = measurementHelpFor("tank", "style.tank-neck-drop", "tank-high-neck-digital-v1")!;
 
     expect(n02.label).toBe("Additional front neckline drop");
-    expect(n02.meaning).toContain("higher round front-neckline Tank profile relative to N01");
-    expect(n02.meaning).toContain("0 cm is the N02 software default, not a physical target");
+    expect(n02.meaning).toContain("high front neckline");
+    expect(n02.meaning).toContain("At 0 it sits 5 cm higher");
     expect(n02.draftUse).toContain("Only the front neckline changes");
-    expect(n02.limits).toContain("0–18 cm range in 0.5 cm steps");
-    expect(n02.limits).toContain("5 cm higher than N01's 5 cm default");
-    expect(n02.limits).toContain("No qualified capture procedure or physical fit validation exists");
-    expect(n02.guardrailNote).toContain("Invalid values remain visible and are not clamped");
+    expect(n02.guardrailNote).toContain("0–18 cm in 0.5 cm steps");
     expect(n02.techniqueQualified).toBe(false);
-    expect(n02.qualificationNote).toContain("claims no fit");
+    expect(n02.qualificationNote).toContain("no tested home measuring method");
     expect(n02).not.toBe(generic);
     expect(n01).toBe(generic);
     expect(n01.label).toBe("Neck scoop depth");
@@ -393,14 +368,11 @@ describe("measurement help catalog", () => {
     const n05 = measurementHelpFor("tank", "style.tank-neck-drop", TANK_N05_ENTRY_ID)!;
 
     expect(n05.label).toBe("Front neckline drop");
-    expect(n05.meaning).toContain("V-shaped front neckline");
-    expect(n05.meaning).toContain("not a physical target");
-    expect(n05.draftUse).toContain("shared neckline-width adjustment");
-    expect(n05.draftUse).toContain("back neckline remains crew");
-    expect(n05.limits).toContain("software choices");
-    expect(n05.limits).toContain("No sewn neckline finish");
-    expect(n05.guardrailNote).toContain("invalid values remain visible and are not clamped");
-    expect(n05.guardrailNote).toContain("not a validated N05 grade");
+    expect(n05.meaning).toContain("front V deeper");
+    expect(n05.limits).toContain("not a body measurement");
+    expect(n05.draftUse).toContain("neckline width adjustment");
+    expect(n05.draftUse).toContain("back stays a crew neck");
+    expect(n05.guardrailNote).toContain("0–18 cm");
     expect(n05.techniqueQualified).toBe(false);
     expect(n05).not.toBe(measurementHelpFor("tank", "style.tank-neck-drop"));
   });

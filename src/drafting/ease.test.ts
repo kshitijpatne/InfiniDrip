@@ -3,7 +3,6 @@ import {
   STRETCH_FABRICS,
   CREWNECK_STABLE_KNIT_PRESET,
   suggestedEase,
-  fabricEaseNote,
   StretchFabric,
 } from "./ease";
 
@@ -43,16 +42,10 @@ describe("suggestedEase", () => {
   });
 });
 
-describe("fabricEaseNote", () => {
-  it("mentions positive ease for a woven", () => {
-    const note = fabricEaseNote(woven, 100);
-    expect(note).toContain("no stretch");
-    expect(note).toContain("positive ease");
-  });
-
-  it("mentions negative ease and the stretch % for a knit", () => {
-    const note = fabricEaseNote(knit, 100);
-    expect(note).toContain("negative ease");
-    expect(note).toContain("50%");
+describe("preset stretch (S1347 DZ-W2)", () => {
+  it("keeps the preset's estimate but offers no fabric note to show it", async () => {
+    const jersey = STRETCH_FABRICS.find((f) => f.name === "Cotton jersey")!;
+    expect(suggestedEase(jersey, 100)).toBe(-2.5);
+    expect(Object.keys(await import("./ease"))).not.toContain("fabricEaseNote");
   });
 });

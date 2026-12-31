@@ -43,10 +43,10 @@ describe("plausibilityChecks", () => {
     const notes = plausibilityChecks({ ...STANDARD_M, chest: 160 }, ALL_FIELDS);
     expect(notes).toHaveLength(1);
     expect(notes[0].level).toBe("warn");
-    expect(notes[0].text).toContain("Chest (160 cm)");
-    expect(notes[0].text).toContain("60–140");
-    expect(notes[0].text).toContain("Confirm the field and unit");
-    expect(notes[0].text).toContain("not a fit standard");
+    expect(notes[0].text).toContain("160 cm");
+    expect(notes[0].text).toContain("60 to 140");
+    expect(notes[0]).toMatchObject({ level: "warn", field: "chest" });
+
   });
 
   it("warns below the floor as well as above the ceiling", () => {
@@ -95,20 +95,18 @@ describe("coherenceChecks", () => {
     expect(plausibilityChecks(m, ALL_FIELDS)).toHaveLength(0); // both individually fine
     const notes = coherenceChecks(m, ALL_FIELDS);
     expect(notes.length).toBeGreaterThanOrEqual(1);
-    expect(notes[0].level).toBe("warn");
-    expect(notes[0].text).toContain("proportion");
-    expect(notes[0].text).toContain("Shoulder width and chest");
-    expect(notes[0].text).toContain("app check");
-    expect(notes[0].text).toContain("Check both values and units");
-    expect(notes[0].text).toContain("Verified unusual proportions can be valid");
+    expect(notes[0]).toEqual({ level: "info", field: "shoulderWidth",
+      text: "Shoulder width is narrow relative to chest. If both measurements are accurate, keep them." });
+
   });
 
   it("warns when the bicep is implausibly large for the chest", () => {
     const notes = coherenceChecks({ ...STANDARD_M, bicep: 55, chest: 90 }, ALL_FIELDS);
-    expect(notes.some((n) => n.text.includes("Bicep"))).toBe(true);
+    expect(notes).toContainEqual({ level: "info", field: "bicep",
+      text: "Bicep is large relative to chest. If both measurements are accurate, keep them." });
   });
 
-  it("never clamps — it only ever returns warnings, never edits the input", () => {
+  it("never clamps — it only returns advice, never edits the input", () => {
     const m = { ...STANDARD_M, chest: 130, shoulderWidth: 40 };
     const snapshot = { ...m };
     coherenceChecks(m, ALL_FIELDS);
@@ -180,7 +178,7 @@ describe("garment-scoping (Slice 41)", () => {
     // length 45 / chest 100 = 0.45, below the 0.52 floor — would warn under the
     // old unscoped behaviour, since "length" is in SKIRT_FIELDS but "chest" isn't.
     const m = { ...STANDARD_M, length: 45 };
-    expect(coherenceChecks(m, ALL_FIELDS).some((n) => n.text.includes("proportion"))).toBe(true);
+    expect(coherenceChecks(m, ALL_FIELDS).some((n) => n.text.includes("relative to chest"))).toBe(true);
     expect(coherenceChecks(m, SKIRT_FIELDS)).toHaveLength(0);
   });
 

@@ -180,8 +180,8 @@ describe("Classic set-in Tee source adapter", () => {
   });
 
   it.each([
-    [{ teeNeckbandLengthPercent: 99 }, /Neckband length: enter 75–90/],
-    [{ teeNeckbandFinishedWidthCm: 3.1 }, /Finished neckband width: enter 1.5–3/],
+    [{ teeNeckbandLengthPercent: 99 }, "Neckband length: enter a number from 75 to 90."],
+    [{ teeNeckbandFinishedWidthCm: 3.1 }, "Finished neckband width: enter a number from 1.5 to 3."],
     [{ teeNeckbandLengthPercent: 86.5 }, /Neckband length: use increments/],
     [{ teeNeckbandFinishedWidthCm: 2.45 }, /Finished neckband width: use increments/],
   ] as const)("rejects invalid neckband template settings before assembly", async (options, error) => {
@@ -203,8 +203,8 @@ describe("Classic set-in Tee source adapter", () => {
   it("validates starter increments consistently and round-trips generic Classic fractions and independent ease", async () => {
     const starter = initialClassicTeeInputs();
     const edited = { ...starter, measurements: { ...starter.measurements, chest: 100.5 } };
-    await expect(resolveTeeDraft(edited)).rejects.toThrow(/increments/);
-    await expect(saveCandidateTee(edited)).rejects.toThrow(/increments/);
+    await expect(resolveTeeDraft(edited)).rejects.toThrow("Chest: enter a number from 60 to 160 cm in steps of 1.");
+    await expect(saveCandidateTee(edited)).rejects.toThrow("Chest: enter a number from 60 to 160 cm in steps of 1.");
     const generic = loadGenericClassicTee(serialize({ ...STANDARD_M, chest: 100.5, ease: 6.5 },
       "#123456", { tee: { chestEase: 8 } }, DEFAULT_WORKSPACE));
     const draft = await resolveTeeDraft(generic);
@@ -281,7 +281,7 @@ describe("Classic set-in Tee source adapter", () => {
   it("preserves a stale or invalid edit as a blocking reason, with a usable draft", async () => {
     const edited = await editedTeeInputs();
     const stale = await resolveTeeDraft({ ...edited, measurements: { ...edited.measurements, chest: 105 } });
-    expect(stale.issue).toMatch(/source pattern or its reviewed inputs changed/i);
+    expect(stale.issue).toBe("The pattern changed after you edited it. Changed inputs: measurements.chest. Review your edits before making files.");
     expect(stale.anchors).toEqual([]);
     expect(stale.source).toBeNull();
     expect(() => assembleTee(stale.source)).toThrow(/validated source revision/);
@@ -295,19 +295,19 @@ describe("Classic set-in Tee source adapter", () => {
     const staleTarget = await resolveTeeDraft({ ...edited, edits: {
       ...edits, operations: [{ ...operation, moves: [{ ...move, signature: move.signature + "-old" }] }],
     } });
-    expect(staleTarget.issue).toMatch(/changed meaning/);
+    expect(staleTarget.issue).toBe("A point you edited means something different in size M. Remove or redo the edit.");
     expect(staleTarget.source).toBeNull();
     expect(() => assembleTee(staleTarget.source)).toThrow(/validated source revision/);
     const invalid = await resolveTeeDraft(await addTeeMove(defaultTeeInputs(), asymmetricAnchor, -200, 0, "invalid"));
-    expect(invalid.issue).toMatch(/fold|stitch|crossing/i);
+    expect(invalid.issue).toBe("front: this edit makes the outline cross itself. Undo or adjust it.");
     expect(invalid.source).toBeNull();
     expect(invalid.drawing.cuts.front.length).toBeGreaterThan(3);
   });
 
   it.each([
     [{ size: 3 }, /XS–XL/],
-    [{ chestEase: 13 }, /7–12/],
-    [{ measurements: { ...defaultTeeInputs().measurements, chest: NaN } }, /finite/],
+    [{ chestEase: 13 }, "Classic chest ease: enter a number from 7 to 12."],
+    [{ measurements: { ...defaultTeeInputs().measurements, chest: NaN } }, "Chest: enter a number from 60 to 160."],
     [{ measurements: { ...defaultTeeInputs().measurements, length: 75 } }, /Classic base body length/],
     [{ measurements: { ...defaultTeeInputs().measurements, ease: 13 } }, /Classic torso ease/],
   ] as const)("rejects an invalid input", async (override, reason) => {

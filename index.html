@@ -5,6 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
     <title>InfiniDrip</title>
+    <script>
+      // Set the theme before the stylesheet and app load, so first paint has the right polarity.
+      // Mirrors src/ui/theme-controller.ts.
+      (function () {
+        var preference = "system";
+        var prefersDark = false;
+        try {
+          var stored = window.localStorage.getItem("infinidrip_theme_v1");
+          if (stored === "light" || stored === "dark") preference = stored;
+        } catch (error) {}
+        try {
+          prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches === true;
+        } catch (error) {}
+        var root = document.documentElement;
+        root.dataset.theme = preference === "system" ? (prefersDark ? "dark" : "light") : preference;
+        root.dataset.themePreference = preference;
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -6,6 +6,7 @@
  */
 import type { FieldDefinition, FieldSemanticKind } from "./field-provenance";
 import type { CaptureFieldState, CaptureMeasurer, MeasurementCaptureReading } from "./measurement-capture";
+import { screenLabel } from "../guidance/wording";
 
 /** A recorded reading; `MeasurementCaptureReading` values can be passed directly. */
 export type CapturePanelReading = Pick<MeasurementCaptureReading,
@@ -37,8 +38,10 @@ export interface CapturePanelField {
   readonly currentUse: string | null;
   /** Supplied source/qualification caveat (`FieldDefinition.captureBoundary`); null/blank uses a neutral fallback. */
   readonly sourceCaveat: string | null;
-  /** Supplied guardrail note, e.g. software range wording; null hides it. */
+  /** Supplied guardrail note, e.g. software range wording; shown on demand. Null hides it. */
   readonly guardrail: string | null;
+  /** Optional supplied numeric bounds in `unit`, shown beside the entry. Omitted/null shows none. */
+  readonly range?: { readonly min: number; readonly max: number } | null;
   /** Host-held text of the not-yet-added reading. Rendered exactly, including invalid text. */
   readonly draftRawValue: string;
   /** Host-held entry unit of the not-yet-added reading. */
@@ -115,7 +118,7 @@ const STATE_LABELS: Readonly<Record<string, string>> = {
 const PROVENANCE_LABELS: Readonly<Record<string, string>> = {
   USER_CAPTURED: "Entered by you as a body input",
   USER_SELECTED: "Chosen by you as a target",
-  PRESET: "Digital preset — not a measurement of the wearer",
+  PRESET: "Starting value, not your measurement",
 };
 
 const EVIDENCE_LABELS: Readonly<Record<string, string>> = {
@@ -138,7 +141,7 @@ const FALLBACK = {
   state: "Status unavailable — review this field",
   meaning: "No explanation is available for this field yet.",
   currentUse: "How the current draft uses this value has not been described yet.",
-  sourceCaveat: "No source or qualification note is available for this field. A value is recorded as entered and is not confirmed.",
+  sourceCaveat: "No source note for this field. Your value is recorded as entered.",
   correction: "Review this field before continuing.",
   empty: "No measurement fields are available for this garment.",
   provenance: "Source type not specified",
@@ -146,8 +149,8 @@ const FALLBACK = {
   measurer: "not specified",
 } as const;
 
-const PRESET_NOTICE = "Digital starting value — not a measurement of the wearer. It stays labeled as a preset after you use it.";
-const NEVER_AVERAGED = "Readings are kept separate and are never averaged. The draft uses only the reading you select.";
+const PRESET_NOTICE = "This is not your measurement. It stays labeled as a starting value.";
+const NEVER_AVERAGED = "Readings are kept separately; the pattern uses the one you pick.";
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
@@ -247,10 +250,10 @@ function presetMarkup(field: CapturePanelField, base: string): string {
   const value = field.preset.valueText !== null && field.preset.valueText.trim() !== ""
     ? `: ${escapeHtml(field.preset.valueText)}` : "";
   return `<div class="${C}__preset">` +
-    `<p id="${base}-preset" class="${C}__preset-details"><strong>Digital preset</strong> — ` +
+    `<p id="${base}-preset" class="${C}__preset-details"><strong>Starting value</strong> — ` +
     `${escapeHtml(field.preset.label)}${value}. ${PRESET_NOTICE}</p>` +
     `<button id="${base}-preset-accept" type="button" data-action="capture-accept-preset" data-field-id="${escapeHtml(field.fieldId)}" ` +
-    `aria-describedby="${base}-preset">Use digital preset value</button></div>`;
+    `aria-describedby="${base}-preset">Use starting value</button></div>`;
 }
 
 function optionalCaptureDetailsMarkup(field: CapturePanelField, base: string): string {
@@ -273,24 +276,42 @@ function optionalCaptureDetailsMarkup(field: CapturePanelField, base: string): s
     `data-action="capture-edit-date" data-field-id="${escapeHtml(field.fieldId)}">` +
     `<label for="${base}-measurer">Entered by (optional)</label>` +
     `<select id="${base}-measurer" data-action="capture-change-measurer" data-field-id="${escapeHtml(field.fieldId)}">${options}</select>` +
-    `<p>These notes record what you supplied; they do not qualify a measuring technique or establish fit.</p>` +
+    `<p>Recorded with the next reading you add.</p>` +
     `</div></details>`;
+}
+
+function rangeMarkup(field: CapturePanelField, base: string): string {
+  const range = field.range;
+  if (range === undefined || range === null || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min > range.max) return "";
+  const unit = field.unit === "" ? "" : ` ${escapeHtml(field.unit)}`;
+  return `<p id="${base}-range" class="${C}__range"><strong>Range:</strong> ${range.min}–${range.max}${unit}</p>`;
+}
+
+/** Draft use, source/qualification and range wording, on demand after the main entry. */
+function aboutMarkup(field: CapturePanelField, base: string, label: string): string {
+  const guardrail = field.guardrail !== null && field.guardrail.trim() !== ""
+    ? `<p id="${base}-guardrail" class="${C}__guardrail"><strong>About the range:</strong> ${escapeHtml(field.guardrail)}</p>` : "";
+  return `<details id="${base}-about" class="${C}__about">` +
+    `<summary>About ${label}</summary>` +
+    `<div class="${C}__help">` +
+    `<p id="${base}-use" class="${C}__use"><strong>How the draft uses it:</strong> ${escapeHtml(supplied(field.currentUse, FALLBACK.currentUse))}</p>` +
+    `<p id="${base}-caveat" class="${C}__caveat"><strong>Source and limits:</strong> ${escapeHtml(supplied(field.sourceCaveat, FALLBACK.sourceCaveat))}</p>` +
+    `${guardrail}</div></details>`;
 }
 
 function fieldMarkup(field: CapturePanelField, prefix: string, index: number): string {
   const base = `${prefix}-f${index + 1}-${idToken(field.fieldId, "field")}`;
-  const label = escapeHtml(supplied(field.label, `Measurement field ${index + 1}`));
+  const label = escapeHtml(screenLabel(supplied(field.label, `Measurement field ${index + 1}`)));
   const fieldId = escapeHtml(field.fieldId);
   const resolved = field.state === "resolved";
   const invalid = field.state === "invalid";
   const draftError = field.draftError !== null && field.draftError.trim() !== "" ? field.draftError : null;
   const unit = unitMarkup(field, base, label);
+  const range = rangeMarkup(field, base);
   const describedBy = [
-    unit.describedBy, `${base}-kind`, `${base}-meaning`, `${base}-state`,
+    unit.describedBy, `${base}-kind`, `${base}-state`, range === "" ? null : `${base}-range`,
     resolved ? null : `${base}-correction`, draftError === null ? null : `${base}-draft-error`,
   ].filter((id): id is string => id !== null).join(" ");
-  const guardrail = field.guardrail !== null && field.guardrail.trim() !== ""
-    ? `<p id="${base}-guardrail" class="${C}__guardrail"><strong>Range:</strong> ${escapeHtml(field.guardrail)}</p>` : "";
   const correction = resolved ? ""
     : `<p id="${base}-correction" class="${C}__correction"><strong>To resolve:</strong> ${escapeHtml(supplied(field.correction, FALLBACK.correction))}</p>`;
   const errorMarkup = draftError === null ? ""
@@ -302,11 +323,8 @@ function fieldMarkup(field: CapturePanelField, prefix: string, index: number): s
     `<strong>Refers to:</strong> ${escapeHtml(labelFrom(REFERENCE_FRAME_LABELS, field.referenceFrame, FALLBACK.frame))}</p>` +
     `<p id="${base}-state" class="${C}__state" data-state="${escapeHtml(field.state)}"><strong>Status:</strong> ` +
     `${escapeHtml(labelFrom(STATE_LABELS, field.state, FALLBACK.state))}</p>` +
-    `<div class="${C}__help">` +
     `<p id="${base}-meaning" class="${C}__meaning"><strong>What it means:</strong> ${escapeHtml(supplied(field.meaning, FALLBACK.meaning))}</p>` +
-    `<p id="${base}-use" class="${C}__use"><strong>How the draft uses it:</strong> ${escapeHtml(supplied(field.currentUse, FALLBACK.currentUse))}</p>` +
-    `<p id="${base}-caveat" class="${C}__caveat"><strong>Source and limits:</strong> ${escapeHtml(supplied(field.sourceCaveat, FALLBACK.sourceCaveat))}</p>` +
-    `${guardrail}</div>` +
+    range +
     `<div class="${C}__entry">` +
     `<label for="${base}-input" class="${C}__input-label">New reading for ${label}</label>` +
     `<input id="${base}-input" class="${C}__input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" ` +
@@ -315,10 +333,11 @@ function fieldMarkup(field: CapturePanelField, prefix: string, index: number): s
     `${unit.markup}` +
     `<button id="${base}-add" type="button" data-action="capture-add-reading" data-field-id="${fieldId}">Add reading</button>` +
     `${errorMarkup}</div>` +
-    optionalCaptureDetailsMarkup(field, base) +
+    correction +
     readingsMarkup(field, base, label) +
     presetMarkup(field, base) +
-    correction +
+    optionalCaptureDetailsMarkup(field, base) +
+    aboutMarkup(field, base, label) +
     `</fieldset></li>`;
 }
 

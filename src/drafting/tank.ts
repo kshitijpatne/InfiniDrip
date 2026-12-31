@@ -28,6 +28,7 @@ import { componentNode, composeBlock, garmentGrammar } from "./grammar";
 import { NecklineParams, necklineEdge } from "./neckline";
 import { sleevelessArmhole } from "./armhole";
 import { PieceNotches } from "./tshirt-notches";
+import { armholeReachesLength } from "./tshirt-guidance";
 import { Pom } from "./pom";
 import { TEE_POMS } from "./tshirt-pom";
 import { easeRange, armholeDepthCheck, shoulderCheck } from "./tshirt-guidance";
@@ -39,7 +40,7 @@ export const TANK_RACERBACK_BACK_CUT_IN_OPTION: GarmentOption = {
   id: TANK_RACERBACK_BACK_CUT_IN_OPTION_ID,
   label: "Back armhole cut-in (digital)",
   unit: "cm",
-  help: "The value is the maximum inward movement of the N03 back armhole curve. It is a software geometry setting, not a sewn tolerance or fit result.",
+  help: "Cuts the back armholes further in.",
   defaultValue: 3,
   min: 0,
   max: 6,
@@ -64,7 +65,7 @@ export const TANK_SQUARE_NECK_CORNER_RADIUS_OPTION: GarmentOption = {
   id: TANK_SQUARE_NECK_CORNER_RADIUS_OPTION_ID,
   label: "Square-corner easing (digital)",
   unit: "cm",
-  help: "Rounds only the N04 front neckline corner in the digital outline. This is not a sewing radius or finish specification.",
+  help: "Rounds the corners of the square neckline.",
   defaultValue: 0,
   min: 0,
   max: 1.5,
@@ -77,7 +78,7 @@ export const TANK_N08_SHELF_DROP_OPTION: GarmentOption = {
   id: TANK_N08_SHELF_DROP_OPTION_ID,
   label: "Shelf hem below underarm (digital)",
   unit: "cm",
-  help: "Sets the digital shelf hem below the underarm line. This is not an underbust measurement, support level, or physical-fit target.",
+  help: "Sets how far below the underarm the shelf hem sits.",
   defaultValue: 14,
   min: 2,
   max: 15,
@@ -206,11 +207,11 @@ export function draftTank(m: Measurements, options: GarmentOptions = {}): Block 
   const shelfDropSteps = (shelfDrop - TANK_N08_SHELF_DROP_OPTION.min) / TANK_N08_SHELF_DROP_OPTION.step;
   if (!Number.isFinite(shelfDrop) || shelfDrop < TANK_N08_SHELF_DROP_OPTION.min
     || shelfDrop > TANK_N08_SHELF_DROP_OPTION.max || Math.abs(shelfDropSteps - Math.round(shelfDropSteps)) > 1e-8) {
-    throw new RangeError("Shelf hem below underarm (digital) must be a 2–15 cm value in 1 cm increments.");
+    throw new RangeError("Shelf hem below underarm: enter a number from 2 to 15 cm in steps of 1.");
   }
   const shelfBottomY = m.armholeDepth + shelfDrop;
   if (!Number.isFinite(shelfBottomY) || shelfBottomY >= m.length - 2) {
-    throw new RangeError("The digital shelf hem must remain at least 2 cm above the shell hem; reduce the shelf drop or correct the Tank length/armhole depth.");
+    throw new RangeError("The shelf hem comes within 2 cm of the tank hem. Reduce Shelf hem below underarm or increase Length.");
   }
   const shelfFront = shelfLiningPiece(shell.roles.front!, "centerFront", shelfBottomY, "shelf-front");
   const shelfBack = shelfLiningPiece(shell.roles.back!, "centerBack", shelfBottomY, "shelf-back");
@@ -269,7 +270,7 @@ export function tankGuidance(_block: Block, m: Measurements, options: GarmentOpt
     front.hps.x + m.strapWidth, front.hps.x, d.shoulderHalf, d.shoulderSlope, d.chestWidthHalf, m.armholeDepth);
   const frontNotes = options[TANK_N05_PROFILE_ROUTE_KEY] === 1
     ? front.notes.map((note) => note.field === "neckDrop"
-      ? { ...note, text: note.text.replace("neck scoop depth", "front neckline drop") }
+      ? { ...note, text: note.text.replace("Neck scoop depth", "Front neckline drop") }
       : note)
     : front.notes;
   return notes.filter((n): n is Note => n !== null).concat(frontNotes, armhole.notes);
@@ -279,12 +280,12 @@ export function tankGuidance(_block: Block, m: Measurements, options: GarmentOpt
 export function tankN06ArmholeLengthNote(
   measurements: Pick<Measurements, "armholeDepth" | "length">,
 ): Note | null {
+  if (!armholeReachesLength(measurements)) return null;
   const { armholeDepth, length } = measurements;
-  if (!Number.isFinite(armholeDepth) || !Number.isFinite(length) || armholeDepth < length) return null;
   return {
     level: "warn",
     field: "armholeDepth",
-    text: `Armhole depth (${armholeDepth} cm) must be less than body length (${length} cm). Keep both values unchanged; reduce armhole depth or increase body length before drafting or exporting.`,
+    text: `The armhole is as deep as the whole top. Reduce Target underarm drop below ${length} cm or lengthen the tank; it is ${armholeDepth} cm now.`,
   };
 }
 

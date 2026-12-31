@@ -140,8 +140,8 @@ function unusableInventory(recipeId: string, status: "UNSUPPORTED" | "DRAFT_ERRO
       "pattern",
       message,
       status === "UNSUPPORTED"
-        ? "Select a supported saved recipe before reconciling its pattern references."
-        : "Correct the saved design inputs or recipe draft, then refresh the pattern inventory.",
+        ? "Open a saved style of a supported garment."
+        : "Fix the design problems on Check, then save.",
     )],
   };
 }
@@ -152,16 +152,16 @@ export function deriveTechPackPatternInventory(
   measurements: Measurements,
   options: GarmentOptions,
 ): TechPackPatternInventory {
-  if (!recipe) return unusableInventory("unknown", "UNSUPPORTED", "No supported in-app pattern recipe matches this tech pack.");
+  if (!recipe) return unusableInventory("unknown", "UNSUPPORTED", "This garment is not supported here.");
   let block: Block;
   try {
     block = recipe.draft(measurements, options);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "The recipe draft raised an unknown error.";
-    return unusableInventory(recipe.name, "DRAFT_ERROR", `The current saved design could not draft its pattern: ${detail}`);
+    const detail = error instanceof Error ? error.message : "The pattern could not be drawn.";
+    return unusableInventory(recipe.name, "DRAFT_ERROR", `The saved design cannot be drawn: ${detail}`);
   }
   if (!block || !isRecord(block) || !isRecord(block.roles) || !Array.isArray(block.stitches)) {
-    return unusableInventory(recipe.name, "DRAFT_ERROR", "The current recipe did not produce a usable block with roles and stitches.");
+    return unusableInventory(recipe.name, "DRAFT_ERROR", "The saved design has no pattern pieces and seams to list.");
   }
 
   const findings: TechPackReferenceFinding[] = [];
@@ -172,8 +172,8 @@ export function deriveTechPackPatternInventory(
       "MALFORMED_COMPONENT_ID",
       "INVALID",
       `pattern.components.${role}`,
-      `Pattern role "${role}" cannot produce a lowercase stable component reference ID.`,
-      "Rename or correct the in-app pattern role before using it in a T01 or T03 reference.",
+      `Pattern piece "${role}" cannot be given an ID.`,
+      "This is a pattern fault; report it.",
     ));
     return { id, role, pieceName: isRecord(piece) && typeof piece.name === "string" ? piece.name : "", valid };
   });
@@ -190,8 +190,8 @@ export function deriveTechPackPatternInventory(
       "DUPLICATE_COMPONENT_ID",
       "CONFLICT",
       `pattern.components.${component.role}`,
-      `More than one exact pattern role normalizes to component reference "${component.id}".`,
-      "Resolve the colliding in-app pattern role names before linking BOM or operation records.",
+      `More than one pattern piece has the ID "${component.id}".`,
+      "This is a pattern fault; report it.",
     ));
     return duplicate ? { ...component, valid: false } : component;
   });
@@ -206,8 +206,8 @@ export function deriveTechPackPatternInventory(
       "MALFORMED_SEAM_ID",
       "INVALID",
       `pattern.seams.${index}`,
-      "A stitch declaration has no label that can produce a lowercase stable seam reference ID.",
-      "Give the in-app stitch declaration a stable non-empty label before referencing it in T03.",
+      "A seam has no name, so it cannot be given an ID.",
+      "This is a pattern fault; report it.",
     ));
     if (shape.valid && !topologyTargetsExist(block, stitch as Stitch)) {
       valid = false;
@@ -215,8 +215,8 @@ export function deriveTechPackPatternInventory(
         "INVALID_SEAM_TOPOLOGY",
         "CONFLICT",
         `pattern.seams.${index}`,
-        `Stitch "${label}" refers to a missing role, edge, or mark in the drafted pattern (${shape.text}).`,
-        "Correct the in-app stitch declaration so each referenced role and edge or mark exists.",
+        `Seam "${label}" refers to a piece or edge that is not in the pattern (${shape.text}).`,
+        "This is a pattern fault; report it.",
       ));
     } else if (!shape.valid) {
       valid = false;
@@ -224,8 +224,8 @@ export function deriveTechPackPatternInventory(
         "INVALID_SEAM_TOPOLOGY",
         "CONFLICT",
         `pattern.seams.${index}`,
-        `Stitch "${label || "(unlabeled)"}" has an empty or malformed interface (${shape.text}).`,
-        "Correct both in-app stitch interfaces before referencing this seam in T03.",
+        `Seam "${label || "(unnamed)"}" has an empty side (${shape.text}).`,
+        "This is a pattern fault; report it.",
       ));
     }
     return { id, label, topology: shape.text, valid };
@@ -243,8 +243,8 @@ export function deriveTechPackPatternInventory(
       "DUPLICATE_SEAM_ID",
       "CONFLICT",
       `pattern.seams.${index}`,
-      `More than one stitch declaration derives the seam reference "${seam.id}".`,
-      "Give the duplicate stitch declarations distinct labels or topology before linking T03.",
+      `More than one seam has the ID "${seam.id}".`,
+      "This is a pattern fault; report it.",
     ));
     return duplicate ? { ...seam, valid: false } : seam;
   });
@@ -274,29 +274,29 @@ function fieldProblem(row: TechPackBomRow): TechPackReferenceFinding | null {
     "BOM_COMPONENT_CONFLICT",
     "CONFLICT",
     path,
-    field.unresolvedReason ?? "This BOM component reference is marked as conflicting.",
-    field.nextAction ?? "Resolve the conflicting T01 component reference and keep its evidence trail.",
+    field.unresolvedReason ?? "This BOM row's pattern piece is marked as conflicting.",
+    field.nextAction ?? "Check which piece is right and record it.",
   );
   if (field.provenance === "UNRESOLVED" || field.value === null) return finding(
     "BOM_COMPONENT_UNRESOLVED",
     "UNRESOLVED",
     path,
-    field.unresolvedReason ?? "This BOM row has no resolved pattern component reference.",
-    field.nextAction ?? "Enter a pattern component ID, or record why the reference remains unresolved.",
+    field.unresolvedReason ?? "This BOM row has no pattern piece yet.",
+    field.nextAction ?? "Enter a piece ID, or say why it is unknown.",
   );
   if (field.validationStatus === "INVALID") return finding(
     "BOM_COMPONENT_INVALID",
     "INVALID",
     path,
-    field.unresolvedReason ?? "This BOM component reference is marked invalid.",
-    field.nextAction ?? "Correct the T01 component reference and its validation state.",
+    field.unresolvedReason ?? "This BOM row's pattern piece is marked as wrong.",
+    field.nextAction ?? "Correct the piece for this row.",
   );
   if (typeof field.value !== "string" || field.value.trim().length === 0) return finding(
     "BOM_COMPONENT_INVALID",
     "INVALID",
     path,
-    "The BOM component reference is empty or malformed.",
-    "Enter an exact pattern role key or its lowercase component reference ID.",
+    "This BOM row's piece ID is empty or unreadable.",
+    "Enter a piece key or ID from the list.",
   );
   return null;
 }
@@ -321,8 +321,8 @@ function mapBomRow(
       "BOM_COMPONENT_MATCHED",
       "MATCHED",
       path,
-      `This T01 value resolves to in-app pattern role "${resolution.component.role}" (${resolution.component.id}).`,
-      "Keep the reference and its current T01 provenance unchanged; this match is not manufacturing evidence.",
+      `This matches pattern piece "${resolution.component.role}" (${resolution.component.id}).`,
+      "No change needed.",
     ));
     return;
   }
@@ -331,8 +331,8 @@ function mapBomRow(
       "BOM_COMPONENT_AMBIGUOUS",
       "CONFLICT",
       path,
-      `The value "${reference}" matches more than one normalized pattern role.`,
-      "Resolve the in-app role ID collision, then select the intended pattern role.",
+      `"${reference}" matches more than one pattern piece.`,
+      "Choose one piece by its exact key.",
     ));
     return;
   }
@@ -341,11 +341,11 @@ function mapBomRow(
     resolution.kind === "INVALID" ? "INVALID" : "UNKNOWN",
     path,
     resolution.kind === "INVALID"
-      ? `The value "${reference}" points to a pattern role with a malformed or colliding reference ID.`
-      : `The value "${reference}" does not match a role in the current saved pattern.`,
+      ? `"${reference}" points to a piece whose ID cannot be used.`
+      : `"${reference}" is not a piece in this pattern.`,
     resolution.kind === "INVALID"
-      ? "Correct the in-app pattern role ID collision before keeping this BOM link."
-      : "Update the T01 value to an exact role key or lowercase component ID from the current pattern inventory.",
+      ? "This is a pattern fault; report it."
+      : "Choose a piece that exists, or say why it is unknown.",
   ));
 }
 
@@ -369,8 +369,8 @@ function operationReferenceState<T>(
     "OPERATION_REFERENCE_MISSING",
     "MISSING",
     path,
-    `No ${pathPart === "componentRefs" ? "component" : "seam"} references are recorded for this operation.`,
-    `Add the applicable in-app ${pathPart === "componentRefs" ? "component" : "seam"} reference IDs, or keep the field explicitly unresolved with a reason.`,
+    `No ${pathPart === "componentRefs" ? "pieces" : "seams"} are listed for this step.`,
+    `Add the ${pathPart === "componentRefs" ? "piece" : "seam"} IDs, or mark this unknown and say why.`,
   ) };
   return { kind: "ready", references: value.value };
 }
@@ -395,33 +395,33 @@ function reconcileOperationComponents(
           "OPERATION_COMPONENT_INVALID",
           "INVALID",
           path,
-          "This operation component reference is not a lowercase stable ID.",
-          "Use a component ID from the current pattern inventory and keep its origin status visible.",
+          "This step's piece ID is not in the expected form.",
+          "Use a piece ID from the list.",
         ));
         return;
       }
       const resolution = resolveComponent(inventory, reference);
       if (resolution.kind === "AMBIGUOUS") {
         findings.push(finding("OPERATION_COMPONENT_AMBIGUOUS", "CONFLICT", path,
-          `The value "${reference}" matches more than one normalized pattern role.`,
-          "Resolve the in-app role ID collision before referencing this component."));
+          `"${reference}" matches more than one pattern piece.`,
+          "This is a pattern fault; report it."));
         return;
       }
       if (resolution.kind === "UNKNOWN") {
         findings.push(finding("OPERATION_COMPONENT_UNKNOWN", "UNKNOWN", path,
-          `The value "${reference}" does not match a role in the current saved pattern.`,
-          "Update this value to a component ID from the current pattern inventory."));
+          `"${reference}" is not a piece in this pattern.`,
+          "Choose a piece ID from the list."));
         return;
       }
       if (!mappedComponents.has(resolution.component.id)) {
         findings.push(finding("OPERATION_COMPONENT_BOM_MISSING", "MISSING", path,
-          `Pattern role "${resolution.component.role}" exists, but no valid T01 BOM row links to it.`,
-          "Add or correct a T01 BOM component reference before linking this operation to the component."));
+          `Piece "${resolution.component.role}" is in the pattern, but no BOM row lists it.`,
+          "Add this piece to a BOM row."));
         return;
       }
       findings.push(finding("OPERATION_COMPONENT_MATCHED", "MATCHED", path,
-        `This value resolves to pattern role "${resolution.component.role}" and a valid explicit T01 BOM link.`,
-        "Keep the operation's current provenance label; reference matching does not promote it to source evidence."));
+        `This matches piece "${resolution.component.role}" and its BOM row.`,
+        "No change needed."));
     });
   }
 }
@@ -441,32 +441,32 @@ function reconcileOperationSeams(
       const path = `operations.${operation.id}.seamRefs.${index}`;
       if (typeof reference !== "string" || !STABLE_ID.test(reference)) {
         findings.push(finding("OPERATION_SEAM_INVALID", "INVALID", path,
-          "This operation seam reference is not a lowercase stable ID.",
-          "Use a seam ID from the current pattern inventory and keep its origin status visible."));
+          "This step's seam ID is not in the expected form.",
+          "Use a seam ID from the list."));
         return;
       }
       const matches = inventory.seams.filter((seam) => seam.id === reference);
       if (matches.length === 0) {
         findings.push(finding("OPERATION_SEAM_UNKNOWN", "UNKNOWN", path,
-          `The value "${reference}" does not match a stitch declaration in the current saved pattern.`,
-          "Update this value to a seam ID from the current pattern inventory."));
+          `"${reference}" is not a seam in this pattern.`,
+          "Choose a seam ID from the list."));
         return;
       }
       if (matches.length > 1) {
         findings.push(finding("OPERATION_SEAM_AMBIGUOUS", "CONFLICT", path,
-          `The value "${reference}" matches duplicate in-app stitch declarations.`,
-          "Resolve the duplicate seam ID in the in-app pattern before referencing it."));
+          `"${reference}" matches more than one seam.`,
+          "This is a pattern fault; report it."));
         return;
       }
       if (!matches[0]!.valid) {
         findings.push(finding("OPERATION_SEAM_PATTERN_INVALID", "INVALID", path,
-          `The seam "${matches[0]!.label}" has a malformed or invalid in-app topology.`,
-          "Correct the pattern stitch declaration before using this seam reference."));
+          `Seam "${matches[0]!.label}" cannot be read from the pattern.`,
+          "This is a pattern fault; report it."));
         return;
       }
       findings.push(finding("OPERATION_SEAM_MATCHED", "MATCHED", path,
-        `This value resolves to in-app stitch "${matches[0]!.label}" (${matches[0]!.id}).`,
-        "Keep the operation's current provenance label; matching an in-app stitch does not establish construction evidence."));
+        `This matches seam "${matches[0]!.label}" (${matches[0]!.id}).`,
+        "No change needed."));
     });
   }
 }
@@ -481,8 +481,8 @@ export function reconcileTechPackReferences(
   if (!inventory.available) return { inventory, findings };
   if (record.recipeId !== inventory.recipeId) {
     findings.push(finding("TECH_PACK_RECIPE_MISMATCH", "CONFLICT", "recipeId",
-      `Tech pack recipe "${record.recipeId}" does not match drafted pattern "${inventory.recipeId}".`,
-      "Open the tech pack for its matching saved style and recipe before reconciling references."));
+      `This specification is for "${record.recipeId}", not "${inventory.recipeId}".`,
+      "Open the style this specification belongs to."));
     return { inventory, findings };
   }
   const mappedComponents = new Set<string>();
@@ -490,8 +490,8 @@ export function reconcileTechPackReferences(
   if (!operationData) return { inventory, findings };
   if (operationData.recipeId !== record.recipeId) {
     findings.push(finding("OPERATION_RECIPE_MISMATCH", "CONFLICT", "operationData.recipeId",
-      `T03 recipe "${operationData.recipeId}" does not match tech pack recipe "${record.recipeId}".`,
-      "Correct the T03 recipe ID before reconciling its operation references."));
+      `These construction details are for "${operationData.recipeId}", not "${record.recipeId}".`,
+      "Correct the garment in the construction details."));
     return { inventory, findings };
   }
   reconcileOperationComponents(operationData, inventory, mappedComponents, findings);

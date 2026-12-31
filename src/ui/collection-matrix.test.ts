@@ -158,16 +158,16 @@ describe("renderCollectionMatrix", () => {
     expect(oldRow).toContain("Draft &lt;navy&gt;");
     expect(oldRow).not.toContain("Current red");
     expect(currentRow).toContain("Current red");
-    expect(html).toContain("Current pin — saved revision r2 is the current style head.");
-    expect(html).toContain("Stale pin — still uses saved revision r1; current style head is r2.");
-    expect(html).toContain("Source style is archived; its saved revision remains retained.");
+    expect(html).toContain("Uses the current version, r2.");
+    expect(html).toContain("Uses version r1; the style is now at r2.");
+    expect(html).toContain("The style is archived; this version is still available.");
     expect(html).toContain("Core sizes · XS, M, XL");
     expect(html).toContain("Cross-SKU &amp; shared");
     expect(html).toContain("Cotton &amp; twill");
     expect(html).toContain("Recycled jersey");
     expect(html).toContain("No local colorways linked.");
     expect(html).toContain("No shared-material group membership.");
-    expect(html).toContain("do not establish material equivalence, supplier availability or physical performance");
+    expect(html).toContain("A shared-material group does not mean the materials are the same");
     expect(html).not.toContain("data-collection-action");
   });
 
@@ -199,7 +199,7 @@ describe("renderCollectionMatrix", () => {
     });
 
     expect(html).toContain("No SKUs saved in this collection.");
-    expect(html).toContain("Unresolved — the saved style/revision status is unavailable; current or stale state is unknown.");
+    expect(html).toContain("The saved version cannot be found, so it may be out of date.");
     expect(html).toContain("Source colorway name unavailable (ID 44000000)");
     expect(html).not.toContain("Current head only");
     expect(html.match(/data-state="unresolved"/g)).toHaveLength(5);

@@ -232,7 +232,7 @@ describe("N08 shelf-lined Tank geometry", () => {
       expect(() => draftTank(STANDARD_M, options(drop))).toThrow(RangeError);
     }
     expect(() => draftTank(STANDARD_M, { [TANK_N08_PROFILE_ROUTE_KEY]: 1 })).toThrow(RangeError);
-    expect(() => draftTank({ ...STANDARD_M, length: 40 }, options(15))).toThrow(/at least 2 cm above the shell hem/);
+    expect(() => draftTank({ ...STANDARD_M, length: 40 }, options(15))).toThrow(/within 2 cm of the tank hem/);
   });
 
   it("adds shelf-side notches and grainlines only for the N08 route", () => {
@@ -258,14 +258,16 @@ describe("tankGuidance", () => {
   });
 
   it("still surfaces ease/armhole-depth/shoulder-width guidance", () => {
-    const notes = tankGuidance(draftTank(STANDARD_M), STANDARD_M);
-    expect(notes.some((n) => n.text.includes("Ease"))).toBe(true);
+    expect(tankGuidance(draftTank(STANDARD_M), STANDARD_M).some((n) => n.field === "ease")).toBe(false);
+    const bad = { ...STANDARD_M, ease: -8, armholeDepth: 12, chest: 150 };
+    const fields = tankGuidance(draftTank(bad), bad).map((n) => n.field);
+    expect(fields).toEqual(expect.arrayContaining(["ease", "armholeDepth"]));
   });
 
   it("warns on a shallow armhole, same as the tee does", () => {
     const m = { ...STANDARD_M, armholeDepth: 10 };
     const notes = tankGuidance(draftTank(m), m);
-    expect(notes.some((n) => n.level === "warn" && n.text.includes("Armhole depth"))).toBe(true);
+    expect(notes.some((n) => n.level === "warn" && n.field === "armholeDepth")).toBe(true);
   });
 
   it("surfaces necklineEdge()'s own guardrail when neckDrop pushes the front below the underarm (Slice 63)", () => {
@@ -332,7 +334,7 @@ describe("tankGuidance", () => {
     const notes = tankGuidance(draftTank(invalid, options), invalid, options);
     expect(notes).toContainEqual(expect.objectContaining({
       field: "neckDrop",
-      text: expect.stringContaining("front neckline drop"),
+      text: expect.stringContaining("Front neckline drop"),
     }));
     expect(notes.find((note) => note.field === "neckDrop")?.text).not.toContain("neck scoop depth");
     expect(notes).toContainEqual(expect.objectContaining({ field: "neckWidthEase", level: "warn" }));
@@ -342,8 +344,8 @@ describe("tankGuidance", () => {
     const invalid = { ...STANDARD_M, length: 40, armholeDepth: 40 };
     const note = tankN06ArmholeLengthNote(invalid);
     expect(note).toMatchObject({ level: "warn", field: "armholeDepth" });
-    expect(note?.text).toContain("must be less than body length");
-    expect(note?.text).toContain("Keep both values unchanged");
+    expect(note?.text).toContain("lengthen the tank");
+    expect(note?.text).toContain("Target underarm drop");
     expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: 41 })?.text).toContain("41 cm");
     expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: 39 })).toBeNull();
     expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: Number.POSITIVE_INFINITY })).toBeNull();

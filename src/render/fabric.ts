@@ -9,7 +9,8 @@
 // geometry so render never depends on the export layer.
 
 import { Point } from "../geometry";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 
@@ -46,17 +47,21 @@ export function renderFabricNest(
   fabricWidth: number,
   fabricLength: number,
   utilization: number,
-  fits: boolean
+  fits: boolean,
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
+  const clothColor = T === BLUEPRINT ? FABRIC : T.cloth;
+  const selvageColor = T === BLUEPRINT ? EDGE : T.gridStrong;
   const warningHeight = fits ? 0 : WARNING_H;
   const height = fabricLength + CAPTION_H + warningHeight;
 
   const sheet =
     `<rect x="0" y="${round(warningHeight)}" width="${round(fabricWidth)}" height="${round(fabricLength)}" ` +
-    `fill="${FABRIC}"/>` +
-    `<line x1="0" y1="${round(warningHeight)}" x2="0" y2="${round(warningHeight + fabricLength)}" stroke="${EDGE}" stroke-width="0.4"/>` +
+    `fill="${clothColor}"/>` +
+    `<line x1="0" y1="${round(warningHeight)}" x2="0" y2="${round(warningHeight + fabricLength)}" stroke="${selvageColor}" stroke-width="0.4"/>` +
     `<line x1="${round(fabricWidth)}" y1="${round(warningHeight)}" x2="${round(fabricWidth)}" ` +
-    `y2="${round(warningHeight + fabricLength)}" stroke="${EDGE}" stroke-width="0.4"/>`;
+    `y2="${round(warningHeight + fabricLength)}" stroke="${selvageColor}" stroke-width="0.4"/>`;
 
   const shapes = placed
     .map((p) => {

@@ -14,7 +14,7 @@ describe("renderCrewneckFigure", () => {
     expect(svg).toContain(">BACK<");
     expect(svg).toContain('data-disclosure="schematic-not-pattern-linked"');
     expect(svg).toMatch(/viewBox="0 0 [\d.]+ 100"/);
-    expect(svg).toContain("SCHEMATIC ONLY · NOT PATTERN-LINKED · NO FIT OR MATERIAL CLAIM");
+    expect(svg).toContain("This sketch does not change with your measurements.");
     expect(svg).toContain('data-band-cue="neckband"');
     expect(svg).toContain('data-band-cue="cuff"');
     expect(svg).toContain('data-band-cue="hem-band"');

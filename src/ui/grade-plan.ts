@@ -198,16 +198,16 @@ function targetList(value: unknown): GradePlanResult<readonly GradePlanTarget[]>
 }
 
 function exceptionList(value: unknown): GradePlanResult<readonly GradePlanException[]> {
-  if (!Array.isArray(value) || value.length > 256) return { ok: false, errors: ["Exceptions must be an array with at most 256 entries."] };
+  if (!Array.isArray(value) || value.length > 256) return { ok: false, errors: ["A size plan holds at most 256 \"not applicable\" entries."] };
   const exceptions: GradePlanException[] = [];
   const keys = new Set<string>();
   for (const [index, item] of value.entries()) {
     if (!object(item) || !exactKeys(item, EXCEPTION_KEYS) || !text(item.targetId, 100)
       || !text(item.sizeLabel, 48) || !text(item.reason)) {
-      return { ok: false, errors: [`Exception ${index + 1} is malformed.`] };
+      return { ok: false, errors: [`"Not applicable" entry ${index + 1} needs a measurement, a size and a reason.`] };
     }
     const key = `${item.targetId}\u0000${labelKey(item.sizeLabel)}`;
-    if (keys.has(key)) return { ok: false, errors: [`Exception for ${item.targetId} at ${item.sizeLabel} is duplicated.`] };
+    if (keys.has(key)) return { ok: false, errors: [`"Not applicable" is listed twice for size ${item.sizeLabel}.`] };
     keys.add(key);
     exceptions.push({ targetId: item.targetId, sizeLabel: item.sizeLabel, reason: item.reason });
   }
@@ -220,13 +220,13 @@ export function gradePlanCompletionIssues(
   expectedTargetIds?: readonly string[],
 ): readonly string[] {
   const issues: string[] = [];
-  if (!plan.basis) issues.push("Choose a named population/source or an explicit user-authored digital rule.");
-  if (!text(plan.declaredRange)) issues.push("Describe the declared size range and unsupported edge cases.");
-  if (!text(plan.baseSizeLabel, 48)) issues.push("Name the plan’s base size.");
-  if (plan.sizes.length < 2) issues.push("A grade plan needs at least two explicitly named sizes.");
+  if (!plan.basis) issues.push("Choose what the plan is based on: a named population and source, or your own rule.");
+  if (!text(plan.declaredRange)) issues.push("Describe the size range and its limits.");
+  if (!text(plan.baseSizeLabel, 48)) issues.push("Name the base size.");
+  if (plan.sizes.length < 2) issues.push("Name at least two sizes.");
   const baseRows = plan.sizes.filter((size) => size.position === 0);
   if (baseRows.length !== 1 || labelKey(baseRows[0]!.label) !== labelKey(plan.baseSizeLabel ?? "")) {
-    issues.push("The base size must appear exactly once at position zero.");
+    issues.push("List the base size once among your sizes.");
   }
   const labels = plan.sizes.map((size) => size.label);
   const labelSet = new Set(labels.map(labelKey));
@@ -234,22 +234,22 @@ export function gradePlanCompletionIssues(
     const expected = [...expectedTargetIds].sort();
     const actual = plan.targets.map((target) => target.targetId).sort();
     if (actual.length !== expected.length || actual.some((id, index) => id !== expected[index])) {
-      issues.push("Every current recipe measurement, control and POM must have exactly one explicit target.");
+      issues.push("The measurement list is out of date. Refresh from the current base.");
     }
   }
   for (const target of plan.targets) {
     if (target.deltas.length !== labels.length || target.deltas.some((delta, index) => labelKey(delta.sizeLabel) !== labelKey(labels[index]!))) {
-      issues.push(`${target.label}: add an explicit value for every declared size in size order.`);
+      issues.push(`${target.label}: enter a value for every size.`);
       continue;
     }
     for (const delta of target.deltas) {
       const exception = plan.exceptions.find((entry) => entry.targetId === target.targetId && labelKey(entry.sizeLabel) === labelKey(delta.sizeLabel));
       if (delta.deltaFromBase === null && !exception) {
-        issues.push(`${target.label} at ${delta.sizeLabel}: enter a change from base or document an exception.`);
+        issues.push(`${target.label} for size ${delta.sizeLabel}: enter a change from base, or mark it not applicable with a reason.`);
       } else if (delta.deltaFromBase !== null && exception) {
-        issues.push(`${target.label} at ${delta.sizeLabel}: resolve the value or exception, not both.`);
+        issues.push(`${target.label} for size ${delta.sizeLabel}: keep either the number or "not applicable", not both.`);
       } else if (labelKey(delta.sizeLabel) === labelKey(plan.baseSizeLabel ?? "") && delta.deltaFromBase !== 0) {
-        issues.push(`${target.label} at the base size must have a zero change.`);
+        issues.push(`${target.label}: the change for the base size must be 0.`);
       }
     }
   }
@@ -257,11 +257,11 @@ export function gradePlanCompletionIssues(
     const target = plan.targets.find((candidate) => candidate.targetId === exception.targetId);
     const row = target?.deltas.find((delta) => labelKey(delta.sizeLabel) === labelKey(exception.sizeLabel));
     if (!target || !labelSet.has(labelKey(exception.sizeLabel)) || !row) {
-      issues.push(`Exception ${exception.targetId} at ${exception.sizeLabel} must identify a declared target and size.`);
+      issues.push(`"Not applicable" for size ${exception.sizeLabel} points to a measurement or size that is not in the plan.`);
     } else if (labelKey(exception.sizeLabel) === labelKey(plan.baseSizeLabel ?? "")) {
-      issues.push(`Exception ${exception.targetId} cannot replace the base-size value.`);
+      issues.push(`The base size cannot be marked not applicable.`);
     } else if (row.deltaFromBase !== null) {
-      issues.push(`Exception ${exception.targetId} at ${exception.sizeLabel} must leave its value unfinished.`);
+      issues.push(`Clear the number for size ${exception.sizeLabel} when it is marked not applicable.`);
     }
   }
   return [...new Set(issues)];
@@ -421,6 +421,51 @@ export function updateGradePlanDraft(
   });
 }
 
+/** Rebinds a plan's authored rules to a refreshed base of the same style as a new
+ * draft revision; review and approval must be repeated for the new base. Values
+ * and exceptions are kept only for targets whose id, kind and unit still match. */
+export function refreshGradePlanDraft(
+  plan: GradePlanRecord,
+  binding: GradePlanBaseBinding,
+  targets: readonly Omit<GradePlanTarget, "deltas">[],
+  updatedAt: string,
+): GradePlanResult<GradePlanRecord> {
+  const parsed = parseGradePlanRecord(plan);
+  if (!parsed.ok) return parsed;
+  const current = parsed.value;
+  // Validates the binding and target catalog only; updatedAt is checked as an edit.
+  const fresh = createGradePlanDraft(binding, targets, current.createdAt);
+  if (!fresh.ok) return fresh;
+  if (fresh.value.projectId !== current.projectId || fresh.value.styleId !== current.styleId
+    || fresh.value.recipeId !== current.recipeId) {
+    return { ok: false, errors: ["A refresh must keep the same project, style and garment. Create a new size plan for a different base."] };
+  }
+  const previous = new Map(current.targets.map((target) => [target.targetId, target]));
+  const retained = new Set<string>();
+  const refreshedTargets = fresh.value.targets.map((target) => {
+    const prior = previous.get(target.targetId);
+    if (prior && prior.kind === target.kind && prior.unit === target.unit) {
+      retained.add(target.targetId);
+      return { ...target, deltas: prior.deltas };
+    }
+    return {
+      ...target,
+      deltas: current.sizes.map((size) => ({
+        sizeLabel: size.label,
+        deltaFromBase: labelKey(size.label) === labelKey(current.baseSizeLabel ?? "") ? 0 : null,
+      })),
+    };
+  });
+  return updateGradePlanDraft({ ...current, ...binding }, {
+    basis: current.basis,
+    declaredRange: current.declaredRange,
+    baseSizeLabel: current.baseSizeLabel,
+    sizes: current.sizes,
+    targets: refreshedTargets,
+    exceptions: current.exceptions.filter((exception) => retained.has(exception.targetId)),
+  }, updatedAt);
+}
+
 export function setGradePlanDelta(
   plan: GradePlanRecord,
   targetId: string,
@@ -429,17 +474,17 @@ export function setGradePlanDelta(
   updatedAt: string,
 ): GradePlanResult<GradePlanRecord> {
   if (deltaFromBase !== null && !Number.isFinite(deltaFromBase)) {
-    return { ok: false, errors: ["A grade-plan change must be a finite number or an unfinished value."] };
+    return { ok: false, errors: ["A size change must be a number, or left blank."] };
   }
   const target = plan.targets.find((candidate) => candidate.targetId === targetId);
   const size = plan.sizes.find((candidate) => labelKey(candidate.label) === labelKey(sizeLabel));
   if (!target || !size) {
-    return { ok: false, errors: ["Choose a declared grade-plan target and size."] };
+    return { ok: false, errors: ["Choose a measurement and size from the plan."] };
   }
   const existingDelta = target.deltas.find((entry) => labelKey(entry.sizeLabel) === labelKey(size.label));
-  if (!existingDelta) return { ok: false, errors: ["The selected target has no row for that declared size."] };
+  if (!existingDelta) return { ok: false, errors: ["That measurement has no entry for that size."] };
   if (labelKey(size.label) === labelKey(plan.baseSizeLabel ?? "") && deltaFromBase !== 0) {
-    return { ok: false, errors: ["The base size must remain at zero change."] };
+    return { ok: false, errors: ["The change for the base size must be 0."] };
   }
   return resetReview(plan, updatedAt, {
     exceptions: plan.exceptions.filter((entry) => entry.targetId !== targetId || labelKey(entry.sizeLabel) !== labelKey(size.label)
@@ -460,10 +505,10 @@ export function reviewGradePlan(
   const parsed = parseGradePlanRecord(plan);
   if (!parsed.ok) return parsed;
   plan = parsed.value;
-  if (plan.status !== "draft") return { ok: false, errors: ["Save an edit as a draft before reviewing it again."] };
-  if (gradePlanIsStale(plan, currentBinding)) return { ok: false, errors: ["The base design changed; refresh the grade-plan base before review."] };
+  if (plan.status !== "draft") return { ok: false, errors: ["Save a change as a draft before reviewing again."] };
+  if (gradePlanIsStale(plan, currentBinding)) return { ok: false, errors: ["Your design changed. Refresh the size plan's base before review."] };
   if (!canonicalTimestamp(at) || Date.parse(at) < Date.parse(plan.updatedAt)) {
-    return { ok: false, errors: ["Review must be recorded at or after the latest grade-plan edit."] };
+    return { ok: false, errors: ["Check this device's clock: it is earlier than the last edit."] };
   }
   const issues = gradePlanCompletionIssues(plan, expectedTargetIds);
   if (issues.length > 0) return { ok: false, errors: issues };
@@ -479,10 +524,10 @@ export function approveGradePlan(
   const parsed = parseGradePlanRecord(plan);
   if (!parsed.ok) return parsed;
   plan = parsed.value;
-  if (plan.status !== "reviewed") return { ok: false, errors: ["Review the complete plan before approval."] };
-  if (gradePlanIsStale(plan, currentBinding)) return { ok: false, errors: ["The base design changed after review; review the plan again."] };
+  if (plan.status !== "reviewed") return { ok: false, errors: ["Review the plan before you approve it."] };
+  if (gradePlanIsStale(plan, currentBinding)) return { ok: false, errors: ["Your design changed after the review. Review the plan again."] };
   if (!canonicalTimestamp(at) || Date.parse(at) < Date.parse(plan.updatedAt)) {
-    return { ok: false, errors: ["Approval must be recorded at or after the latest grade-plan review."] };
+    return { ok: false, errors: ["Check this device's clock: it is earlier than the last review."] };
   }
   const issues = gradePlanCompletionIssues(plan, expectedTargetIds);
   if (issues.length > 0) return { ok: false, errors: issues };
@@ -507,7 +552,7 @@ export function copyGradePlanAsDraft(
     const replacement = current.get(target.targetId);
     return !replacement || replacement.kind !== target.kind || replacement.unit !== target.unit;
   })) {
-    return { ok: false, errors: ["The copied style has a different target catalog; create a new grade plan for its base."] };
+    return { ok: false, errors: ["The copied style has different measurements. Create a new size plan for it."] };
   }
   return parseGradePlanRecord({
     ...plan,

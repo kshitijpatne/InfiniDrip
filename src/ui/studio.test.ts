@@ -18,7 +18,6 @@ beforeEach(() => {
   document.body.innerHTML = "<div id='app'></div>";
   root = document.querySelector<HTMLDivElement>("#app")!;
   mountApp(root);
-  click("#welcome-skip");
 });
 
 describe("bounded measurement groups", () => {
@@ -43,6 +42,12 @@ describe("bounded measurement groups", () => {
       click(`#journey-step-${stage === "measure" ? "measure" : "fit"}`);
       const stagePages = pages.filter((page) => page.dataset.controlStage === stage);
       expect(stagePages.length).toBeGreaterThan(0);
+      // The Tee shows every group of a step at once, with no paging.
+      if (recipe.name === "tee") {
+        expect(pages.filter((candidate) => !candidate.hidden)).toEqual(stagePages);
+        stagePages.forEach((page) => expect(page.querySelector("input")).not.toBeNull());
+        return stagePages;
+      }
       stagePages.forEach((page) => {
         changeGroup(Number(page.dataset.controlPage));
         expect(stagePages.filter((candidate) => !candidate.hidden)).toEqual([page]);
@@ -100,7 +105,8 @@ describe("bounded measurement groups", () => {
       } else {
         expect(cue.hidden).toBe(false);
         expect(root.querySelector<HTMLElement>("#spatial-cue-text")!.textContent)
-          .toContain("highlighted in Assembled");
+          .toContain(["trouser", "jeans", "shorts", "jogger", "hoodie"].includes(recipe.name)
+            ? "highlighted in Component overview" : "highlighted in Schematic silhouette");
         expect(root.querySelector<HTMLButtonElement>("#spatial-cue-action")!.hidden).toBe(false);
       }
     };
@@ -109,6 +115,7 @@ describe("bounded measurement groups", () => {
       const input = root.querySelector<HTMLInputElement>(`input[data-field="${id}"]`)!;
       const page = input.closest<HTMLFieldSetElement>("[data-control-page]")!;
       click(page.dataset.controlStage === "fit" ? "#journey-step-fit" : "#journey-step-measure");
+      click("#view-body"); // field-to-diagram correlation is a Body view feature
       changeGroup(Number(page.dataset.controlPage));
       expect(page.hidden).toBe(false);
       expect(input.type).toBe("number");
@@ -120,6 +127,11 @@ describe("bounded measurement groups", () => {
       expect(control.querySelector<HTMLButtonElement>('button[data-step-direction="1"]')).not.toBeNull();
 
       input.focus();
+      // The Tee's Measure and Style steps name only a field that was just edited.
+      if (recipe.name === "tee") {
+        expect(root.querySelector<HTMLElement>("#spatial-cue")!.hidden).toBe(true);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
       assertCorrelation(String(id));
       const row = input.closest<HTMLElement>("[data-dim-row]")!;
       row.dispatchEvent(new Event("mouseenter"));
@@ -143,6 +155,7 @@ describe("bounded measurement groups", () => {
 
   it("exposes the four waist-dart controls only when the F02 starter is selected", () => {
     click('[data-starter-entry-id="fitted-waist-dart-tee-digital-v1"]');
+    click("#template-apply");
     const options = [...root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-option]")]
       .map((input) => input.dataset.option);
     expect(options.filter((id) => id?.startsWith("waistDart"))).toEqual([
@@ -152,6 +165,11 @@ describe("bounded measurement groups", () => {
   });
 
   it("reveals a guidance target in its group before focusing the named input", () => {
+    // An ease note with an action: the Tee's fabric note names no ease, so it offers none.
+    const ease = root.querySelector<HTMLInputElement>("#input-ease")!;
+    ease.value = "-8";
+    ease.dispatchEvent(new Event("input", { bubbles: true }));
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
     click('#guidance-details summary');
     click('[data-guidance-focus="ease"]');
     const input = root.querySelector<HTMLInputElement>("#input-ease")!;
@@ -196,7 +214,9 @@ describe("reversible assembled lens", () => {
     expect(root.querySelector<HTMLElement>("#garment-host")!.hidden).toBe(false);
     expect(root.querySelectorAll("#canvas-inspection")).toHaveLength(1);
     click("#assembled-preview-toggle");
-    expect(root.querySelector<HTMLElement>("#canvas-inspection")!.dataset.inspectionView).toBe(view);
+    // The Tee's Check keeps the pattern drawn beside the check panel (S1347).
+    expect(root.querySelector<HTMLElement>("#canvas-inspection")!.dataset.inspectionView)
+      .toBe(view === "check" ? "pattern" : view);
     expect(root.querySelector("#analysis-host")!.innerHTML).toBe(analysis);
     expect(root.querySelector<HTMLElement>("#inspection-viewport")!.scrollTop).toBe(48);
     expect(root.querySelector<HTMLElement>("#inspection-viewport")!.scrollLeft).toBe(17);
@@ -219,13 +239,48 @@ describe("reversible assembled lens", () => {
   });
 
   it("keeps the paused frame honest when incomplete input is toggled", () => {
-    const input = root.querySelector<HTMLInputElement>("#input-chest")!;
-    input.value = "";
-    input.dispatchEvent(new Event("input"));
+    click("#journey-step-measure");
+    click("#view-pattern");
+    const chest = () => root.querySelector<HTMLInputElement>("#input-chest")!;
+    const shownPattern = (): SVGSVGElement => root.querySelector("#canvas-host svg")!;
+    const geometry = () => ({ frame: shownPattern().getAttribute("viewBox"),
+      paths: [...shownPattern().querySelectorAll("path[d]")].filter((path) => !path.closest("[data-hem-handle]")).map((path) => path.getAttribute("d")) });
+    const held = geometry();
+    const originalChest = chest().value;
+    expect(held.paths.length).toBe(12);
+    chest().focus();
+    chest().value = "";
+    chest().dispatchEvent(new Event("input", { bubbles: true }));
+    chest().dispatchEvent(new Event("change", { bubbles: true }));
+    const blocked = () => expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
+    const paused = (lens: string) => {
+      expect(root.querySelector("#canvas-host svg")).toBeNull();
+      expect(root.querySelector("[data-paused]")?.getAttribute("data-paused")).toBe(lens);
+      expect(root.querySelector("[data-paused]")?.textContent).toContain("Fix the highlighted values");
+    };
+    expect(chest().getAttribute("aria-invalid")).toBe("true");
+    expect(geometry()).toEqual(held);
+    expect(root.querySelector("#held-drawing-note")?.textContent).toBe("Last valid drawing");
+    blocked();
     click("#assembled-preview-toggle");
-    expect(root.querySelector("#canvas-host svg")).toBeNull();
-    expect(root.querySelector("#canvas-inspection")!.textContent).toContain("Draft paused");
+    expect(root.querySelector("#assembled-preview-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    paused("assembled");
+    blocked();
     click("#assembled-preview-toggle");
-    expect(root.querySelector("#canvas-host svg")).toBeNull();
+    expect(root.querySelector("#assembled-preview-toggle")?.getAttribute("aria-pressed")).toBe("false");
+    paused("pattern");
+    blocked();
+    chest().value = originalChest;
+    chest().dispatchEvent(new Event("input", { bubbles: true }));
+    chest().dispatchEvent(new Event("change", { bubbles: true }));
+    expect(chest().getAttribute("aria-invalid")).toBe("false");
+    expect(root.querySelector("#held-drawing-note")).toBeNull();
+    expect(geometry().paths).toEqual(held.paths);
+    click("#assembled-preview-toggle");
+    expect(root.querySelector("#assembled-preview-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector("#garment-host svg")).not.toBeNull();
+    expect(root.querySelector<HTMLElement>("#garment-host")?.hidden).toBe(false);
+    click("#assembled-preview-toggle");
+    expect(geometry().paths).toEqual(held.paths);
   });
 });

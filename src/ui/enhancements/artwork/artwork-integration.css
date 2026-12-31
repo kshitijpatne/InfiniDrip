@@ -16,9 +16,9 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--uiq-border, #7ca4bd);
+  border: 1px solid var(--uiq-border, var(--ui-rule-strong, #92816d));
   border-radius: var(--uiq-radius, 10px);
-  background: var(--uiq-panel, #11273b);
+  background: var(--uiq-panel, var(--ui-raised, #fbf8f3));
 }
 
 .uiq-artwork .uiq-artwork-target > .surface-help {
@@ -50,7 +50,7 @@
   display: inline-block;
   margin: 2px 6px 2px 0;
   padding: 2px 8px;
-  border: 1px solid var(--uiq-border, #7ca4bd);
+  border: 1px solid var(--uiq-border, var(--ui-rule-strong, #92816d));
   border-radius: 999px;
 }
 
@@ -61,9 +61,9 @@
 }
 
 .uiq-artwork .uiq-artwork-choose-secondary {
-  background: var(--uiq-panel, #11273b);
-  color: var(--uiq-text, #edf5fa);
-  border-color: var(--uiq-border, #7ca4bd);
+  background: var(--uiq-panel, var(--ui-raised, #fbf8f3));
+  color: var(--uiq-text, var(--ui-ink, #221b18));
+  border-color: var(--uiq-border, var(--ui-rule-strong, #92816d));
 }
 
 .uiq-artwork .uiq-artwork-choose:disabled {

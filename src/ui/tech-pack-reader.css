@@ -1,0 +1,209 @@
+/* Wide reading surface for a generated production pack. The rail keeps the
+   launcher; the document itself is only shown inside this modal dialog. */
+
+.tech-pack-presentation .tech-pack-reader-open {
+  width: 100%;
+  min-height: 40px;
+  margin: 9px 0 0;
+  border-color: var(--ui-wine);
+  background: var(--ui-wine);
+  color: var(--ui-on-accent, #ffffff);
+  font-weight: 700;
+}
+
+.tech-pack-presentation .tech-pack-reader-open:hover {
+  background: var(--ui-wine-pressed);
+}
+
+.tech-pack-reader {
+  /* Fixed so the fallback `open` attribute still escapes the narrow rail. */
+  position: fixed;
+  inset: 16px;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: auto;
+  max-width: 1280px;
+  height: auto;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid var(--ui-rule-strong);
+  border-radius: 8px;
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+  box-shadow: 0 16px 48px var(--ui-shadow);
+  font: 16px/1.55 var(--ui-sans, Arial, sans-serif);
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+
+.tech-pack-reader[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.tech-pack-reader::backdrop {
+  background: var(--ui-scrim, rgba(42, 31, 28, .45));
+}
+
+.tech-pack-reader__header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--ui-rule);
+  background: var(--ui-field);
+}
+
+.tech-pack-reader__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tech-pack-reader__heading h2 {
+  margin: 0;
+  font: 26px/1.2 var(--ui-serif, Georgia, serif);
+}
+
+.tech-pack-reader__heading p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.tech-pack-presentation .tech-pack-reader button {
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.tech-pack-reader__body {
+  display: grid;
+  grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.tech-pack-reader__nav {
+  padding: 16px 12px;
+  border-right: 1px solid var(--ui-rule);
+  overflow-y: auto;
+}
+
+.tech-pack-reader__nav ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tech-pack-presentation .tech-pack-reader__nav button {
+  width: 100%;
+  margin: 2px 0;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.tech-pack-presentation .tech-pack-reader__nav button:hover {
+  border-color: var(--ui-rule);
+  background: var(--ui-field);
+}
+
+.tech-pack-reader__document {
+  min-width: 0;
+  padding: 20px 32px 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tech-pack-reader__document > * {
+  max-width: 1040px;
+}
+
+.tech-pack-reader .tech-pack-pack-section > h3 {
+  margin: 28px 0 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ui-rule);
+  font: 22px/1.25 var(--ui-serif, Georgia, serif);
+  scroll-margin-top: 12px;
+}
+
+.tech-pack-reader .tech-pack-pack-section:first-child > h3 {
+  margin-top: 0;
+}
+
+.tech-pack-reader .tech-pack-pack-section > h3:focus-visible {
+  outline: 3px solid var(--ui-wine);
+  outline-offset: 3px;
+}
+
+.tech-pack-reader .tech-pack-data h4 {
+  font-size: 17px;
+}
+
+.tech-pack-reader .tech-pack-fields dt,
+.tech-pack-reader .tech-pack-fields dd,
+.tech-pack-reader .tech-pack-table,
+.tech-pack-reader .tech-pack-table-scroll-hint,
+.tech-pack-reader .tech-pack-empty,
+.tech-pack-reader .tech-pack-open-state {
+  font-size: 16px;
+}
+
+.tech-pack-reader .tech-pack-table th,
+.tech-pack-reader .tech-pack-table td {
+  padding: 8px 10px;
+}
+
+.tech-pack-reader .tech-pack-open-table,
+.tech-pack-reader [aria-label="Artwork attachments table"] > .tech-pack-table {
+  min-width: 860px;
+}
+
+/* A visible edge shadow and persistent scrollbar mark a table that continues
+   beyond the reading column. */
+.tech-pack-reader .tech-pack-table-wrap[role="region"] {
+  border: 1px solid var(--ui-rule);
+  scrollbar-gutter: stable;
+  background:
+    linear-gradient(to left, var(--ui-paper) 30%, transparent) right / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--ui-shadow), transparent) right / 12px 100% no-repeat scroll;
+}
+
+.tech-pack-reader .tech-pack-table-wrap[role="region"]:focus-visible {
+  outline: 3px solid var(--ui-wine);
+  outline-offset: 2px;
+}
+
+.tech-pack-reader .tech-pack-table-scroll-controls {
+  max-width: 560px;
+}
+
+@media (max-width: 900px) {
+  .tech-pack-reader {
+    inset: 8px;
+  }
+
+  .tech-pack-reader__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .tech-pack-reader__nav {
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--ui-rule);
+  }
+
+  .tech-pack-reader__nav ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .tech-pack-presentation .tech-pack-reader__nav button {
+    width: auto;
+    border-color: var(--ui-rule);
+  }
+
+  .tech-pack-reader__document {
+    padding: 16px;
+  }
+}

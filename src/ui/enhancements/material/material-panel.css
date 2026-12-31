@@ -6,25 +6,19 @@
  * .uiq-material-* selector exists without that pair, so this stylesheet
  * cannot affect any lookalike element outside its own root), and the
  * --uiq-* tokens are redeclared locally rather than assumed from a shared
- * production stylesheet. Values reuse the accepted UIQ-02 token names and
- * exact hex defaults, so the measured contrast below matches
- * src/ui/enhancements/foundation/foundation.css:
- *   text  (#edf5fa) on panel (#11273b): 13.83:1
- *   muted (#bdd1df) on panel (#11273b): 9.69:1
- *   accent(#88d7ef) on panel (#11273b): 9.45:1   (focus outline, needs 3:1)
- *   border(#7ca4bd) on panel (#11273b): 5.74:1   (non-text UI, needs 3:1)
- *   danger(#ffb4b4) on panel (#11273b): 9.03:1
- * All pairs clear the 4.5:1 normal-text and 3:1 UI-component/focus minimums.
+ * production stylesheet. Colors resolve through the --ui-* theme tokens (Light
+ * and Warm Dark), whose contrast ratios are asserted in src/ui/ui-theme.test.ts.
+ * The swatch cue highlights are drawn over the fabric color in either theme.
  */
 
 .uiq-foundation.uiq-material {
-  --uiq-bg: #0a1422;
-  --uiq-panel: #11273b;
-  --uiq-text: #edf5fa;
-  --uiq-muted: #bdd1df;
-  --uiq-accent: #88d7ef;
-  --uiq-border: #7ca4bd;
-  --uiq-danger: #ffb4b4;
+  --uiq-bg: var(--ui-paper, #f5efe6);
+  --uiq-panel: var(--ui-raised, #fbf8f3);
+  --uiq-text: var(--ui-ink, #221b18);
+  --uiq-muted: var(--ui-ink-2, #4f4540);
+  --uiq-accent: var(--ui-wine, #7b1e2c);
+  --uiq-border: var(--ui-rule-strong, #92816d);
+  --uiq-danger: var(--ui-error, #8c2a12);
   --uiq-radius: 10px;
   --uiq-space: 12px;
 
@@ -136,7 +130,7 @@
   color: var(--uiq-text);
   font-weight: 700;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: 14px;
   letter-spacing: 0.04em;
 }
 

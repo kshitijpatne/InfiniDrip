@@ -26,9 +26,8 @@ const validBuffer = (value: unknown): value is number =>
 
 /** Actionable error for a cutting-buffer entry, or null when usable. */
 export function bufferError(value: unknown): string | null {
-  if (!finite(value)) return "Cutting buffer: enter a finite number.";
-  if (!validBuffer(value)) {
-    return `Cutting buffer: enter ${BUFFER_MIN_PCT}–${BUFFER_MAX_PCT}.`;
+  if (!finite(value) || !validBuffer(value)) {
+    return `Cutting buffer: enter a number from ${BUFFER_MIN_PCT} to ${BUFFER_MAX_PCT}.`;
   }
   return null;
 }
@@ -84,6 +83,6 @@ export function fitResult(availableLengthCm: unknown, plannedLengthCm: unknown):
  * never rotates pieces either way; the flag only records the assumption. */
 export function napNoticeText(napAware: boolean): string {
   return napAware
-    ? "Directional print assumed: grain stays upright and pieces never rotate, so directional yardage is honest."
-    : "Treated as non-directional: the estimator still keeps grain upright with no rotation, so nothing packs tighter.";
+    ? "Pieces are kept upright and never turned, for fabric with a one-way direction."
+    : "Pieces are kept upright even without a one-way direction, so nothing packs tighter.";
 }

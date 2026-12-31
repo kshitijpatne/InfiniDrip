@@ -1,5 +1,6 @@
 import { Unzip, UnzipInflate, UnzipPassThrough, zipSync, type Zippable } from "fflate";
 import { assemblePdf, PAGE_A4, pt } from "../export/pdf";
+import { anchoredLogoLines } from "../surface/tee-logo";
 import {
   canonicalizeJcs,
   parseStyleRevisionRecord,
@@ -251,7 +252,7 @@ function plainRevision(value: unknown, crypto?: Crypto): Promise<CurrentStyleRev
   });
 }
 
-async function validatedExportInputs(input: CreateProductionPackInput): Promise<{
+export async function validatedExportInputs(input: Pick<CreateProductionPackInput, "record" | "revision" | "currentHeadRevisionId" | "preset" | "selectedSections" | "crypto">): Promise<{
   readonly record: TechPackRecord;
   readonly revision: StyleRevisionRecord;
   readonly sections: ProductionPackSection[];
@@ -502,6 +503,7 @@ function sectionLines(
   } else if (section === "artwork") {
     const surface = revision.payload.design.surface;
     appendDataLines(lines, "saved local artwork placements", Object.keys(surface).length ? surface : null);
+    lines.push(...anchoredLogoLines(surface as Parameters<typeof anchoredLogoLines>[0]));
     if (attachments.length === 0) lines.push("No local artwork attachment bytes are included.");
     for (const attachment of attachments) {
       lines.push(`Attachment: ${attachment.displayName} (${attachment.path}; ${attachment.mediaType}; ${attachment.byteLength} bytes)`);

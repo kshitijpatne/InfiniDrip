@@ -1,5 +1,21 @@
 # InfiniDrip architecture guide
 
+## Local redesign and C4-P boundaries (2026-11-25)
+
+C4-P is not closed. Its status records are kept outside this repository.
+
+**Earlier redesign boundaries.** `ui/modal-focus.ts` owns only dialog focus, inertness and cleanup; app controllers own dialog and data decisions. Interface colours (`UI_THEME`, `UI_INLINE`) are separate from the renderer's `BLUEPRINT` palette, so on-screen theming leaves default render and export bytes alone. Phone review reads saved revisions and verified stored artifact bytes, never a recovery draft presented as saved.
+
+**Startup.** `src/main.ts` opens and mounts through `ui/startup-recovery.ts`. A failure shows a retry screen with text-only technical details, and a mount failure closes the opened workflow first. The screen offers no temporary editing mode and does not clear stored data.
+
+**Review notes.** `ui/review-notes*.ts` keep notes in their own version-1 IndexedDB database, `infinidrip-review-notes`, apart from project storage. A note names a project, style and saved-revision content digest and carries its own content hash. The exchange file (`infinidrip-review-notes`, schema version 1) is canonical JSON with a digest, at most 500 notes and 1 MiB; larger collections export in parts. Import is previewed, conflicts need an explicit choice, and a note missing from a file is never deleted. Writes are refused if the stored notes changed since they were verified. The last 20 change receipts per project are kept for undo. Desktop and phone share one controller. Garment-part targets are not yet offered (`ui/review-notes-context.ts`).
+
+**Professional fields.** `ui/professional-fields.ts` renders and edits the existing POM and construction-operation JSON drafts; the strict record parsers remain the only validation authority. Text remembered per origin is held beside one unsaved draft, never stored in it.
+
+**Guided readings.** On an open guided route, exports are held while the route is incomplete or the design does not use its selected readings. Production-pack files and share freeze also require the saved design to hold them. Start review and Approve are refused while a selected reading differs from the live or saved design. Routes for other styles and garments are kept in memory for the visit only, and choosing another garment does not lift the review and file holds on a saved style whose guided readings are unresolved. During certain asynchronous operations an action hold refuses changes instead of queueing them.
+
+**Merged print and grain behaviour (provisional until the owner confirms).** The app's print-at-home and frozen selected-size tiled PDFs use `export/print.ts`: page-local tiles with a tile map, every piece labelled, and grain and notches drawn from the recipe's notch table, plus the recipe's guide-label layout, label anchors and box-pleat key. `exportPdf` remains for registered A0 tiling and its byte contract. SVG, Projector, preview and A0 grain chevrons follow the declared grain axis by default. `chevronsFollowGrainline` now matters only to the segment writers (CAD-exchange DXF, K08 DXF marks, Tech Pack overview) and to zero-length rules. Where the dated handoffs below describe the earlier tiled-PDF route or legacy chevrons, this paragraph is current.
+
 ## EPIC-32/G18 current architecture handoff — S1334 R08 contract Done; 55/56 (2026-11-19)
 
 R07 Elastic-waist pull-on Trouser is merged and live-accepted as digital blank 55/56. S1333's standard npm coverage guard and hosted EPIC-32 branch deferral are merged at `19a8826c9e75760d057ff6135c4d2900ea3b21ff`; ordinary main workflow `44503004029` completed successfully without global coverage.
@@ -1769,6 +1785,49 @@ and `docs/research/uiq07-integration/evidence/S755-verification.json`; Slice
 756's deployment, live-browser and board proof are in
 `docs/release/UIQ-07-INTEGRATION-S756-CLOSEOUT.md` and
 `docs/research/uiq07-integration/evidence/S756-public-verification.json`.
+
+## Canvas-first Garment entry (S1345)
+
+The Design area shows the pattern as its largest surface beside one contextual
+panel. On the Garment step the shell's `data-garment-view` is `chooser`,
+`templates` or `garment`; this is presentation only and nothing about it is
+saved. Choosing a garment or applying a template never advances the step.
+
+- **Tee hem edit** (`ui/hem-edit.ts`): the only canvas edit. Drag, arrow keys and
+  the panel field all write through the canonical Length input, so they share its
+  validation, history and persistence. A gesture the field would reject is
+  refused with the field's message; nothing is clamped. `blueprintFrames` places
+  the handle; the handle is a screen overlay and never enters an export.
+- **Templates** (`ui/template-preview.ts`): a card previews; only Apply changes
+  the design.
+- **Switch guard**: changing garment or template with unsaved person-made changes
+  (or with saved pattern edits that a garment change would drop) asks to cancel,
+  discard back to the saved design, or save first.
+- **Review marks** are in memory only. Style is reviewed by its named Continue
+  action and Check by "Mark checks reviewed"; arriving at a step earns nothing.
+  Export gating is otherwise unchanged and no saved schema changed.
+- **Tour** (`ui/spotlight-tour.ts`): optional, opened from Help. The earlier card
+  tour remains behind `uiq_canvas_tour`; `uiq_material` and `uiq_guidance` are
+  off by default.
+
+## Tee Check and Export (S1347)
+
+On the Tee's Check and Export steps (761 px and wider) the pattern stays drawn on
+the held drafting surface and one panel beside it reports the files. Other
+garments and the phone review are unchanged.
+
+- **One list** (`ui/app.ts`, `outputProblems`): blockers are read from the same
+  conditions the export guards use; the verdict, the panel and the Freeze reason
+  come from it. It adds no guard. Warnings that never gate (artwork, nesting
+  planning, fabric estimate) are listed as advice. When adding an export guard,
+  add its reason here; a refusal with no named reason still shows as a block.
+- **Wording and print facts** (`ui/check-export.ts`) are pure. Print facts are
+  read from the PDF the PDF button would write.
+- **Per-control results**: a Tee download is confirmed beside its button, with
+  no header flash or celebration card.
+- **Not covered by the digital checks**: the production pack and the Tech Pack
+  share are made from the saved revision and are gated only by guided-reading
+  and review-scope rules.
 
 ## Where to find product information
 

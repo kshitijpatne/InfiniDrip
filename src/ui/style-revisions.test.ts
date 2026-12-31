@@ -28,6 +28,7 @@ import {
   verifyFrozenOutputManifest,
   verifyFrozenOutputManifestMetadata,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   type FrozenArtifactInput,
   type FrozenOutputManifestRecord,
   type CurrentStyleRevisionPayload,
@@ -85,6 +86,27 @@ async function revisionFixture() {
     techPack: revisionPack(style, REVISION_ID, 1),
   }, crypto);
 }
+
+describe("historical workspace comparison without rewriting immutable history", () => {
+  it.each([false, true])("compares a pre-construction workspace with starter origin present: %s", async (withOrigin) => {
+    const original = await revisionFixture();
+    const workspace = { ...original.payload.design.workspace };
+    delete workspace.teeConstruction;
+    if (!withOrigin) delete workspace.starterOrigin;
+    const payload = { ...original.payload, design: { ...original.payload.design, workspace } };
+    const historical = { ...original, payload, revisionContentDigest: await jcsSha256Hex(payload, crypto) };
+    const bytes = JSON.stringify(historical);
+    const current = { ...payload.design, workspace: { ...workspace, starterOrigin: workspace.starterOrigin ?? null, teeConstruction: "set-in" as const } };
+    expect(await verifyStyleRevision(historical, crypto)).toBe(true);
+    expect(canonicalizeJcs(payload.design)).not.toBe(canonicalizeJcs(current));
+    expect(styleRevisionDesignMatches(historical, current)).toBe(true);
+    expect(styleRevisionDesignMatches(historical, { ...current, measurements: { ...current.measurements, chest: 101 } })).toBe(false);
+    expect(styleRevisionDesignMatches(historical, { ...current, workspace: { ...current.workspace, teeConstruction: "raglan" } })).toBe(false);
+    expect(styleRevisionDesignMatches({ ...historical, payload: { ...payload, design: { ...payload.design, fabric: "bad" } } }, current)).toBe(false);
+    expect(JSON.stringify(historical)).toBe(bytes);
+    expect(await verifyStyleRevision(historical, crypto)).toBe(true);
+  });
+});
 
 function frozenInputs(content = "exact output bytes"): FrozenArtifactInput[] {
   return FROZEN_ARTIFACT_IDS.map((artifactId) => {

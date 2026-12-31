@@ -1,0 +1,73 @@
+/* Startup failure screen, shown before the studio shell mounts. Uses the :root tokens from studio.css. */
+.startup-recovery {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 56px 24px 64px;
+  font: 16px/1.5 var(--ui-sans);
+  color: var(--ui-ink);
+}
+.startup-recovery-eyebrow {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ui-ink-2);
+}
+.startup-recovery h1 {
+  margin: 6px 0 0;
+  font: normal 32px/1.2 var(--ui-serif);
+  letter-spacing: -.01em;
+}
+.startup-recovery-lead { margin: 14px 0 0; }
+.startup-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 22px;
+}
+.startup-recovery-retry {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border: 1px solid var(--ui-wine);
+  border-radius: 7px;
+  background: var(--ui-wine);
+  color: var(--ui-on-accent, #ffffff);
+  font: bold 16px/1.2 var(--ui-sans);
+  cursor: pointer;
+}
+.startup-recovery-retry:hover { background: var(--ui-wine-pressed); border-color: var(--ui-wine-pressed); }
+.startup-recovery-retry[aria-disabled="true"] { cursor: progress; background: var(--ui-wine-pressed); }
+.startup-recovery-status { margin: 0; font-size: 14px; color: var(--ui-ink-2); }
+.startup-recovery-status-failed { color: var(--ui-error); font-weight: bold; }
+.startup-recovery-details { margin-top: 28px; padding-top: 4px; border-top: 1px solid var(--ui-rule); }
+/* Stays display:list-item so the native disclosure marker remains visible. */
+.startup-recovery-details summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--ui-wine);
+  font-weight: bold;
+  cursor: pointer;
+}
+.startup-recovery-details pre {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-rule);
+  background: var(--ui-raised);
+  font: 13px/1.5 Consolas, "Courier New", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.startup-recovery h1:focus-visible,
+.startup-recovery-retry:focus-visible,
+.startup-recovery-details summary:focus-visible {
+  outline: 3px solid var(--ui-wine);
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .startup-recovery { padding: 32px 20px 40px; }
+  .startup-recovery h1 { font-size: 26px; }
+}

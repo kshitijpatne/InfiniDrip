@@ -206,6 +206,7 @@ function parseSourcedValue<T>(
   parseValue: (candidate: unknown) => RecordResult<T>,
   schemaVersion: typeof TECH_PACK_OPERATION_RECORD_VERSION | typeof TECH_PACK_OPERATION_RECORD_VERSION_V2,
   expectedRecipeId: TechPackOperationRecipeId,
+  decisionRationaleError = "User-decided operation value needs an explicit rationale.",
 ): RecordResult<TechPackOperationSourcedValue<T>> {
   if (!isRecord(value) || typeof value.status !== "string"
     || (!LEGACY_SOURCE_STATUSES.has(value.status)
@@ -263,12 +264,16 @@ function parseSourcedValue<T>(
     return { ok: true, value: { status: "ESTIMATE", value: parsed.value, method: value.method, assumptions: value.assumptions } };
   }
   if (!exactKeys(value, ["status", "value", "rationale"])) return fail("User-decided operation value needs an explicit rationale.");
-  if (!text(value.rationale)) return fail("User-decided operation value needs an explicit rationale.");
+  if (!text(value.rationale)) return fail(decisionRationaleError);
   return { ok: true, value: { status: "USER_DECISION", value: parsed.value, rationale: value.rationale } };
 }
 
 function parseTextValue(value: unknown): RecordResult<string> {
   return text(value) ? { ok: true, value } : fail("Operation fact value must be non-empty text.");
+}
+
+function parseOperationName(value: unknown): RecordResult<string> {
+  return text(value) ? { ok: true, value } : fail("Enter an operation name (up to 512 characters).");
 }
 
 function parseSequenceValue(value: unknown): RecordResult<number> {
@@ -322,7 +327,13 @@ function parseOperation(
 ): RecordResult<TechPackOperation> {
   if (!isRecord(value) || !exactKeys(value, OPERATION_KEYS)) return fail("Operation must contain exactly id, name, sequence, componentRefs, seamRefs, and facts.");
   if (!stableId(value.id)) return fail("Operation ID must be a stable lowercase ID.");
-  const name = parseSourcedValue(value.name, parseTextValue, schemaVersion, expectedRecipeId);
+  const name = parseSourcedValue(
+    value.name,
+    parseOperationName,
+    schemaVersion,
+    expectedRecipeId,
+    "Add a reason for your decision (up to 512 characters).",
+  );
   if (!name.ok) return name;
   const sequence = parseSourcedValue(value.sequence, parseSequenceValue, schemaVersion, expectedRecipeId);
   if (!sequence.ok) return sequence;

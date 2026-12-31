@@ -16,7 +16,8 @@ import type { Piece, PatternMark, TrouserOptions } from "../drafting";
 import { TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY } from "../drafting/trouser-contract";
 import { pieceBounds, pieceToPath } from "./shape";
 import { patternMarksSvg } from "./pattern-mark";
-import { BLUEPRINT as T } from "./theme";
+import type { CanvasPalette } from "./canvas";
+import { BLUEPRINT } from "./theme";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 const FONT = 'font-family="system-ui, sans-serif"';
@@ -25,7 +26,7 @@ const MARGIN = 8;
 
 type Position = "front" | "back";
 
-function txt(x: number, y: number, text: string, anchor = "middle", size = 3): string {
+function txt(T: CanvasPalette, x: number, y: number, text: string, anchor = "middle", size = 3): string {
   return `<text x="${round(x)}" y="${round(y)}" fill="${T.label}" font-size="${size}" ` +
     `${FONT} text-anchor="${anchor}">${text}</text>`;
 }
@@ -39,21 +40,21 @@ function line(
     `vector-effect="non-scaling-stroke"/>`;
 }
 
-function dimH(xa: number, xb: number, y: number, label: string): string {
+function dimH(T: CanvasPalette, xa: number, xb: number, y: number, label: string): string {
   return line(xa, y, xb, y, T.marker) +
     line(xa, y - 1.2, xa, y + 1.2, T.marker) +
     line(xb, y - 1.2, xb, y + 1.2, T.marker) +
-    txt((xa + xb) / 2, y - 1.8, label);
+    txt(T, (xa + xb) / 2, y - 1.8, label);
 }
 
-function dimV(x: number, ya: number, yb: number, label: string, side: 1 | -1): string {
+function dimV(T: CanvasPalette, x: number, ya: number, yb: number, label: string, side: 1 | -1): string {
   return line(x, ya, x, yb, T.marker) +
     line(x - 1.2, ya, x + 1.2, ya, T.marker) +
     line(x - 1.2, yb, x + 1.2, yb, T.marker) +
-    txt(x + side * 1.8, (ya + yb) / 2, label, side === 1 ? "start" : "end");
+    txt(T, x + side * 1.8, (ya + yb) / 2, label, side === 1 ? "start" : "end");
 }
 
-function edgePath(piece: Piece, edgeName: string, color = T.line, width = 1.1): string {
+function edgePath(T: CanvasPalette, piece: Piece, edgeName: string, color = T.line, width = 1.1): string {
   const edge = pieceEdge(piece, edgeName);
   if (edge.kind === "line") {
     return line(edge.start.x, edge.start.y, edge.end.x, edge.end.y, color, width);
@@ -69,7 +70,7 @@ function edgeGroup(field: string, content: string): string {
   return `<g data-edge="${field}">${content}</g>`;
 }
 
-function lineBetween(piece: Piece, a: string, b: string, bAt: "start" | "end"): string {
+function lineBetween(T: CanvasPalette, piece: Piece, a: string, b: string, bAt: "start" | "end"): string {
   const ap = edgeEnd(pieceEdge(piece, a));
   const bp = bAt === "start" ? edgeStart(pieceEdge(piece, b)) : edgeEnd(pieceEdge(piece, b));
   return line(ap.x, ap.y, bp.x, bp.y, T.line, 1.1);
@@ -91,20 +92,20 @@ function panelPairHalf(block: Block, position?: Position): number {
   }));
 }
 
-function optionOverlays(block: Block, position: Position): string {
+function optionOverlays(T: CanvasPalette, block: Block, position: Position): string {
   const [leftRole, rightRole] = panelRoles(position);
   const left = rolePiece(block, leftRole);
   const right = rolePiece(block, rightRole);
   const pieces = [left, right];
   const both = (fn: (piece: Piece) => string): string => pieces.map(fn).join("");
-  const edgeBoth = (name: string): string => both((piece) => edgePath(piece, name));
+  const edgeBoth = (name: string): string => both((piece) => edgePath(T, piece, name));
   const marksBoth = (names: readonly string[]): string =>
     both((piece) => patternMarksSvg(markNames(piece, names), {
       stroke: T.marker, width: 0.9, pointSize: 0.7, labelSize: 1.6, labelPlacement: "offset",
     }));
   const option = (name: string, content: string): string => edgeGroup(`option-${name}`, content);
-  const thigh = both((piece) => lineBetween(piece, "sideHipToThigh", "innerThighToCrotch", "start"));
-  const knee = both((piece) => lineBetween(piece, "sideThighToKnee", "inseamLower", "end"));
+  const thigh = both((piece) => lineBetween(T, piece, "sideHipToThigh", "innerThighToCrotch", "start"));
+  const knee = both((piece) => lineBetween(T, piece, "sideThighToKnee", "inseamLower", "end"));
   const riseName = position === "front" ? "frontRiseEase" : "backRiseEase";
   const riseEdge = position === "front" ? "centerFront" : "centerBack";
   const hasPleat = position === "front" && !!left.marks?.some((mark) => mark.name === "frontWaistAfterPleat");
@@ -133,6 +134,7 @@ function optionOverlays(block: Block, position: Position): string {
 }
 
 function panelPair(
+  T: CanvasPalette,
   block: Block, position: Position, fill: string, cx: number, top: number,
   label: string, includeOptions = true
 ): string {
@@ -152,9 +154,9 @@ function panelPair(
   const details = `<g transform="translate(${round(cx)} ${round(top)})">` +
     `<g data-edge="figure">${outlines}</g>` +
     `<g data-edge="construction">${construction}</g>` +
-    (includeOptions ? optionOverlays(block, position) : "") +
+    (includeOptions ? optionOverlays(T, block, position) : "") +
     `</g>`;
-  return details + txt(cx, top - 3, label, "middle", 2.8);
+  return details + txt(T, cx, top - 3, label, "middle", 2.8);
 }
 
 interface TrayLayout {
@@ -180,6 +182,7 @@ function trayLayout(block: Block): TrayLayout {
 }
 
 function componentPiece(
+  T: CanvasPalette,
   piece: Piece, role: string, x: number, y: number, color: string,
   optionEdges: Readonly<Record<string, readonly string[]>>,
   optionMarks: Readonly<Record<string, readonly string[]>> = {},
@@ -191,16 +194,16 @@ function componentPiece(
     `stroke-width="1.1" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
     patternMarksSvg(piece.marks, { stroke: T.marker, width: 0.8, pointSize: 0.6, labelSize: 1.35, labelPlacement: "offset" });
   const overlays = Object.entries(optionEdges).map(([field, names]) =>
-    edgeGroup(field, names.map((name) => edgePath(piece, name, T.line, 1.1)).join(""))).join("");
+    edgeGroup(field, names.map((name) => edgePath(T, piece, name, T.line, 1.1)).join(""))).join("");
   const markOverlays = Object.entries(optionMarks).map(([field, names]) => edgeGroup(field,
     patternMarksSvg(piece.marks?.filter((mark) => names.includes(mark.name)), {
       stroke: T.line, width: 1.1, pointSize: 0.8, labelSize: 1.35, labelPlacement: "offset",
     }))).join("");
   return `<g transform="translate(${round(tx)} ${round(ty)})" data-edge="component">${base}${overlays}${markOverlays}</g>` +
-    txt(x + bounds.width / 2, y - 2, role.replace("trouser ", "").toUpperCase(), "middle", 2.2);
+    txt(T, x + bounds.width / 2, y - 2, role.replace("trouser ", "").toUpperCase(), "middle", 2.2);
 }
 
-function componentTray(block: Block, color: string, width: number, y: number): string {
+function componentTray(T: CanvasPalette, block: Block, color: string, width: number, y: number): string {
   const band = block.roles.waistband;
   const fly = block.roles.flyShield;
   const cargoPieces = [
@@ -222,25 +225,25 @@ function componentTray(block: Block, color: string, width: number, y: number): s
   let x = MARGIN + (width - rowWidth) / 2;
   const rowY = y + 6 + (bandBounds?.height ?? 0) + (band ? GAP : 0);
   const parts: string[] = [];
-  if (band && bandBounds) parts.push(componentPiece(band, "trouser waistband", (width - bandBounds.width) / 2,
+  if (band && bandBounds) parts.push(componentPiece(T, band, "trouser waistband", (width - bandBounds.width) / 2,
     y + 6, color, { "option-waistbandDepth": ["endRight"] }));
   if (fly && flyBounds) {
-    parts.push(componentPiece(fly, "trouser fly shield", x, rowY, color, { "option-flyLength": ["left", "right"] }));
+    parts.push(componentPiece(T, fly, "trouser fly shield", x, rowY, color, { "option-flyLength": ["left", "right"] }));
     x += flyBounds.width + GAP;
   }
-  parts.push(componentPiece(leftBag, "trouser pocket bag left", x, rowY, color, {
+  parts.push(componentPiece(T, leftBag, "trouser pocket bag left", x, rowY, color, {
     "option-pocketOpening": ["opening"], "option-pocketAngle": ["opening"],
     "option-pocketDrop": ["opening"], "option-pocketBagDepth": ["bagLower"],
   }));
   x += leftBounds.width + GAP;
-  parts.push(componentPiece(rightBag, "trouser pocket bag right", x, rowY, color, {
+  parts.push(componentPiece(T, rightBag, "trouser pocket bag right", x, rowY, color, {
     "option-pocketOpening": ["opening"], "option-pocketAngle": ["opening"],
     "option-pocketDrop": ["opening"], "option-pocketBagDepth": ["bagLower"],
   }));
   x += rightBounds.width + GAP;
   cargoPieces.forEach(({ piece, role }, index) => {
     const body = role.includes("body");
-    parts.push(componentPiece(piece, role, x, rowY, color,
+    parts.push(componentPiece(T, piece, role, x, rowY, color,
       body
         ? { "option-cargoPocketWidthCm": ["top", "bottom"], "option-cargoPocketHeightCm": ["left", "right"] }
         : { "option-cargoPocketWidthCm": ["top", "bottom"], "option-cargoFlapDepthCm": ["left", "right"] },
@@ -249,31 +252,31 @@ function componentTray(block: Block, color: string, width: number, y: number): s
         : {}));
     x += cargoBounds[index]!.width + GAP;
   });
-  return `<g data-garment-detail="trouser-components">${txt(width / 2, y + 2, "CONSTRUCTION DETAILS", "middle", 2.4)}${parts.join("")}</g>`;
+  return `<g data-garment-detail="trouser-components">${txt(T, width / 2, y + 2, "CONSTRUCTION DETAILS", "middle", 2.4)}${parts.join("")}</g>`;
 }
 
-function rawMeasurementEdges(block: Block, position: Position): string {
+function rawMeasurementEdges(T: CanvasPalette, block: Block, position: Position): string {
   const [leftRole, rightRole] = panelRoles(position);
   const front = rolePiece(block, leftRole);
   const right = rolePiece(block, rightRole);
-  const paired = (name: string): string => edgePath(front, name) + edgePath(right, name);
+  const paired = (name: string): string => edgePath(T, front, name) + edgePath(T, right, name);
   const hipLeft = edgeEnd(pieceEdge(front, "sideUpper"));
   const hipRight = edgeEnd(pieceEdge(right, "sideUpper"));
-  const thigh = lineBetween(front, "sideHipToThigh", "innerThighToCrotch", "start") +
-    lineBetween(right, "sideHipToThigh", "innerThighToCrotch", "start");
-  const knee = lineBetween(front, "sideThighToKnee", "inseamLower", "end") +
-    lineBetween(right, "sideThighToKnee", "inseamLower", "end");
+  const thigh = lineBetween(T, front, "sideHipToThigh", "innerThighToCrotch", "start") +
+    lineBetween(T, right, "sideHipToThigh", "innerThighToCrotch", "start");
+  const knee = lineBetween(T, front, "sideThighToKnee", "inseamLower", "end") +
+    lineBetween(T, right, "sideThighToKnee", "inseamLower", "end");
   const center = position === "front" ? "centerFront" : "centerBack";
   const hasPleat = position === "front" && !!front.marks?.some((mark) => mark.name === "frontWaistAfterPleat");
   const waist = hasPleat
     ? [front, right].map((piece) => ["waist", "pleatCutFoldSide", "pleatCutTop", "pleatCutPlacementSide", "waistAfterPleat"]
-      .map((name) => edgePath(piece, name)).join("")).join("")
+      .map((name) => edgePath(T, piece, name)).join("")).join("")
     : paired("waist");
   return edgeGroup("waist", waist) +
     edgeGroup("hip", paired("sideUpper") + paired("sideHipToThigh")) +
     edgeGroup("hipDepth", line(hipLeft.x, hipLeft.y, hipRight.x, hipRight.y, T.line, 1.1)) +
-    edgeGroup("crotchDepth", edgePath(front, center) + edgePath(right, center)) +
-    edgeGroup("crotch", edgePath(front, "crotch") + edgePath(right, "crotch")) +
+    edgeGroup("crotchDepth", edgePath(T, front, center) + edgePath(T, right, center)) +
+    edgeGroup("crotch", edgePath(T, front, "crotch") + edgePath(T, right, "crotch")) +
     edgeGroup("thigh", thigh) +
     edgeGroup("knee", knee) +
     edgeGroup("inseam", paired("inseamLower") + paired("inseamUpper") + paired("innerThighToCrotch"));
@@ -282,8 +285,10 @@ function rawMeasurementEdges(block: Block, position: Position): string {
 /** A lower-body Body view whose garment outline and option features come from
  * the actual trouser block, rather than a skirt or a second renderer formula. */
 export function renderTrouserBody(
-  m: Measurements, rawOptions: Partial<TrouserOptions> = {}, position: Position = "front"
+  m: Measurements, rawOptions: Partial<TrouserOptions> = {}, position: Position = "front",
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftTrouserWithPockets(m, rawOptions);
   const metrics = trouserMetrics(m, rawOptions);
   const half = panelPairHalf(block, position);
@@ -318,22 +323,22 @@ export function renderTrouserBody(
   const riseField = position === "front" ? "frontRiseEase" : "backRiseEase";
   const riseLabel = position === "front" ? "Front" : "Back";
   const dimensions =
-    dim("waist", dimH(-waistHalf, waistHalf, -6, elasticCasing
+    dim("waist", dimH(T, -waistHalf, waistHalf, -6, elasticCasing
       ? `Digital opening before gathering ${waistOpening.toFixed(1)} (circ)` : `Waist ${m.waist} (circ)`)) +
-    dim("hip", dimH(-side.x, side.x, m.hipDepth - 2.5, `Hip ${m.hip} (circ)`)) +
-    dim("hipDepth", dimV(leftDimX, 0, m.hipDepth, `Hip depth ${m.hipDepth}`, -1)) +
-    dim("crotchDepth", dimV(leftDimX - 6, 0, m.crotchDepth, `Crotch depth ${m.crotchDepth}`, -1)) +
-    dim("thigh", dimH(-thighHalf, thighHalf, metrics.thighY - 2.5, `Thigh ${m.thigh} (circ)`)) +
-    dim("knee", dimH(-kneeHalf, kneeHalf, metrics.kneeY - 2.5, `Knee ${m.knee} (circ)`)) +
-    dim("inseam", dimV(rightDimX, metrics.backCrotchY, metrics.hemY, `Inseam ${m.inseam}`, 1)) +
-    dim(riseField, dimV(rightDimX + 6, 0, position === "front" ? metrics.frontRise : metrics.backRise,
+    dim("hip", dimH(T, -side.x, side.x, m.hipDepth - 2.5, `Hip ${m.hip} (circ)`)) +
+    dim("hipDepth", dimV(T, leftDimX, 0, m.hipDepth, `Hip depth ${m.hipDepth}`, -1)) +
+    dim("crotchDepth", dimV(T, leftDimX - 6, 0, m.crotchDepth, `Crotch depth ${m.crotchDepth}`, -1)) +
+    dim("thigh", dimH(T, -thighHalf, thighHalf, metrics.thighY - 2.5, `Thigh ${m.thigh} (circ)`)) +
+    dim("knee", dimH(T, -kneeHalf, kneeHalf, metrics.kneeY - 2.5, `Knee ${m.knee} (circ)`)) +
+    dim("inseam", dimV(T, rightDimX, metrics.backCrotchY, metrics.hemY, `Inseam ${m.inseam}`, 1)) +
+    dim(riseField, dimV(T, rightDimX + 6, 0, position === "front" ? metrics.frontRise : metrics.backRise,
       `${riseLabel} rise ${position === "front" ? metrics.frontRise : metrics.backRise}`, 1)) +
-    (elasticCasing ? dim("casingDepthCm", dimV(leftDimX - 8, -casingDepth, 0,
-      `Digital casing depth ${casingDepth}`, -1)) : "");
-  const bodyEdges = rawMeasurementEdges(block, position);
-  const optionsSvg = optionOverlays(block, position);
-  const body = panelPair(block, position, T.cloth, 0, 0, position.toUpperCase(), false);
-  const component = `<g transform="translate(${round(-tray.width / 2)} 0)">${componentTray(block, T.cloth, tray.width, trayY)}</g>`;
+    (elasticCasing ? dim("casingDepthCm", dimV(T, leftDimX - 8, -casingDepth, 0,
+      `Casing depth ${casingDepth}`, -1)) : "");
+  const bodyEdges = rawMeasurementEdges(T, block, position);
+  const optionsSvg = optionOverlays(T, block, position);
+  const body = panelPair(T, block, position, T.cloth, 0, 0, position.toUpperCase(), false);
+  const component = `<g transform="translate(${round(-tray.width / 2)} 0)">${componentTray(T, block, T.cloth, tray.width, trayY)}</g>`;
   return `<svg data-croquis-region="lower" data-croquis-view="${position}" aria-label="Trouser ${position} body figure" ` +
     `viewBox="${round(minX)} ${round(minY)} ${round(width)} ${round(height)}" width="100%" ` +
     `xmlns="http://www.w3.org/2000/svg" style="background:${T.background};border-radius:8px">` +
@@ -346,19 +351,22 @@ export function renderTrouserBody(
 }
 
 /** Front/back body projections for the lower trouser recipe. */
-export function renderTrouserBodyPair(m: Measurements, rawOptions: Partial<TrouserOptions> = {}): string {
+export function renderTrouserBodyPair(m: Measurements, rawOptions: Partial<TrouserOptions> = {}, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   return `<div style="display:flex;gap:8px;width:100%">` +
-    `<div style="flex:1;min-width:0"><div style="font-size:11px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Front</div>` +
-    renderTrouserBody(m, rawOptions, "front") + `</div>` +
-    `<div style="flex:1;min-width:0"><div style="font-size:11px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Back</div>` +
-    renderTrouserBody(m, rawOptions, "back") + `</div></div>`;
+    `<div style="flex:1;min-width:0"><div style="font-size:${T === BLUEPRINT ? 11 : 14}px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Front</div>` +
+    renderTrouserBody(m, rawOptions, "front", T) + `</div>` +
+    `<div style="flex:1;min-width:0"><div style="font-size:${T === BLUEPRINT ? 11 : 14}px;color:${T.label};text-transform:uppercase;text-align:center;margin-bottom:4px">Back</div>` +
+    renderTrouserBody(m, rawOptions, "back", T) + `</div></div>`;
 }
 
 /** Flat assembled preview of the four live leg panels plus the actual closure
  * and pocket components. The tray is an inspection inset, not a second draft. */
 export function renderTrouserGarment(
-  m: Measurements, fabric: string, rawOptions: Partial<TrouserOptions> = {}
+  m: Measurements, fabric: string, rawOptions: Partial<TrouserOptions> = {},
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const block = draftTrouserWithPockets(m, rawOptions);
   const half = panelPairHalf(block);
   const tray = trayLayout(block);
@@ -374,18 +382,19 @@ export function renderTrouserGarment(
   }));
   const trayY = top + legHeight + 10;
   const height = trayY + tray.height + MARGIN;
-  const body = panelPair(block, "front", fabric, frontCx, top, "FRONT") +
-    panelPair(block, "back", fabric, backCx, top, "BACK");
+  const body = panelPair(T, block, "front", fabric, frontCx, top, "FRONT") +
+    panelPair(T, block, "back", fabric, backCx, top, "BACK");
   return `<svg data-garment="trouser" viewBox="0 0 ${round(width)} ${round(height)}" width="100%" ` +
     `xmlns="http://www.w3.org/2000/svg" style="background:${T.background};border-radius:8px">` +
     `<rect x="0" y="0" width="${round(width)}" height="${round(height)}" fill="${T.background}"/>` +
-    body + componentTray(block, fabric, width, trayY) +
+    body + componentTray(T, block, fabric, width, trayY) +
     `</svg>`;
 }
 
 /** The Side projection uses the actual left-front profile endpoints as a
  * labelled drafting envelope. It intentionally carries no side dimensions. */
-export function renderTrouserSide(m: Measurements, rawOptions: Partial<TrouserOptions> = {}): string {
+export function renderTrouserSide(m: Measurements, rawOptions: Partial<TrouserOptions> = {}, palette: CanvasPalette = BLUEPRINT): string {
+  const T = palette;
   const block = draftTrouserWithPockets(m, rawOptions);
   const piece = rolePiece(block, "frontLeft");
   const pointAt = (edge: string, at: "start" | "end") => at === "start"

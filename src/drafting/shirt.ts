@@ -12,6 +12,7 @@ import { dartIntake } from "./dart";
 import { GradeRule } from "./grading";
 import { AllowanceSpec } from "./allowance";
 import { Note } from "../guidance/note";
+import { rangeCorrection } from "../guidance/wording";
 import type { ComponentResult } from "./component";
 import { componentNode, composeBlock, garmentGrammar } from "./grammar";
 import { rotatePoint } from "../geometry/rotate";
@@ -271,6 +272,25 @@ export const WOVEN_SHIRT_BODY_STITCHES: readonly Stitch[] = [
 export function wovenHipStationY(length: number, armholeDepth: number, hipDepth: number): number {
   const waistY = armholeDepth + (length - armholeDepth) * 0.35;
   return waistY + hipDepth;
+}
+
+/** R2, the Woven shirt's hip line falls below the hem. The one place this comparison is made:
+ *  the shirt's guidance, the guided-capture blocker and the app's input refusal all read it.
+ *  Cropped boxy places its digital hip station inside the body, so it is exempt. */
+export function wovenHipBelowHem(
+  length: number, armholeDepth: number, hipDepth: number, croppedBoxy: boolean,
+): boolean {
+  return !croppedBoxy && wovenHipStationY(length, armholeDepth, hipDepth) > length;
+}
+
+export function wovenHipBelowHemNote(m: Measurements, croppedBoxy: boolean): Note | null {
+  if (!wovenHipBelowHem(m.length, m.armholeDepth, m.hipDepth, croppedBoxy)) return null;
+  const below = wovenHipStationY(m.length, m.armholeDepth, m.hipDepth) - m.length;
+  return {
+    field: "hipDepth",
+    level: "warn",
+    text: `The hip line falls ${below.toFixed(2)} cm below the hem. Increase Length, or reduce Target underarm drop or Hip depth.`,
+  };
 }
 
 export function draftWovenShirtBody(
@@ -984,28 +1004,16 @@ export function wovenShirtGuidance(
   const options = resolveWovenShirtOptions(rawOptions);
   const notes: Note[] = [];
   const croppedBoxy = Object.prototype.hasOwnProperty.call(rawOptions, "boxySideProfile");
-  const rawHipStationY = wovenHipStationY(m.length, m.armholeDepth, m.hipDepth);
-  const hipStationY = wovenShirtHipStationY(m, options.sideVentDepth, croppedBoxy);
-  if (!croppedBoxy && hipStationY > m.length) {
-    notes.push({
-      field: "hipDepth",
-      level: "warn",
-      text: `The current woven-shirt hip station is at y=${hipStationY.toFixed(2)} cm, below the hem at y=${m.length} cm — increase top length or reduce the underarm drop or hip depth until the station is at or above the hem. Values stay unchanged.`,
-    });
-  } else if (croppedBoxy && rawHipStationY > hipStationY) {
-    notes.push({
-      field: "hipDepth",
-      level: "info",
-      text: `W04 keeps its digital hip-width station at y=${hipStationY.toFixed(2)} cm, 1 cm above the side-vent opening at y=${(m.length - options.sideVentDepth).toFixed(2)} cm; the body-derived location remains unchanged.`,
-    });
-  }
+
+  const hipNote = wovenHipBelowHemNote(m, croppedBoxy);
+  if (hipNote) notes.push(hipNote);
   for (const definition of WOVEN_SHIRT_OPTION_DEFINITIONS) {
     if (definition.appliesToStyle !== undefined && !Object.prototype.hasOwnProperty.call(rawOptions, definition.id)) continue;
     if (definition.appliesToStarterEntryId !== undefined && !Object.prototype.hasOwnProperty.call(rawOptions, definition.id)) continue;
     const rawValue = rawOptions[definition.id as keyof WovenShirtOptions];
     if (Object.prototype.hasOwnProperty.call(rawOptions, definition.id) && !Number.isFinite(rawValue)) {
       notes.push({ field: `option-${definition.id}`, level: "warn",
-        text: `${definition.label} must be a finite number; enter a value from ${definition.min} to ${definition.max} ${definition.unit}.` });
+        text: rangeCorrection(definition.label, definition.min, definition.max, definition.unit) });
       continue;
     }
     const value = options[definition.id as keyof WovenShirtOptions] as number;
@@ -1013,40 +1021,40 @@ export function wovenShirtGuidance(
     // guidance value sourced from that contract so a count can never inherit a
     // dimensional suffix by accident.
     const unit = definition.unit!;
-    const valueLabel = unit === "buttons" ? `${value} buttons` : `${value} ${unit}`;
-    if (value < definition.min || value > definition.max) {
-      notes.push({ field: `option-${definition.id}`, level: "warn", text: `${definition.label} (${valueLabel}) is outside the ${definition.min}–${definition.max} ${unit} design range — adjust it into that range.` });
-    } else if (definition.id === "buttonCount" && !Number.isInteger(value)) {
-      notes.push({ field: "option-buttonCount", level: "warn", text: `Front placket buttons (${valueLabel}) must be a whole number: choose 6 or 7.` });
+    const outOfRange = value < definition.min || value > definition.max;
+    if (definition.id === "buttonCount" && (outOfRange || !Number.isInteger(value))) {
+      notes.push({ field: "option-buttonCount", level: "warn", text: "Choose 6 or 7 front buttons." });
+    } else if (outOfRange) {
+      notes.push({ field: `option-${definition.id}`, level: "warn", text: rangeCorrection(definition.label, definition.min, definition.max, unit) });
     } else if (definition.id === "boxySideProfile" && value % definition.step !== 0) {
-      notes.push({ field: "option-boxySideProfile", level: "warn", text: "Boxy side profile must use 10% increments; choose a value from 0% to 100% in steps of 10%." });
+      notes.push({ field: "option-boxySideProfile", level: "warn", text: rangeCorrection(definition.label, definition.min, definition.max, unit, definition.step) });
     } else if ((definition.id === "campCollarDepth" || definition.id === "bandCollarHeight")
       && !Number.isInteger((value - definition.min) / definition.step)) {
       notes.push({ field: `option-${definition.id}`, level: "warn",
-        text: `${definition.label} must use ${definition.step} ${unit} increments; choose a value from ${definition.min} to ${definition.max} ${unit} in those steps.` });
+        text: rangeCorrection(definition.label, definition.min, definition.max, unit, definition.step) });
     } else if (definition.appliesToStarterEntryId === WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID
       && !Number.isInteger((value - definition.min) / definition.step)) {
       notes.push({ field: `option-${definition.id}`, level: "warn",
-        text: `${definition.label} must use ${definition.step} ${unit} increments; choose a supported value in the displayed range.` });
+        text: rangeCorrection(definition.label, definition.min, definition.max, unit, definition.step) });
     }
   }
   if (hasWovenShirtDartProfile(rawOptions) && !block.roles.front.dart
     && rawWovenDartOptionsAreSupported(rawOptions)) {
     notes.push({ field: "option-bustDartIntakeCm", level: "warn",
-      text: "The W08 side bust dart cannot be placed inside the current front panel with these values. Reduce intake, move the dart target inward or away from the panel boundaries, then review the regenerated pattern." });
+      text: "The side bust dart does not fit inside the front. Reduce its intake or move its point away from the edges." });
   }
   if (options.frontOverlap > options.placketWidth) {
-    notes.push({ field: "option-frontOverlap", level: "warn", text: "Front overlap reaches beyond the finished placket face — reduce overlap or increase placket width." });
+    notes.push({ field: "option-frontOverlap", level: "warn", text: "The front overlap is wider than the placket. Reduce the front overlap or widen the placket." });
   }
   const frontLength = edgeLength(pieceEdge(block.roles.front, "centerFront"));
   const positions = frontButtonPositions(options.buttonCount, options.buttonSpacing);
   const lastButton = positions[positions.length - 1];
   if (lastButton !== undefined && lastButton + 3 > frontLength) {
-    notes.push({ field: "option-buttonSpacing", level: "warn", text: `The last front button leaves less than 3 cm at the placket end — reduce spacing/count or increase shirt length.` });
+    notes.push({ field: "option-buttonSpacing", level: "warn", text: "The last button sits within 3 cm of the placket end. Reduce button spacing or count, or increase Length." });
   }
   if (options.campCollarDepth === undefined && options.bandCollarHeight === undefined
     && options.standHeight > options.collarLeafDepth) {
-    notes.push({ field: "option-standHeight", level: "warn", text: "Stand height is deeper than the collar leaf — reduce stand height or increase collar leaf depth." });
+    notes.push({ field: "option-standHeight", level: "warn", text: "The collar stand is taller than the collar. Lower the stand or deepen the collar." });
   }
   const shoulderY = 2.5 + options.shoulderDrop;
   const shoulderX = m.shoulderWidth / 2 + options.shoulderExtension;
@@ -1054,32 +1062,32 @@ export function wovenShirtGuidance(
   const hasLooseDropOptions = Object.prototype.hasOwnProperty.call(rawOptions, "shoulderExtension")
     || Object.prototype.hasOwnProperty.call(rawOptions, "shoulderDrop");
   if (hasLooseDropOptions && shoulderX >= underarmX) {
-    notes.push({ field: "option-shoulderExtension", level: "warn", text: "Shoulder extension reaches the underarm width — reduce shoulder extension or increase body ease." });
+    notes.push({ field: "option-shoulderExtension", level: "warn", text: "The shoulder extension reaches the underarm width. Reduce the shoulder extension or add ease." });
   }
   if (hasLooseDropOptions && shoulderY >= m.armholeDepth) {
-    notes.push({ field: "option-shoulderDrop", level: "warn", text: "Shoulder drop reaches the underarm depth — reduce shoulder drop or increase armhole depth." });
+    notes.push({ field: "option-shoulderDrop", level: "warn", text: "The shoulder drop reaches the underarm. Reduce the shoulder drop or increase Target underarm drop." });
   }
   if (options.yokeDepth <= shoulderY || options.yokeDepth >= m.armholeDepth) {
-    notes.push({ field: "option-yokeDepth", level: "warn", text: "Back yoke depth (" + options.yokeDepth + " cm) must sit below the shoulder at " + shoulderY + " cm and above the underarm at " + m.armholeDepth + " cm — move the yoke seam between those points." });
+    notes.push({ field: "option-yokeDepth", level: "warn", text: "The back yoke seam (" + options.yokeDepth + " cm down) has to sit below the shoulder at " + shoulderY + " cm and above the underarm at " + m.armholeDepth + " cm. Move Back yoke depth between them." });
   }
   if (hasLooseDropOptions) {
     const armholeLength = wovenArmholeLength(block);
     if (m.bicep > armholeLength) {
-      notes.push({ field: "bicep", level: "warn", text: "Bicep circumference (" + m.bicep + " cm) exceeds the W03 armhole seam (" + armholeLength.toFixed(1) + " cm) — reduce the bicep value or increase armhole depth; the value stays unchanged." });
+      notes.push({ field: "bicep", level: "warn", text: "The sleeve (" + m.bicep + " cm around) is larger than the armhole seam (" + armholeLength.toFixed(1) + " cm). Reduce Bicep or increase Target underarm drop." });
     }
   }
   if (Object.prototype.hasOwnProperty.call(rawOptions, "boxySideProfile") && options.boxySideProfile > 0) {
     const armholeLength = wovenArmholeLength(block);
     if (m.bicep > armholeLength) {
-      notes.push({ field: "bicep", level: "warn", text: `Bicep circumference (${m.bicep} cm) exceeds the W04 armhole seam (${armholeLength.toFixed(1)} cm) — reduce the bicep value or increase armhole depth; the value stays unchanged.` });
+      notes.push({ field: "bicep", level: "warn", text: `The sleeve (${m.bicep} cm around) is larger than the armhole seam (${armholeLength.toFixed(1)} cm). Reduce Bicep or increase Target underarm drop.` });
     }
   }
   const neckHalf = (m.neck + options.neckEase) / 4;
   if (neckHalf >= m.shoulderWidth / 2) {
-    notes.push({ field: "option-neckEase", level: "warn", text: "Neckline reaches the shoulder seam — reduce neck ease or check the neck measurement." });
+    notes.push({ field: "option-neckEase", level: "warn", text: "The neckline reaches the shoulder seam. Reduce the neck ease or check Neck." });
   }
   if (neckHalf * 0.8 >= m.armholeDepth) {
-    notes.push({ field: "option-neckEase", level: "warn", text: "Front neckline drops below the underarm — reduce neck ease or increase armhole depth." });
+    notes.push({ field: "option-neckEase", level: "warn", text: "The front neckline reaches or drops below the underarm. Reduce the neck ease or increase Target underarm drop." });
   }
   return notes;
 }

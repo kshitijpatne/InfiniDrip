@@ -54,11 +54,17 @@ describe("Brand Profile editor rendering", () => {
     expect(html).toContain("Brand Profile");
     expect(html).toContain("Navy &amp; &lt;ink&gt;");
     expect(html).toContain("Ask vendor &lt;before&gt; color approval &amp; keep text literal.");
-    expect(html).toContain("Checking existing artwork references against local storage");
-    expect(html).toContain("Checking local storage");
-    expect(html).toContain("Staged for the next explicit save: logo&amp;mark.png");
-    expect(html).toContain("Guidance stays as text");
-    expect(html).toContain("This does not verify physical material");
+    expect(html).toContain("Checking artwork files on this device");
+    expect(html).toContain("Checking this device…");
+    expect(html).toContain("Added when you save Brand Profile: logo&amp;mark.png");
+    expect(html).toContain("Palette, artwork and guidance for this project, saved on this device.");
+    expect(html).toContain("Guidance is kept as written. Designs are not checked against it.");
+    expect(html).toContain("A palette color is a design value, not a verified dye or supplier match.");
+    expect(html).toContain("Apply changes only the unsaved Tech Pack draft; save the tech-pack revision to keep it.");
+    expect(html).toContain("<option value=\"supplier\" selected>Supplier</option>");
+    expect(html).toContain("<option value=\"supplier-constraint\" selected>Supplier constraint</option>");
+    expect(html).toContain("Guidance text<textarea");
+    expect(html).not.toMatch(/User-authored|Local artwork|interpreted/);
     expect(html).toContain("data-brand-profile-action=\"save-profile\" disabled");
   });
 
@@ -72,8 +78,8 @@ describe("Brand Profile editor rendering", () => {
       applyBlockedReason: null,
     }));
 
-    expect(html).toContain("All existing artwork references resolve locally.");
-    expect(html).toContain("Stored locally");
+    expect(html).toContain("All artwork files are on this device.");
+    expect(html).toContain("On this device");
     expect(html).toContain("Navy &amp; &lt;ink&gt; (#112233) differs from assignment.assignment-1.color (empty)");
     expect(html).toContain("Apply will update this pending field only.");
     expect(html).toContain("data-brand-profile-action=\"apply-color\">");
@@ -93,12 +99,44 @@ describe("Brand Profile editor rendering", () => {
       dirty: true,
     }));
 
-    expect(html).toContain("1 artwork reference(s) are missing");
-    expect(html).toContain("Missing from local storage");
+    expect(html).toContain("1 artwork file(s) are missing from this device");
+    expect(html).toContain("Missing from this device");
     expect(html).toContain("Remove missing reference");
     expect(html).toContain("accept=\"image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg\" disabled");
     expect(html).toContain("data-brand-profile-action=\"apply-color\" disabled");
     expect(html).toContain("data-brand-profile-action=\"save-profile\" disabled");
+  });
+
+  it("associates an invalid hex correction with only its palette row", () => {
+    const secondColorId = "a1111111-1111-4111-8111-000000000002";
+    const html = renderBrandProfileEditor(model({
+      profile: { ...completeProfile, colors: [
+        { ...completeProfile.colors[0]!, hex: "#123" },
+        { id: secondColorId, name: "Forest", hex: "#445566" },
+      ] },
+      validationError: "brandProfile.colors[0].hex: enter a six-digit hex color.",
+      dirty: true,
+    }));
+    const firstStart = html.indexOf('data-brand-profile-color-row="' + COLOR_ID + '"');
+    const secondStart = html.indexOf('data-brand-profile-color-row="' + secondColorId + '"');
+    const firstRow = html.slice(firstStart, html.indexOf("</li>", firstStart));
+    const secondRow = html.slice(secondStart, html.indexOf("</li>", secondStart));
+
+    const hexLabelStart = firstRow.indexOf("<label>Hex color");
+    const hexLabelEnd = firstRow.indexOf("</label>", hexLabelStart);
+    const hexLabel = firstRow.slice(hexLabelStart, hexLabelEnd);
+    const describedBy = 'aria-describedby="brand-profile-color-' + COLOR_ID + '-hex-error">';
+    const errorMarkup = '<span id="brand-profile-color-' + COLOR_ID + '-hex-error" data-brand-profile-color-error="' + COLOR_ID + '" role="alert">Enter a six-digit hex color, such as #2A4B6C.</span>';
+    const inputEnd = hexLabel.indexOf(describedBy) + describedBy.length;
+    const errorStart = hexLabel.indexOf(errorMarkup);
+    expect(hexLabel).toContain('value="#123" aria-invalid="true" ' + describedBy);
+    expect(hexLabelStart).toBeGreaterThanOrEqual(0);
+    expect(hexLabelEnd).toBeGreaterThan(hexLabelStart);
+    expect(errorStart).toBe(inputEnd);
+    expect(secondRow).toContain('value="#445566"');
+    expect(secondRow).not.toContain("aria-invalid");
+    expect(html).not.toContain("brandProfile.colors[0].hex");
+    expect(html).toContain('data-brand-profile-action="save-profile" disabled');
   });
 
   it("reports an already-matching field and preserves invalid and busy state", () => {
@@ -115,7 +153,8 @@ describe("Brand Profile editor rendering", () => {
 
     expect(html).toContain("Navy &amp; &lt;ink&gt; already matches assignment.assignment-1.color.");
     expect(html).toContain("data-brand-profile-action=\"apply-color\" disabled");
-    expect(html).toContain("brandProfile.colors[0].hex: enter a six-digit hex color.");
+    expect(html).toContain("Enter a six-digit hex color, such as #2A4B6C.");
+    expect(html).not.toContain("brandProfile.colors[0].hex");
     expect(html).toContain("data-brand-profile-action=\"discard-profile\" disabled");
   });
 });

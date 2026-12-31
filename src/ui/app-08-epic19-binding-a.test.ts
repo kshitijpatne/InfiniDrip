@@ -51,6 +51,8 @@ const removeNativeWindowListener = window.removeEventListener.bind(window);
 
 const clickId = (root: HTMLElement, id: string): void => {
     root.querySelector<HTMLElement>(`#${id}`)!.click();
+    // A template card previews first; applying it is the explicit second step.
+    if (id.startsWith("starter-")) root.querySelector<HTMLButtonElement>("#template-apply")?.click();
 };
 
 const clickIfPresent = (root: HTMLElement, id: string): void => {
@@ -377,10 +379,13 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
     candidate.dataset.starterEntryId = "tee-classic-custom-v1";
     candidate.click();
+    root.querySelector<HTMLButtonElement>("#template-apply")!.click();
 
-    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
+    // Applying a template stays on Garment; Continue is the explicit step.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review approved for digital scope; physical validation not performed");
+      .toContain("Started from");
     const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     const chestEase = root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!;
     const length = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
@@ -391,12 +396,14 @@ describe("EPIC-19 L02 starter binding", () => {
 
     chestEase.value = "6.5";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
+    chestEase.dispatchEvent(new Event("change", { bubbles: true }));
     expect(root.querySelector<HTMLElement>("#error-option-chestEase")!.textContent).toContain("7");
     chestEase.value = "7";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
     length.value = "75";
     length.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("supports 59–74 cm");
+    length.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("from 59 to 74 cm");
     length.value = "70";
     length.dispatchEvent(new Event("input", { bubbles: true }));
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
@@ -435,9 +442,12 @@ describe("EPIC-19 L02 starter binding", () => {
     const root = mount();
     clickIfPresent(root, "welcome-start");
     clickId(root, "starter-tee-classic-digital-v1");
+    // Applying a template stays on Garment; Continue is the explicit step to Measure.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review pending; physical validation not performed");
+      .toContain("Started from");
     const defaults: Record<string, string> = {
       chest: "100", shoulderWidth: "45", bicep: "38", length: "70",
       armholeDepth: "24", sleeveLength: "22", ease: "7",
@@ -478,7 +488,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!.value).toBe("7");
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-classic-digital-v1"]')!.getAttribute("aria-pressed")).toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Classic · software defaults");
+      .toContain("Started from Tee Classic");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(editedSvg);
     root.remove();
     reopened.remove();
@@ -496,10 +506,11 @@ describe("EPIC-19 L02 starter binding", () => {
     clickId(root, "starter-tee-relaxed-digital-v1");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Relaxed tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Relaxed · software defaults");
+      .toContain("Started from Tee Relaxed");
     const starterGuidance = root.querySelector("#guidance-host")!.textContent!;
-    expect(starterGuidance).toContain("No body-material compatibility claim.");
-    expect(starterGuidance).toContain("13 cm ease remains a product choice, not a fabric-derived recommendation.");
+    // A starting garment's own material intent replaces the generic paragraph, and no routine caveat is added.
+    expect(starterGuidance).not.toContain("No body-material compatibility claim.");
+    expect(starterGuidance).not.toContain("product choice, not a fabric-derived recommendation");
     expect(starterGuidance).not.toContain("7 cm ease");
     const defaults: Record<string, string> = {
       chest: "100", shoulderWidth: "45", bicep: "38", length: "70",
@@ -548,7 +559,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-relaxed-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Relaxed · software defaults");
+      .toContain("Started from Tee Relaxed");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(editedSvg);
     root.remove();
     reopened.remove();
@@ -572,9 +583,9 @@ describe("EPIC-19 L02 starter binding", () => {
 
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Classic woven shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Classic button-front Shirt · software defaults");
+        .toContain("Started from Classic button-front Shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review pending; physical validation not performed");
+        .toContain("Started from");
       const defaultMeasurements: Record<string, string> = {
         neck: "40", chest: "100", shoulderWidth: "45", bicep: "38", length: "70",
         armholeDepth: "24", sleeveLength: "22", waist: "84", hip: "100", hipDepth: "20", ease: "13",
@@ -600,14 +611,14 @@ describe("EPIC-19 L02 starter binding", () => {
       buttonCount.dispatchEvent(new Event("input", { bubbles: true }));
       expect(buttonCount.value).toBe("5");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("supports 6–7 buttons");
+        .toContain("from 6 to 7 buttons");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       buttonCount.value = "6";
       buttonCount.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelectorAll('[data-edge="woven-button"]')).toHaveLength(6);
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .not.toContain("supports 6–7 buttons");
+        .not.toContain("from 6 to 7 buttons");
       const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
       ease.value = "14";
       ease.dispatchEvent(new Event("input", { bubbles: true }));
@@ -709,9 +720,9 @@ describe("EPIC-19 L02 starter binding", () => {
 
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Relaxed woven shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Relaxed button-front Shirt · software defaults");
+        .toContain("Started from Relaxed button-front Shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("B1 technical review pending; physical validation not performed");
+        .toContain("Started from");
       const defaultMeasurements: Record<string, string> = {
         neck: "40", chest: "100", shoulderWidth: "45", bicep: "38", length: "72",
         armholeDepth: "24", sleeveLength: "22", waist: "84", hip: "100", hipDepth: "20", ease: "21",
@@ -737,14 +748,14 @@ describe("EPIC-19 L02 starter binding", () => {
       buttonCount.dispatchEvent(new Event("input", { bubbles: true }));
       expect(buttonCount.value).toBe("5");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("supports 6–7 buttons");
+        .toContain("from 6 to 7 buttons");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       buttonCount.value = "6";
       buttonCount.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelectorAll('[data-edge="woven-button"]')).toHaveLength(6);
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .not.toContain("supports 6–7 buttons");
+        .not.toContain("from 6 to 7 buttons");
       const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
       ease.value = "22";
       ease.dispatchEvent(new Event("input", { bubbles: true }));
@@ -846,7 +857,7 @@ describe("EPIC-19 L02 starter binding", () => {
 
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Relaxed woven shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Darted blouse · software defaults");
+        .toContain("Started from Darted blouse");
       expect(root.querySelector<HTMLInputElement>('input[data-option="bustDartIntakeCm"]')!.value).toBe("4");
       expect(root.querySelector<HTMLInputElement>('input[data-option="bustDartTargetAcrossFrontPercent"]')!.value).toBe("55");
       expect(root.querySelector<HTMLInputElement>('input[data-option="bustDartTargetFromUnderarmToHemPercent"]')!.value).toBe("28");
@@ -867,7 +878,7 @@ describe("EPIC-19 L02 starter binding", () => {
       intake.value = "4.25";
       intake.dispatchEvent(new Event("input", { bubbles: true }));
       expect(intake.value).toBe("4.25");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("0.5 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 0.5");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       intake.value = "4";
@@ -881,14 +892,14 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<SVGSVGElement>("#canvas-host svg")).not.toBeNull();
       expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).not.toContain("bustDartUpperLeg");
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .toContain("cannot be placed inside the current front panel");
+        .toContain("does not fit inside the front");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       const recoveredIntake = root.querySelector<HTMLInputElement>('input[data-option="bustDartIntakeCm"]')!;
       recoveredIntake.value = "0.5";
       recoveredIntake.dispatchEvent(new Event("input", { bubbles: true }));
       expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-        .not.toContain("cannot be placed inside the current front panel");
+        .not.toContain("does not fit inside the front");
       expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toContain("bustDartUpperLeg");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
@@ -901,7 +912,7 @@ describe("EPIC-19 L02 starter binding", () => {
       const vertical = root.querySelector<HTMLInputElement>('input[data-option="bustDartTargetFromUnderarmToHemPercent"]')!;
       vertical.value = "30";
       vertical.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("0.5 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain("in steps of 0.5");
       const editedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
       expect(editedSvg).not.toBe(initialSvg);
 
@@ -1002,7 +1013,7 @@ describe("EPIC-19 L02 starter binding", () => {
 
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Oversized loose-drop woven shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Oversized loose-drop Shirt · software defaults");
+        .toContain("Started from Oversized loose-drop Shirt");
       const defaultMeasurements: Record<string, string> = {
         neck: "40", chest: "100", shoulderWidth: "45", bicep: "38", length: "70",
         armholeDepth: "24", sleeveLength: "22", waist: "84", hip: "100", hipDepth: "20", ease: "28",
@@ -1028,7 +1039,7 @@ describe("EPIC-19 L02 starter binding", () => {
       extension.value = "10";
       extension.dispatchEvent(new Event("input", { bubbles: true }));
       expect(extension.value).toBe("10");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("supports 2–8 cm");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("from 2 to 8 cm");
 
       extension.value = "8";
       extension.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1060,7 +1071,7 @@ describe("EPIC-19 L02 starter binding", () => {
       const bicep = root.querySelector<HTMLInputElement>('input[data-field="bicep"]')!;
       bicep.value = "40";
       bicep.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("Bicep circumference");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("is larger than the armhole seam");
       bicep.value = "37";
       bicep.dispatchEvent(new Event("input", { bubbles: true }));
       const editedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
@@ -1112,7 +1123,7 @@ describe("EPIC-19 L02 starter binding", () => {
 
       reopenedExtension.value = "10";
       reopenedExtension.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("supports 2–8 cm");
+      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("from 2 to 8 cm");
       expect(exportButton.disabled).toBe(true);
       reopenedExtension.value = "5";
       reopenedExtension.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1142,7 +1153,7 @@ describe("EPIC-19 L02 starter binding", () => {
 
       reopenedBicep.value = "40";
       reopenedBicep.dispatchEvent(new Event("input", { bubbles: true }));
-      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("Bicep circumference");
+      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("is larger than the armhole seam");
       expect(exportButton.disabled).toBe(true);
       reopenedBicep.value = "37";
       reopenedBicep.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1198,7 +1209,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Longline woven shirt");
       expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Tunic / Longline Woven Shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Tunic / Longline Woven Shirt · software defaults");
+        .toContain("Started from Tunic / Longline Woven Shirt");
       expect(root.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("90");
       expect(root.querySelector<HTMLInputElement>('input[data-field="ease"]')!.value).toBe("18");
       expect(root.querySelector<HTMLInputElement>('input[data-option="sideVentDepth"]')!.value).toBe("3");
@@ -1265,7 +1276,7 @@ describe("EPIC-19 L02 starter binding", () => {
       reopenedVent.value = "4.25";
       reopenedVent.dispatchEvent(new Event("input", { bubbles: true }));
       expect(reopenedVent.value).toBe("4.25");
-      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("0.5 cm increments");
+      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 0.5");
       expect(exportButton.disabled).toBe(true);
       reopenedVent.value = "4.5";
       reopenedVent.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1350,7 +1361,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>('input[data-option="standHeight"]')).toBeNull();
       expect(root.querySelector<HTMLInputElement>('input[data-option="collarLeafDepth"]')).toBeNull();
       expect(root.querySelector<HTMLElement>('[data-option-help="option-buttonCount"]')?.textContent)
-        .toContain("no additional stand button");
+        .toContain("Use 6 or 7 front buttons");
 
       clickId(root, "assembled-preview-toggle");
       const assembled = root.querySelector<SVGSVGElement>("#garment-host svg")!;
@@ -1405,7 +1416,7 @@ describe("EPIC-19 L02 starter binding", () => {
       restoredDepth.value = "6.25";
       restoredDepth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(restoredDepth.value).toBe("6.25");
-      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("0.5 cm increments");
+      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 0.5");
     } finally {
       unmountApp();
       root?.remove();
@@ -1443,7 +1454,7 @@ describe("EPIC-19 L02 starter binding", () => {
       depth.value = "6.25";
       depth.dispatchEvent(new Event("input", { bubbles: true }));
       expect(depth.value).toBe("6.25");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("0.5 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 0.5");
       expect(exportButton.disabled).toBe(true);
 
       depth.value = "6";
@@ -1494,7 +1505,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>('input[data-option="collarLeafDepth"]')).toBeNull();
       expect(root.querySelector<HTMLInputElement>('input[data-option="campCollarDepth"]')).toBeNull();
       expect(root.querySelector<HTMLElement>('[data-option-help="option-buttonCount"]')?.textContent)
-        .toContain("no additional collar-band button");
+        .toContain("Use 6 or 7 front buttons");
 
       clickId(root, "view-pattern");
       const defaultSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
@@ -1506,7 +1517,7 @@ describe("EPIC-19 L02 starter binding", () => {
       height.value = "2.25";
       height.dispatchEvent(new Event("input", { bubbles: true }));
       expect(height.value).toBe("2.25");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("0.5 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 0.5");
       height.value = "3";
       height.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -1568,7 +1579,7 @@ describe("EPIC-19 L02 starter binding", () => {
       height.value = "2.25";
       height.dispatchEvent(new Event("input", { bubbles: true }));
       expect(height.value).toBe("2.25");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("0.5 cm increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 0.5");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
       height.value = "2.5";
@@ -1634,7 +1645,7 @@ describe("EPIC-19 L02 starter binding", () => {
 
       expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Cropped boxy woven shirt");
       expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-        .toContain("Starting design: Cropped Boxy Shirt · software defaults");
+        .toContain("Started from Cropped Boxy Shirt");
       expect(root.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("54");
       expect(root.querySelector<HTMLInputElement>('input[data-field="ease"]')!.value).toBe("24");
       expect(root.querySelector<HTMLInputElement>('input[data-option="buttonCount"]')!.value).toBe("6");
@@ -1657,7 +1668,7 @@ describe("EPIC-19 L02 starter binding", () => {
       profile.value = "55";
       profile.dispatchEvent(new Event("input", { bubbles: true }));
       expect(profile.value).toBe("55");
-      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("10 % increments");
+      expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 10");
 
       const customMeasurements: Record<string, string> = { chest: "88", waist: "96", hip: "104", bicep: "32" };
       for (const [field, value] of Object.entries(customMeasurements)) {
@@ -1713,7 +1724,7 @@ describe("EPIC-19 L02 starter binding", () => {
       reopenedProfile.value = "55";
       reopenedProfile.dispatchEvent(new Event("input", { bubbles: true }));
       expect(reopenedProfile.value).toBe("55");
-      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("10 % increments");
+      expect(reopened.querySelector<HTMLElement>("#guidance-host")!.textContent).toContain("in steps of 10");
       expect(exportButton.disabled).toBe(true);
       reopenedProfile.value = "100";
       reopenedProfile.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1778,12 +1789,15 @@ describe("EPIC-19 L02 starter binding", () => {
     const classicSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
 
     clickId(root, "starter-tee-boxy-crop-digital-v1");
+    // Applying a template stays on Garment; Continue is the explicit step to Measure.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Boxy crop");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review pending; physical validation not performed");
+      .toContain("Started from");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Boxy Crop · software defaults");
+      .toContain("Started from Tee Boxy Crop");
     const defaults: Record<string, string> = {
       chest: "100", shoulderWidth: "45", bicep: "38", length: "54",
       armholeDepth: "24", sleeveLength: "22", ease: "17",
@@ -1801,8 +1815,9 @@ describe("EPIC-19 L02 starter binding", () => {
     const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     ease.value = "31";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
     expect(ease.value).toBe("31");
-    expect(root.querySelector<HTMLElement>("#error-ease")!.textContent).toContain("13–30 cm");
+    expect(root.querySelector<HTMLElement>("#ease-slot")!.textContent).toContain("from 13 to 30 cm");
     ease.value = "18";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
     const length = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
@@ -1839,7 +1854,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-boxy-crop-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Boxy Crop · software defaults");
+      .toContain("Started from Tee Boxy Crop");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(editedSvg);
     root.remove();
     reopened.remove();
@@ -1855,12 +1870,15 @@ describe("EPIC-19 L02 starter binding", () => {
     const classicSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
 
     clickId(root, "starter-tee-cropped-digital-v1");
+    // Applying a template stays on Garment; Continue is the explicit step to Measure.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Crop tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review pending; physical validation not performed");
+      .toContain("Started from");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Crop · software defaults");
+      .toContain("Started from Tee Crop");
     const defaults: Record<string, string> = {
       chest: "100", shoulderWidth: "45", bicep: "38", length: "53",
       armholeDepth: "24", sleeveLength: "22", ease: "7",
@@ -1874,22 +1892,25 @@ describe("EPIC-19 L02 starter binding", () => {
       .toBe("true");
     clickId(root, "journey-next");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Crop tee");
-    expect(root.querySelector<HTMLElement>("#style-host")!.textContent).toContain("You're making a Crop tee.");
-    expect(root.querySelector<HTMLElement>("#style-host")!.textContent).not.toContain("flagged inputs or digital checks need review");
+    expect(root.querySelector<HTMLElement>("#style-fit-host")!.textContent).not.toContain("To match, change");
+    expect(root.querySelector('[data-style-target="Crop tee"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector<HTMLElement>("#style-fit-host")!.textContent).not.toContain("flagged inputs or digital checks need review");
     const cropSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
     expect(cropSvg).not.toBe(classicSvg);
 
     const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     ease.value = "13";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
     expect(ease.value).toBe("13");
-    expect(root.querySelector<HTMLElement>("#error-ease")!.textContent).toContain("0–12 cm");
+    expect(root.querySelector<HTMLElement>("#ease-slot")!.textContent).toContain("from 0 to 12 cm");
     ease.value = "8";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
     const length = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
     length.value = "58";
     length.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("40–57 cm");
+    length.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("from 40 to 57 cm");
     length.value = "54";
     length.dispatchEvent(new Event("input", { bubbles: true }));
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
@@ -1923,7 +1944,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-cropped-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Crop · software defaults");
+      .toContain("Started from Tee Crop");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(editedSvg);
     root.remove();
     reopened.remove();
@@ -1939,12 +1960,15 @@ describe("EPIC-19 L02 starter binding", () => {
     const classicSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
 
     clickId(root, "starter-tee-longline-digital-v1");
+    // Applying a template stays on Garment; Continue is the explicit step to Measure.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Longline tee");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("B1 technical review pending; physical validation not performed");
+      .toContain("Started from");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Longline · software defaults");
+      .toContain("Started from Tee Longline");
     const defaults: Record<string, string> = {
       chest: "100", shoulderWidth: "45", bicep: "38", length: "80",
       armholeDepth: "24", sleeveLength: "22", ease: "7",
@@ -1958,22 +1982,25 @@ describe("EPIC-19 L02 starter binding", () => {
       .toBe("true");
     clickId(root, "journey-next");
     expect(root.querySelector<HTMLSelectElement>("#style-target")!.value).toBe("Longline tee");
-    expect(root.querySelector<HTMLElement>("#style-host")!.textContent).toContain("You're making a Longline tee.");
-    expect(root.querySelector<HTMLElement>("#style-host")!.textContent).not.toContain("flagged inputs or digital checks need review");
+    expect(root.querySelector<HTMLElement>("#style-fit-host")!.textContent).not.toContain("To match, change");
+    expect(root.querySelector('[data-style-target="Longline tee"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector<HTMLElement>("#style-fit-host")!.textContent).not.toContain("flagged inputs or digital checks need review");
     const longlineSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
     expect(longlineSvg).not.toBe(classicSvg);
 
     const ease = root.querySelector<HTMLInputElement>('input[data-field="ease"]')!;
     ease.value = "6";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
+    ease.dispatchEvent(new Event("change", { bubbles: true }));
     expect(ease.value).toBe("6");
-    expect(root.querySelector<HTMLElement>("#error-ease")!.textContent).toContain("7–18 cm");
+    expect(root.querySelector<HTMLElement>("#ease-slot")!.textContent).toContain("from 7 to 18 cm");
     ease.value = "12";
     ease.dispatchEvent(new Event("input", { bubbles: true }));
     const length = root.querySelector<HTMLInputElement>('input[data-field="length"]')!;
     length.value = "101";
     length.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("78–100 cm");
+    length.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#error-length")!.textContent).toContain("from 78 to 100 cm");
     length.value = "90";
     length.dispatchEvent(new Event("input", { bubbles: true }));
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
@@ -2007,11 +2034,40 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-longline-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Longline · software defaults");
+      .toContain("Started from Tee Longline");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(editedSvg);
     root.remove();
     reopened.remove();
     localStorage.clear();
+  });
+
+  it("lists the V-neck underarm note once while the V drop field is shown", () => {
+    localStorage.clear();
+    const root = mount();
+    clickIfPresent(root, "welcome-start");
+    clickId(root, "starter-tee-vneck-digital-v1");
+    clickId(root, "journey-step-fit");
+    const page = root.querySelector<HTMLSelectElement>("#control-page-select")!;
+    page.value = root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!
+      .closest<HTMLElement>("fieldset[data-control-page]")!.dataset.controlPage!;
+    page.dispatchEvent(new Event("change", { bubbles: true }));
+    const sentence = "The front V reaches or drops below the underarm. Reduce Front V-neck drop or increase Target underarm drop.";
+    const drop = root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!;
+    expect(drop.closest("[hidden]")).toBeNull();
+    drop.value = "15";
+    drop.dispatchEvent(new Event("input", { bubbles: true }));
+    drop.dispatchEvent(new Event("change", { bubbles: true }));
+    const armholeDepth = root.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!;
+    armholeDepth.value = "22";
+    armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
+    armholeDepth.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#error-option-teeVNeckDropCm")!.textContent).toBe("");
+    const listed = root.querySelector<HTMLElement>("#guidance-host")!.textContent!;
+    expect(listed.split(sentence)).toHaveLength(2);
+    armholeDepth.value = "24";
+    armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
+    armholeDepth.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent).not.toContain(sentence);
   });
 
   it("selects T06 V-neck Tee, exposes its V-specific band controls, and preserves the option and origin through save and reopen", () => {
@@ -2019,13 +2075,14 @@ describe("EPIC-19 L02 starter binding", () => {
     const root = mount();
     clickIfPresent(root, "welcome-start");
     clickId(root, "starter-tee-vneck-digital-v1");
+    // Applying a template stays on Garment; Continue is the explicit step to Measure.
+    expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("start");
+    clickId(root, "journey-next");
     expect(root.querySelector<HTMLElement>("#infini-shell")!.dataset.stage).toBe("measure");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee V-neck · software defaults");
+      .toContain("Started from Tee V-neck");
     expect(root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!.value).toBe("5");
     expect(root.querySelector<HTMLElement>("#starter-blank-library")!.textContent).toContain("Starter Blank Library");
-    expect(root.querySelector<HTMLElement>("#starter-blank-library")!.textContent)
-      .toContain("outside the 56 digitally complete count");
 
     clickId(root, "assembled-preview-toggle");
     const assembledV = root.querySelector<SVGSVGElement>("#garment-host svg")!.innerHTML;
@@ -2055,8 +2112,9 @@ describe("EPIC-19 L02 starter binding", () => {
     const defaultV = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
     drop.value = "16";
     drop.dispatchEvent(new Event("input", { bubbles: true }));
+    drop.dispatchEvent(new Event("change", { bubbles: true }));
     expect(drop.value).toBe("16");
-    expect(root.querySelector<HTMLElement>("#error-option-teeVNeckDropCm")!.textContent).toContain("0–15 cm");
+    expect(root.querySelector<HTMLElement>("#error-option-teeVNeckDropCm")!.textContent).toContain("from 0 to 15 cm");
     expect(root.querySelector<HTMLElement>('[data-option-mode="teeVNeckDropCm"]')!.textContent)
       .toContain("Additional front drop: 16 cm");
     drop.value = "15";
@@ -2064,30 +2122,33 @@ describe("EPIC-19 L02 starter binding", () => {
     const armholeDepth = root.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!;
     armholeDepth.value = "22";
     armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
+    armholeDepth.dispatchEvent(new Event("change", { bubbles: true }));
     expect(root.querySelector<HTMLElement>("#error-option-teeVNeckDropCm")!.textContent).toBe("");
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("The front V drops below the underarm");
+      .toContain("The front V reaches or drops below the underarm");
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("reduce the V drop or increase armhole depth");
+      .toContain("Reduce Front V-neck drop or increase Target underarm drop");
     expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).not.toBe(defaultV);
     armholeDepth.value = "24";
     armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
     drop.value = "7.5";
     drop.dispatchEvent(new Event("input", { bubbles: true }));
+    drop.dispatchEvent(new Event("change", { bubbles: true }));
     expect(root.querySelector<HTMLElement>('[data-option-mode="teeVNeckDropCm"]')!.textContent)
       .toContain("Additional front drop: 7.5 cm");
     const editedV = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
     expect(editedV).not.toBe(defaultV);
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .not.toContain("The front V drops below the underarm");
+      .not.toContain("The front V reaches or drops below the underarm");
 
     reachExportStage(root);
     const neckbandControls = root.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!;
     const limitation = root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!;
     const neckbandExport = root.querySelector<HTMLButtonElement>("#export-tee-neckband")!;
     expect(neckbandControls.disabled).toBe(false);
-    expect(limitation.hidden).toBe(false);
-    expect(limitation.textContent).toContain("V-specific provisional band output is available");
+    // A working band needs no note.
+    expect(limitation.hidden).toBe(true);
+    expect(limitation.textContent).toBe("");
     expect(neckbandExport.disabled).toBe(false);
     expect(neckbandExport.title).toContain("V-band strip with its center-front join");
     expect(root.querySelector<HTMLButtonElement>("#export-tee-selected-techpack")!.disabled).toBe(false);
@@ -2116,11 +2177,11 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-vneck-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee V-neck · software defaults");
+      .toContain("Started from Tee V-neck");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(rendered);
     reachExportStage(reopened);
     expect(reopened.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!.disabled).toBe(false);
-    expect(reopened.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.hidden).toBe(false);
+    expect(reopened.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.hidden).toBe(true);
     expect(reopened.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(false);
     expect([
       reopened.querySelector<HTMLInputElement>('[data-tee-neckband-option="teeNeckbandLengthPercent"]')!.value,
@@ -2205,7 +2266,7 @@ describe("EPIC-19 L02 starter binding", () => {
     length.value = "91";
     length.dispatchEvent(new Event("input", { bubbles: true }));
     expect(length.value).toBe("91");
-    expect(root.querySelector<HTMLElement>("#tee-neckband-control-error")!.textContent).toContain("75–90%");
+    expect(root.querySelector<HTMLElement>("#tee-neckband-control-error")!.textContent).toContain("75 to 90%");
     expect(root.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!.disabled).toBe(false);
     expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
     expect(root.querySelector<HTMLButtonElement>("#export-tee-selected-techpack")!.disabled).toBe(true);
@@ -2229,7 +2290,7 @@ describe("EPIC-19 L02 starter binding", () => {
     reachExportStage(root);
     expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
     expect(root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.textContent)
-      .toContain("synthetic V-band geometry failure");
+      .toContain("The neckband cannot be made with these settings.");
 
     generateBand.mockImplementation(() => { throw "synthetic non-Error V-band failure"; });
     const fallbackRoot = mount();
@@ -2238,7 +2299,7 @@ describe("EPIC-19 L02 starter binding", () => {
     reachExportStage(fallbackRoot);
     expect(fallbackRoot.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
     expect(fallbackRoot.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.textContent)
-      .toContain("The selected V-band geometry could not be generated.");
+      .toContain("cannot make a band");
 
     generateBand.mockRestore();
     localStorage.clear();
@@ -2249,11 +2310,13 @@ describe("EPIC-19 L02 starter binding", () => {
     const root = mount();
     clickIfPresent(root, "welcome-start");
     clickId(root, "starter-tee-scoop-digital-v1");
+    // These flows run on Measure, which applying a template no longer opens by itself.
+    clickId(root, "journey-next");
 
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Scoop-neck · software defaults");
+      .toContain("Started from Tee Scoop-neck");
     expect(root.querySelector<HTMLElement>("#starter-blank-library")!.textContent)
-      .toContain("B1 technical review pending · physical validation not-validated");
+      .not.toContain("B1 technical review");
     const drop = root.querySelector<HTMLInputElement>('input[data-option="teeScoopNeckDropCm"]')!;
     expect(drop.value).toBe("5");
     const scoopPattern = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
@@ -2285,9 +2348,10 @@ describe("EPIC-19 L02 starter binding", () => {
     root.querySelector<HTMLButtonElement>('[data-set-option="teeScoopNeckDropCm"]')!.click();
     drop.value = "16";
     drop.dispatchEvent(new Event("input", { bubbles: true }));
+    drop.dispatchEvent(new Event("change", { bubbles: true }));
     expect(drop.value).toBe("16");
     expect(root.querySelector<HTMLElement>("#error-option-teeScoopNeckDropCm")!.textContent)
-      .toContain("0–15 cm");
+      .toContain("from 0 to 15 cm");
     expect(root.querySelector<HTMLElement>('[data-option-mode="teeScoopNeckDropCm"]')!.textContent)
       .toContain("Additional front drop: 16 cm");
 
@@ -2296,10 +2360,11 @@ describe("EPIC-19 L02 starter binding", () => {
     const armholeDepth = root.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!;
     armholeDepth.value = "22";
     armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
+    armholeDepth.dispatchEvent(new Event("change", { bubbles: true }));
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("The front Scoop drops below the underarm");
+      .toContain("The front scoop reaches or drops below the underarm");
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("reduce its extra depth or increase armhole depth");
+      .toContain("Reduce Front Scoop extra depth or increase Target underarm drop");
     armholeDepth.value = "24";
     armholeDepth.dispatchEvent(new Event("input", { bubbles: true }));
     drop.value = "7.5";
@@ -2312,11 +2377,14 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(root.querySelector<HTMLInputElement>('input[data-option="teeVNeckDropCm"]')!.value).toBe("5");
     expect(drop.value).toBe("7.5");
     expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("Both V and Scoop neckline options are active");
+      .toContain("V neck and scoop neck are both on");
+    // The Tee hem handle is a screen overlay of Measure, where the reference was captured.
+    clickId(root, "journey-step-measure");
+    clickId(root, "view-pattern");
     expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(crewPattern);
     expect(root.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!.disabled).toBe(true);
     expect(root.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.textContent)
-      .toContain("Reset one before generating neckband output");
+      .toContain("Turn one off");
     expect(root.querySelector<HTMLButtonElement>("#export-tee-neckband")!.disabled).toBe(true);
 
     root.querySelector<HTMLButtonElement>('[data-reset-option="teeVNeckDropCm"]')!.click();
@@ -2343,7 +2411,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-scoop-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Scoop-neck · software defaults");
+      .toContain("Started from Tee Scoop-neck");
     expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(finalScoop);
     expect(reopened.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!.disabled).toBe(false);
     root.remove();
@@ -2362,12 +2430,16 @@ describe("EPIC-19 L02 starter binding", () => {
 
     const setInSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
     clickId(root, "starter-tee-raglan-digital-v1");
+    // The edit is unsaved, so the switch waits for an explicit choice.
+    clickId(root, "switch-confirm-save");
     expect(root.querySelector<HTMLElement>("#current-garment")!.textContent).toBe("Raglan Tee");
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("raglan");
     expect(root.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
-      .toContain("Starting design: Tee Raglan · software defaults");
-    expect(root.querySelector<HTMLElement>("#guidance-host")!.textContent)
-      .toContain("Saved V-neck or Scoop settings are inactive");
+      .toContain("Started from Tee Raglan");
+    expect(root.querySelector<HTMLElement>("#tee-construction-help")!.textContent)
+      .toContain("Raglan draws crew only");
+    expect(root.querySelector<HTMLElement>("#tee-construction-help")!.textContent)
+      .toContain("returns with Set-in");
     const raglanSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
     expect(raglanSvg).not.toBe(setInSvg);
     expect(root.querySelector<HTMLInputElement>('input[data-option="teeScoopNeckDropCm"]')).toBeNull();
@@ -2385,6 +2457,8 @@ describe("EPIC-19 L02 starter binding", () => {
     construction.value = "raglan";
     construction.dispatchEvent(new Event("change", { bubbles: true }));
     clickId(root, "starter-tee-raglan-digital-v1");
+// The edit is unsaved, so the switch waits for an explicit choice.
+clickId(root, "switch-confirm-save");
 
     clickId(root, "save-pattern");
     const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!);

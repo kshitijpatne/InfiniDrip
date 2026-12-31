@@ -865,6 +865,80 @@ describe("renderTechnicalFlatSvg", () => {
       .toHaveLength(2);
   });
 
+  it("closes Shorts and Jogger waistband color on both faces from the source top, face boundaries and attached panel waists", () => {
+    const parser = new (new JSDOM({ url: "https://technical-flat.test/" }).window.DOMParser)();
+    const vertices = (d: string) => [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/gu)].map((match) => `${match[1]},${match[2]}`);
+    let rendered = 0;
+    const held: string[] = [];
+    for (const recipeId of ["shorts", "jogger"] as const) {
+      const recipe = GARMENTS.find((candidate) => candidate.name === recipeId)!;
+      const endpointOptions = [undefined, ...(recipe.options ?? []).flatMap((option) => [option.min, option.max]
+        .map((value) => ({ [option.id]: value })))];
+      for (const options of endpointOptions) for (const kind of ["FRONT_FLAT", "BACK_FLAT"] as const) {
+        const block = recipe.draft(STANDARD_M, { ...defaultGarmentOptions(recipe.options ?? []), ...options });
+        const live = compileTechnicalFlatLiveView({ recipe, block, revisionId, kind, placements: [],
+          colorHex: "#3669a4", texture: "woven", shine: 24 });
+        if (!live.view) {
+          // Invalid casing/mark combinations stay held by their own source
+          // validation before any colorway contour is assembled.
+          expect(live.issues.every((issue) => issue.stage === "geometry" && issue.sourceId.startsWith(`pattern:${recipeId}:mark:waistband:`))).toBe(true);
+          held.push(`${recipeId} ${kind} ${JSON.stringify(options)}`);
+          continue;
+        }
+        expect(live.issues, `${recipeId} ${kind} ${JSON.stringify(options)}`).toEqual([]);
+        const result = renderTechnicalFlatSvg(live.view, { measureText: measure, colorway: live.colorway! });
+        expect(result.issues, `${recipeId} ${kind} ${JSON.stringify(options)}`).toEqual([]);
+        rendered += 1;
+        const panels = kind === "FRONT_FLAT" ? ["frontLeft", "frontRight"] : ["backLeft", "backRight"];
+        const fill = parser.parseFromString(result.svg!, "image/svg+xml")
+          .querySelector(`[data-colorway-fill-for="live-flat:${recipeId}:${kind}:waistband:waistband:${panels[0]}:waist:top"]`)!;
+        const contourSources = fill.getAttribute("data-colorway-contour-sources")!;
+        expect(contourSources.match(/pattern:\S+/gu)!.sort()).toEqual([
+          `pattern:${recipeId}:role:${panels[0]}:edge:waist`, `pattern:${recipeId}:role:${panels[1]}:edge:waist`,
+          `pattern:${recipeId}:role:waistband:edge:top`,
+        ].sort());
+        for (const panel of panels) expect(contourSources).toContain(`:boundary:${panel}`);
+        // One closed band: both outer face boundaries, the shared center
+        // station, and the attached waist seam corners at y=0.
+        const boundaries = live.view!.primitives.filter((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
+          primitive.kind === "path" && primitive.id.endsWith(":waist:side-boundary"));
+        expect(boundaries).toHaveLength(2);
+        const corners = boundaries.flatMap((boundary) => boundary.commands.flatMap((command) =>
+          command.op === "move" || command.op === "line" ? [command.point] : []));
+        const bandTop = corners.find((point) => point.y !== 0)!.y;
+        const halfWidth = Math.abs(corners[0]!.x);
+        const expected = [[halfWidth, bandTop], [0, bandTop], [-halfWidth, bandTop], [-halfWidth, 0], [0, 0], [halfWidth, 0]]
+          .map(([x, y]) => `${Number(x!.toFixed(4))},${Number(y!.toFixed(4))}`);
+        const d = fill.getAttribute("d")!;
+        expect(d.match(/Z/gu)).toHaveLength(1);
+        expect(new Set(vertices(d))).toEqual(new Set(expected));
+        const depth = recipeId === "shorts" ? 3.5 : 5.5;
+        if (!options) expect(d).toBe(kind === "FRONT_FLAT"
+          ? `M23.5 ${depth} L0 ${depth} L-23.5 ${depth} L-23.5 0 L0 0 L23.5 0 L23.5 ${depth} Z`
+          : `M0 -${depth} L23.5 -${depth} L23.5 0 L0 0 L-23.5 0 L-23.5 -${depth} L0 -${depth} Z`);
+      }
+    }
+    expect(held).toEqual(["waistbandDepth\":2", "elasticWidth\":5", "drawcordCutWidth\":5"].flatMap((option) =>
+      ["FRONT_FLAT", "BACK_FLAT"].map((kind) => `jogger ${kind} {"${option}}`)));
+    expect(rendered).toBeGreaterThan(4);
+
+    const recipe = GARMENTS.find((candidate) => candidate.name === "shorts")!;
+    const live = compileTechnicalFlatLiveView({ recipe, block: recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options ?? [])),
+      revisionId, kind: "FRONT_FLAT", placements: [], colorHex: "#3669a4", texture: "woven", shine: 24 });
+    const view = live.view!;
+    const unclosed = (primitives: readonly TechnicalFlatPrimitive[]) => renderTechnicalFlatSvg({ ...view, primitives },
+      { measureText: measure, colorway: live.colorway! }).issues;
+    const withoutRightWaist = view.primitives.map((primitive) => primitive.kind === "path"
+      && primitive.id === "flat:shorts:FRONT_FLAT:component:frontRight:outline"
+      ? { ...primitive, sourceEdgeIds: primitive.sourceEdgeIds!.map((edgeId) => edgeId.replace(":edge:waist", ":edge:unmapped")) }
+      : primitive);
+    expect(unclosed(withoutRightWaist)).toContainEqual(expect.objectContaining({ code: "COLORWAY_CONTOUR_UNCLOSED",
+      entityId: "live-flat:shorts:FRONT_FLAT:waistband:waistband:frontLeft:waist:top" }));
+    const withoutBoundary = view.primitives.filter((primitive) =>
+      primitive.id !== "live-flat:shorts:FRONT_FLAT:waistband:waistband:frontRight:waist:side-boundary");
+    expect(unclosed(withoutBoundary).map((issue) => issue.code)).toContain("COLORWAY_CONTOUR_UNCLOSED");
+  });
+
   it("closes R06 waistband color from the post-fold seam marks rather than the cut-intake outline", () => {
     const baseRecipe = GARMENTS.find((candidate) => candidate.name === "trouser")!;
     const options = {

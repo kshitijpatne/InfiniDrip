@@ -1,0 +1,204 @@
+/* Tee Check and Export beside the drawing. Screen only; exports never see it.
+   Colours come from the shared theme tokens. */
+#output-panel { display: grid; gap: 8px; min-width: 0; color: var(--ui-ink); font-size: 14px; line-height: 1.4; }
+#output-panel[hidden] { display: none; }
+#output-panel h2 { margin: 0; font-size: 22px; }
+#output-panel h2:focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+#output-panel h3 { margin: 0; font-size: 14px; }
+#output-verdict {
+  margin: 0; padding: 8px 10px; border: 2px solid var(--ui-rule-strong); border-radius: 8px;
+  background: var(--ui-raised); font-size: 16px; font-weight: 700;
+}
+#output-verdict[data-verdict="blocked"] { border-color: var(--ui-error); background: var(--ui-error-tint); color: var(--ui-error); }
+#output-verdict[data-verdict="partly"] { border-color: var(--ui-warn); color: var(--ui-warn); }
+/* Nothing to say takes no room, and the live region stays in the page. */
+#output-verdict:empty { padding: 0; border: 0; background: none; position: absolute; }
+#output-body { display: grid; gap: 10px; min-width: 0; }
+#output-body:empty { display: none; }
+#output-body ul { display: grid; gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
+.output-item { padding-left: 8px; border-left: 3px solid var(--ui-rule-strong); overflow-wrap: anywhere; }
+.output-item[data-output-kind="blocker"] { border-left-color: var(--ui-error); }
+.output-item p { margin: 0 0 4px; }
+.output-item[data-output-kind="blocker"] .output-mark { color: var(--ui-error); font-weight: 700; }
+.output-files { display: block; color: var(--ui-ink-2); }
+.output-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#output-panel summary { min-height: 32px; padding: 6px 0; cursor: pointer; font-weight: 700; }
+#infini-shell #output-panel button, #infini-shell #export-host :is(.export-reason button, #output-freeze-link,
+  #production-pack-context button, #output-fix-secondary, #export-notes button, .output-to-check) {
+  min-height: 32px; padding: 4px 10px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); font: inherit; font-size: 14px; cursor: pointer;
+}
+#infini-shell #output-panel [data-output-blocker] { border-color: var(--ui-wine); color: var(--ui-wine); font-weight: 700; }
+
+/* The panel replaces the repeated lists. */
+#infini-shell[data-tee-output] :is(#readiness-details, #guidance-details) { display: none; }
+
+/* --- Tee Export: size, one main download, then everything else ------------- */
+/* The arrangement holds the shared controls; their old headings stand empty. */
+#infini-shell #export-host[data-tee-layout] > :not(#tee-export) { display: none; }
+#tee-export { display: grid; gap: 8px; min-width: 0; color: var(--ui-ink); font-size: 14px; line-height: 1.4; }
+#tee-export[hidden], #tee-export [hidden] { display: none; }
+#tee-export .export-size-picker { font-size: 18px; }
+#tee-export #export-size { min-height: 36px; min-width: 76px; font-size: 18px !important; font-weight: 700; }
+.tee-export-primary, #export-notes, #tee-export > section { display: grid; gap: 6px; min-width: 0; }
+#export-notes:empty { display: none; }
+#infini-shell #tee-export :is(#export-pdf, #output-fix) {
+  box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--ui-wine);
+  border-radius: 8px; background: var(--ui-wine); color: var(--ui-on-accent); font: inherit; font-size: 17px;
+  font-weight: 700; text-align: center; cursor: pointer;
+}
+#infini-shell #tee-export :is(#export-pdf, #output-fix):hover { background: var(--ui-wine-pressed); }
+#export-blocked-reason { margin: 0; font-weight: 700; color: var(--ui-error); overflow-wrap: anywhere; }
+#export-blocked-reason:empty { position: absolute; }
+#export-other-note, #export-notes p { margin: 0; color: var(--ui-ink-2); }
+#export-notes p { padding-left: 8px; border-left: 3px solid var(--ui-warn); overflow-wrap: anywhere; }
+#export-notes button { margin-top: 4px; }
+#tee-export h3 { margin: 4px 0 0; font-size: 14px; }
+#tee-export > section { border-top: 1px solid var(--ui-rule); }
+#tee-export details > summary { min-height: 32px; padding: 6px 0; cursor: pointer; font-weight: 700; color: var(--ui-ink); }
+#output-more-formats[open] { display: grid; gap: 8px; }
+#tee-export .export-scope { border-top: 0; padding: 0; }
+#tee-export .export-scope-heading span { display: none; }
+#tee-export [data-tee-slot="record"] { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+#tee-export #production-pack-details { justify-self: stretch; min-width: 0; }
+#export-cad-reason { margin: 0; }
+
+/* --- export: purpose, result and reason beside each control -------------- */
+/* An empty status stays in the page, taking no room, so its first words are announced. */
+.export-result { display: block; color: var(--ui-ok); font-size: 14px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.export-result[data-failed] { color: var(--ui-error); }
+.export-reason { display: block; color: var(--ui-ink-2); font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+#audit-dxf-return:enabled + .export-reason { display: none; }
+#output-print-help, #output-cad-more { min-width: 0; font-size: 14px; line-height: 1.4; color: var(--ui-ink); }
+#output-print-help > summary, #output-cad-more > summary { min-height: 32px; padding: 6px 0; cursor: pointer; font-weight: 700; }
+#output-print-help ul { margin: 4px 0; padding-left: 18px; }
+#output-cad-more #dxf-interchange-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+#output-cad-more input[type="file"] { max-width: 100%; }
+#production-pack-context p { margin: 4px 0; font-size: 14px; line-height: 1.4; }
+/* One column per pack file, so each result stands under its own button. */
+#infini-shell[data-tee-output] #production-pack-host .tech-pack-download-actions {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+}
+#infini-shell[data-tee-output] #production-pack-host :is([data-production-pack-download="pdf"], [data-export-result="pack-pdf"]) { grid-column: 1; }
+#infini-shell[data-tee-output] #production-pack-host :is([data-production-pack-download="archive"], [data-export-result="pack-archive"]) { grid-column: 2; }
+#infini-shell[data-tee-output] #production-pack-host [data-production-pack-download] { grid-row: 1; }
+#infini-shell[data-tee-output] #production-pack-host .tech-pack-download-actions > .export-result { grid-row: 2; }
+#infini-shell #output-freeze-link { align-self: flex-start; margin: 4px 0; }
+#infini-shell #output-freeze-link[hidden] { display: none; }
+
+/* Where the panel stands beside the drawing it already names what blocks, with
+   the action, so the step bar keeps its words only for the disabled button. */
+@media (min-width: 1200px), (min-width: 900px) and (max-width: 1199px) and (min-aspect-ratio: 6/5) {
+  #infini-shell[data-tee-output] #journey-host[data-blocker-in-panel] .journey-blocker {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: 0; padding: 0; border: 0;
+  }
+  #infini-shell[data-tee-output] #journey-host[data-blocker-in-panel] :is(.journey-correction, .journey-blocker-action) { display: none; }
+}
+
+/* Where the panel is the whole screen (narrow layouts showing the controls pane) it already
+   says what blocks and has the action, so the bottom bar must not say it a second time. */
+@media (min-width: 761px) and (max-width: 899px), (min-width: 900px) and (max-width: 1199px) and (max-aspect-ratio: 6/5) {
+  [data-narrow-pane="controls"] #infini-shell[data-tee-output] #journey-host[data-blocker-in-panel] .journey-blocker {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: 0; padding: 0; border: 0;
+  }
+  [data-narrow-pane="controls"] #infini-shell[data-tee-output] #journey-host[data-blocker-in-panel] :is(.journey-correction, .journey-blocker-action) { display: none; }
+}
+
+/* --- Tee Tech Pack: one card, the saved version it is made from (DZ-02/03/18) --- */
+#tee-export .tech-pack-card { display: grid; gap: 6px; padding-top: 6px; }
+#tee-export #export-techpack-title { font-size: 16px; }
+.tech-pack-purpose, .tech-pack-muted { margin: 0; color: var(--ui-ink-2); }
+#tee-export [data-tee-slot="identity"] { display: grid; gap: 6px; min-width: 0; }
+.tech-pack-version, .tech-pack-saved, .tech-pack-change, .tech-pack-unsaved, .tech-pack-name-row, .tech-pack-links {
+  margin: 0; overflow-wrap: anywhere;
+}
+.tech-pack-version strong { font-size: 16px; }
+.tech-pack-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--ui-ok); border-radius: 999px;
+  color: var(--ui-ok); font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.tech-pack-badge[data-pack-badge="changed"], .tech-pack-badge[data-pack-badge="earlier"] { border-color: var(--ui-warn); color: var(--ui-warn); }
+.tech-pack-change { padding-left: 8px; border-left: 3px solid var(--ui-rule-strong); }
+.tech-pack-unsaved { padding: 6px 8px; border-left: 3px solid var(--ui-warn); background: var(--ui-raised); }
+.tech-pack-save-result { display: block; color: var(--ui-ok); font-weight: 700; }
+.tech-pack-save-result[data-failed] { color: var(--ui-error); }
+.tech-pack-save-result:empty { display: none; }
+#infini-shell #tee-export :is(.tech-pack-card button, .tech-pack-older summary) { font: inherit; font-size: 14px; }
+#infini-shell #tee-export .tech-pack-card button:not(.tech-pack-link) {
+  min-height: 36px; padding: 4px 12px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); cursor: pointer;
+}
+#infini-shell #tee-export .tech-pack-card .tech-pack-open {
+  justify-self: start; min-height: 40px; border: 2px solid var(--ui-wine); color: var(--ui-wine); font-weight: 700;
+}
+#infini-shell #tee-export .tech-pack-card [data-pack-save] { border-color: var(--ui-wine); color: var(--ui-wine); font-weight: 700; }
+.tech-pack-link {
+  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ui-wine); font: inherit;
+  text-decoration: underline; cursor: pointer;
+}
+#infini-shell #tee-export .tech-pack-links #output-freeze-link {
+  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ui-wine); text-decoration: underline;
+}
+.tech-pack-older ol { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.tech-pack-older li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#tee-export .tech-pack-import { min-width: 0; }
+#tee-export :is(.tech-pack-card, .tech-pack-version-reader) :focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+
+/* --- The reader: version first, then the measurements; files in the footer (DZ-05) --- */
+.tech-pack-version-reader { max-width: 980px; }
+/* Both classes, so `.tech-pack-reader[open]`, loaded later, cannot take the footer's row away. */
+.tech-pack-reader.tech-pack-version-reader[open] { grid-template-rows: minmax(0, 1fr) auto; }
+.tech-pack-version-reader [data-tee-slot="reader"] { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.tech-pack-version-reader .tech-pack-reader__document section { max-width: 720px; margin: 0 0 18px; }
+.tech-pack-version-reader .tech-pack-reader__document h3 { margin: 0 0 6px; font: 20px/1.25 var(--ui-serif, Georgia, serif); }
+.tech-pack-version-reader .tech-pack-reader__document summary { min-height: 36px; padding: 6px 0; cursor: pointer; font-weight: 700; }
+.tech-pack-callout { margin: 0 0 14px; padding: 8px 12px; border-left: 4px solid var(--ui-warn); background: var(--ui-raised); }
+.tech-pack-kv { border-collapse: collapse; min-width: min(100%, 420px); }
+.tech-pack-kv :is(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--ui-rule); text-align: left; vertical-align: top; }
+.tech-pack-kv td { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tech-pack-kv tr[data-pack-changed] { background: var(--ui-wine-tint); }
+.tech-pack-reader-footer {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: start; padding: 12px 20px;
+  border-top: 1px solid var(--ui-rule); background: var(--ui-field); max-height: 40vh; overflow-y: auto;
+}
+.tech-pack-reader-footer .export-format-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.tech-pack-reader-footer .export-format-description:empty { display: none; }
+.tech-pack-reader-footer .tech-pack-reader-pack { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; }
+.tech-pack-reader-footer .tech-pack-download-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tech-pack-reader-footer [data-tee-slot="reader-footer-note"] { flex-basis: 100%; }
+.tech-pack-reader-footer [data-tee-slot="reader-footer-note"]:empty { display: none; }
+.tech-pack-reader-footer p { margin: 0; }
+.tech-pack-reader-footer button, .tech-pack-version-reader .tech-pack-reader__document button:not(.tech-pack-link),
+.tech-pack-version-reader .tech-pack-reader__header button {
+  min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
+}
+.tech-pack-reader-footer #export-tee-selected-techpack { border: 2px solid var(--ui-wine); background: var(--ui-wine); color: var(--ui-on-accent); font-weight: 700; }
+.tech-pack-version-reader :focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+
+/* --- Edit name: the Style name field only (DZ-07) --- */
+.tech-pack-name-dialog {
+  width: min(440px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--ui-rule-strong); border-radius: 8px;
+  background: var(--ui-paper); color: var(--ui-ink); font: 16px/1.5 var(--ui-sans, Arial, sans-serif);
+}
+.tech-pack-name-dialog::backdrop { background: var(--ui-scrim, rgba(42, 31, 28, .45)); }
+.tech-pack-name-dialog h2 { margin: 0 0 10px; font: 22px/1.2 var(--ui-serif, Georgia, serif); }
+.tech-pack-name-dialog input {
+  box-sizing: border-box; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--ui-rule-strong);
+  border-radius: 6px; background: var(--ui-field); color: var(--ui-ink); font: inherit;
+}
+.tech-pack-name-dialog input[aria-invalid="true"] { border: 2px solid var(--ui-error); }
+.tech-pack-name-error { margin: 4px 0 0; color: var(--ui-error); font-weight: 700; }
+.tech-pack-name-error:empty { display: none; }
+.tech-pack-name-dialog .tech-pack-muted { margin: 6px 0 0; }
+.tech-pack-name-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.tech-pack-spacer { flex: 1 1 auto; }
+.tech-pack-name-actions button:not(.tech-pack-link) {
+  min-height: 40px; padding: 6px 14px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
+  background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
+}
+.tech-pack-name-actions [data-name-save] { border-color: var(--ui-wine); background: var(--ui-wine); color: var(--ui-on-accent); font-weight: 700; }
+.tech-pack-name-dialog :focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+.tech-pack-reader-footer [hidden] { display: none !important; }
+.tech-pack-version-reader .tech-pack-reader__document .tech-pack-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ui-wine); }
+#tee-export .tech-pack-links { display: flex; flex-wrap: wrap; gap: 0 4px; align-items: center; }

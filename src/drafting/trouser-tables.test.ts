@@ -243,7 +243,7 @@ describe("trouser grading, POM, and tech-pack tables", () => {
     expect(pack.constructionNotice).toContain("physical pull-on fit");
 
     const belowHip = trouserGuidance(block, STANDARD_M, { ...options, waistGatherRatio: 1 });
-    expect(belowHip.some((note) => note.field === "option-waistGatherRatio" && note.text.includes("hip + existing ease"))).toBe(true);
+    expect(belowHip.some((note) => note.field === "option-waistGatherRatio" && note.text.includes("hip plus ease"))).toBe(true);
     const offStep = trouserGuidance(block, STANDARD_M, { ...options, waistGatherRatio: 1.23, casingDepthCm: 4.25 });
     expect(offStep.filter((note) => note.level === "warn").map((note) => note.field))
       .toEqual(expect.arrayContaining(["option-waistGatherRatio", "option-casingDepthCm"]));
@@ -306,7 +306,7 @@ describe("trouser guidance", () => {
     expect(fields).toContain("thigh");
     expect(fields).toContain("option-legOpening");
     expect(notes.every((note) => note.level === "warn")).toBe(true);
-    expect(notes.some((note) => note.text.includes("increase back rise ease"))).toBe(true);
+    expect(notes.some((note) => note.text.includes("Increase Back rise ease"))).toBe(true);
   });
 
   it("detects a sharp knee-to-opening taper and a negative finished seat independently", () => {
@@ -314,13 +314,13 @@ describe("trouser guidance", () => {
     const taperNotes = trouserGuidance(
       draftTrouserWithPockets(STANDARD_M, taperOptions), STANDARD_M, taperOptions
     );
-    expect(taperNotes.some((note) => note.text.includes("taper sharply"))).toBe(true);
+    expect(taperNotes.some((note) => note.text.includes("narrows sharply"))).toBe(true);
 
     const negativeSeat = { ...STANDARD_M, hip: 0, ease: 0 };
     const negativeSeatNotes = trouserGuidance(
       draftTrouserWithPockets(negativeSeat), negativeSeat, DEFAULT_TROUSER_OPTIONS
     );
-    expect(negativeSeatNotes.some((note) => note.text.includes("Finished waist and seat"))).toBe(true);
+    expect(negativeSeatNotes.some((note) => note.text.includes("waist or seat"))).toBe(true);
   });
 
   it("retains the R06 side-waist pleat placement correction on a narrow digital waist", () => {
@@ -335,6 +335,6 @@ describe("trouser guidance", () => {
     const block = draftTrouserWithPockets(measurements, options);
 
     expect(trouserGuidance(block, measurements, options).some((note) =>
-      note.field === "option-frontPleatOffsetCm" && note.text.includes("reaches the side waist"))).toBe(true);
+      note.field === "option-frontPleatOffsetCm" && note.text.includes("side of the waist"))).toBe(true);
   });
 });

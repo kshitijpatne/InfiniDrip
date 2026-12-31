@@ -81,7 +81,7 @@ export function strictlyIncreasing(name: string, values: readonly number[]): Che
   return {
     name,
     ok,
-    detail: ok ? `${values.length} sizes grow in order` : `a size does not grow over the one below`,
+    detail: ok ? `${values.length} sizes grow in order` : `a size is not bigger than the one below. Check your measurements.`,
   };
 }
 

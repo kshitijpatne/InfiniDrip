@@ -127,7 +127,7 @@ describe("trouser render integration (Slice 100)", () => {
     expect(assembled).not.toContain('data-role="trouser waistband"');
     expect(assembled).not.toContain('data-role="trouser fly shield"');
     expect(body.querySelector("parsererror")).toBeNull();
-    expect(body.querySelector('[data-dim="casingDepthCm"]')?.textContent).toContain("Digital casing depth 5.5");
+    expect(body.querySelector('[data-dim="casingDepthCm"]')?.textContent).toContain("Casing depth 5.5");
     expect(body.querySelector('[data-edge="option-waistGatherRatio"]')).not.toBeNull();
     expect(body.querySelector('[data-edge="option-casingDepthCm"]')).not.toBeNull();
     expect(side.querySelector("parsererror")).toBeNull();

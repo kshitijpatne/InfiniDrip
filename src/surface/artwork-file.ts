@@ -21,6 +21,10 @@ export interface ArtworkFileRuntime {
   readonly createImageBitmap?: typeof createImageBitmap;
   readonly DOMParser?: typeof DOMParser;
   readonly XMLSerializer?: typeof XMLSerializer;
+  /** Keep an accepted SVG's own bytes instead of the re-serialized safe copy.
+   * It must still pass the whole safety check, which rejects rather than
+   * rewrites anything unsafe. */
+  readonly keepOriginal?: boolean;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -243,7 +247,7 @@ export async function inspectArtworkFile(
     return {
       name,
       mimeType: "image/svg+xml",
-      blob: new Blob([sanitized], { type: "image/svg+xml" }),
+      blob: runtime.keepOriginal ? file.slice(0, file.size, "image/svg+xml") : new Blob([sanitized], { type: "image/svg+xml" }),
       ...(svgPixelDimension(root.getAttribute("width")) === undefined ? {} : { widthPx: svgPixelDimension(root.getAttribute("width"))! }),
       ...(svgPixelDimension(root.getAttribute("height")) === undefined ? {} : { heightPx: svgPixelDimension(root.getAttribute("height"))! }),
     };

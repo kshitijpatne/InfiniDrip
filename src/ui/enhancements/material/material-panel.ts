@@ -39,12 +39,7 @@ export interface MaterialPanelOptions {
 const ROOT_CLASS = "uiq-foundation";
 const SCOPE_CLASS = "uiq-material";
 
-const FABRIC_CAVEAT =
-  "Preset stretch values are heuristic defaults, not measurements or certified material specifications.";
-const EASE_CAVEAT =
-  "This guidance is a heuristic, not drape physics. Physical sampling is still needed before cutting.";
-const APPEARANCE_CAVEAT =
-  "Color, texture, and shine are a screen preview only. They do not change material behavior or establish fabric compatibility.";
+const FABRIC_CAVEAT = "Preset stretch is a guide. Test a swatch of your own fabric before cutting.";
 const PREVIEW_UNAVAILABLE = "Preview unavailable";
 
 const COMPATIBILITY_LABEL: Record<MaterialSnapshot["compatibility"]["state"], string> = {
@@ -200,9 +195,13 @@ export function mountMaterialPanel(
   const fabricDetail = document.createElement("div");
   fabricDetail.className = "uiq-material-fabric-detail";
   const presetList = buildPresetList();
-  const presetCaveat = textEl("p", "uiq-material-caveat", FABRIC_CAVEAT);
+  const stretchHelp = document.createElement("details");
+  stretchHelp.append(
+    textEl("summary", "uiq-material-stretch-help", "Help choosing fabric"),
+    textEl("p", "uiq-material-caveat", FABRIC_CAVEAT),
+  );
   const easeGuidance = textEl("p", "uiq-material-ease-guidance", "");
-  const easeCaveat = textEl("p", "uiq-material-caveat", EASE_CAVEAT);
+
   const compatibility = document.createElement("div");
   compatibility.className = "uiq-material-compatibility";
   compatibility.setAttribute("role", "status");
@@ -217,9 +216,8 @@ export function mountMaterialPanel(
     fabricHeading,
     fabricDetail,
     presetList,
-    presetCaveat,
+    stretchHelp,
     easeGuidance,
-    easeCaveat,
     compatibility,
     reviewFabricButton,
   );
@@ -231,7 +229,7 @@ export function mountMaterialPanel(
     "uiq-material-appearance-heading",
     "Screen appearance only",
   );
-  const appearanceCaveat = textEl("p", "uiq-material-caveat", APPEARANCE_CAVEAT);
+
   const colorSwatch = document.createElement("span");
   colorSwatch.className = "uiq-material-color-swatch";
   const colorText = textEl("p", "uiq-material-color-text", "");
@@ -247,7 +245,6 @@ export function mountMaterialPanel(
 
   appearanceSection.append(
     appearanceHeading,
-    appearanceCaveat,
     colorSwatch,
     colorText,
     appearanceCue,

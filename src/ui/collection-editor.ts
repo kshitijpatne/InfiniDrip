@@ -268,14 +268,14 @@ export function prepareCollectionRecordsForSave(
 ): readonly CollectionRecord[] {
   const current = Date.parse(now);
   if (!Number.isFinite(current) || new Date(current).toISOString() !== now) {
-    throw new Error("Collection save time must be a canonical UTC ISO timestamp.");
+    throw new Error("Check this device's clock, then save again.");
   }
   const savedById = new Map(saved.map((collection) => [key(collection.id), collection] as const));
   return drafts.map((draft) => {
     const previous = savedById.get(key(draft.id));
     if (!previous) return { ...draft, revision: 1 };
     if (graphContent(previous) === graphContent(draft)) return previous;
-    if (!Number.isSafeInteger(previous.revision + 1)) throw new Error("Collection revision is at its maximum supported value.");
+    if (!Number.isSafeInteger(previous.revision + 1)) throw new Error("This collection cannot be saved again. Create a new collection.");
     const updated = Math.max(current, Date.parse(previous.updatedAt) + 1, Date.parse(previous.createdAt));
     return {
       ...draft,
@@ -354,11 +354,11 @@ function sourceStatusesForCollection(input: CollectionEditorInput, collection: C
 }
 
 function pinMessage(status: CollectionSourceStatus | undefined): string {
-  if (!status) return "Unresolved — choose a project style and one of its immutable revisions. No mutable style-head substitute is used.";
+  if (!status) return "Choose a style and one of its saved versions.";
   const state = status.isStale
-    ? `Stale pin — saved r${status.pinnedRevisionNumber}; current style head r${status.headRevisionNumber}.`
-    : `Current pin — saved r${status.pinnedRevisionNumber} is the current style head.`;
-  return `${state}${status.isArchived ? " Source style is archived; the saved revision remains available." : ""}`;
+    ? `Uses version r${status.pinnedRevisionNumber}; the style is now at r${status.headRevisionNumber}.`
+    : `Uses the current version, r${status.pinnedRevisionNumber}.`;
+  return `${state}${status.isArchived ? " The style is archived; this version is still available." : ""}`;
 }
 
 interface EditorLookups {
@@ -418,12 +418,12 @@ function renderSku(
   const revisionChoices = (lookups.revisionsByStyle.get(key(sku.styleId)) ?? [])
     .map((item) => ({ id: item.revisionId, label: `r${item.revisionNumber} · ${item.createdAt} · ${item.revisionId.slice(0, 8)}` }));
   const styles = choiceSelect("Project style", sku.styleId, lookups.styleChoices, skuAttrs("styleId"), disabled);
-  const revisions = choiceSelect("Immutable style revision", sku.styleRevisionId, revisionChoices, skuAttrs("styleRevisionId"), disabled);
+  const revisions = choiceSelect("Saved version", sku.styleRevisionId, revisionChoices, skuAttrs("styleRevisionId"), disabled);
   const status = pinView.statuses.get(key(sku.id));
   const colors = sku.colorways.map((colorway) => {
     const attrs = (name: string): string => scopedAttributes("colorway", collection.id, name,
       `data-ce-sku-id="${escapeHtml(sku.id)}" data-ce-record-id="${escapeHtml(colorway.id)}"`);
-    const source = choiceSelect("Frozen T01 colorway", colorway.sourceColorwayId,
+    const source = choiceSelect("Style colorway", colorway.sourceColorwayId,
       sourceChoices(exactRevision, "colorway"), attrs("sourceColorwayId"), disabled);
     return `<article class="project-collection-editor-row"><div class="project-collection-editor-fields">` +
       `${field("Local colorway label", colorway.name, attrs("name"), disabled)}${source}</div>` +
@@ -472,7 +472,7 @@ function renderGroup(
     const skuChoices = collection.skus.map((item) => ({
       id: item.id, label: `${item.code || "Unnamed SKU"} · ${item.name || item.id.slice(0, 8)}`,
     }));
-    const materials = choiceSelect("Frozen T01 material", member.materialId,
+    const materials = choiceSelect("Style material", member.materialId,
       sourceChoices(exactRevision, "material"), memberAttrs("materialId"), disabled);
     return `<article class="project-collection-editor-row"><div class="project-collection-editor-fields">` +
       `${choiceSelect("Member SKU", member.skuId, skuChoices, memberAttrs("skuId"), disabled)}${materials}</div>` +
@@ -483,7 +483,7 @@ function renderGroup(
     `<h5>Shared-material group · ${escapeHtml(group.name || "Unnamed")}</h5>` +
     `${actionButton("delete-group", "Remove group", `data-ce-collection-id="${escapeHtml(collection.id)}" data-ce-record-id="${escapeHtml(group.id)}"`, disabled)}</div>` +
     `${field("User-authored group name", group.name, attrs, disabled)}` +
-    `<p>Members reference source materials on each SKU's exact pinned revision. This category does not assert equivalence or availability.</p>` +
+    `<p>Each member is a material from that SKU's saved version. Grouping them does not mean they are the same material.</p>` +
     `${members || `<p>Add at least two distinct SKU members to complete this group.</p>`}` +
     `${actionButton("add-member", "Add member", `data-ce-collection-id="${escapeHtml(collection.id)}" data-ce-record-id="${escapeHtml(group.id)}"`, disabled)}</article>`;
 }
@@ -506,13 +506,13 @@ function renderCollection(input: CollectionEditorInput, collection: CollectionRe
   return `<article class="project-collection-editor-card" aria-label="Edit collection ${escapeHtml(collection.name || collection.id.slice(0, 8))}">` +
     `<div class="project-collection-editor-heading"><h4>Collection · ${escapeHtml(collection.name || "Unnamed")}</h4>` +
     `${actionButton("delete-collection", "Delete collection", `data-ce-collection-id="${escapeHtml(collection.id)}"`, disabled)}</div>` +
-    `<p>Saved revision ${collection.revision} · created ${escapeHtml(collection.createdAt)} · updated ${escapeHtml(collection.updatedAt)}</p>` +
+    `<p>Revision ${collection.revision} · created ${escapeHtml(collection.createdAt)} · updated ${escapeHtml(collection.updatedAt)}</p>` +
     `${field("Collection name", collection.name, attrs, disabled)}` +
     `<p class="project-collection-editor-error" data-ce-validation-for="${escapeHtml(collection.id)}" role="alert">${escapeHtml(validation)}</p>` +
     `${sourceError}` +
     `<section class="project-collection-editor-subsection"><div class="project-collection-editor-heading"><h5>SKU rows · ${skuCount}</h5>` +
     `${actionButton("add-sku", "Add SKU", `data-ce-collection-id="${escapeHtml(collection.id)}"`, disabled)}</div>` +
-    `${skus || `<p>No SKU rows yet. Add a SKU, then explicitly choose its style, immutable revision, size plan, colorways and variants.</p>`}</section>` +
+    `${skus || `<p>No SKU rows yet. Add a SKU, then choose its style, saved version, size plan, colorways and variants.</p>`}</section>` +
     `<section class="project-collection-editor-subsection"><div class="project-collection-editor-heading"><h5>Shared-material groups · ${collection.sharedMaterialGroups.length}</h5>` +
     `${actionButton("add-group", "Add group", `data-ce-collection-id="${escapeHtml(collection.id)}"`, disabled)}</div>` +
     `${groups || `<p>No shared-material groups in this draft.</p>`}</section>` +
@@ -531,7 +531,7 @@ export function renderCollectionEditor(input: CollectionEditorInput): string {
   const collections = drafts.map((collection) => renderCollection(input, collection, lookups)).join("");
   return `<section class="project-collection-editor" aria-label="Collection editor">` +
     `<h3>Collection editor</h3>` +
-    `<p>Edits stay in this local draft until saved. Style and source choices use exact immutable project revisions. Variants and shared-material groups are user-entered; no combinations or source identities are inferred.</p>` +
+    `<p>Changes stay here until you save. Each SKU uses the saved version you choose; nothing is filled in for you.</p>` +
     `${actionButton("add-collection", "Add collection", "", disabled)}` +
     `${collections || `<p>No collections in this project. Add one to begin a local collection draft.</p>`}` +
     `<div class="project-collection-editor-actions">` +

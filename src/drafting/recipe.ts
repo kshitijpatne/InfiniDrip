@@ -18,7 +18,7 @@ import { draftSkirt, SKIRT_GRAMMAR, skirtPanelChecks, skirtGuidance, SKIRT_GRADE
   SKIRT_GATHER_RATIO_OPTION, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION,
   SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_GATHERED_POMS, SKIRT_GATHERED_NOTCHES, isGatheredSkirtProfile,
   SKIRT_BOX_PLEAT_COUNT_OPTION, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION,
-  SKIRT_BOX_PLEAT_SPACING_OPTION_ID, boxPleatGuideProblem, isBoxPleatedSkirtProfile,
+  SKIRT_BOX_PLEAT_SPACING_OPTION_ID, boxPleatGuideProblem, skirtProblemText, isBoxPleatedSkirtProfile,
   SKIRT_TIER_COUNT_OPTION, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION,
   SKIRT_TIER_GATHER_RATIO_OPTION_ID, isTieredSkirtProfile, tieredSkirtOptions,
   tieredSkirtProblem, tieredSkirtNotches, tieredSkirtPoms,
@@ -398,7 +398,7 @@ export const TEE: GarmentRecipe = {
       label: "Classic chest ease",
       unit: "cm",
       group: "Fit allowance",
-      help: "Optional Classic Tee chest-only draft allowance. It starts from the shared fit allowance; when enabled, it must be 7–12 cm. This software range is not a validated fit specification.",
+      help: "Optional separate ease for the chest, 7–12 cm. It starts from the Ease value.",
       defaultValue: 10,
       min: 7,
       max: 12,
@@ -412,7 +412,7 @@ export const TEE: GarmentRecipe = {
       label: "Front V-neck drop",
       unit: "cm",
       group: "Neckline",
-      help: "Sets the additional front V depth. This 0–15 cm software range is not a fit specification; reduce the V drop or review armhole depth when guidance appears.",
+      help: "Sets how deep the front V goes.",
       defaultValue: 5,
       min: 0,
       max: 15,
@@ -428,7 +428,7 @@ export const TEE: GarmentRecipe = {
       label: "Front Scoop extra depth",
       unit: "cm",
       group: "Neckline",
-      help: "Adds depth to the existing rounded front neckline. The 0–15 cm range and 5 cm default are software choices, not fit guidance; reduce the extra depth or review armhole depth when guidance appears.",
+      help: "Adds depth to the round neckline.",
       defaultValue: 5,
       min: 0,
       max: 15,
@@ -440,7 +440,9 @@ export const TEE: GarmentRecipe = {
       optionalUnsetStatus: "Scoop option inactive; crew remains unless another Tee neckline is active.",
     },
   ],
-  guidance: (block, m, options = {}) => [...sleevedTopGuidance(block, m), ...teeNecklineNotes(m, options)],
+  guidance: (block, m, options = {}) => [
+    ...sleevedTopGuidance(block, m, "front", "tee", options.chestEase), ...teeNecklineNotes(m, options),
+  ],
   sizeMetric: frontHemWidth,
   allowances: KNIT_ALLOWANCES,
   // The optional Tee neckline option selects one front shape; absent options
@@ -1244,7 +1246,7 @@ export const SKIRT: GarmentRecipe = {
   draftReview: (m, options = {}) => {
     const biasCutProblem = biasCutSkirtProblem(options);
     if (biasCutProblem) {
-      return { block: null, notes: [{ level: "warn", field: "waist", text: biasCutProblem }] };
+      return { block: null, notes: [{ level: "warn", field: "waist", text: skirtProblemText(biasCutProblem) }] };
     }
     const circleProblem = circleSkirtProblem(m, options);
     if (circleProblem) {
@@ -1252,7 +1254,7 @@ export const SKIRT: GarmentRecipe = {
         ? `option-${SKIRT_CIRCLE_FULLNESS_OPTION_ID}`
         : circleProblem.includes("length") ? "length"
         : circleProblem.includes("ease") ? "ease" : "waist";
-      return { block: null, notes: [{ level: "warn", field, text: circleProblem }] };
+      return { block: null, notes: [{ level: "warn", field, text: skirtProblemText(circleProblem) }] };
     }
     const wrapProblem = wrapSkirtProblem(m, options);
     if (wrapProblem) {
@@ -1261,7 +1263,7 @@ export const SKIRT: GarmentRecipe = {
         ? `option-${SKIRT_WRAP_OVERLAP_OPTION_ID}`
         : wrapProblem.includes("length") ? "length"
         : wrapProblem.includes("hip depth") ? "hipDepth" : "ease";
-      return { block: null, notes: [{ level: "warn", field, text: wrapProblem }] };
+      return { block: null, notes: [{ level: "warn", field, text: skirtProblemText(wrapProblem) }] };
     }
     const tieredProblem = tieredSkirtProblem(m, options);
     if (tieredProblem) {
@@ -1269,12 +1271,12 @@ export const SKIRT: GarmentRecipe = {
         : tieredProblem.includes("gathered join ratio") ? `option-${SKIRT_TIER_GATHER_RATIO_OPTION_ID}`
         : tieredProblem.includes("total skirt length") ? "length"
         : tieredProblem.includes("hip depth") ? "hipDepth" : "ease";
-      return { block: null, notes: [{ level: "warn", field, text: tieredProblem }] };
+      return { block: null, notes: [{ level: "warn", field, text: skirtProblemText(tieredProblem) }] };
     }
     const problem = boxPleatGuideProblem(m, options);
     if (problem) return {
       block: null,
-      notes: [{ level: "warn", field: `option-${SKIRT_BOX_PLEAT_SPACING_OPTION_ID}`, text: problem }],
+      notes: [{ level: "warn", field: `option-${SKIRT_BOX_PLEAT_SPACING_OPTION_ID}`, text: skirtProblemText(problem) }],
     };
     return { block: draftSkirt(m, options), notes: [] };
   },

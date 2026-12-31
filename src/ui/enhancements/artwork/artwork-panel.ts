@@ -103,7 +103,7 @@ export function mountArtworkCatalog(
   intro.className = "uiq-artwork-intro";
   setText(
     intro,
-    "Browse bundled textile and print references. Rights and print-use limits stay visible while browsing. Browsing never changes the garment; choosing a card only reports its asset ID.",
+    "Browse bundled textile and print references. Each shows its rights and print-use limits.",
   );
   root.appendChild(intro);
 
@@ -263,10 +263,10 @@ export function mountArtworkCatalog(
       `${record.source.rightsLabel} · ${describeArtworkApiRightsEvidence(record.source.apiRightsEvidence)}`,
     );
     addTextRow("Credit line", record.source.creditLine);
-    addRow("Item record URL (provenance text only)", record.source.itemRecordUrl);
-    addRow("API record URL (provenance text only)", record.source.apiRecordUrl);
-    addRow("Original image URL (provenance text only)", record.source.originalImageUrl);
-    addRow("Reuse policy URL (provenance text only)", record.source.reusePolicyUrl);
+    addRow("Item record URL", record.source.itemRecordUrl);
+    addRow("API record URL", record.source.apiRecordUrl);
+    addRow("Original image URL", record.source.originalImageUrl);
+    addRow("Reuse policy URL", record.source.reusePolicyUrl);
     addTextRow("Official source image filename", record.source.originalImageFilename);
     addTextRow(
       "Source identifiers",
@@ -446,7 +446,7 @@ export function mountArtworkCatalog(
     if (selectedId === null) {
       setText(
         selectionElement,
-        "No reference selected. Choosing a card reports its asset ID only; browsing never applies artwork.",
+        "No reference selected.",
       );
     } else {
       const known = catalog.find((item) => item.assetId === selectedId);

@@ -78,15 +78,13 @@ function teeNecklineGuardrailNotes(
       ...note,
       field: "option-" + optionId,
       text: shapeLabel === "V"
-        ? "The front V drops below the underarm; reduce the V drop or increase armhole depth."
-        : "The front Scoop drops below the underarm; reduce its extra depth or increase armhole depth.",
+        ? "The front V reaches or drops below the underarm. Reduce Front V-neck drop or increase Target underarm drop."
+        : "The front scoop reaches or drops below the underarm. Reduce Front Scoop extra depth or increase Target underarm drop.",
     })),
     ...notes.filter((note) => note.field === "neckWidthEase").map((note) => ({
       ...note,
       field: "shoulderWidth",
-      text: shapeLabel === "V"
-        ? "The front V reaches the shoulder seam; review the shoulder width or neckline placement."
-        : "The front Scoop reaches the shoulder seam; review shoulder width or neckline placement.",
+      text: `The front ${shapeLabel === "V" ? "V" : "scoop"} reaches the shoulder seam. Increase Shoulder width or use the crew neckline.`,
     })),
   ];
 }
@@ -103,7 +101,7 @@ export function teeScoopNeckNotes(m: Measurements, options: GarmentOptions = {})
 
 export function teeNecklineNotes(m: Measurements, options: GarmentOptions = {}): Note[] {
   if (hasConflictingTeeNecklineOptions(options)) {
-    const message = "Both V and Scoop neckline options are active. Reset one option; while they conflict, the preview uses crew. Both entered values are preserved.";
+    const message = "V neck and scoop neck are both on, so the front is drawn as a crew neck. Turn one off.";
     return [
       { field: "option-" + TEE_V_NECK_DROP_OPTION_ID, level: "warn", text: message },
       { field: "option-" + TEE_SCOOP_NECK_DROP_OPTION_ID, level: "warn", text: message },
@@ -203,7 +201,7 @@ export const TEE_NECKBAND_OPTIONS: readonly GarmentOption[] = [
     min: 75,
     max: 90,
     step: 1,
-    help: "Provisional drafting ratio. Start at 75% for rib knit; adjust for the selected fabric. Recovery and physical fit have not been validated.",
+    help: "Start at 75% for rib knit and adjust for your fabric.",
   },
   {
     id: "teeNeckbandFinishedWidthCm",
@@ -214,7 +212,7 @@ export const TEE_NECKBAND_OPTIONS: readonly GarmentOption[] = [
     min: 1.5,
     max: 3,
     step: 0.1,
-    help: "Provisional design setting measured from fold to join seam after sewing. Editable; not a comfort or fit claim.",
+    help: "Measured from the fold to the seam after sewing.",
   },
 ];
 
@@ -570,4 +568,17 @@ export function teeVNeckbandTemplateSvg(
     `<path data-v-join-diagram="true" d="M ${format(vDiagramCenterX - 0.38)} ${format(vDiagramPointY + 0.16)} ` +
     `L ${format(vDiagramCenterX)} ${format(vDiagramPointY + 0.52)} L ${format(vDiagramCenterX + 0.38)} ${format(vDiagramPointY + 0.16)}"/>` +
     `</g></svg>`;
+}
+
+/** Screen wording for a neckband or V-band error. The thrown text is unchanged: it
+ *  is also written into band files. */
+export function neckbandErrorText(message: string): string {
+  const percentage = TEE_NECKBAND_OPTIONS[0]!;
+  const width = TEE_NECKBAND_OPTIONS[1]!;
+  if (message.startsWith("Neckband length must be")) return `Neckband length must be ${percentage.min}–${percentage.max}% of the neckline.`;
+  if (message.startsWith("Finished neckband width must be")) return `Band width must be ${width.min}–${width.max} cm.`;
+  if (/not a straight V|center-front band join|V geometry/.test(message)) {
+    return "The V is too sharp for this band: make the V shallower or change the band length.";
+  }
+  return "The neckband cannot be made with these settings. Check the neckline and the band settings.";
 }

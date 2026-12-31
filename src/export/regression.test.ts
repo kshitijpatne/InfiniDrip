@@ -29,12 +29,12 @@ const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const BASELINE: Record<string, string> = {
   "tee.svg": "3fbf2e3215af5bdfc66398b9b16714e8ee8139f5edc10dab527bc4c8378f2b9d",
   "tee.dxf": "0b6cba95c9afd4cc6f17a2171f67303e0891babb94828816c149767935165fc9",
-  "tee.pdf": "1256ccf60abedeed40b01915ea9a2df4d063b224d01a39dfbf8730136a128523",
+  "tee.pdf": "1256ccf60abedeed40b01915ea9a2df4d063b224d01a39dfbf8730136a128523", // exportPdf default only; not what the Tee card downloads
   "tee.techpack": "cd8d8aad31c98b3141703d26e118ab52285b3d8cddf574a4d7243053d4a1ac6d", // slice 62 neckline fix; slices 1054-1055 Tee stabilizer BOM and construction sequence
   // Slice 1163: Fitted-only geometry correction; the closed-reference trace now opens the lower side around the dart apex. Tee identities above remain unchanged.
   "fitted.svg": "a11bc97419da6c9c741d23bff5a79e8e148352153da751ff963c9cc5051aed05",
   "fitted.dxf": "875ed4aa76636fd55bd261a26af285a8be1205391339be4cc0fb4d12540bd069",
-  "fitted.pdf": "a9bd4bf0df9e9d6fc671f76ddb28d3e406630d5dacfb0a96bc9f35ad5fdbc313",
+  "fitted.pdf": "a9bd4bf0df9e9d6fc671f76ddb28d3e406630d5dacfb0a96bc9f35ad5fdbc313", // exportPdf default only; not what the Fitted card downloads
   "fitted.techpack": "6376babcf0ff3c6ee7a7cd65a3f3fd156a8b5d08734ed537cf918fa5f33cf8a3", // slice 65 label clarification; S1163 Fitted geometry correction
 };
 

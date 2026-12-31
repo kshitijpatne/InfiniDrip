@@ -4,14 +4,13 @@
 // writes it. Instead it answers a question the user can act on:
 //   "Given this fabric and the fit I'm aiming for, what ease is conventional?"
 //
-// Two fabric families behave differently, and that difference is the whole point
-// of surfacing it as advice:
-//   • WOVEN — no stretch, so a tee needs POSITIVE ease (wearing room you add).
-//   • KNIT  — stretches, so a good tee often uses NEGATIVE ease (cut smaller
-//             than the body; the fabric stretches to fit). Scales with stretch %.
+// Two preset families get different heuristic estimates:
+//   • WOVEN — preset assumes 0% stretch, so the estimate is POSITIVE ease.
+//   • KNIT  — preset assumes a stretch %, so the estimate is NEGATIVE ease
+//             scaled by that assumed stretch.
 //
-// A heuristic, not drape physics. The user supplies the fabric's stretch % and
-// decides what to actually dial in — a muslin still settles fit.
+// Preset stretch values are assumptions, not measured material. A heuristic,
+// not drape physics — the user decides what to actually dial in.
 
 export type FabricFamily = "woven" | "knit";
 
@@ -59,12 +58,5 @@ export function suggestedEase(fabric: StretchFabric, chest: number): number {
   return Math.round(raw * 2) / 2;
 }
 
-/** A short, plain-English note about what this fabric implies for ease. */
-export function fabricEaseNote(fabric: StretchFabric, chest: number): string {
-  const ease = suggestedEase(fabric, chest);
-  if (fabric.family === "woven") {
-    return `${fabric.name} has no stretch — add positive ease (around ${ease} cm is typical).`;
-  }
-  return `${fabric.name} stretches ~${fabric.stretchPercent}% — consider negative ease ` +
-    `(around ${ease} cm: cut smaller than the body so it stretches to fit).`;
-}
+// No note states a preset's assumed stretch: the preset is not a proven minimum, so it
+// earns no place beside Ease on any garment (owner, 2026-12-03; S1347 DZ-13, DZ-W2).

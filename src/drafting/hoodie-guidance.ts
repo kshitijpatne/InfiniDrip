@@ -1,5 +1,6 @@
 import { cubicPoint, type Point } from "../geometry";
 import type { Note } from "../guidance/note";
+import { bandName, rangeCorrection } from "../guidance/wording";
 import { hoodieCasingNotes, hoodieNecklineNotes } from "./hoodie";
 import { hoodieBandMeasurements } from "./hoodie-tables";
 import { HOODIE_OPTION_DEFINITIONS, resolveHoodieOptions, type HoodieOptions } from "./hoodie-contract";
@@ -22,23 +23,21 @@ function optionNotes(options: HoodieOptions): { readonly notes: Note[]; readonly
   let blocksGeometryChecks = false;
   for (const definition of HOODIE_OPTION_DEFINITIONS) {
     const value = options[definition.id as keyof HoodieOptions];
-    const unit = ` ${definition.unit!}`;
-    let problem: string | undefined;
-    if (!Number.isFinite(value)) {
-      problem = `must be finite`;
-      blocksGeometryChecks = true;
-    } else if (value < definition.min || value > definition.max) {
-      problem = `is outside the ${definition.min}–${definition.max}${unit} range`;
+    let step: number | undefined;
+    let wrong = false;
+    if (!Number.isFinite(value) || value < definition.min || value > definition.max) {
+      wrong = true;
       blocksGeometryChecks = true;
     } else if (Math.abs((value - definition.min) / definition.step -
         Math.round((value - definition.min) / definition.step)) > 1e-8) {
-      problem = `does not follow the ${definition.step}${unit} step`;
+      wrong = true;
+      step = definition.step;
     }
-    if (problem !== undefined) {
+    if (wrong) {
       notes.push({
         field: definition.id,
         level: "warn",
-        text: `${definition.label} (${String(value)}${unit}) ${problem} — adjust it to a finite value in range on the declared step; the current input remains unchanged.`,
+        text: rangeCorrection(definition.label, definition.min, definition.max, definition.unit!, step),
       });
     }
   }
@@ -123,33 +122,11 @@ function nearestBoundary(value: Point, boundary: readonly BoundarySegment[]): st
 
 function unusedPouchNotes(options: HoodieOptions): Note[] {
   if (options.pocketWidth !== 0 && options.pocketHeight !== 0) return [];
-  const notes: Note[] = [];
-  if (options.pocketWidth === 0 && options.pocketHeight !== 0) {
-    notes.push({
-      field: "pocketHeight",
-      level: "info",
-      text: "Pouch height is unused while pocket width is zero and the pouch is omitted.",
-    });
-  }
-  if (options.pocketHeight === 0 && options.pocketWidth !== 0) {
-    notes.push({
-      field: "pocketWidth",
-      level: "info",
-      text: "Pouch width is unused while pocket height is zero and the pouch is omitted.",
-    });
-  }
-  for (const [field, label] of [
-    ["pocketOpeningLength", "Pouch opening length"],
-    ["pocketOpeningAngle", "Pouch opening angle"],
-    ["pocketHemClearance", "Pouch hem clearance"],
-  ] as const) {
-    notes.push({
-      field,
-      level: "info",
-      text: `${label} is unused while pocket width or height is zero and the pouch is omitted.`,
-    });
-  }
-  return notes;
+  return [{
+    field: options.pocketWidth === 0 ? "pocketWidth" : "pocketHeight",
+    level: "info",
+    text: "No pouch: set Pouch width and Pouch height above 0 to add one.",
+  }];
 }
 
 function pouchOpeningNotes(pouch: Piece): Note[] {
@@ -160,7 +137,7 @@ function pouchOpeningNotes(pouch: Piece): Note[] {
     return [{
       field: "pocketOpeningLength",
       level: "warn",
-      text: "The drafted pouch is missing its opening, fold, or bottom edge — restore the Hoodie pouch geometry before using these controls.",
+      text: "The pouch is missing part of its outline. Reload the project.",
     }];
   }
 
@@ -173,24 +150,24 @@ function pouchOpeningNotes(pouch: Piece): Note[] {
     notes.push({
       field: "pocketOpeningLength",
       level: "warn",
-      text: "The diagonal pouch opening reaches or crosses the on-fold edge — shorten pocketOpeningLength or increase pocketOpeningAngle so the endpoint stays on the pouch half.",
+      text: "The pouch opening crosses the fold. Reduce Each side opening length or increase Side opening angle.",
     });
     notes.push({
       field: "pocketOpeningAngle",
       level: "warn",
-      text: "The diagonal pouch opening reaches or crosses the on-fold edge — increase pocketOpeningAngle or shorten pocketOpeningLength so the endpoint stays on the pouch half.",
+      text: "The pouch opening crosses the fold. Reduce Each side opening length or increase Side opening angle.",
     });
   }
   if (endpoint.y >= bottomY - GEOMETRY_EPSILON) {
     notes.push({
       field: "pocketOpeningLength",
       level: "warn",
-      text: "The diagonal pouch opening reaches or crosses the lower edge — shorten pocketOpeningLength, reduce pocketOpeningAngle, or increase pocketHeight.",
+      text: "The pouch opening reaches the bottom of the pouch. Reduce Each side opening length or Side opening angle, or increase Pouch height.",
     });
     notes.push({
       field: "pocketOpeningAngle",
       level: "warn",
-      text: "The diagonal pouch opening reaches or crosses the lower edge — reduce pocketOpeningAngle or shorten pocketOpeningLength so the opening ends above the pouch bottom.",
+      text: "The pouch opening reaches the bottom of the pouch. Reduce Each side opening length or Side opening angle, or increase Pouch height.",
     });
   }
   return notes;
@@ -199,7 +176,7 @@ function pouchOpeningNotes(pouch: Piece): Note[] {
 function pouchPanelNotes(pouch: Piece, front: Piece, alreadyReported: ReadonlySet<string>): Note[] {
   const polygon = outlinePoints(front);
   const boundary = boundarySegments(front);
-  const collisions = new Map<string, Set<string>>();
+  const collisions = new Set<string>();
   for (const edge of pouch.edges) {
     for (const value of edgePoints(edge, POCKET_EDGE_SEGMENTS)) {
       if (pointInsidePanel(value, polygon)) continue;
@@ -214,23 +191,20 @@ function pouchPanelNotes(pouch: Piece, front: Piece, alreadyReported: ReadonlySe
       } else {
         field = "pocketHeight";
       }
-      const names = collisions.get(field) ?? new Set<string>();
-      names.add(boundaryName);
-      collisions.set(field, names);
+      collisions.add(field);
     }
   }
 
   const notes: Note[] = [];
-  for (const [field, names] of collisions) {
+  for (const field of collisions) {
     if (alreadyReported.has(field)) continue;
-    const boundaries = [...names].join(", ");
     const text = field === "pocketWidth"
-      ? `The pouch leaves the front at the ${boundaries} boundary — reduce pocketWidth until the full pouch stays inside the panel.`
+      ? "The pouch runs past the side of the front. Reduce Pouch width."
       : field === "pocketHemClearance"
-        ? `The pouch reaches or crosses the actual front hem-band attachment seam (${boundaries}) — increase pocketHemClearance to move its lower edge up.`
+        ? "The pouch reaches the hem band. Increase Pouch hem clearance to move it up."
         : field === "pocketOpeningLength"
-          ? `The diagonal opening leaves the actual front panel near ${boundaries} — shorten pocketOpeningLength or adjust pocketOpeningAngle so both opening endpoints remain inside.`
-          : `The pouch leaves the front panel at ${boundaries} — reduce pocketHeight or pocketHemClearance to move the upper edge down. This check uses the live neckline, shoulder, armhole/underarm, side, and hem edges.`;
+          ? "The pouch opening leaves the front. Reduce Each side opening length or change Side opening angle."
+          : "The top of the pouch leaves the front. Reduce Pouch height or Pouch hem clearance.";
     notes.push({ field, level: "warn", text });
   }
   return notes;
@@ -245,14 +219,14 @@ function pouchNotes(drafted: Block, options: HoodieOptions): Note[] {
     return [{
       field: "pocketWidth",
       level: "warn",
-      text: "Pouch width and height are positive, but the drafted block has no pouch piece — restore the Hoodie pouch geometry before using these settings.",
+      text: "The pouch is missing from this pattern. Reload the project.",
     }];
   }
   if (front === undefined) {
     return [{
       field: "pocketHeight",
       level: "warn",
-      text: "The drafted Hoodie block has no front panel for pouch containment — restore its front body geometry before using these settings.",
+      text: "The front is missing from this pattern. Reload the project.",
     }];
   }
   const openingNotes = pouchOpeningNotes(pouch);
@@ -278,12 +252,12 @@ function bandMathNotes(drafted: Block, options: HoodieOptions): Note[] {
   for (const measurement of hoodieBandMeasurements(drafted, options)) {
     if (measurement.analysis.calculable) continue;
     for (const issue of measurement.analysis.issues) {
-      const action = issue.field === "openingLengthCm"
-        ? "Review the actual Hoodie opening geometry until its walked length is finite and positive."
-        : "Review both actual lengths; no material performance conclusion is implied.";
+      const part = bandName(measurement.role);
       notes.push({
         level: "warn",
-        text: `${measurement.role}: ${issue.message} ${action}`,
+        text: issue.field === "openingLengthCm"
+          ? `The ${part} opening cannot be measured. Check your measurements.`
+          : `The ${part} cannot be sized. Check the band and opening lengths.`,
       });
     }
   }
@@ -304,13 +278,6 @@ export function hoodieGuidance(
   notes.push(...hoodieNecklineNotes(measurements, options));
   notes.push(...hoodieCasingNotes(measurements, options));
   notes.push(...pouchNotes(drafted, options));
-  if (options.hoodCasingWidth === 0) {
-    notes.push({
-      field: "hoodExitSpacing",
-      level: "info",
-      text: "Drawcord exit spacing is unused while hoodCasingWidth is zero and the casing and exits are omitted.",
-    });
-  }
   notes.push(...bandMathNotes(drafted, options));
   return notes;
 }

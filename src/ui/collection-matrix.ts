@@ -74,15 +74,15 @@ function pinForSku(
 function pinState(pin: ResolvedPin | undefined): { readonly name: string; readonly text: string } {
   if (!pin) return {
     name: "unresolved",
-    text: "Unresolved — the saved style/revision status is unavailable; current or stale state is unknown.",
+    text: "The saved version cannot be found, so it may be out of date.",
   };
   const { status } = pin;
   const text = status.isStale
-    ? `Stale pin — still uses saved revision r${status.pinnedRevisionNumber}; current style head is r${status.headRevisionNumber}.`
-    : `Current pin — saved revision r${status.pinnedRevisionNumber} is the current style head.`;
+    ? `Uses version r${status.pinnedRevisionNumber}; the style is now at r${status.headRevisionNumber}.`
+    : `Uses the current version, r${status.pinnedRevisionNumber}.`;
   return {
     name: status.isStale ? "stale" : "current",
-    text: `${text}${status.isArchived ? " Source style is archived; its saved revision remains retained." : ""}`,
+    text: `${text}${status.isArchived ? " The style is archived; this version is still available." : ""}`,
   };
 }
 
@@ -109,7 +109,7 @@ function renderSku(
   const styleLabel = pin ? escapeHtml(pin.status.styleName) : `Style ${escapeHtml(shortId(sku.styleId))}`;
   const revisionLabel = pin
     ? `r${pin.revision.revisionNumber} · ${escapeHtml(shortId(sku.styleRevisionId))}`
-    : `Unresolved · ${escapeHtml(shortId(sku.styleRevisionId))}`;
+    : `Not found · ${escapeHtml(shortId(sku.styleRevisionId))}`;
   const names = sourceNamesForSku(sku, revisions, sourceNames);
   const colorways = sku.colorways.length === 0
     ? `<p>No local colorways linked.</p>`
@@ -198,6 +198,6 @@ export function renderCollectionMatrix(input: CollectionMatrixInput): string {
   const collections = input.collections.map((collection) => renderCollection(collection, statuses, revisions, sourceNames)).join("");
   return `<section class="project-collection-matrix" aria-label="Collection and SKU matrix">` +
     `<h3>Collection and SKU matrix</h3>` +
-    `<p>Saved collection sources are read-only here. Stale pins stay on their saved revision. Shared-material groups are user-entered categories; they do not establish material equivalence, supplier availability or physical performance.</p>` +
+    `<p>This view is read-only. A SKU stays on its chosen version until you change it. A shared-material group does not mean the materials are the same.</p>` +
     collections + `</section>`;
 }

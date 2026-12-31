@@ -7,6 +7,7 @@ import {
   type ProductionPackSection,
 } from "./tech-pack-output";
 import type { TechPackRecord } from "./tech-pack-records";
+import { coverActionText, coverReasonText, type CoverFieldState } from "./tech-pack-screen-text";
 
 export interface ProductionPackRevisionBinding {
   readonly styleId: string;
@@ -53,6 +54,8 @@ const PRESET_LABELS: Readonly<Record<ProductionPackPreset, string>> = Object.fre
   "materials-construction": "Materials + construction",
   "measurements-qa": "Measurements + QA",
 });
+
+export const productionPackPresetLabel = (preset: ProductionPackPreset): string => PRESET_LABELS[preset];
 
 const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;",
@@ -138,6 +141,11 @@ interface OpenItem {
   readonly nextAction: string;
 }
 
+/** The saved field as the screen words read it (value, Source, details, evidence, validation). */
+function coverState(value: Record<string, unknown>): CoverFieldState {
+  return { ...value, fieldId: typeof value.fieldId === "string" ? value.fieldId : "", value: value.value } as CoverFieldState;
+}
+
 function collectOpenItems(value: unknown, path: string, findings: OpenItem[], ancestors: WeakSet<object>): void {
   if (Array.isArray(value)) {
     value.forEach((entry, index) => collectOpenItems(entry, `${path}[${index + 1}]`, findings, ancestors));
@@ -159,8 +167,10 @@ function collectOpenItems(value: unknown, path: string, findings: OpenItem[], an
       path: typeof value.fieldId === "string" ? `${path} · ${value.fieldId}` : path,
       status: status || "Needs review",
       value: value.value,
-      reason: typeof value.unresolvedReason === "string" ? value.unresolvedReason : "No resolution reason is recorded.",
-      nextAction: typeof value.nextAction === "string" ? value.nextAction : "Review this item and record its source or next step.",
+      reason: typeof value.unresolvedReason === "string"
+        ? coverReasonText(value.unresolvedReason, coverState(value)) : "No reason is recorded.",
+      nextAction: typeof value.nextAction === "string"
+        ? coverActionText(value.nextAction, coverState(value), "elsewhere") : "Check this item and record where it comes from.",
     });
   }
 
@@ -175,7 +185,7 @@ function renderOpenItems(model: ProductionPackPresentationModel): string {
   const findings: OpenItem[] = [];
   collectOpenItems(model.record, "record", findings, new WeakSet<object>());
   if (findings.length === 0) {
-    return `<p class="tech-pack-empty" role="status">No unresolved or conflicting field state is recorded in this revision.</p>`;
+    return `<p class="tech-pack-empty" role="status">Nothing is open or conflicting in this version.</p>`;
   }
   const rows = findings.map((finding) =>
     `<tr><th scope="row">${escapeHtml(finding.path)}</th>` +
@@ -214,12 +224,11 @@ function renderIdentity(model: ProductionPackPresentationModel, preset: Producti
 
 function renderApproval(model: ProductionPackPresentationModel): string {
   if (model.approvalRevisionId !== model.revisionId) {
-    return `<p class="tech-pack-open-state" role="status">No review state is linked to this saved revision. ` +
-      `Any review state from another revision is not shown.</p>`;
+    return `<p class="tech-pack-open-state" role="status">No review is recorded for this saved version.</p>`;
   }
   const scope = model.approvalScopeFieldIds.length
     ? model.approvalScopeFieldIds.join(", ")
-    : "No field IDs are included in this review scope.";
+    : "No fields were included in this review.";
   return renderFieldList([
     ["Review state for this revision", model.approvalState],
     ["Approval revision", model.approvalRevisionId],
@@ -239,7 +248,8 @@ function renderArtwork(outputs: ProductionPackOutputs): string {
     `<td>${escapeHtml(artifact.sourceLabel ?? "Source label not recorded")}</td>` +
     `<td>${escapeHtml(artifact.attribution ?? "Attribution not recorded")}</td></tr>`,
   ).join("");
-  return `<div class="tech-pack-table-wrap"><table class="tech-pack-table">` +
+  return `<div class="tech-pack-table-wrap" role="region" tabindex="0" aria-label="Artwork attachments table">` +
+    `<table class="tech-pack-table">` +
     `<caption>Revision-bound local artwork attachments</caption><thead><tr>` +
     `<th scope="col">File</th><th scope="col">Package path</th><th scope="col">Type</th>` +
     `<th scope="col">Size</th><th scope="col">SHA-256</th><th scope="col">Source</th>` +
@@ -259,17 +269,18 @@ function sectionMarkup(section: ProductionPackSection, outputs: ProductionPackOu
     ].join("");
   } else if (section === "measurements-qa") {
     content = record.pomData === undefined
-      ? `<p class="tech-pack-empty">No T02 measurement or sample-QA record is present.</p>`
+      ? `<p class="tech-pack-empty">No measurements or sample checks are recorded in this version.</p>`
       : renderData(record.pomData, "Measurements and sample QA");
   } else if (section === "construction") {
     content = record.operationData === undefined
-      ? `<p class="tech-pack-empty">No T03 construction operation record is present.</p>`
+      ? `<p class="tech-pack-empty">No construction steps are recorded in this version.</p>`
       : renderData(record.operationData, "Construction operations");
   } else if (section === "artwork") content = renderArtwork(outputs);
   else if (section === "sources-open-items") content = renderOpenItems(model);
   else content = renderApproval(model);
-  return `<section class="tech-pack-pack-section" data-pack-section="${section}">` +
-    `<h3>${escapeHtml(SECTION_LABELS[section])}</h3>${content}</section>`;
+  return `<section class="tech-pack-pack-section" data-pack-section="${section}" ` +
+    `aria-labelledby="production-pack-section-${section}">` +
+    `<h3 id="production-pack-section-${section}" tabindex="-1">${escapeHtml(SECTION_LABELS[section])}</h3>${content}</section>`;
 }
 
 export function productionPackOutputMatchesCurrentRevision(
@@ -329,29 +340,77 @@ function renderReady(outputs: ProductionPackOutputs): string {
   const model = outputs.presentation;
   const selected = new Set<ProductionPackSection>(model.selectedSections);
   for (const section of REQUIRED_SECTIONS) selected.add(section);
-  const sections = PRODUCTION_PACK_SECTIONS
-    .filter((section) => selected.has(section))
-    .map((section) => sectionMarkup(section, outputs)).join("");
+  const included = PRODUCTION_PACK_SECTIONS.filter((section) => selected.has(section));
+  const sections = included.map((section) => sectionMarkup(section, outputs)).join("");
+  const jumps = included.map((section) =>
+    `<li><button type="button" data-pack-reader-jump="${section}" aria-controls="production-pack-section-${section}">` +
+    `${escapeHtml(SECTION_LABELS[section])}</button></li>`,
+  ).join("");
+  const styleName = model.record.cover.styleName.value;
+  const styleLabel = typeof styleName === "string" && styleName.trim() ? styleName : "Unnamed style";
   return `<div class="tech-pack-ready" data-revision-id="${escapeHtml(model.revisionId)}">` +
-    `<p class="tech-pack-snapshot-note" role="status">Generated snapshot for saved revision r${model.revisionNumber}. ` +
-    `Save a new revision and regenerate the preview to show later changes.</p>` +
+    `<p class="tech-pack-snapshot-note" role="status" tabindex="-1" data-production-pack-status>` +
+    `Preview of saved version r${model.revisionNumber}. ` +
+    `To include later changes, save and make the preview again.</p>` +
+    `<button type="button" class="tech-pack-reader-open" data-production-pack-action="read" ` +
+    `aria-haspopup="dialog" aria-controls="production-pack-reader">Read production pack</button>` +
     `<div class="tech-pack-download-actions" role="group" aria-label="Production pack files">` +
-    `<button type="button" data-production-pack-download="pdf">Download PDF</button>` +
-    `<button type="button" data-production-pack-download="archive">Download editable ZIP</button></div>` +
+    `<button type="button" data-production-pack-download="pdf">Download pack PDF</button>` +
+    `<button type="button" data-production-pack-download="archive">Download editable pack ZIP</button></div>` +
     `<ul class="tech-pack-output-identities">` +
     `<li>PDF SHA-256: <code>${escapeHtml(outputs.manifest.artifacts.find((item) => item.role === "production-pdf")?.sha256 ?? "Unavailable")}</code></li>` +
-    `<li>Editable ZIP size: ${outputs.archiveBytes.byteLength.toLocaleString()} bytes</li>` +
-    `</ul>${sections}<p class="tech-pack-disclaimer">${escapeHtml(model.disclaimer)}</p></div>`;
+    `<li>Editable ZIP size: ${outputs.archiveBytes.byteLength.toLocaleString()} bytes</li></ul>` +
+    `<dialog id="production-pack-reader" class="tech-pack-reader" aria-modal="true" aria-labelledby="production-pack-reader-title">` +
+    `<header class="tech-pack-reader__header"><div class="tech-pack-reader__heading">` +
+    `<h2 id="production-pack-reader-title" tabindex="-1">Production pack</h2>` +
+    `<p>${escapeHtml(styleLabel)} · saved revision r${model.revisionNumber} · generated snapshot</p></div>` +
+    `<button type="button" data-production-pack-reader="close">Close</button></header>` +
+    `<div class="tech-pack-reader__body"><nav class="tech-pack-reader__nav" aria-label="Production pack sections">` +
+    `<ol>${jumps}</ol></nav><div class="tech-pack-reader__document">` +
+    `${sections}<p class="tech-pack-disclaimer">${escapeHtml(model.disclaimer)}</p></div></div></dialog></div>`;
+}
+
+/** The words a not-yet-made pack starts with; the Tee reader makes the pack on Open instead. */
+export const PRODUCTION_PACK_NOT_GENERATED = "Choose sections, then make a preview.";
+
+/** The production pack as the Tee reader's footer shows it (DZ-02, DZ-18): each file says what
+ * it is and which saved version it comes from; section choice waits, closed, under "Choose
+ * sections". The control hooks are the panel's own, so every file and its bytes are unchanged. */
+export function renderProductionPackFooter(input: ProductionPackPanelInput, versionNumber: number): string {
+  const state = input.state;
+  const version = `version ${versionNumber}`;
+  const files = state.kind === "ready"
+    ? `<div class="tech-pack-download-actions" role="group" aria-label="Production pack files">` +
+      `<button type="button" data-production-pack-download="pdf">Production pack PDF · ${version}</button>` +
+      `<button type="button" data-production-pack-download="archive">Editable pack (ZIP) · ${version}</button></div>`
+    : "";
+  let status = "";
+  if (state.kind === "generating") {
+    status = `<p role="status" tabindex="-1" data-production-pack-status>Making the production pack for ${version}…</p>`;
+  } else if (state.kind !== "ready" && state.message !== PRODUCTION_PACK_NOT_GENERATED) {
+    status = `<p role="status" tabindex="-1" data-production-pack-status>${escapeHtml(state.message)}</p>` +
+      (input.canGenerate
+        ? `<button type="button" data-production-pack-action="generate">${state.kind === "stale" ? "Make the pack again" : "Try again"}</button>`
+        : "");
+  }
+  const controls = renderControls(input).replace(
+    /<button type="button" data-production-pack-action="generate"([^>]*)>[^<]*<\/button>/,
+    `<button type="button" data-production-pack-action="generate"$1>Make the pack with these sections</button>`);
+  return `<section class="tech-pack-presentation__panel tech-pack-reader-pack" aria-label="Production pack, ${version}" ` +
+    `aria-busy="${state.kind === "generating"}">${files}${status}` +
+    `<details class="tech-pack-sections"><summary>Choose sections</summary>${controls}</details></section>`;
 }
 
 export function renderProductionPackPanel(input: ProductionPackPanelInput): string {
   let stateMarkup: string;
   if (input.state.kind === "ready") stateMarkup = renderReady(input.state.outputs);
   else if (input.state.kind === "generating") {
-    stateMarkup = `<p role="status" aria-live="polite">Generating the revision-bound PDF and editable ZIP preview…</p>`;
+    stateMarkup = `<p role="status" aria-live="polite" tabindex="-1" data-production-pack-status>` +
+      `Making the PDF and ZIP preview…</p>`;
   } else {
     const role = input.state.kind === "stale" ? "alert" : "status";
-    stateMarkup = `<p role="${role}" aria-live="polite">${escapeHtml(input.state.message)}</p>`;
+    stateMarkup = `<p role="${role}" aria-live="polite" tabindex="-1" data-production-pack-status>` +
+      `${escapeHtml(input.state.message)}</p>`;
   }
   return `<section class="tech-pack-presentation__panel" aria-label="Revision-bound production pack" ` +
     `aria-busy="${input.state.kind === "generating"}">${renderControls(input)}${stateMarkup}</section>`;

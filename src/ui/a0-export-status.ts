@@ -13,12 +13,9 @@ export function a0ExportStatus(
     return { disabled: false, description: "Full-sheet print · selected size", title: null };
   }
   if (!overflowAllowed) {
-    const name = oversizedPieceNames[0]!;
-    return {
-      disabled: true,
-      description: `${name} exceeds a single A0 sheet at true scale. Use the tiled PDF export.`,
-      title: `${name} exceeds A0 at true scale. Use the tiled PDF export.`,
-    };
+    const names = oversizedPieceNames.join(", ");
+    const text = `${names} ${oversizedPieceNames.length === 1 ? "is" : "are"} too big for one A0 sheet. Use the tiled PDF.`;
+    return { disabled: true, description: text, title: text };
   }
   return {
     disabled: false,

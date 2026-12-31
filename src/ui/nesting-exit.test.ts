@@ -53,7 +53,7 @@ describe("EPIC-7 exit audit", () => {
         expect(readout(root, "nest-waste")).toContain("Waste:");
         expect(readout(root, "nest-waste")).toContain("% of cloth");
         expect(readout(root, "nest-verdict")).toContain("unknown");
-        expect(readout(root, "nest-nap-notice")).toContain("never rotate");
+        expect(readout(root, "nest-nap-notice")).toContain("kept upright");
         expect(root.querySelector("#canvas-host svg")).not.toBeNull();
         expect(root.querySelector("#garment-host svg")).not.toBeNull();
       } finally {
@@ -70,14 +70,15 @@ describe("EPIC-7 exit audit", () => {
         toFabricView(root);
         root.querySelector<HTMLButtonElement>(`#garment-${garment}`)!.dispatchEvent(new Event("click"));
         setAvailable(root, "100000");
-        expect(readout(root, "nest-verdict")).toBe("Fit: fits the fabric on hand.");
+        // PLA-06b: the Tee says what the fabric does; "Fit" is kept for the other garments.
+        expect(readout(root, "nest-verdict")).toBe(garment === "tee" ? "Enough fabric on hand." : "Fit: fits the fabric on hand.");
         setBuffer(root, "60");
-        expect(readout(root, "error-nest-buffer")).toContain("0–50");
+        expect(readout(root, "error-nest-buffer")).toContain("from 0 to 50");
         expect(root.querySelector("#guidance-host")!.textContent).toContain("Cutting buffer");
         expect(root.querySelector("#canvas-host svg")).not.toBeNull();
         setBuffer(root, "10");
         setAvailable(root, "1");
-        expect(readout(root, "nest-verdict")).toContain("short by");
+        expect(readout(root, "nest-verdict")).toContain(garment === "tee" ? "Short by" : "short by");
         const width = root.querySelector<HTMLInputElement>("#fabric-width")!;
         width.value = "30";
         width.dispatchEvent(new Event("input"));

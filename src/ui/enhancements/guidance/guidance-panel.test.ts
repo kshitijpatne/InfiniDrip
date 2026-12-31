@@ -227,9 +227,7 @@ describe("mountGuidancePanel: revision label, fit preference, validity", () => {
     expect(stateEl.textContent).toBe(label);
     expect(stateEl.getAttribute("data-state")).toBe(state);
     expect(host.querySelector(".uiq-guidance-validity-detail")!.textContent).toBe(`Detail for ${state}.`);
-    expect(host.querySelector(".uiq-guidance-caveat")!.textContent).toBe(
-      "Digital checks are not physical fit validation.",
-    );
+    expect(host.querySelector(".uiq-guidance-caveat")).toBeNull();
 
     controls.dispose();
   });
@@ -254,11 +252,11 @@ describe("mountGuidancePanel: stage rail", () => {
 
     const items = host.querySelectorAll(".uiq-guidance-stage");
     expect(items).toHaveLength(5);
-    expect(items[0]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("1 Garment");
-    expect(items[1]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("2 Measure");
-    expect(items[2]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("3 Style");
-    expect(items[3]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("4 Check");
-    expect(items[4]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("5 Export");
+    expect(items[0]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("Garment");
+    expect(items[1]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("Measure");
+    expect(items[2]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("Style");
+    expect(items[3]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("Check");
+    expect(items[4]!.querySelector(".uiq-guidance-stage-label")!.textContent).toBe("Export");
     expect(items[1]!.querySelector(".uiq-guidance-stage-hint")!.textContent).toMatch(/body measurements/i);
 
     controls.dispose();

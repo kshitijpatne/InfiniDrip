@@ -14,6 +14,7 @@ import { sleevedTopStitches } from "./tshirt-checks";
 import { AllowanceSpec } from "./allowance";
 import { Note } from "../guidance/note";
 import { sleevedTopGuidance } from "./tshirt-guidance";
+import { rangeCorrection } from "../guidance/wording";
 import { Pom, seam, spanY } from "./pom";
 import { PieceNotches } from "./tshirt-notches";
 import { TSHIRT_NOTCHES } from "./tshirt-notches";
@@ -109,10 +110,19 @@ export function resolvePoloOptions(values: Partial<PoloOptions> = {}): PoloOptio
 
 /** Returns actionable validation copy without changing the selected count. */
 export function poloButtonCountError(buttonCount: number): string | null {
-  if (!Number.isFinite(buttonCount)) return "Front button count must be a finite number; choose 2 or 3 buttons.";
-  if (buttonCount < 2 || buttonCount > 3) return `Front button count (${buttonCount}) must be 2 or 3 buttons.`;
-  if (!Number.isInteger(buttonCount)) return `Front button count (${buttonCount}) must be a whole number; choose 2 or 3 buttons.`;
+  if (!Number.isInteger(buttonCount) || buttonCount < 2 || buttonCount > 3) {
+    return "This placket takes 2 or 3 buttons. Change Front button count.";
+  }
   return null;
+}
+
+/** Screen wording for a collar problem; the geometry's own message is kept. */
+function poloCollarIssueText(code: string): string {
+  if (code === "stand-rise-exceeds-height") return "The stand front rise is taller than the stand. Reduce the rise or raise the stand.";
+  if (code === "front-rise-unsolved") return "The collar cannot keep the neckline length with this front rise. Reduce Stand front rise.";
+  if (code === "collar-point-dominates") return "The collar point is too long for the collar depth. Reduce the point extension or deepen the collar.";
+  if (code === "collar-outline-self-intersects") return "The collar outline crosses itself. Reduce the point extension or deepen the collar.";
+  return "The collar cannot be drawn with these settings. Go back to the starting collar values.";
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -610,7 +620,7 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
   const options = resolvePoloOptions(rawOptions);
   const zipperClosure = usesPoloZipperClosure(options);
   const bandCollar = usesPoloBandCollar(options);
-  const notes = [...sleevedTopGuidance(block, m)];
+  const notes = [...sleevedTopGuidance(block, m, "front", "polo")];
   for (const definition of POLO_OPTION_DEFINITIONS) {
     if (bandCollar && (definition.id === "collarLeafDepth" || definition.id === "collarPointExtension")) continue;
     const rawValue = rawOptions[definition.id as keyof PoloOptions];
@@ -627,22 +637,21 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
         : definition.label;
     if (definition.id === "placketLength" || definition.id === "placketWidth") {
       if (!Number.isFinite(value)) {
-        notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} must be a finite number; enter a value from ${definition.min}–${definition.max} ${definition.unit}.` });
+        notes.push({ field: `option-${definition.id}`, level: "warn", text: rangeCorrection(label, definition.min, definition.max, definition.unit) });
         continue;
       }
       if (value < definition.min || value > definition.max) {
-        notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} (${value} ${definition.unit}) is outside the declared ${definition.min}–${definition.max} ${definition.unit} range — adjust it into that range.` });
+        notes.push({ field: `option-${definition.id}`, level: "warn", text: rangeCorrection(label, definition.min, definition.max, definition.unit) });
         continue;
       }
       const stepsFromMinimum = (value - definition.min) / definition.step;
       if (Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) > 1e-8) {
-        notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} must use ${definition.step} ${definition.unit} increments from ${definition.min} ${definition.unit}.` });
+        notes.push({ field: `option-${definition.id}`, level: "warn", text: rangeCorrection(label, definition.min, definition.max, definition.unit, definition.step) });
       }
       continue;
     }
     if (value < definition.min || value > definition.max) {
-      const unit = definition.unit;
-      notes.push({ field: `option-${definition.id}`, level: "warn", text: `${label} (${value} ${unit}) is outside the declared ${definition.min}–${definition.max} ${unit} range — adjust it into that range.` });
+      notes.push({ field: `option-${definition.id}`, level: "warn", text: rangeCorrection(label, definition.min, definition.max, definition.unit) });
       continue;
     }
   }
@@ -652,18 +661,18 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
   }
   const minimumLength = BUTTON_CENTRES[BUTTON_CENTRES.length - 1] + MIN_BUTTON_END_CLEARANCE;
   if (!zipperClosure && options.placketLength < minimumLength) {
-    notes.push({ field: "option-placketLength", level: "warn", text: `Placket (${options.placketLength} cm) is too short for the fixed button group — increase it to at least ${minimumLength} cm.` });
+    notes.push({ field: "option-placketLength", level: "warn", text: `The placket (${options.placketLength} cm) is too short for its buttons. Make it at least ${minimumLength} cm.` });
   }
   const frontNeckline = edgeStart(pieceEdge(block.roles.front, "neckline"));
   const frontVentTopY = edgeEnd(pieceEdge(block.roles.front, "side")).y;
   if (frontNeckline.y + options.placketLength > frontVentTopY - 2) {
     const target = Math.max(0, frontVentTopY - 2 - frontNeckline.y);
-    const region = options.sideVentDepth === 0 ? "hem allowance" : "front vent region";
-    const label = zipperClosure ? "Modeled zipper opening" : "Placket";
-    notes.push({ field: "option-placketLength", level: "warn", text: `${label} reaches the ${region} — shorten it to ${target.toFixed(1)} cm or less.` });
+    const region = options.sideVentDepth === 0 ? "hem" : "side vent";
+    const label = zipperClosure ? "zipper opening" : "placket";
+    notes.push({ field: "option-placketLength", level: "warn", text: `The ${label} comes too close to the ${region}. Shorten it to ${(Math.floor(target * 10 + 1e-6) / 10).toFixed(1)} cm or less.` });
   }
   if (!bandCollar && options.standHeight > options.collarLeafDepth) {
-    notes.push({ field: "option-standHeight", level: "warn", text: "Stand is deeper than the collar leaf — reduce stand height or increase collar leaf depth." });
+    notes.push({ field: "option-standHeight", level: "warn", text: "The collar stand is taller than the collar, so the collar cannot cover it. Lower the stand or deepen the collar." });
   }
   const collarResult = buildPoloCollarGeometry({
     front: pieceEdge(block.roles.front, "neckline"),
@@ -679,24 +688,26 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
     notes.push({
       field: POLO_COLLAR_ISSUE_FIELDS[issue.code],
       level: "warn",
-      text: issue.text,
+      text: poloCollarIssueText(issue.code),
     });
   }
   if (options.sideVentDepth === 0 && options.backHemDrop > 0) {
-    notes.push({ field: "option-backHemDrop", level: "warn", text: "Back hem drop is positive while the vent is disabled — set back hem drop to 0 cm or enable a side vent." });
+    notes.push({ field: "option-backHemDrop", level: "warn", text: "The side vent is off but the back hem still drops. Set Back hem drop to 0 cm or add a side vent." });
   }
   if (options.sideVentDepth > 0 && options.sideVentDepth < 3) {
-    notes.push({ field: "option-sideVentDepth", level: "warn", text: "Side vent is too shallow to finish cleanly — increase it to at least 3 cm or set it to 0 cm." });
+    notes.push({ field: "option-sideVentDepth", level: "warn", text: "The side vent is too shallow to finish cleanly. Use 0 cm or at least 3 cm." });
   }
   const maximumVentDepth = Math.max(0, m.length - (m.armholeDepth + 4));
   if (options.sideVentDepth > maximumVentDepth) {
-    notes.push({ field: "option-sideVentDepth", level: "warn", text: `Side vent reaches the upper body — reduce it to ${maximumVentDepth.toFixed(1)} cm or less so ${m.armholeDepth + 4} cm remains sewn below the armhole.` });
+    notes.push({ field: "option-sideVentDepth", level: "warn", text: `The side vent is too deep: it leaves less than 4 cm of side seam below the armhole. Use ${(Math.floor(maximumVentDepth * 10 + 1e-6) / 10).toFixed(1)} cm or less.` });
   }
   if (options.sideVentDepth > 0 && options.backHemDrop > options.sideVentDepth) {
-    notes.push({ field: "option-backHemDrop", level: "warn", text: `Back hem drop (${options.backHemDrop} cm) exceeds the side vent depth (${options.sideVentDepth} cm) — reduce the drop or increase the vent.` });
+    notes.push({ field: "option-backHemDrop", level: "warn", text: `The back hem drops ${options.backHemDrop} cm, more than the ${options.sideVentDepth} cm side vent. Reduce the drop or deepen the vent.` });
   }
   for (const [index, result] of stitchChecks(block, block.stitches).entries()) {
-    if (!result.ok) {
+    // The sleeve cap is reported once, by the sleeve-cap note with its Bicep action; the
+    // placket does not change it. Its check band (-1 to 4 cm) is the note's band.
+    if (!result.ok && block.stitches[index].label !== "Sleeve-cap ease") {
       const stitch = block.stitches[index];
       const measuredA = interfaceLength(block, stitch.a);
       const measuredB = interfaceLength(block, stitch.b);
@@ -704,8 +715,10 @@ export function poloGuidance(block: Block, m: Measurements, rawOptions: Partial<
         ? "option-backHemDrop"
         : "option-sideVentDepth";
       const field = stitch.label === "Side seam (front ↔ back)" ? sideSeamField : "option-placketLength";
-      const action = zipperClosure && field === "option-placketLength" ? "adjust the modeled zipper opening" : "correct the named interface";
-      notes.push({ field, level: "warn", text: `${stitch.label} measures ${measuredA.toFixed(1)} cm versus ${measuredB.toFixed(1)} cm — ${action} before sewing.` });
+      const action = field === "option-backHemDrop" ? "Adjust the back hem drop"
+        : field === "option-sideVentDepth" ? "Adjust the side vent"
+        : zipperClosure ? "Adjust the zipper opening" : "Adjust the placket";
+      notes.push({ field, level: "warn", text: `${stitch.label}: the edges differ, ${measuredA.toFixed(1)} cm and ${measuredB.toFixed(1)} cm. ${action} so they sew together.` });
     }
   }
   return notes;

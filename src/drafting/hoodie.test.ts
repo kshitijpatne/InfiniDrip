@@ -304,7 +304,7 @@ describe("hoodie draft core", () => {
       });
       const note = notes.find((item) => item.field === "hoodNeckEase");
       expect(note?.level).toBe("warn");
-      expect(note?.text).toContain("supported 0–6 cm range");
+      expect(note?.text).toContain("from 0 to 6 cm");
       expect(draftHoodie(STANDARD_M, { ...OPTIONS, hoodNeckEase }).roles.hoodOuterLeft?.edges)
         .toEqual(draftHoodie(STANDARD_M, OPTIONS).roles.hoodOuterLeft?.edges);
     }
@@ -316,7 +316,7 @@ describe("hoodie draft core", () => {
       hoodFrontOverlap: OPTIONS.hoodFrontOverlap,
     }).find((item) => item.field === "hoodNeckEase");
     expect(unrepresentable?.level).toBe("warn");
-    expect(unrepresentable?.text).toContain("cannot be represented by a finite neck seam");
+    expect(unrepresentable?.text).toContain("will not meet the neckline");
 
     const precisionLimit = hoodieNecklineNotes(STANDARD_M, {
       hoodNecklineWidthEase: OPTIONS.hoodNecklineWidthEase,
@@ -325,7 +325,7 @@ describe("hoodie draft core", () => {
       hoodFrontOverlap: OPTIONS.hoodFrontOverlap,
     }).find((item) => item.field === "hoodNeckEase");
     expect(precisionLimit?.level).toBe("warn");
-    expect(precisionLimit?.text).toContain("cannot be represented by a finite neck seam");
+    expect(precisionLimit?.text).toContain("will not meet the neckline");
 
     for (const hoodFrontOverlap of [-0.5, 8.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       const notes = hoodieNecklineNotes(STANDARD_M, {
@@ -336,8 +336,7 @@ describe("hoodie draft core", () => {
       });
       const note = notes.find((item) => item.field === "hoodFrontOverlap");
       expect(note?.level).toBe("warn");
-      expect(note?.text).toContain("supported 0–8 cm range");
-      expect(note?.text).toContain("adjust it into that range");
+      expect(note?.text).toContain("from 0 to 8 cm");
       expect(draftHoodie(STANDARD_M, { ...OPTIONS, hoodFrontOverlap }).roles.hoodOuterLeft?.edges)
         .toEqual(draftHoodie(STANDARD_M, { ...OPTIONS, hoodFrontOverlap: 0 }).roles.hoodOuterLeft?.edges);
     }
@@ -478,8 +477,8 @@ describe("hoodie draft core", () => {
     const unused = hoodieCasingNotes(STANDARD_M, { ...OPTIONS, hoodCasingWidth: 0 })
       .find((note) => note.field === "hoodDrawcordLength");
     expect(unused?.level).toBe("warn");
-    expect(unused?.text).toContain("is unused while hood casing width is zero");
-    expect(unused?.text).toContain("increase casing width");
+    expect(unused?.text).toContain("does nothing without a casing");
+    expect(unused?.text).toContain("Increase Hood casing width");
   });
 
   it("keeps the maximum casing width when the corrected face opening can host it", () => {
@@ -514,7 +513,7 @@ describe("hoodie draft core", () => {
     const note = hoodieCasingNotes(STANDARD_M, options).find((item) => item.field === "hoodExitSpacing");
     expect(note?.level).toBe("warn");
     expect(note?.text).toContain("do not fit on this casing");
-    expect(note?.text).toContain("adjust casing width and hood shape");
+    expect(note?.text).toContain("hood shape");
   });
 
   it("warns and omits only casing-dependent geometry for invalid raw options", () => {
@@ -523,7 +522,7 @@ describe("hoodie draft core", () => {
       const notes = hoodieCasingNotes(STANDARD_M, options);
       const note = notes.find((item) => item.field === "hoodCasingWidth");
       expect(note?.level).toBe("warn");
-      expect(note?.text).toContain("supported 0–5.5 cm range");
+      expect(note?.text).toContain("from 0 to 5.5 cm");
       expect(draftHoodie(STANDARD_M, options).roles.hoodOuterLeft?.marks).toBeUndefined();
     }
     for (const hoodExitSpacing of [-0.5, 16.5, Number.NaN, Number.NEGATIVE_INFINITY]) {
@@ -531,7 +530,7 @@ describe("hoodie draft core", () => {
       const draft = draftHoodie(STANDARD_M, options);
       const note = hoodieCasingNotes(STANDARD_M, options).find((item) => item.field === "hoodExitSpacing");
       expect(note?.level).toBe("warn");
-      expect(note?.text).toContain("supported 4–16 cm range");
+      expect(note?.text).toContain("from 4 to 16 cm");
       expect(draft.roles.hoodOuterLeft?.marks?.some((mark) => mark.name.startsWith("hoodCasingFold-"))).toBe(true);
       expect(draft.roles.hoodOuterLeft?.marks?.some((mark) => mark.name === "hoodDrawcordExit")).toBe(false);
     }
@@ -540,14 +539,14 @@ describe("hoodie draft core", () => {
       const draft = draftHoodie(STANDARD_M, options);
       const note = hoodieCasingNotes(STANDARD_M, options).find((item) => item.field === "hoodDrawcordLength");
       expect(note?.level).toBe("warn");
-      expect(note?.text).toContain("supported 60–180 cm digital range");
+      expect(note?.text).toContain("from 60 to 180 cm");
       expect(draft.roles.hoodOuterLeft?.marks).toEqual(draftHoodie(STANDARD_M, OPTIONS).roles.hoodOuterLeft?.marks);
     }
     const collapsedHoodOptions = { ...OPTIONS, hoodHeight: Number.NaN };
     const unrepresentableCasing = hoodieCasingNotes(STANDARD_M, collapsedHoodOptions)
       .find((note) => note.field === "hoodCasingWidth");
     expect(unrepresentableCasing?.level).toBe("warn");
-    expect(unrepresentableCasing?.text).toContain("cannot be represented inside this hood face");
+    expect(unrepresentableCasing?.text).toContain("does not fit this hood");
     expect(draftHoodie(STANDARD_M, collapsedHoodOptions).roles.hoodOuterLeft?.marks).toBeUndefined();
 
     const tightCasingOptions = {
@@ -562,7 +561,7 @@ describe("hoodie draft core", () => {
       hoodExitSpacing: 16,
     };
     expect(hoodieCasingNotes(STANDARD_M, tightCasingOptions).some((note) =>
-      note.field === "hoodCasingWidth" && note.text.includes("cannot be represented"))).toBe(true);
+      note.field === "hoodCasingWidth" && note.text.includes("does not fit this hood"))).toBe(true);
     expect(draftHoodie(STANDARD_M, tightCasingOptions).roles.hoodOuterLeft?.marks).toBeUndefined();
   });
 

@@ -10,8 +10,7 @@ const BAD_M = { ...STANDARD_M, ease: 2, armholeDepth: 10 };
 describe("guide (recipe-driven)", () => {
   it("gives the standard tee a clean bill (cap matches, ease comfortable)", () => {
     const notes = guide(TEE, STANDARD_M);
-    expect(notes).toHaveLength(2); // OK cap-match note + OK ease note
-    expect(notes.every((n) => n.level === "ok")).toBe(true);
+    expect(notes).toHaveLength(0); // a matching cap and ease within range need no note
   });
 
   it("collects multiple notes when several things are off", () => {
@@ -22,12 +21,13 @@ describe("guide (recipe-driven)", () => {
 
   it("warns on an implausible chest that used to draft silently", () => {
     const notes = guide(TEE, { ...STANDARD_M, chest: 160 });
-    expect(notes.some((n) => n.level === "warn" && n.text.includes("Chest (160 cm)"))).toBe(true);
+    expect(notes.some((n) => n.level === "warn" && n.field === "chest" && n.text.includes("160 cm"))).toBe(true);
   });
 
-  it("surfaces a coherence warning for a proportionally impossible set", () => {
+  it("surfaces a factual advisory for an unusual shoulder-to-chest ratio", () => {
     const notes = guide(TEE, { ...STANDARD_M, chest: 130, shoulderWidth: 40 });
-    expect(notes.some((n) => n.text.includes("proportion"))).toBe(true);
+    expect(notes).toContainEqual({ level: "info", field: "shoulderWidth",
+      text: "Shoulder width is narrow relative to chest. If both measurements are accurate, keep them." });
   });
 
   it("is garment-agnostic: runs a sleeveless recipe without throwing, adding its own guidance plus the sanity tiers", () => {
@@ -65,12 +65,12 @@ describe("guide (recipe-driven)", () => {
 });
 
 describe("guide is garment-aware (Slice 41 bugfix)", () => {
-  it("a short skirt no longer trips a spurious chest-proportion warning", () => {
+  it("omits chest ratio advice for a skirt without a chest field", () => {
     // Skirt length 45 cm / the frozen chest default (100) = 0.45, below the
     // tee's 0.52 ratio floor — this used to warn "Body length and chest look
     // out of proportion" about a field (chest) the skirt doesn't even expose.
     const notes = guide(SKIRT, { ...STANDARD_M, length: 45 });
-    expect(notes.some((n) => n.text.includes("proportion"))).toBe(false);
+    expect(notes.some((n) => n.text.includes("relative to chest"))).toBe(false);
     expect(notes.some((n) => n.text.includes("Chest"))).toBe(false);
   });
 
@@ -81,7 +81,7 @@ describe("guide is garment-aware (Slice 41 bugfix)", () => {
 
   it("tee guidance is unaffected: still warns on an implausible chest", () => {
     const notes = guide(TEE, { ...STANDARD_M, chest: 160 });
-    expect(notes.some((n) => n.level === "warn" && n.text.includes("Chest (160 cm)"))).toBe(true);
+    expect(notes.some((n) => n.level === "warn" && n.field === "chest" && n.text.includes("160 cm"))).toBe(true);
   });
 });
 

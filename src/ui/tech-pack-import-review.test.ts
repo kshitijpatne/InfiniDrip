@@ -73,8 +73,8 @@ describe("renderTechPackImportReview", () => {
       kind: "applied", styleId: "tee", previousRevisionNumber: 4, revisionNumber: 5,
     });
     expect(applied).toContain("tee");
-    expect(applied).toContain("immutable revision r5 (from r4)");
-    expect(applied).toContain("DRAFT with no approved scope");
+    expect(applied).toContain("version r5 (from r4)");
+    expect(applied).toContain("draft that needs review");
   });
 
   it("shows exact numeric field diffs, current scoped approval, findings and explicit apply", () => {
@@ -98,30 +98,30 @@ describe("renderTechPackImportReview", () => {
     expect(markup).toContain("Source not supplied &amp; still open.");
     expect(markup).toContain("1 read-only artwork attachment descriptor(s)");
     expect(markup).toContain('data-production-pack-import-action="apply"');
-    expect(markup).toContain("Applying authored changes creates a new immutable revision in DRAFT");
+    expect(markup).toContain("Applying saves a new draft version that needs review.");
   });
 
   it("keeps unchanged and stale previews read-only and explains an ineligible changed record", () => {
     const unchanged = renderTechPackImportReview(reviewState("same.techpack.zip",
       preview({ status: "unchanged", diff: [], candidateRecord: null, canApply: false })));
-    expect(unchanged).toContain("no style revision will be created");
-    expect(unchanged).toContain("No authored fields differ");
+    expect(unchanged).toContain("nothing will change");
+    expect(unchanged).toContain("Nothing differs from the version this package was made from.");
     expect(unchanged).not.toContain('data-production-pack-import-action="apply"');
 
     const stale = renderTechPackImportReview(reviewState("old.techpack.zip",
       preview({ status: "stale", currentHead: revision("revision-current"), candidateRecord: null, canApply: false })));
-    expect(stale).toContain("older style revision");
+    expect(stale).toContain("older than your saved version");
     expect(stale).not.toContain('data-production-pack-import-action="apply"');
 
     const blocked = renderTechPackImportReview(reviewState("invalid-semantic.techpack.zip", preview({ canApply: false })));
-    expect(blocked).toContain("read-only because it has no eligible candidate");
+    expect(blocked).toContain("cannot be applied, so this is read-only");
     expect(blocked).not.toContain('data-production-pack-import-action="apply"');
 
     const invalidFinding = renderTechPackImportReview(reviewState("invalid-finding.techpack.zip", preview({
       findings: [{ status: "INVALID", path: "pomData", message: "Candidate must remain read-only." }],
     })));
     expect(invalidFinding).toContain("Candidate must remain read-only.");
-    expect(invalidFinding).toContain("read-only because it has no eligible candidate");
+    expect(invalidFinding).toContain("cannot be applied, so this is read-only");
     expect(invalidFinding).not.toContain('data-production-pack-import-action="apply"');
 
     expect(productionPackImportCandidateEligible(preview({

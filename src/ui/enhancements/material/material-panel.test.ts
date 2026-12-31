@@ -136,9 +136,12 @@ describe("mountMaterialPanel: mounting and structure", () => {
   it("shows the fixed heuristic/physical-sampling/screen-only caveats", () => {
     const { host, handle } = mount(baseSnapshot());
     const caveats = Array.from(host.querySelectorAll(".uiq-material-caveat")).map((c) => c.textContent);
-    expect(caveats.some((c) => c?.includes("heuristic defaults"))).toBe(true);
-    expect(caveats.some((c) => c?.includes("Physical sampling is still needed"))).toBe(true);
-    expect(caveats.some((c) => c?.includes("do not change material behavior"))).toBe(true);
+    const tip = host.querySelector<HTMLDetailsElement>("details")!;
+    expect(tip.open).toBe(false);
+    expect(tip.querySelector("summary")?.textContent).toBe("Help choosing fabric");
+    expect(tip.querySelector(".uiq-material-caveat")?.textContent).toContain("Test a swatch");
+    expect(caveats).toHaveLength(1);
+    expect(caveats.some((c) => c?.includes("screen preview"))).toBe(false);
     handle.dispose();
   });
 

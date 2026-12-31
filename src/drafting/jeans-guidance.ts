@@ -1,6 +1,8 @@
 /** Actionable Jeans option, relationship, and live seam guidance. */
 import type { CheckResult } from "../guidance/check";
 import type { Note } from "../guidance/note";
+import { rangeCorrection } from "../guidance/wording";
+import { lowerBodyText } from "./lower-body-wording";
 import { JEANS_FIELDS, JEANS_OPTION_DEFINITIONS, resolveJeansOptions, type JeansOptions } from "./jeans-contract";
 import { type Block } from "./block";
 import { draftJeansCore, jeansMetrics } from "./jeans";
@@ -34,12 +36,8 @@ function optionRangeNotes(rawOptions: Partial<JeansOptions>): Note[] {
   for (const definition of JEANS_OPTION_DEFINITIONS) {
     const value = options[definition.id as keyof JeansOptions];
     const field = `option-${definition.id}`;
-    if (typeof value !== "number" || !Number.isFinite(value)) {
-      notes.push(warning(field,
-        `${definition.label} must be a finite value from ${definition.min} to ${definition.max} cm; correct this value before drafting.`));
-    } else if (value < definition.min || value > definition.max) {
-      notes.push(warning(field,
-        `${definition.label} (${value} cm) is outside the supported ${definition.min}–${definition.max} cm range; adjust it into that range.`));
+    if (typeof value !== "number" || !Number.isFinite(value) || value < definition.min || value > definition.max) {
+      notes.push(warning(field, rangeCorrection(definition.label, definition.min, definition.max, "cm")));
     }
   }
   return notes;
@@ -54,48 +52,45 @@ function measurementAndRelationshipNotes(
   for (const field of JEANS_FIELDS) {
     const value = measurements[field];
     if (!Number.isFinite(value)) {
-      notes.push(warning(field, `${field} must be a finite body measurement in centimetres; enter a valid value before drafting.`));
+      notes.push(warning(field, lowerBodyText.blankMeasurement(field)));
     } else if (field !== "ease" && value <= 0) {
-      notes.push(warning(field, `${field} (${value} cm) must be positive; enter the measured lower-body value.`));
+      notes.push(warning(field, lowerBodyText.notPositive(field, value)));
     }
   }
   if (!JEANS_FIELDS.every((field) => Number.isFinite(measurements[field]))) return notes;
 
   if (measurements.waist >= measurements.hip) {
-    notes.push(warning("waist",
-      `Waist (${measurements.waist} cm) is not smaller than hip (${measurements.hip} cm); increase hip or reduce waist for this lower-body draft.`));
+    notes.push(warning("waist", lowerBodyText.waistHip(measurements.waist, measurements.hip)));
   }
   if (measurements.hipDepth >= measurements.crotchDepth) {
-    notes.push(warning("hipDepth",
-      `Hip depth (${measurements.hipDepth} cm) reaches the sitting crotch depth (${measurements.crotchDepth} cm); reduce hip depth or increase crotch depth.`));
+    notes.push(warning("hipDepth", lowerBodyText.hipCrotch(measurements.hipDepth, measurements.crotchDepth)));
   }
 
   const metrics = jeansMetrics(measurements, options);
   if (metrics.finishedWaist <= 0 || metrics.finishedSeat <= 0) {
-    notes.push(warning("ease", "Finished waist and seat must remain positive; adjust the body girths or ease."));
+    notes.push(warning("ease", lowerBodyText.waistSeatClosed));
   }
   if (metrics.finishedThigh <= 0 || metrics.finishedKnee <= 0) {
-    notes.push(warning("thigh", "Finished thigh and knee girths must remain positive; increase the body girth or the corresponding ease."));
+    notes.push(warning("thigh", lowerBodyText.legClosed));
   }
   if (metrics.backRise <= metrics.frontRise) {
-    notes.push(warning("option-backRiseEase",
-      `Back rise (${metrics.backRise.toFixed(1)} cm) is not greater than front rise (${metrics.frontRise.toFixed(1)} cm); increase backRiseEase or reduce frontRiseEase.`));
+    notes.push(warning("option-backRiseEase", lowerBodyText.backRise(metrics.backRise, metrics.frontRise)));
   }
   if (options.waistbandDepth >= metrics.frontCrotchY || options.waistbandDepth >= metrics.backCrotchY) {
     notes.push(warning("option-waistbandDepth",
-      "Waistband depth reaches a front or back crotch station; reduce waistbandDepth or increase the corresponding rise ease."));
+      "The waistband reaches the crotch. Reduce Waistband depth or increase the rise ease."));
   }
   if (options.flyLength >= metrics.frontCrotchY) {
     notes.push(warning("option-flyLength",
-      `Fly length (${options.flyLength} cm) reaches the front crotch station (${metrics.frontCrotchY.toFixed(1)} cm); shorten flyLength or increase frontRiseEase.`));
+      `The fly (${options.flyLength} cm) reaches the bottom of the front rise (${metrics.frontCrotchY.toFixed(1)} cm). Reduce Fly length or increase Front rise ease.`));
   }
   if (options.frontPocketDrop >= measurements.hipDepth) {
     notes.push(warning("option-frontPocketDrop",
-      `Front pocket drop (${options.frontPocketDrop} cm) reaches the hip station (${measurements.hipDepth} cm); reduce frontPocketDrop.`));
+      `The front pocket drop (${options.frontPocketDrop} cm) reaches the hip line (${measurements.hipDepth} cm down). Reduce Front pocket drop.`));
   }
   if (options.yokeDepth / 2 >= measurements.hipDepth) {
     notes.push(warning("option-yokeDepth",
-      `Half the yoke depth (${(options.yokeDepth / 2).toFixed(1)} cm) reaches the hip station (${measurements.hipDepth} cm); reduce yokeDepth or increase hipDepth.`));
+      `The back yoke (${(options.yokeDepth / 2).toFixed(1)} cm at half depth) reaches the hip line (${measurements.hipDepth} cm down). Reduce Back yoke depth or increase Hip depth.`));
   }
   return notes;
 }
@@ -119,23 +114,32 @@ function errorField(message: string): string {
 
 /** Convert component failures into an actionable Jeans control or body field. */
 export function jeansDraftFailure(error: unknown, sizeLabel?: string): Note {
-  const message = error instanceof Error && error.message.length > 0
-    ? error.message
-    : "The digital Jeans draft could not be resolved.";
-  const centerBackPocketCollision = message.toLowerCase().includes("back pocket") &&
-    message.toLowerCase().includes("center-back seam");
-  const actionableMessage = centerBackPocketCollision
-    ? message.replace("increase backPocketOffset or reduce backPocketWidth", "reduce backPocketOffset or reduce backPocketWidth")
-    : message;
+  const message = error instanceof Error ? error.message : "";
   const prefix = sizeLabel ? `${sizeLabel}: ` : "";
-  return warning(errorField(message), `${prefix}${actionableMessage} Correct the named option or body measurement and redraft; no input value was substituted.`);
+  const field = errorField(message);
+  return warning(field, `${prefix}${jeansFailureText(message, field)}`);
+}
+
+/** Screen wording for a component error: the thrown message names option ids,
+ *  so only the control the user can change is named here. */
+function jeansFailureText(message: string, field: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes("back pocket") && lower.includes("center-back seam")) {
+    return "The back pocket runs into the center back seam. Reduce Back pocket inboard offset or Back pocket width.";
+  }
+  const definition = JEANS_OPTION_DEFINITIONS.find(({ id }) => `option-${id}` === field);
+  if (!definition) return "These jeans cannot be drawn with these measurements. Check your measurements.";
+  if (/must be (a finite value )?from /.test(message)) {
+    return rangeCorrection(definition.label, definition.min, definition.max, "cm");
+  }
+  return `These jeans cannot be drawn: a part does not fit. Change ${definition.label} or check your measurements.`;
 }
 
 export function inspectJeansStitches(draft: Block): { readonly checks: readonly CheckResult[]; readonly notes: readonly Note[] } {
   const checks = stitchChecks(draft, draft.stitches);
   const notes = checks.filter(({ ok }) => !ok).map((check) => warning(
     "jeans-construction",
-    `${check.name}: ${check.detail}. Correct the live joined edges before continuing.`,
+    `${check.name}: the two edges do not match, ${check.detail}. Check your measurements before cutting.`,
   ));
   return { checks, notes };
 }

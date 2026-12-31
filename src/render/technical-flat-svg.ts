@@ -264,6 +264,10 @@ function closedContourData(primitives: readonly Extract<TechnicalFlatPrimitive, 
   return contours.join(" ");
 }
 
+/** Recipes whose separate waistband is compiled as four sewn panel fragments;
+ * each fragment's lower boundary is its attached panel's exact waist edge. */
+const FOUR_PANEL_WAISTBAND_RECIPES: ReadonlySet<string> = new Set(["trouser", "shorts", "jogger"]);
+
 interface ColorwayFillPath {
   readonly path: string;
   readonly sourceIds: readonly string[];
@@ -279,7 +283,7 @@ function colorwayFillPaths(view: TechnicalFlatView, colorway: TechnicalFlatColor
       primitive.kind === "path" && primitive.layer === "GARMENT_SILHOUETTE"
       && primitive.colorwayBoundaryOnly === true && roleFor(primitive) === roleId);
     const contourPaths = [...outlines, ...fillBoundaries];
-    if (view.recipeId === "trouser" && roleId === "waistband") {
+    if (FOUR_PANEL_WAISTBAND_RECIPES.has(view.recipeId) && roleId === "waistband") {
       const attachedPanelRoles = new Set(outlines.flatMap((primitive) => {
         const match = /:waistband:waistband:(frontLeft|frontRight|backLeft|backRight):waist:side-boundary$/u.exec(primitive.id);
         return match ? [match[1]!] : [];
@@ -287,18 +291,19 @@ function colorwayFillPaths(view: TechnicalFlatView, colorway: TechnicalFlatColor
       for (const panelRole of attachedPanelRoles) {
         const panelOutline = view.primitives.find((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
           primitive.kind === "path" && primitive.layer === "GARMENT_SILHOUETTE"
-          && primitive.source.sourceId === `pattern:trouser:role:${panelRole}`);
+          && primitive.source.sourceId === `pattern:${view.recipeId}:role:${panelRole}`);
         if (!panelOutline) continue;
+        // A pleated front attaches to the waistband along its post-fold waist.
         const postFoldWaist = view.primitives.find((primitive): primitive is Extract<TechnicalFlatPrimitive, { kind: "path" }> =>
           primitive.kind === "path"
-          && primitive.source.sourceId === `pattern:trouser:mark:${panelRole}:frontWaistAfterPleat`);
-        const seamEdgeId = `pattern:trouser:role:${panelRole}:edge:waist`;
+          && primitive.source.sourceId === `pattern:${view.recipeId}:mark:${panelRole}:frontWaistAfterPleat`);
+        const seamEdgeId = `pattern:${view.recipeId}:role:${panelRole}:edge:waist`;
         const seamPath = postFoldWaist ? {
           ...postFoldWaist,
           id: `${postFoldWaist.id}:waistband-colorway-boundary`,
           layer: "GARMENT_SILHOUETTE" as const,
           feature: "silhouette" as const,
-          source: { ...postFoldWaist.source, sourceId: `view:trouser:role:waistband:post-fold-waist:${panelRole}` },
+          source: { ...postFoldWaist.source, sourceId: `view:${view.recipeId}:role:waistband:post-fold-waist:${panelRole}` },
           sourceEdgeIds: [postFoldWaist.source.sourceId],
           colorwayBoundaryOnly: true,
         } : selectSourceEdgeSubpaths(panelOutline, [seamEdgeId]);
@@ -962,7 +967,7 @@ export function renderTechnicalFlatSvg(view: TechnicalFlatView, options: Technic
       ? `<g data-colorway-area-group="${escapeXml(options.colorway.id)}" data-colorway-revision="${escapeXml(options.colorway.revisionId)}" opacity="0.16">${areaPaths}</g>` : "";
     const shapes = layerPrimitives.map((primitive) => styleFor(primitive, positions)).join("");
     const markerUnderlays = layer === "GARMENT_SILHOUETTE" ? wovenMarkerUnderlays : "";
-    return `<g data-layer-group="${layer}" aria-label="${layer.toLowerCase().replace(/_/g, " ")}">${areas}${markerUnderlays}${shapes}</g>`;
+    return `<g data-layer-group="${layer}" role="group" aria-label="${layer.toLowerCase().replace(/_/g, " ")}">${areas}${markerUnderlays}${shapes}</g>`;
   }).join("");
   const keyedMarkers = [...keyedMarkerGroups.entries()].map(([key, group]) => {
     const callout = group[0]!;

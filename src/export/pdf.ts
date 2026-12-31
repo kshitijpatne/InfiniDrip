@@ -55,6 +55,15 @@ export interface Tile {
   readonly h: number; // cm: printable height
 }
 
+/** Placement and labelling choices for one tile's content stream. */
+export interface TileStreamOptions {
+  /** Horizontal offset that aligns local content with the printable window. */
+  readonly printableInsetX?: number;
+  readonly markLabelLayout: PatternMarkPdfLabelLayout;
+  readonly labelAllPieces?: boolean;
+  readonly labelAnchors: readonly ({ readonly x: number; readonly y: number } | undefined)[];
+}
+
 export interface TiledPdfOptions {
   /** Print every pattern-piece name on the tile containing its center. */
   readonly labelAllPieces?: boolean;
@@ -119,23 +128,21 @@ function regCross(cx: number, cy: number, size = 6): string {
 }
 
 /** One PDF content stream for a tile: clips, draws pieces, adds reg marks + label. */
-function tileStream(
+export function tileStream(
   tile: Tile,
   layout: { pieces: readonly { sew: Polyline; cut: Polyline; name: string }[]; height: number },
   marks: readonly (readonly import("../drafting").PatternMark[])[],
-  labelAnchors: readonly ({ readonly x: number; readonly y: number } | undefined)[],
   totalCols: number,
   totalRows: number,
   page: PageSize,
   localCoordinates = false,
-  markLabelLayout: PatternMarkPdfLabelLayout = "inline",
-  labelAllPieces = false
+  { printableInsetX = 0, markLabelLayout, labelAllPieces = false, labelAnchors }: TileStreamOptions
 ): string {
   const { x: tx, y: ty, w: tw, h: th } = tile;
   const sh = layout.height;
   const drawHeight = localCoordinates ? page.height - 1 : sh;
   const localize = (points: Polyline): Polyline => localCoordinates
-    ? points.map((p) => ({ x: p.x - tx, y: p.y - ty }))
+    ? points.map((p) => ({ x: p.x - tx + printableInsetX, y: p.y - ty }))
     : points;
 
   // ── clip rectangle (the printable tile window, in pt, PDF coords) ──────────
@@ -167,22 +174,23 @@ function tileStream(
   if (marks.some((pieceMarks) => pieceMarks.length > 0)) {
     lines.push("0 0 0 RG 0.35 w");
     for (const pieceMarks of marks) {
-      const localMarks = localCoordinates ? translatePatternMarks(pieceMarks, -tx, -ty) : pieceMarks;
+      const localMarks = localCoordinates ? translatePatternMarks(pieceMarks, -tx + printableInsetX, -ty) : pieceMarks;
       lines.push(patternMarksPdfOps(localMarks, drawHeight, markLabelLayout, page.width));
     }
   }
 
   for (const [pieceIndex, piece] of layout.pieces.entries()) {
-    if (!labelAllPieces && !piece.name.toLowerCase().startsWith("shorts ")) continue;
+    // The inset home-print path names every piece; legacy tiling keeps its narrower set.
+    if (printableInsetX === 0 && !labelAllPieces && !piece.name.toLowerCase().startsWith("shorts ")) continue;
     const bounds = polylineBounds(piece.cut);
     const labelText = piece.name.toUpperCase();
     const pose = patternLabelPose(piece.name, labelText, bounds, 14 / pt(1), labelAnchors[pieceIndex]);
     if (pose.x < tx || pose.x > tx + tw || pose.y < ty || pose.y > ty + th) continue;
-    let x = localCoordinates ? pose.x - tx : pose.x;
+    let x = localCoordinates ? pose.x - tx + printableInsetX : pose.x;
     let y = localCoordinates ? pose.y - ty : pose.y;
     const fontSize = pt(pose.fontSize);
     if (localCoordinates) {
-      const localBounds = { minX: bounds.minX - tx, maxX: bounds.minX + bounds.width - tx,
+      const localBounds = { minX: bounds.minX - tx + printableInsetX, maxX: bounds.minX + bounds.width - tx + printableInsetX,
         minY: bounds.minY - ty, maxY: bounds.minY + bounds.height - ty };
       const clampWithin = (value: number, lower: number, upper: number): number =>
         lower <= upper ? Math.max(lower, Math.min(upper, value)) : value;
@@ -299,6 +307,17 @@ export function assemblePdf(streams: string[], page: PageSize): string {
   return parts.join("");
 }
 
+/** Compact K04 guide IDs need their printed key on a separate page. */
+export function boxPleatGuideKeyPages(
+  marks: readonly (readonly import("../drafting").PatternMark[])[],
+  markLabelLayout: PatternMarkPdfLabelLayout,
+  page: PageSize
+): string[] {
+  const hasBoxPleatGuides = markLabelLayout === "line-aligned-box-pleat-guides"
+    && marks.some((pieceMarks) => pieceMarks.some((mark) => compactBoxPleatGuideId(mark.label ?? "") !== undefined));
+  return hasBoxPleatGuides ? [boxPleatGuideKeyPdfOps(2, 5, page.height, 9)] : [];
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -337,13 +356,10 @@ export function exportPdf(
   const cols = Math.max(...tiles.map((t) => t.col)) + 1;
   const rows = Math.max(...tiles.map((t) => t.row)) + 1;
   const streams = tiles.map((tile) => tileStream(
-    tile, layout, marks, labelAnchors, cols, rows, page, localCoordinates, markLabelLayout, options.labelAllPieces === true
+    tile, layout, marks, cols, rows, page, localCoordinates,
+    { markLabelLayout, labelAllPieces: options.labelAllPieces === true, labelAnchors }
   ));
-  const hasBoxPleatGuides = markLabelLayout === "line-aligned-box-pleat-guides"
-    && marks.some((pieceMarks) => pieceMarks.some((mark) => compactBoxPleatGuideId(mark.label ?? "") !== undefined));
-  if (hasBoxPleatGuides) {
-    streams.push(boxPleatGuideKeyPdfOps(2, 5, page.height, 9));
-  }
+  streams.push(...boxPleatGuideKeyPages(marks, markLabelLayout, page));
   streams.push(...(options.trailingPageStreams ?? []));
   return assemblePdf(streams, page);
 }

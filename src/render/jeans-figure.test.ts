@@ -23,18 +23,16 @@ describe("pattern-linked Jeans views", () => {
     for (const role of ["frontLeft", "frontRight", "coinPocket"]) expectSourceRole(front, block, role);
     expect(front).toContain('data-role-mark="grainline"');
     expect(front).toContain('data-role-mark="notch"');
-    expect(front).toContain('data-disclosure="pattern-linked-digital-view"');
-    expect(front).toContain("NO BODY, FIT, SEWING, DRAPE OR MATERIAL SIMULATION");
     for (const field of ["waist", "hip", "hipDepth", "crotchDepth", "thigh", "knee", "inseam", "ease"]) {
       expect(front).toContain(`data-dim="${field}"`);
     }
     expect(front).toContain('data-disclosure="jeans-lower-leg-measurement"');
-    expect(front).toContain("NOT AN ANATOMICAL LANDMARK");
+    expect(front).toContain("Lower-leg width is shown where the pattern sets it.");
     expect(front.toLowerCase()).not.toContain("anatomical knee");
 
     expect(back).toContain('data-renderer="jeans-body" data-view="back"');
     expect(back).toContain('data-dim="knee"');
-    expect(back).toContain("NOT AN ANATOMICAL LANDMARK");
+    expect(back).toContain("Lower-leg width is shown where the pattern sets it.");
     for (const role of ["backYokeLeft", "backYokeRight", "backLowerLeft", "backLowerRight", "backPocketLeft", "backPocketRight"]) {
       expectSourceRole(back, block, role);
     }
@@ -55,9 +53,7 @@ describe("pattern-linked Jeans views", () => {
     expect(svg).toContain('data-component-role="flyShield"');
     expect(svg).toContain('data-component-role="waistbandInnerRight"');
     expect(svg).toContain('data-disclosure="assembled-component-schematic"');
-    expect(svg).toContain("CUT COMPONENTS SHOWN DETACHED, NOT SEWN OR FIT SIMULATED");
-    expect(svg).toContain('data-disclosure="material-and-fit-limits"');
-    expect(svg).toContain("FIBER, WEIGHT, RECOVERY, SHRINKAGE AND PHYSICAL FIT ARE UNKNOWN");
+    expect(svg).toContain("The pieces are shown apart, not sewn together.");
     expect(svg).not.toContain("knee");
   });
 

@@ -7,6 +7,7 @@ import {
   isArtworkKind,
   normalizeRotation,
   placementError,
+  placementErrorText,
   removePlacement,
   transformError,
   type ArtworkPlacement,
@@ -150,4 +151,25 @@ describe("effectiveSize", () => {
   it("scales true artwork size by the uniform scale", () => {
     expect(effectiveSize(valid())).toEqual({ widthCm: 30, heightCm: 37.5 });
   });
+});
+
+it.each([
+  [{ kind: "foil" }, "Choose print, patch or color block."],
+  [{ pieceRole: "" }, "Choose a pattern piece."],
+  [{ sourceName: null }, "Enter the source or asset reference as text."],
+  [{ assetId: "../mark.svg" }, "Choose this artwork file again."],
+  [{ zOrder: 1.5 }, "Stack order: enter a whole number."],
+  [{ sourcePxWidth: 0 }, "Source width: enter a number above 0, or leave it empty."],
+  [{ widthCm: 0 }, "Width: enter a number above 0."],
+] as const)("explains a malformed imported placement: %j", (override, message) => {
+  expect(placementErrorText(placementError({ ...valid(), ...override })!)).toBe(message);
+});
+
+it.each([
+  [{ transform: null }, "This artwork setting cannot be read. Remove the artwork and add it again."],
+  [{ transform: { dx: Number.NaN, dy: 0, scale: 1, rotationDeg: 0 } }, "Shift X: enter a number."],
+  [{ transform: { dx: 0, dy: 0, scale: 1, rotationDeg: Number.POSITIVE_INFINITY } }, "Rotation: enter a number."],
+  [{ transform: { dx: 0, dy: 0, scale: 0, rotationDeg: 0 } }, "Scale: enter a number above 0."],
+] as const)("explains a malformed imported transform: %j", (override, message) => {
+  expect(placementErrorText(placementError({ ...valid(), ...override })!)).toBe(message);
 });

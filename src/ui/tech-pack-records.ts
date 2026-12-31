@@ -12,6 +12,8 @@ export const TECH_PACK_T02_RECORD_VERSION = 2;
 export const TECH_PACK_T03_RECORD_VERSION = 3;
 export const TECH_PACK_MAX_RECORDS = 10_000;
 export const UNVERSIONED_RECIPE_MARKER = "unversioned";
+/** The one field whose value may be saved while it is still not sourced (DZ-Q1 = A). */
+export const STYLE_NAME_FIELD_ID = "cover.styleName";
 
 export const TECH_PACK_SEMANTIC_KINDS = Object.freeze([
   "BODY_MEASURE",
@@ -396,7 +398,12 @@ function parseField<T extends TechPackFieldValue>(
   if (value.evidenceStatus === "CONFLICT" && value.validationStatus !== "INVALID") return fail("Conflicting evidence cannot be marked valid.");
   if (value.evidenceStatus === "SAMPLE_MEASURED" && value.provenance !== "SAMPLE_ACTUAL") return fail("Sample-measured evidence requires SAMPLE_ACTUAL provenance.");
   if (value.provenance === "UNRESOLVED") {
-    if (value.value !== null || value.evidenceStatus === "SOURCE_CONFIRMED" || value.evidenceStatus === "SAMPLE_MEASURED") {
+    // Owner decision DZ-Q1 = A (2026-12-03): the Style name alone may carry a value while it
+    // stays honestly not sourced, unconfirmed and invalid. Every other field keeps this rule.
+    const nameOnly = value.fieldId === STYLE_NAME_FIELD_ID && typeof value.value === "string"
+      && value.value.trim() !== "";
+    if ((value.value !== null && !nameOnly)
+      || value.evidenceStatus === "SOURCE_CONFIRMED" || value.evidenceStatus === "SAMPLE_MEASURED") {
       return fail("Unresolved fields cannot carry a value or confirmed evidence.");
     }
   } else if (value.value === null) {
@@ -648,4 +655,58 @@ export function parseTechPackRecord(value: unknown): RecordResult<TechPackRecord
     pomData: pomData.value,
     operationData: operationData.value,
   } };
+}
+
+export interface TechPackRecordProblem {
+  /** The record as the Cover and materials editor names it, for example "Material 2". */
+  readonly where: string;
+  /** Null when the record as a whole breaks a rule rather than one of its fields. */
+  readonly field: TechPackField<TechPackFieldValue> | null;
+  readonly error: string;
+}
+
+const NUMBER_FIELD_KEYS = new Set(["weight", "usableWidth", "unitCost", "quantity"]);
+
+/**
+ * Locates the first cover, material, BOM or colorway problem with the same
+ * parsers that reject a record. Diagnosis only: it accepts and changes nothing.
+ */
+export function locateTechPackRecordProblem(record: TechPackRecord): TechPackRecordProblem | null {
+  const sampleAllowed = record.revisionId !== null;
+  const fieldProblem = (where: string, source: object): TechPackRecordProblem | null => {
+    for (const [key, member] of Object.entries(source)) {
+      if (!object(member) || !("fieldId" in member)) continue;
+      const field = member as unknown as TechPackField<TechPackFieldValue>;
+      const kind: FieldKind = NUMBER_FIELD_KEYS.has(key) ? "number" : key === "requiredness" ? "boolean" : "text";
+      const parsed = parseField(field, field.semanticKind, kind, new Set(), sampleAllowed);
+      if (!parsed.ok) return { where, field, error: parsed.error };
+    }
+    return null;
+  };
+  const cover = fieldProblem("Cover", record.cover);
+  if (cover) return cover;
+  for (const [index, material] of record.materials.entries()) {
+    const where = `Material ${index + 1}`;
+    const problem = fieldProblem(where, material);
+    if (problem) return problem;
+    const parsed = parseMaterial(material, new Set(), new Set(), sampleAllowed);
+    if (!parsed.ok) return { where, field: null, error: parsed.error };
+  }
+  for (const [index, row] of record.bomRows.entries()) {
+    const where = `BOM row ${index + 1}`;
+    const problem = fieldProblem(where, row);
+    if (problem) return problem;
+    const parsed = parseBomRow(row, new Set(), new Set(), new Set([row.materialId]), sampleAllowed);
+    if (!parsed.ok) return { where, field: null, error: parsed.error };
+  }
+  for (const [index, colorway] of record.colorways.entries()) {
+    const where = `Colorway ${index + 1}`;
+    const own = fieldProblem(where, colorway);
+    if (own) return own;
+    for (const [at, assignment] of colorway.assignments.entries()) {
+      const problem = fieldProblem(`${where}, assignment ${at + 1}`, assignment);
+      if (problem) return problem;
+    }
+  }
+  return null;
 }

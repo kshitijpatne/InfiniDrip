@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mountApp, unmountApp, stageBlockerFromNote } from "./app";
 
 import { GARMENTS, STANDARD_M } from "../drafting";
+import { DEFAULT_APPEARANCE } from "./appearance";
+import { serialize, DEFAULT_WORKSPACE } from "./persist";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -70,6 +72,8 @@ afterEach(() => {
 describe("surface artwork panel (Slice 126)", () => {
   const toFitStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
+    // The artwork form lives on every garment but the Tee, which places logos instead.
+    if (root.querySelector("#current-garment")!.textContent === "Tee") clickId(root, "garment-fitted");
     clickId(root, "journey-step-fit");
   };
   const addArtwork = (root: HTMLElement, id: string, role = "front"): void => {
@@ -151,7 +155,7 @@ describe("surface artwork panel (Slice 126)", () => {
     root.querySelector<HTMLButtonElement>("#surface-add")!.click();
     expect(root.querySelector<HTMLInputElement>('input[data-surface-index="0"][data-surface-field="pieceRole"]')!.value)
       .toBe("frontLeft");
-    expect(root.querySelector("#guidance-host")!.textContent).not.toContain("is not in the current block");
+    expect(root.querySelector("#guidance-host")!.textContent).not.toContain("is set on a piece this garment does not have");
   });
 
   it("falls back to manual role entry when the current draft cannot supply roles", () => {
@@ -169,9 +173,11 @@ describe("surface artwork panel (Slice 126)", () => {
     });
     try {
       clickId(root, "garment-trouser");
+      // The edit is unsaved, so the switch waits for an explicit choice.
+      clickId(root, "switch-confirm-save");
       expect(root.querySelectorAll<HTMLOptionElement>("#surface-piece-role-options option")).toHaveLength(0);
       expect(root.querySelector("#surface-new-role-help")!.textContent)
-        .toContain("Role suggestions are unavailable");
+        .toContain("Type the piece name");
     } finally {
       unavailable.mockRestore();
     }
@@ -219,7 +225,7 @@ describe("surface artwork panel (Slice 126)", () => {
     width.value = "0";
     width.dispatchEvent(new Event("focusout", { bubbles: true }));
     expect(widthInput(root).getAttribute("aria-invalid")).toBe("true");
-    expect(root.querySelector("#error-surface-0")!.textContent).toContain("widthCm");
+    expect(root.querySelector("#error-surface-0")!.textContent).toContain("Width: enter a number above 0");
     expect(widthInput(root).value).toBe("0");
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(gateBefore);
@@ -229,7 +235,7 @@ describe("surface artwork panel (Slice 126)", () => {
     retry.value = "abc";
     retry.dispatchEvent(new Event("focusout", { bubbles: true }));
     expect(widthInput(root).getAttribute("aria-invalid")).toBe("true");
-    expect(root.querySelector("#error-surface-0")!.textContent).toContain("widthCm");
+    expect(root.querySelector("#error-surface-0")!.textContent).toContain("Width: enter a number above 0");
   });
 
   it("recovers through the stepper and the kind select", () => {
@@ -299,6 +305,81 @@ describe("surface artwork panel (Slice 126)", () => {
     expect(root.querySelector("#style-host")!.textContent).toContain("No artwork placements on");
   });
 
+  it("routes artwork add, edit and remove through Undo and Redo", () => {
+    localStorage.clear();
+    // Open a saved Darted tee, so choosing the garment is not itself an Undo step.
+    const first = mount();
+    clickId(first, "garment-fitted");
+    clickId(first, "save-pattern");
+    unmountApp();
+    const root = mount();
+    document.body.appendChild(root);
+    toFitStep(root);
+    const undo = root.querySelector<HTMLButtonElement>("#undo-pattern")!;
+    const redo = root.querySelector<HTMLButtonElement>("#redo-pattern")!;
+    const rows = (): number => root.querySelectorAll("[data-surface-row]").length;
+    const width = (): string => widthInput(root).value;
+
+    addArtwork(root, "chest-print");
+    expect(rows()).toBe(1);
+    expect(undo.disabled).toBe(false);
+    // Confirmation and focus sit on the new row.
+    const row = root.querySelector<HTMLElement>('[data-surface-row="0"]')!;
+    expect(row.querySelector(".surface-added-note")!.textContent).toBe("Added. Save to keep it.");
+    expect(document.activeElement).toBe(row.querySelector(".surface-placement-header h3"));
+
+    const before = width();
+    widthInput(root).value = "31";
+    widthInput(root).dispatchEvent(new Event("focusout", { bubbles: true }));
+    expect(width()).toBe("31");
+
+    root.querySelector<HTMLButtonElement>('button[data-surface-remove-index="0"]')!.click();
+    expect(rows()).toBe(0);
+
+    undo.click(); // Remove
+    expect(rows()).toBe(1);
+    expect(width()).toBe("31");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); // edit
+    expect(width()).toBe(before);
+    undo.click(); // add
+    expect(rows()).toBe(0);
+    expect(undo.disabled).toBe(true);
+
+    redo.click();
+    expect(rows()).toBe(1);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey: true, bubbles: true }));
+    expect(width()).toBe("31");
+    redo.click();
+    expect(rows()).toBe(0);
+    expect(redo.disabled).toBe(true);
+    root.remove();
+  });
+
+  it("announces an Add once and keeps focus in the panel after Remove", () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.appendChild(root);
+    toFitStep(root);
+    for (const name of ["one", "two", "three"]) addArtwork(root, name);
+    const note = root.querySelector<HTMLElement>(".surface-added-note")!;
+    expect(note.getAttribute("role")).toBeNull();
+    expect(note.getAttribute("aria-live")).toBeNull();
+    expect(root.querySelector("#persist-status")!.textContent).toBe("Added. Save to keep it.");
+
+    const remove = (index: number): void =>
+      root.querySelector<HTMLButtonElement>(`button[data-surface-remove-index="${index}"]`)!.click();
+    const focused = (): string => document.activeElement!.textContent!;
+    remove(1); // middle: the next row
+    expect(focused()).toBe("#2 · three");
+    remove(1); // last: the previous row
+    expect(focused()).toBe("#1 · one");
+    remove(0); // only: the empty state
+    expect(document.activeElement).toBe(root.querySelector(".surface-empty"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(1);
+    root.remove();
+  });
+
   it("round-trips artwork, including raw invalid values, through save and load", () => {
     localStorage.clear();
     const root = mount();
@@ -315,7 +396,7 @@ describe("surface artwork panel (Slice 126)", () => {
     clickId(root, "load-pattern");
     clickId(root, "workspace-confirm-accept");
     expect(widthInput(root).value).toBe("0");
-    expect(root.querySelector("#error-surface-0")!.textContent).toContain("widthCm");
+    expect(root.querySelector("#error-surface-0")!.textContent).toContain("Width: enter a number above 0");
   });
 
   it("loads pre-surface saves with an empty set", () => {
@@ -389,7 +470,7 @@ describe("surface artwork panel (Slice 126)", () => {
     const width = root.querySelector<HTMLInputElement>('input[data-surface-index="0"][data-surface-field="widthCm"]')!;
     width.value = "";
     width.dispatchEvent(new Event("focusout", { bubbles: true }));
-    expect(root.querySelector("#error-surface-0")!.textContent).toContain("widthCm");
+    expect(root.querySelector("#error-surface-0")!.textContent).toContain("Width: enter a number above 0");
     expect(root.querySelector("#surface-preview polygon")).toBeNull();
     expect(root.querySelector<HTMLElement>("[data-surface-preview-shell]")!.hidden).toBe(true);
   });
@@ -445,7 +526,7 @@ describe("surface artwork panel (Slice 126)", () => {
     const reloaded = mount();
     toFitStep(reloaded);
     expect(reloaded.querySelectorAll("[data-surface-row]")).toHaveLength(2);
-    expect(reloaded.querySelector("#error-surface-1")!.textContent).toContain("Transform");
+    expect(reloaded.querySelector("#error-surface-1")!.textContent).toContain("cannot be read");
     const dx = reloaded.querySelector<HTMLInputElement>('input[data-surface-index="1"][data-surface-field="dx"]')!;
     dx.value = "2";
     dx.dispatchEvent(new Event("focusout", { bubbles: true }));
@@ -459,6 +540,8 @@ describe("surface artwork panel (Slice 126)", () => {
 describe("surface output (Slice 127)", () => {
   const toFitStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
+    // The artwork form lives on every garment but the Tee, which places logos instead.
+    if (root.querySelector("#current-garment")!.textContent === "Tee") clickId(root, "garment-fitted");
     clickId(root, "journey-step-fit");
   };
   const addArtwork = (root: HTMLElement, id: string, role = "front"): void => {
@@ -483,7 +566,7 @@ describe("surface output (Slice 127)", () => {
     reachExportStage(root);
     const button = root.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe("Add artwork on the Style panel first.");
+    expect(button.title).toBe("Add artwork to make this sheet.");
   });
 
   it("downloads the print sheet for the current style, ignoring the size picker", () => {
@@ -500,7 +583,7 @@ describe("surface output (Slice 127)", () => {
     size.value = opts[opts.length - 1].value;
     size.dispatchEvent(new Event("change"));
     button.dispatchEvent(new Event("click"));
-    expect(created).toEqual(["tee-surface-sheet.svg"]);
+    expect(created).toEqual(["fitted-surface-sheet.svg"]);
   });
 
   it("downloads the tech pack with the artwork section for the current style", () => {
@@ -511,7 +594,7 @@ describe("surface output (Slice 127)", () => {
     addArtwork(root, "chest-print");
     reachExportStage(root);
     root.querySelector<HTMLButtonElement>("#export-techpack")!.dispatchEvent(new Event("click"));
-    expect(created).toEqual(["tee-techpack.pdf"]);
+    expect(created).toEqual(["fitted-techpack.pdf"]);
   });
 
   it("leaves export filenames stable when the style is empty", () => {
@@ -530,6 +613,8 @@ describe("surface output (Slice 127)", () => {
 describe("surface guidance (Slice 128)", () => {
   const toFitStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
+    // The artwork form lives on every garment but the Tee, which places logos instead.
+    if (root.querySelector("#current-garment")!.textContent === "Tee") clickId(root, "garment-fitted");
     clickId(root, "journey-step-fit");
   };
   const addArtwork = (root: HTMLElement, id: string, role = "front"): void => {
@@ -557,8 +642,8 @@ describe("surface guidance (Slice 128)", () => {
     addArtwork(root, "chest-print");
     breakWidth(root);
     const host = root.querySelector("#guidance-host")!;
-    expect(host.textContent).toContain("Artwork 'chest-print'");
-    expect(host.textContent).toContain("widthCm");
+    expect(host.textContent).toContain("Artwork \"chest-print\"");
+    expect(host.textContent).toContain("Width: enter a number above 0");
     const review = host.querySelector<HTMLButtonElement>('button[data-guidance-focus="surface-0-widthCm"]')!;
     expect(review).not.toBeNull();
   });
@@ -597,9 +682,9 @@ describe("surface guidance (Slice 128)", () => {
     const ignoredRow = (): string | null =>
       root.querySelector('[data-guidance-field="surface-0-widthCm"][data-guidance-ignored]')?.textContent ?? null;
     root.querySelector<HTMLButtonElement>('button[data-ignore-guidance="surface-0-widthCm"]')!.click();
-    expect(ignoredRow()).toContain("Set aside for this draft");
+    expect(ignoredRow()).toContain("Dismissed advice");
     root.querySelector<HTMLButtonElement>('button[data-restore-guidance="surface-0-widthCm"]')!.click();
-    expect(host()).toContain("Artwork 'chest-print'");
+    expect(host()).toContain("Artwork \"chest-print\"");
     expect(ignoredRow()).toBeNull();
     root.querySelector<HTMLButtonElement>('button[data-ignore-guidance="surface-0-widthCm"]')!.click();
     const ghost = document.createElement("button");
@@ -609,16 +694,25 @@ describe("surface guidance (Slice 128)", () => {
     const dx = root.querySelector<HTMLInputElement>('input[data-surface-index="0"][data-surface-field="dx"]')!;
     dx.value = "3";
     dx.dispatchEvent(new Event("focusout", { bubbles: true }));
-    expect(ignoredRow()).toContain("Set aside for this draft");
+    expect(ignoredRow()).toContain("Dismissed advice");
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "101";
     chest.dispatchEvent(new Event("input"));
+    // The Tee's notes answer a committed edit, not each keystroke.
+    chest.dispatchEvent(new Event("change"));
     expect(ignoredRow()).toBeNull();
-    expect(host()).toContain("Artwork 'chest-print'");
+    expect(host()).toContain("Artwork \"chest-print\"");
   });
 
   it("keeps artwork warnings visible on the Check view without gating exports", () => {
     localStorage.clear();
+    // A Tee with a front entry it cannot read, as an older project could hold.
+    localStorage.setItem("patternworks_save_v1", serialize(STANDARD_M, "#3A4150", {}, DEFAULT_WORKSPACE, DEFAULT_APPEARANCE, {
+      "tee/Classic tee": { styleName: "Classic tee", placements: [{
+        id: "chest-print", kind: "print", pieceRole: "front", widthCm: 0, heightCm: 10,
+        transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 }, zOrder: 0, sourceName: "",
+      }] },
+    }));
     const root = mount();
     const created: string[] = [];
     URL.createObjectURL = vi.fn(() => "blob:test");
@@ -626,12 +720,13 @@ describe("surface guidance (Slice 128)", () => {
     HTMLAnchorElement.prototype.click = vi.fn(function (this: HTMLAnchorElement) {
       created.push(this.download);
     });
-    toFitStep(root);
-    addArtwork(root, "chest-print");
-    breakWidth(root);
+    clickIfPresent(root, "welcome-skip");
+    clickId(root, "journey-step-fit");
     root.querySelector<HTMLButtonElement>("#view-check")!.dispatchEvent(new Event("click"));
-    expect(root.querySelector<HTMLButtonElement>("#view-check")!.getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("Artwork 'chest-print'");
+    // S1347: the Tee's Check keeps the pattern drawn; the artwork note is listed as advice.
+    expect(root.querySelector<HTMLButtonElement>("#view-pattern")!.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector('#output-body details[data-output-section="more"] [data-output-kind="advice"]')!.textContent).toContain("Artwork \"chest-print\"");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("Artwork \"chest-print\"");
     reachExportStage(root);
     root.querySelector<HTMLButtonElement>("#export-svg")!.dispatchEvent(new Event("click"));
     expect(created).toEqual(["tee-M.svg"]);
@@ -643,6 +738,8 @@ describe("surface guidance (Slice 128)", () => {
 describe("surface frame guidance (Slice 130)", () => {
   const toFitStep = (root: HTMLElement): void => {
     clickIfPresent(root, "welcome-skip");
+    // The artwork form lives on every garment but the Tee, which places logos instead.
+    if (root.querySelector("#current-garment")!.textContent === "Tee") clickId(root, "garment-fitted");
     clickId(root, "journey-step-fit");
   };
   const addArtwork = (root: HTMLElement, id: string, role = "front"): void => {
@@ -669,7 +766,7 @@ describe("surface frame guidance (Slice 130)", () => {
     localStorage.setItem("patternworks_save_v1", JSON.stringify(raw));
     const reloaded = mount();
     toFitStep(reloaded);
-    expect(reloaded.querySelector("#guidance-host")!.textContent).toContain("Placement id");
+    expect(reloaded.querySelector("#guidance-host")!.textContent).toContain("Name this artwork.");
     const focused: Element[] = [];
     const spy = vi.spyOn(HTMLInputElement.prototype, "focus").mockImplementation(
       function (this: HTMLInputElement) { focused.push(this); });
@@ -694,9 +791,9 @@ describe("surface frame guidance (Slice 130)", () => {
     addArtwork(root, "chest-print");
     setNumeric(root, 0, "scale", "10");
     const host = root.querySelector("#guidance-host")!.textContent ?? "";
-    expect(host).toContain("extends beyond the front piece");
+    expect(host).toContain("runs past the edge of the front piece");
     expect(host).toContain("covers about");
-    expect(host).toContain("full-coverage print intent");
+    expect(host).toContain("If you meant an all-over print");
   });
 
   it("names unknown piece roles with the available choices", () => {
@@ -704,7 +801,7 @@ describe("surface frame guidance (Slice 130)", () => {
     const root = mount();
     toFitStep(root);
     addArtwork(root, "chest-print", "hood");
-    expect(root.querySelector("#guidance-host")!.textContent).toContain("not in the current block");
+    expect(root.querySelector("#guidance-host")!.textContent).toContain("is set on a piece this garment does not have");
   });
 
   it("warns below the print floor for rated sources and stays silent otherwise", () => {
@@ -716,8 +813,8 @@ describe("surface frame guidance (Slice 130)", () => {
     setNumeric(root, 0, "sourcePxWidth", "200");
     setNumeric(root, 0, "sourcePxHeight", "200");
     const host = root.querySelector("#guidance-host")!.textContent ?? "";
-    expect(host).toContain("about 8 px/cm");
-    expect(host).toContain("59 px/cm floor");
+    expect(host).toContain("(8 px/cm;");
+    expect(host).toContain("aim for at least 59");
   });
 
   it("treats cleared optional source dimensions as unknown, not invalid", () => {
@@ -780,7 +877,7 @@ describe("nesting intelligence (Slice 133)", () => {
     expect(root.querySelector("#nest-waste")!.textContent).toContain("Waste:");
     expect(root.querySelector("#nest-waste")!.textContent).toContain("% of cloth");
     expect(root.querySelector("#nest-verdict")!.textContent).toContain("unknown");
-    expect(root.querySelector("#nest-nap-notice")!.textContent).toContain("never rotate");
+    expect(root.querySelector("#nest-nap-notice")!.textContent).toContain("never turned");
     expect(root.querySelector("#nest-readout")!.classList.contains("nest-readout--clarity")).toBe(true);
     expect(root.querySelector("#nest-planned")!.textContent).not.toMatch(/ · $/);
   });
@@ -834,13 +931,13 @@ describe("nesting intelligence (Slice 133)", () => {
     buffer.value = "60";
     buffer.dispatchEvent(new Event("input", { bubbles: true }));
     expect(bufferInput(root).getAttribute("aria-invalid")).toBe("true");
-    expect(root.querySelector("#error-nest-buffer")!.textContent).toContain("0–50");
+    expect(root.querySelector("#error-nest-buffer")!.textContent).toContain("from 0 to 50");
     expect(root.querySelector("#guidance-host")!.textContent).toContain("Cutting buffer");
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
     expect(root.querySelector("#nest-planned")!.textContent).toContain("unavailable");
     buffer.value = "";
     buffer.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector("#error-nest-buffer")!.textContent).toContain("finite");
+    expect(root.querySelector("#error-nest-buffer")!.textContent).toContain("enter a number");
   });
 
   it("judges fits and shortage against fabric on hand", () => {
@@ -850,10 +947,10 @@ describe("nesting intelligence (Slice 133)", () => {
     const available = availableInput(root);
     available.value = "10000";
     available.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector("#nest-verdict")!.textContent).toBe("Fit: fits the fabric on hand.");
+    expect(root.querySelector("#nest-verdict")!.textContent).toBe("Enough fabric on hand.");
     available.value = "1";
     available.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.querySelector("#nest-verdict")!.textContent).toContain("short by");
+    expect(root.querySelector("#nest-verdict")!.textContent).toContain("Short by");
     expect(root.querySelector("#nest-verdict")!.textContent).toContain("cm.");
     available.value = "0";
     available.dispatchEvent(new Event("input", { bubbles: true }));
@@ -870,7 +967,7 @@ describe("nesting intelligence (Slice 133)", () => {
     expect(nap.checked).toBe(true);
     nap.checked = false;
     nap.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(root.querySelector("#nest-nap-notice")!.textContent).toContain("no rotation");
+    expect(root.querySelector("#nest-nap-notice")!.textContent).toContain("nothing packs tighter");
     expect(root.querySelector("#canvas-host")!.innerHTML).toBe(before);
   });
 
@@ -916,7 +1013,7 @@ describe("nesting intelligence (Slice 133)", () => {
     expect(bufferInput(root).value).toBe("25");
     expect(availableInput(root).value).toBe("300");
     expect(root.querySelector<HTMLInputElement>("#nest-nap")!.checked).toBe(false);
-    expect(root.querySelector("#nest-verdict")!.textContent).toContain("Fit:");
+    expect(root.querySelector("#nest-verdict")!.textContent).toBe("Enough fabric on hand.");
   });
 
   it("rejects an invalid buffer visibly at save time", () => {
@@ -953,7 +1050,7 @@ describe("nesting intelligence (Slice 133)", () => {
     const valued = mount();
     toFabricView(valued);
     expect(availableInput(valued).value).toBe("300");
-    expect(valued.querySelector("#nest-verdict")!.textContent).toContain("Fit:");
+    expect(valued.querySelector("#nest-verdict")!.textContent).toBe("Enough fabric on hand.");
   });
 
   it("loads pre-intelligence saves with planning defaults", () => {
@@ -981,7 +1078,7 @@ describe("nesting intelligence (Slice 133)", () => {
     expect(recovered.querySelector("#recovery-host")!.textContent).toContain("Unfinished draft found");
     recovered.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
     expect(recovered.querySelector<HTMLInputElement>("#nest-buffer")!.value).toBe("60");
-    expect(recovered.querySelector("#error-nest-buffer")!.textContent).toContain("0–50");
+    expect(recovered.querySelector("#error-nest-buffer")!.textContent).toContain("from 0 to 50");
   });
 
   it("renders planning readouts at narrow and wide widths without errors", () => {

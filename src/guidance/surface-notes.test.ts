@@ -43,7 +43,7 @@ describe("surfaceGuidance", () => {
     expect(surfaceGuidance(book, "tee/A", "A")).toEqual([{
       level: "warn",
       field: "surface-0-widthCm",
-      text: "Artwork 'chest-print' on A: Placement widthCm: enter a number above 0.",
+      text: expect.stringContaining("Width: enter a number above 0."),
     }]);
   });
   it("keeps stored order across several failures", () => {
@@ -82,7 +82,7 @@ describe("surfaceGuidance with piece frames", () => {
     expect(surfaceGuidance(book, "tee/A", "A", frames)).toEqual([{
       level: "warn",
       field: "surface-0-widthCm",
-      text: expect.stringContaining("widthCm"),
+      text: expect.stringContaining("Width"),
     }]);
   });
   it("names unknown piece roles with the available choices", () => {
@@ -90,12 +90,12 @@ describe("surfaceGuidance with piece frames", () => {
     expect(surfaceGuidance(book, "tee/A", "A", frames)).toEqual([{
       level: "warn",
       field: "surface-0-pieceRole",
-      text: expect.stringContaining("Pick one of: front, back."),
+      text: expect.stringContaining("front, back"),
     }]);
     expect(surfaceGuidance(book, "tee/A", "A", { frames: new Map(), roles: [] })).toEqual([{
       level: "warn",
       field: "surface-0-pieceRole",
-      text: expect.stringContaining("No roles are available."),
+      text: expect.stringContaining("no piece"),
     }]);
   });
   it("targets the offset when the artwork centre leaves the piece", () => {
@@ -105,7 +105,7 @@ describe("surfaceGuidance with piece frames", () => {
     expect(surfaceGuidance(book, "tee/A", "A", frames)).toEqual([{
       level: "warn",
       field: "surface-0-dx",
-      text: expect.stringContaining("extends beyond the front piece"),
+      text: expect.stringContaining("edge of the front piece"),
     }]);
   });
   it("targets the vertical offset when only the centre leaves vertically", () => {
@@ -115,7 +115,7 @@ describe("surfaceGuidance with piece frames", () => {
     expect(surfaceGuidance(book, "tee/A", "A", frames)).toEqual([{
       level: "warn",
       field: "surface-0-dy",
-      text: expect.stringContaining("extends beyond the front piece"),
+      text: expect.stringContaining("edge of the front piece"),
     }]);
   });
   it("targets scale when an oversized artwork overhangs from inside", () => {
@@ -124,7 +124,7 @@ describe("surfaceGuidance with piece frames", () => {
     }));
     const notes = surfaceGuidance(book, "tee/A", "A", frames);
     expect(notes.map((n) => n.field)).toContain("surface-0-scale");
-    expect(notes.some((n) => n.text.includes("extends beyond"))).toBe(true);
+    expect(notes.some((n) => n.text.includes("past the edge"))).toBe(true);
   });
   it("warns below the print floor and stays silent at or above it", () => {
     const low = surfaceAdd(EMPTY_BOOK, "tee/A", "A",
@@ -132,7 +132,7 @@ describe("surfaceGuidance with piece frames", () => {
     expect(surfaceGuidance(low, "tee/A", "A", frames)).toEqual([{
       level: "warn",
       field: "surface-0-sourcePxHeight",
-      text: expect.stringContaining("about 8 px/cm"),
+      text: expect.stringContaining("8 px/cm"),
     }]);
     const fine = surfaceAdd(EMPTY_BOOK, "tee/A", "A",
       placement({ sourcePxWidth: 1200, sourcePxHeight: 1500 }));

@@ -24,7 +24,8 @@ import { componentNode, composeBlock, garmentGrammar } from "./grammar";
 import { GarmentOption, GarmentOptions } from "./options";
 import { Note } from "../guidance/note";
 import { teeFrontNecklineParams, teeNecklineNotes, TEE_SCOOP_NECK_DROP_OPTION_ID, TEE_V_NECK_DROP_OPTION_ID } from "./tshirt";
-import { sleevedTopGuidance } from "./tshirt-guidance";
+import { armholeReachesLength, sleevedTopGuidance } from "./tshirt-guidance";
+import { rangeCorrection } from "../guidance/wording";
 import { lineMark } from "./pattern-mark";
 import { fittedPrincessLineReferences } from "./fitted-reference";
 
@@ -39,7 +40,7 @@ const DART_INTAKE_OPTION: GarmentOption = {
   label: "Bust dart intake",
   unit: "cm",
   group: "Dart shaping",
-  help: "The existing 4 cm default is unvalidated. The 0.5–8 cm range is a software geometry guardrail, not a fit specification.",
+  help: "Sets how much fabric the bust dart takes up.",
   defaultValue: 4,
   min: 0.5,
   max: 8,
@@ -52,7 +53,7 @@ const BUST_APEX_HORIZONTAL_OPTION: GarmentOption = {
   label: "Bust apex across half-front",
   unit: "%",
   group: "Dart shaping",
-  help: "The existing 55% default is unvalidated. The 20–80% range is a software geometry guardrail, not a fit standard.",
+  help: "Moves the bust apex between center front and the side.",
   defaultValue: 55,
   min: 20,
   max: 80,
@@ -65,7 +66,7 @@ const BUST_APEX_VERTICAL_OPTION: GarmentOption = {
   label: "Bust apex from underarm to hem",
   unit: "%",
   group: "Dart shaping",
-  help: "The existing 28% default is unvalidated. The 20–80% range is a software geometry guardrail, not a fit standard. Move the apex inward or reduce intake if the opening reaches an edge.",
+  help: "Moves the bust apex between the underarm and the hem.",
   defaultValue: 28,
   min: 20,
   max: 80,
@@ -82,7 +83,7 @@ export const FITTED_DART_OPTIONS: readonly GarmentOption[] = [
     label: "Waistline depth from HPS",
     unit: "cm",
     group: "Waist dart",
-    help: "This sets an internal pattern-mark depth from the high-point shoulder, not a measured body waist location. The 43 cm default and 30–60 cm guardrail are unvalidated software choices.",
+    help: "Sets where the waist dart line sits, measured down from the high point of the shoulder.",
     defaultValue: 43,
     min: 30,
     max: 60,
@@ -94,7 +95,7 @@ export const FITTED_DART_OPTIONS: readonly GarmentOption[] = [
     label: "Waist dart intake",
     unit: "cm",
     group: "Waist dart",
-    help: "The internal placement-mark opening is a software construction choice, not a fit target. Move the dart position or reduce intake if the marks reach the fold or side seam.",
+    help: "Sets how much fabric the waist dart takes up.",
     defaultValue: 2,
     min: 0.5,
     max: 6,
@@ -106,7 +107,7 @@ export const FITTED_DART_OPTIONS: readonly GarmentOption[] = [
     label: "Waist dart length",
     unit: "cm",
     group: "Waist dart",
-    help: "The vertical internal-mark length is an unvalidated software choice. Shorten it or move the dart toward center front if it approaches the bust dart.",
+    help: "Sets the length of the waist dart.",
     defaultValue: 10,
     min: 4,
     max: 18,
@@ -118,7 +119,7 @@ export const FITTED_DART_OPTIONS: readonly GarmentOption[] = [
     label: "Waist dart across half-front",
     unit: "%",
     group: "Waist dart",
-    help: "Positions the dart center as a percentage of the available half-front width from center front. This 20–80% range is a software geometry guardrail, not a body-position rule.",
+    help: "Moves the waist dart between center front and the side.",
     defaultValue: 45,
     min: 20,
     max: 80,
@@ -143,7 +144,7 @@ export const FITTED_PRINCESS_OPTIONS: readonly GarmentOption[] = [
     label: "Princess-seam shaping offset",
     unit: "cm",
     group: "Princess seam",
-    help: "Controls the opposing digital seam curvature around the selected apex. This is a construction setting, not a fit or bust-volume claim.",
+    help: "Sets how much the princess seam curves to shape the front.",
     defaultValue: 2,
     min: 0,
     max: 6,
@@ -155,7 +156,7 @@ export const FITTED_PRINCESS_OPTIONS: readonly GarmentOption[] = [
     label: "Seam apex across half-front",
     unit: "%",
     group: "Princess seam",
-    help: "Positions the digital seam through the chosen half-front coordinate. The percentage is an InfiniDrip geometry control, not an anatomical standard.",
+    help: "Moves the shaped point of the seam between center front and the side.",
     defaultValue: 55,
     min: 20,
     max: 80,
@@ -167,7 +168,7 @@ export const FITTED_PRINCESS_OPTIONS: readonly GarmentOption[] = [
     label: "Seam apex from underarm to hem",
     unit: "%",
     group: "Princess seam",
-    help: "Positions the digital seam apex along the front body. This percentage is not a fit or body-landmark claim.",
+    help: "Moves the shaped point of the seam up or down the front.",
     defaultValue: 28,
     min: 20,
     max: 80,
@@ -179,7 +180,7 @@ export const FITTED_PRINCESS_OPTIONS: readonly GarmentOption[] = [
     label: "Seam start across shoulder",
     unit: "%",
     group: "Princess seam",
-    help: "Sets the shoulder-origin seam start between neckline and shoulder tip. This is a digital construction choice.",
+    help: "Sets where the seam starts along the shoulder.",
     defaultValue: 60,
     min: 20,
     max: 80,
@@ -193,7 +194,7 @@ const FITTED_VNECK_OPTION: GarmentOption = {
   label: "Front V-neck drop",
   unit: "cm",
   group: "Neckline",
-  help: "The 5 cm starting drop is a software geometry choice, not a fit target. Adjust the V while keeping its point above the underarm; the app will not clamp the value.",
+  help: "Sets how deep the front V goes.",
   defaultValue: 5,
   min: 0,
   max: 15,
@@ -206,7 +207,7 @@ const FITTED_SCOOP_OPTION: GarmentOption = {
   label: "Front Scoop extra depth",
   unit: "cm",
   group: "Neckline",
-  help: "The 5 cm starting depth is a software geometry choice, not a fit target. Reduce the extra depth or review armhole depth when guidance appears; the app keeps invalid input visible.",
+  help: "Adds depth to the round neckline.",
   defaultValue: 5,
   min: 0,
   max: 15,
@@ -219,7 +220,7 @@ const FITTED_CAP_SLEEVE_TRIM_OPTION: GarmentOption = {
   label: "Underarm taper per side",
   unit: "cm",
   group: "Sleeve shape",
-  help: "Adds this digital taper from the sleeve cap base to the hem. The 0.6 cm default and 0–1.5 cm range are software geometry choices, not fit standards; invalid values remain visible.",
+  help: "Tapers the cap sleeve in from the underarm to the hem.",
   defaultValue: 0.6,
   min: 0,
   max: 1.5,
@@ -619,12 +620,26 @@ export function draftFitted(m: Measurements, options: GarmentOptions = {}): Bloc
   return composeBlock(FITTED_GRAMMAR, m, options);
 }
 
+/** The Measure-step refusal for the Darted tee when the underarm drop reaches the Length (R1).
+ *  `fittedGuidance` keeps its own wording for drafting callers; this one names the control,
+ *  the numbers and the action. "Longer" is reachable only from restored or imported data. */
+export function fittedArmholeLengthRefusal(
+  m: Pick<Measurements, "armholeDepth" | "length">,
+): string | null {
+  if (!armholeReachesLength(m)) return null;
+  const { armholeDepth, length } = m;
+  const lead = armholeDepth === length
+    ? `Target underarm drop is the same as Length (${length} cm)`
+    : `Target underarm drop (${armholeDepth} cm) is longer than Length (${length} cm)`;
+  return `${lead}, so there is no room for the bust dart. Reduce Target underarm drop below ${length} cm, or increase Length.`;
+}
+
 /** Reuse the shared tee notes and reject dart openings that cross panel edges. */
 export function fittedGuidance(block: Block, m: Measurements, options: GarmentOptions = {}): Note[] {
   const princess = usesFittedPrincessSeam(options);
   const capSleeveTrim = options.capSleeveUnderarmTrimCm;
   const notes = [
-    ...sleevedTopGuidance(block, m, princess ? "frontSide" : "front"),
+    ...sleevedTopGuidance(block, m, princess ? "frontSide" : "front", "fitted tee"),
     ...teeNecklineNotes(m, options),
   ];
   if (capSleeveTrim !== undefined) {
@@ -632,19 +647,19 @@ export function fittedGuidance(block: Block, m: Measurements, options: GarmentOp
       || Math.abs(m.sleeveLength - Math.round(m.sleeveLength)) > 1e-8;
     if (invalidLength) {
       notes.push({ level: "warn", field: "sleeveLength",
-        text: "Fitted Cap-Sleeve Tee sleeve length must be 8–10 cm in 1 cm steps below the modeled cap base. Adjust the value; the app will not clamp it." });
+        text: rangeCorrection("Sleeve length", 8, 10, "cm", 1) });
     }
     const invalidTrim = !Number.isFinite(capSleeveTrim) || capSleeveTrim < 0 || capSleeveTrim > 1.5
       || Math.abs(capSleeveTrim / 0.1 - Math.round(capSleeveTrim / 0.1)) > 1e-8;
     if (invalidTrim) {
       notes.push({ level: "warn", field: "option-capSleeveUnderarmTrimCm",
-        text: "Underarm taper must be 0–1.5 cm per side in 0.1 cm steps. Correct the value; the app will not clamp it." });
+        text: rangeCorrection("Underarm taper per side", 0, 1.5, "cm", 0.1) });
     }
     const hem = pieceEdge(rolePiece(block, "sleeve"), "hem");
     const hemWidth = edgeLength(hem);
     if (!Number.isFinite(hemWidth) || hemWidth <= 0) {
       notes.push({ level: "warn", field: "option-capSleeveUnderarmTrimCm",
-        text: "The sleeve hem must remain a positive, finite width. Reduce the underarm taper or review the bicep and ease inputs; the app will not change them automatically." });
+        text: "The sleeve hem closes up. Reduce Underarm taper per side, or check Bicep and Ease." });
     }
   }
   if (princess) {
@@ -655,7 +670,7 @@ export function fittedGuidance(block: Block, m: Measurements, options: GarmentOp
     const values = [shaping, horizontal, vertical, shoulder, m.armholeDepth, m.length];
     if (values.some((value) => !Number.isFinite(value))) {
       notes.push({ level: "warn", field: "option-princessSeamShaping",
-        text: "Princess-seam controls and body lengths must be finite numbers. Enter values inside their displayed ranges; the app will not replace them automatically." });
+        text: "The princess seam cannot be placed. Enter a number in each princess-seam control and body length." });
       return notes;
     }
     const derived = derive(m);
@@ -663,19 +678,23 @@ export function fittedGuidance(block: Block, m: Measurements, options: GarmentOp
     const apexX = derived.chestWidthHalf * horizontal / 100;
     if (shaping < 0 || shaping > 6) {
       notes.push({ level: "warn", field: "option-princessSeamShaping",
-        text: "Princess-seam shaping offset must be between 0 and 6 cm. Reduce the offset; the app will not clamp it." });
+        text: rangeCorrection("Princess-seam shaping offset", 0, 6, "cm") });
     }
     if (horizontal < 20 || horizontal > 80 || apexX <= 0 || apexX >= derived.chestWidthHalf) {
       notes.push({ level: "warn", field: "option-princessApexHorizontal",
-        text: "The seam apex must remain inside the half-front. Move it between 20% and 80% of the half-front; the app will not move it automatically." });
+        text: horizontal < 20 || horizontal > 80
+          ? "The princess seam leaves the front panel. Set Seam apex across half-front from 20 to 80%."
+          : "The front panel is too narrow for the princess seam. Check Chest and Ease." });
     }
     if (vertical < 20 || vertical > 80 || apexY <= m.armholeDepth || apexY >= m.length) {
       notes.push({ level: "warn", field: "option-princessApexVertical",
-        text: "The seam apex must remain between the underarm and hem. Move it between 20% and 80% of that interval; the app will not move it automatically." });
+        text: vertical < 20 || vertical > 80
+          ? "The princess seam apex has to sit between the underarm and hem. Set Seam apex from underarm to hem from 20 to 80%."
+          : "There is no room between the underarm and hem for the princess seam. Increase Length or reduce Target underarm drop." });
     }
     if (shoulder < 20 || shoulder > 80) {
       notes.push({ level: "warn", field: "option-princessShoulderOrigin",
-        text: "The seam start must remain on the shoulder between 20% and 80% of its length. Adjust the start; the app will not clamp it." });
+        text: "The princess seam has to start on the shoulder. Set Seam start across shoulder from 20 to 80%." });
     }
     const center = rolePiece(block, "front");
     const side = rolePiece(block, "frontSide");
@@ -696,20 +715,20 @@ export function fittedGuidance(block: Block, m: Measurements, options: GarmentOp
     });
     if (!finiteEdges || !endpointsMeet || seamDelta > 1e-6) {
       notes.push({ level: "warn", field: "option-princessSeamShaping",
-        text: "The digital princess seam is incomplete, non-finite, or untrued. Reduce the shaping offset or move the apex/start into the panel; the app will not substitute a dart pattern." });
+        text: "The two princess-seam edges do not meet, so they cannot be sewn. Reduce Princess-seam shaping offset or move the apex into the panel." });
     }
     return notes;
   }
   const { intake, apexVerticalPercent } = fittedDartParameters(options);
-  const verticalSpan = m.length - m.armholeDepth;
-  if (verticalSpan <= 0) {
+  if (armholeReachesLength(m)) {
     notes.push({
       level: "warn",
       field: "armholeDepth",
-      text: "Armhole depth must be less than body length to place the bust dart. Reduce armhole depth or increase body length.",
+      text: "There is no room below the underarm for the bust dart. Reduce Target underarm drop or increase Length.",
     });
     return notes;
   }
+  const verticalSpan = m.length - m.armholeDepth;
 
   const apexY = m.armholeDepth + verticalSpan * apexVerticalPercent / 100;
   const front = rolePiece(block, "front");
@@ -720,21 +739,21 @@ export function fittedGuidance(block: Block, m: Measurements, options: GarmentOp
     notes.push({
       level: "warn",
       field: "option-bustApexVertical",
-      text: "The upper bust-dart mouth reaches the underarm line. Move the apex toward the hem or reduce dart intake; the app will not change either value automatically.",
+      text: "The bust dart reaches the underarm. Move its apex toward the hem or reduce Bust dart intake.",
     });
   }
   if (lowerMouth.y >= m.length) {
     notes.push({
       level: "warn",
       field: "option-bustApexVertical",
-      text: "The lower bust-dart mouth reaches the hem line. Move the apex toward the underarm or reduce dart intake; the app will not change either value automatically.",
+      text: "The bust dart reaches the hem. Move its apex toward the underarm or reduce Bust dart intake.",
     });
   }
   if (openSideHem.x <= centerFrontHem.x) {
     notes.push({
       level: "warn",
       field: "option-bustApexHorizontal",
-      text: "Opening this dart sends the lower hem across the center-front fold. Move the apex toward center front or reduce dart intake; the app will not change either value automatically.",
+      text: "Opening the bust dart pushes the hem across the center front. Move its apex toward center front or reduce Bust dart intake.",
     });
   }
   const waistDart = fittedWaistDartParameters(options);
@@ -743,42 +762,42 @@ export function fittedGuidance(block: Block, m: Measurements, options: GarmentOp
       .some((value) => !Number.isFinite(value));
     if (invalidNumbers) {
       notes.push({ level: "warn", field: "option-waistDartIntake",
-        text: "Waist-dart controls must be finite numbers. Enter values inside their displayed ranges; the app will not replace them automatically." });
+        text: "The waist dart cannot be placed. Enter a number in each waist-dart control." });
       return notes;
     }
     const waistFront = rolePiece(block, "front");
     const sideX = sideBoundaryAtY(waistFront, waistDart.waistlineFromHps);
     if (waistDart.waistlineFromHps <= m.armholeDepth || waistDart.waistlineFromHps >= m.length || sideX === null) {
       notes.push({ level: "warn", field: "option-waistDartWaistlineFromHps",
-        text: "Place the waist-dart line between the underarm and hem, outside the bust-dart opening. Move its depth toward the hem; the app will not change it automatically." });
+        text: "The waist dart has to sit between the underarm and hem, clear of the bust dart. Move Waistline depth from HPS toward the hem." });
     } else {
       const centerX = sideX * waistDart.positionPercent / 100;
       const leftBaseX = centerX - waistDart.intake / 2;
       const rightBaseX = centerX + waistDart.intake / 2;
       if (leftBaseX <= 0) {
         notes.push({ level: "warn", field: "option-waistDartPosition",
-          text: "The waist-dart opening reaches the center-front fold. Move the dart toward the side seam or reduce intake; the app will not change either value automatically." });
+          text: "The waist dart reaches the center front. Move it toward the side seam or reduce Waist dart intake." });
       }
       if (rightBaseX >= sideX) {
         notes.push({ level: "warn", field: "option-waistDartPosition",
-          text: "The waist-dart opening reaches the side seam. Move the dart toward center front or reduce intake; the app will not change either value automatically." });
+          text: "The waist dart reaches the side seam. Move it toward center front or reduce Waist dart intake." });
       }
     }
     const waistApexY = waistDart.waistlineFromHps - waistDart.length;
     if (waistApexY <= 0) {
       notes.push({ level: "warn", field: "option-waistDartLength",
-        text: "The waist-dart apex reaches the HPS neckline. Shorten the dart or move its line toward the hem; the app will not change either value automatically." });
+        text: "The waist dart reaches the neckline. Reduce Waist dart length or move its line toward the hem." });
     }
     const bustApex = dartOf(waistFront)?.apex;
     const waistCenterX = sideX === null ? null : sideX * waistDart.positionPercent / 100;
     if (bustApex && waistCenterX !== null
       && Math.hypot(waistCenterX - bustApex.x, waistApexY - bustApex.y) < 2) {
       notes.push({ level: "warn", field: "option-waistDartLength",
-        text: "The waist-dart apex is too close to the bust-dart apex for these digital marks. Shorten the waist dart or move it across the half-front; the app will not adjust it automatically." });
+        text: "The waist dart ends too close to the bust dart. Reduce Waist dart length or move it across the front." });
     }
     if (waistDartCrossesBustDart(waistFront)) {
       notes.push({ level: "warn", field: "option-waistDartPosition",
-        text: "The waist-dart marks cross a bust-dart leg. Shorten the waist dart or move its position; the app will not alter either value automatically." });
+        text: "The waist dart crosses the bust dart. Reduce Waist dart length or move it across the front." });
     }
   }
   return notes;

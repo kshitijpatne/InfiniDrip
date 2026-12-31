@@ -6,6 +6,7 @@ import { derive } from "../drafting/measurements";
 import type { Edge } from "../drafting/piece";
 import type { GarmentOption, GarmentOptions } from "../drafting/options";
 import { necklineEdge } from "../drafting/neckline";
+import type { CanvasPalette } from "./canvas";
 import { BLUEPRINT } from "./theme";
 import { renderGarment } from "./garment";
 import { necklinePathCommand } from "./neckline-path";
@@ -30,7 +31,7 @@ function displayValue(value: unknown): string {
   return String(value) + " cm";
 }
 
-function optionLabel(id: string, options: GarmentOptions, x: number, y: number): string {
+function optionLabel(T: CanvasPalette, id: string, options: GarmentOptions, x: number, y: number): string {
   const definition = optionDefinition(id);
   const value = options[id];
   const valid = isWithinRange(value, definition);
@@ -39,7 +40,7 @@ function optionLabel(id: string, options: GarmentOptions, x: number, y: number):
     : " — invalid; set within " + definition.min + "–" + definition.max + " cm";
   return '<text data-option-id="' + id + '" data-invalid="' + String(!valid) +
     '" data-option-value="' + displayValue(value) + '" x="' + svgNumber(x) +
-    '" y="' + svgNumber(y) + '" fill="' + (valid ? BLUEPRINT.label : "#FFAE9E") +
+    '" y="' + svgNumber(y) + '" fill="' + (valid ? T.label : T === BLUEPRINT ? "#FFAE9E" : T.lineActive) +
     '" font-size="2.1" font-family="system-ui, sans-serif">' +
     definition.label + ": " + displayValue(value) + correction + "</text>";
 }
@@ -61,6 +62,7 @@ function offsetCurve(edge: Extract<Edge, { kind: "curve" }>, yOffset: number): E
 }
 
 function neckbandCue(
+  T: CanvasPalette,
   m: Measurements,
   position: "front" | "back",
   depth: number,
@@ -85,11 +87,12 @@ function neckbandCue(
     necklinePathCommand(shiftedNeck, shiftedHps, shiftedEdge);
   return '<path data-edge="option-neckbandDepth" data-band-cue="neckband" data-position="' +
     position + '" transform="translate(' + svgNumber(centerX) + " " + svgNumber(top) +
-    ')" d="' + path + '" fill="none" stroke="' + BLUEPRINT.lineActive +
+    ')" d="' + path + '" fill="none" stroke="' + T.lineActive +
     '" stroke-width="0.55" vector-effect="non-scaling-stroke"/>';
 }
 
 function bandCues(
+  T: CanvasPalette,
   m: Measurements,
   position: "front" | "back",
   centerX: number,
@@ -104,7 +107,7 @@ function bandCues(
   const cuffDepth = options.cuffDepth;
   const hemDepth = options.hemBandDepth;
   const neck = isWithinRange(neckDepth, neckDefinition)
-    ? neckbandCue(m, position, neckDepth, centerX, top)
+    ? neckbandCue(T, m, position, neckDepth, centerX, top)
     : "";
   const cuff = isWithinRange(cuffDepth, cuffDefinition)
     ? (() => {
@@ -121,8 +124,9 @@ function bandCues(
         " L " + svgNumber(-(outerX - cuffDepth)) + " " + svgNumber(cuffTopY) + " Z";
       const prefix = '<path data-edge="option-cuffDepth" data-band-cue="cuff" data-position="' +
         position + '" d="';
+      const cuffFill = T === BLUEPRINT ? "rgba(232,178,58,0.18)" : T.fillActive;
       return '<g transform="translate(' + svgNumber(centerX) + " " + svgNumber(top) +
-        ')" fill="rgba(232,178,58,0.18)" stroke="' + BLUEPRINT.lineActive +
+        ')" fill="' + cuffFill + '" stroke="' + T.lineActive +
         '" stroke-width="0.55" vector-effect="non-scaling-stroke">' +
         prefix + rightPath + '"/>' + prefix + leftPath + '"/></g>';
     })()
@@ -133,12 +137,12 @@ function bandCues(
       ')" x1="' + svgNumber(-d.chestWidthHalf) + '" y1="' +
       svgNumber(m.length - hemDepth) + '" x2="' + svgNumber(d.chestWidthHalf) +
       '" y2="' + svgNumber(m.length - hemDepth) + '" fill="none" stroke="' +
-      BLUEPRINT.lineActive + '" stroke-width="0.55" vector-effect="non-scaling-stroke"/>'
+      T.lineActive + '" stroke-width="0.55" vector-effect="non-scaling-stroke"/>'
     : "";
   return neck + cuff + hem;
 }
 
-function renderLegend(options: GarmentOptions, width: number, y: number): string {
+function renderLegend(T: CanvasPalette, options: GarmentOptions, width: number, y: number): string {
   const xRight = width / 2 + 3;
   const rowYs = [y + 5.2, y + 8.2, y + 11.2];
   const entries = [
@@ -147,15 +151,15 @@ function renderLegend(options: GarmentOptions, width: number, y: number): string
     ["hemBandDepth", "hemBandLength"],
   ];
   const labels = entries.map((row, index) =>
-    optionLabel(row[0], options, 6, rowYs[index]) +
-    optionLabel(row[1], options, xRight, rowYs[index])
+    optionLabel(T, row[0], options, 6, rowYs[index]) +
+    optionLabel(T, row[1], options, xRight, rowYs[index])
   ).join("");
   return '<rect data-crewneck-legend-background="true" x="0" y="' + svgNumber(y) +
-    '" width="' + svgNumber(width) + '" height="14" fill="' + BLUEPRINT.background + '"/>' +
+    '" width="' + svgNumber(width) + '" height="14" fill="' + T.background + '"/>' +
     '<text data-disclosure="schematic-not-pattern-linked" x="' + svgNumber(width / 2) +
-    '" y="' + svgNumber(y + 2.7) + '" text-anchor="middle" fill="' + BLUEPRINT.patternInstruction +
+    '" y="' + svgNumber(y + 2.7) + '" text-anchor="middle" fill="' + T.patternInstruction +
     '" font-size="2.3" font-family="system-ui, sans-serif">' +
-    "SCHEMATIC ONLY · NOT PATTERN-LINKED · NO FIT OR MATERIAL CLAIM</text>" + labels;
+    "This sketch does not change with your measurements.</text>" + labels;
 }
 /**
  * Renders an illustrative crewneck view from the existing measurement
@@ -166,7 +170,9 @@ export function renderCrewneckFigure(
   m: Measurements,
   fabric: string,
   options: GarmentOptions = CREWNECK_DEFAULT_OPTIONS,
+  palette: CanvasPalette = BLUEPRINT
 ): string {
+  const T = palette;
   const d = derive(m);
   const halfW = d.shoulderHalf + m.sleeveLength;
   const margin = 6;
@@ -183,13 +189,17 @@ export function renderCrewneckFigure(
     true,
     CREWNECK.frontNeckline!(m),
     CREWNECK.backNeckline!(m),
+    undefined,
+    undefined,
+    undefined,
+    T,
   );
   const extended = base.replace(
     'viewBox="0 0 ' + svgNumber(width) + " " + svgNumber(baseHeight) + '"',
     'viewBox="0 0 ' + svgNumber(width) + " " + svgNumber(expandedHeight) + '"',
   );
-  const cues = bandCues(m, "front", frontCx, top, options) +
-    bandCues(m, "back", backCx, top, options);
-  const legend = renderLegend(options, width, baseHeight);
+  const cues = bandCues(T, m, "front", frontCx, top, options) +
+    bandCues(T, m, "back", backCx, top, options);
+  const legend = renderLegend(T, options, width, baseHeight);
   return extended.replace("</svg>", cues + legend + "</svg>");
 }

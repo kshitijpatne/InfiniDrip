@@ -164,20 +164,20 @@ describe("Polo shell (Slice 69)", () => {
     const nonFinite = { zipperClosureProfile: 1, placketLength: Number.NaN };
     expect(Number.isNaN(resolvePoloOptions(nonFinite).placketLength)).toBe(true);
     expect(poloGuidance(draftPolo(STANDARD_M, nonFinite), STANDARD_M, nonFinite))
-      .toContainEqual(expect.objectContaining({ field: "option-placketLength", level: "warn", text: expect.stringContaining("finite number") }));
+      .toContainEqual(expect.objectContaining({ field: "option-placketLength", level: "warn", text: expect.stringContaining("enter a number") }));
   });
 
   it("warns on non-finite and off-step placket values for both closure profiles", () => {
     for (const options of [{ placketLength: Number.NaN }, { placketWidth: Number.POSITIVE_INFINITY }]) {
       const notes = poloGuidance(draftPolo(STANDARD_M, options), STANDARD_M, options);
       expect(notes.some((note) => (note.field?.startsWith("option-placket") ?? false)
-        && note.text.includes("finite number"))).toBe(true);
+        && note.text.includes("enter a number"))).toBe(true);
     }
     const offStep = { placketLength: 14.25, placketWidth: 3.25 };
     for (const options of [offStep, { ...offStep, zipperClosureProfile: 1 }]) {
       const notes = poloGuidance(draftPolo(STANDARD_M, options), STANDARD_M, options);
-      expect(notes.some((note) => note.field === "option-placketLength" && note.text.includes("0.5 cm increments"))).toBe(true);
-      expect(notes.some((note) => note.field === "option-placketWidth" && note.text.includes("0.5 cm increments"))).toBe(true);
+      expect(notes.some((note) => note.field === "option-placketLength" && note.text.includes("in steps of 0.5"))).toBe(true);
+      expect(notes.some((note) => note.field === "option-placketWidth" && note.text.includes("in steps of 0.5"))).toBe(true);
     }
     expect(POLO_OPTION_DEFINITIONS.find((option) => option.id === "placketLength")?.preserveInvalidWhenRestored).toBe(true);
     expect(POLO_OPTION_DEFINITIONS.find((option) => option.id === "placketWidth")?.preserveInvalidWhenRestored).toBe(true);
@@ -186,7 +186,7 @@ describe("Polo shell (Slice 69)", () => {
   it("labels an opening that reaches the vent as a modeled zipper opening", () => {
     const options = { zipperClosureProfile: 1, placketLength: 100 };
     const notes = poloGuidance(draftPolo(STANDARD_M, options), STANDARD_M, options);
-    expect(notes.some((note) => note.text.includes("Modeled zipper opening reaches the"))).toBe(true);
+    expect(notes.some((note) => note.text.includes("zipper opening comes too close to"))).toBe(true);
   });
 
   it("keeps the selected count matched across both plackets and preserves the spacing POM", () => {
@@ -213,10 +213,10 @@ describe("Polo shell (Slice 69)", () => {
       expect(notes).toContainEqual(expect.objectContaining({ field: "option-buttonCount", level: "warn" }));
     }
     expect(resolvePoloOptions({ buttonCount: Number.NaN }).buttonCount).toBeNaN();
-    expect(poloButtonCountError(Number.NaN)).toContain("finite number");
+    expect(poloButtonCountError(Number.NaN)).toContain("2 or 3");
     expect(poloButtonCountError(1)).toContain("2 or 3 buttons");
     expect(poloButtonCountError(4)).toContain("2 or 3 buttons");
-    expect(poloButtonCountError(2.5)).toContain("whole number");
+    expect(poloButtonCountError(2.5)).toContain("2 or 3");
     expect(poloButtonCountError(2)).toBeNull();
     expect(poloButtonCountError(3)).toBeNull();
   });
@@ -316,8 +316,8 @@ describe("Polo shell (Slice 69)", () => {
     const block = draftPolo(STANDARD_M, invalid);
     expect(edgeLength(pieceEdge(rolePiece(block, "outerStand"), "frontEnd"))).toBe(0);
     const notes = poloGuidance(block, STANDARD_M, invalid);
-    expect(notes.map((note) => note.text).join(" ")).toContain("Finished band height (0 cm) is outside the declared 1–3 cm range");
-    expect(notes.map((note) => note.text).join(" ")).toContain("outside the declared 2–4 cm range");
+    expect(notes.map((note) => note.text).join(" ")).toContain("enter a number from 1 to 3 cm");
+    expect(notes.map((note) => note.text).join(" ")).toContain("from 2 to 4 cm");
     expect(notes.map((note) => note.field)).not.toContain("option-collarPointExtension");
   });
 
@@ -387,9 +387,9 @@ describe("Polo shell (Slice 69)", () => {
     const block = draftPolo(STANDARD_M, invalid);
     expect(edgeLength(pieceEdge(rolePiece(block, "buttonPlacket"), "bottom"))).toBeCloseTo(12);
     const text = poloGuidance(block, STANDARD_M, invalid).map((note) => note.text).join("\n");
-    expect(text).toContain("outside the declared 2–4 cm range");
-    expect(text).toContain("increase it to at least 14 cm");
-    expect(text).toContain("Stand is deeper than the collar leaf");
+    expect(text).toContain("from 2 to 4 cm");
+    expect(text).toContain("at least 14 cm");
+    expect(text).toContain("stand is taller than the collar");
   });
 
   it("warns before a long placket runs into the hem allowance", () => {
@@ -397,7 +397,7 @@ describe("Polo shell (Slice 69)", () => {
     const options = { placketLength: 21, sideVentDepth: 0, backHemDrop: 0 };
     const text = poloGuidance(draftPolo(m, options), m, options)
       .map((note) => note.text).join("\n");
-    expect(text).toContain("reaches the hem allowance");
+    expect(text).toContain("comes too close to the hem");
   });
 
   it("keeps P04's 44 cm boundary correction actionable through the 30 cm placket maximum", () => {
@@ -410,7 +410,7 @@ describe("Polo shell (Slice 69)", () => {
     const maximum = { ...minimum, placketLength: 30 };
     const maximumNotes = poloGuidance(draftPolo(measurements, maximum), measurements, maximum)
       .map((note) => note.text).join("\n");
-    expect(maximumNotes).toContain("Placket reaches the front vent region — shorten it to 16.0 cm or less.");
+    expect(maximumNotes).toContain("16.0 cm or less");
     expect(maximum.placketLength).toBe(30);
   });
 
@@ -421,23 +421,23 @@ describe("Polo shell (Slice 69)", () => {
       standFrontRise: 2, collarPointExtension: 3, sideVentDepth: 2, backHemDrop: 5,
     };
     const text = poloGuidance(draftPolo(short, crossed), short, crossed).map((note) => note.text).join("\n");
-    expect(text).toContain("exceeds stand height");
-    expect(text).toContain("overwhelms the leaf depth");
+    expect(text).toContain("stand front rise");
+    expect(text).toContain("too long for the collar depth");
     expect(text).toContain("too shallow to finish");
-    expect(text).toContain("reaches the upper body");
-    expect(text).toContain("exceeds the side vent depth");
-    expect(text).toContain("front vent region");
+    expect(text).toContain("less than 4 cm of side seam");
+    expect(text).toContain("cm side vent");
+    expect(text).toContain("side vent");
 
     const negativeCollar = { standHeight: -1 };
     const negativeText = poloGuidance(draftPolo(STANDARD_M, negativeCollar), STANDARD_M, negativeCollar)
       .map((note) => note.text).join("\n");
-    expect(negativeText).toContain("must be non-negative");
+    expect(negativeText).toContain("collar cannot be drawn");
 
     const noVent = { sideVentDepth: 0, backHemDrop: 1.5 };
     const noVentText = poloGuidance(draftPolo(STANDARD_M, noVent), STANDARD_M, noVent)
       .map((note) => note.text).join("\n");
-    expect(noVentText).toContain("vent is disabled");
-    expect(noVentText).toContain("Side seam (front ↔ back) measures");
+    expect(noVentText).toContain("side vent is off");
+    expect(noVentText).toContain("Side seam (front ↔ back): the edges differ");
     const noVentFields = poloGuidance(draftPolo(STANDARD_M, noVent), STANDARD_M, noVent)
       .filter((note) => note.level === "warn").map((note) => note.field);
     expect(noVentFields).toContain("option-backHemDrop");
@@ -446,13 +446,13 @@ describe("Polo shell (Slice 69)", () => {
 
     const renamedMismatch = { ...draftPolo(STANDARD_M, noVent), stitches: draftPolo(STANDARD_M, noVent).stitches.map((stitch) =>
       stitch.label === "Side seam (front ↔ back)" ? { ...stitch, label: "Other interface" } : stitch) };
-    expect(poloGuidance(renamedMismatch, STANDARD_M, noVent).find((note) => note.text.startsWith("Other interface measures")))
+    expect(poloGuidance(renamedMismatch, STANDARD_M, noVent).find((note) => note.text.startsWith("Other interface:")))
       .toMatchObject({ field: "option-placketLength", level: "warn" });
     const noVentNoDrop = { sideVentDepth: 0, backHemDrop: 0 };
     const validZeroDrop = draftPolo(STANDARD_M, noVentNoDrop);
     const brokenInterface = { ...validZeroDrop, stitches: validZeroDrop.stitches.map((stitch) =>
       stitch.label === "Side seam (front ↔ back)" ? { ...stitch, a: { edges: [{ piece: "front", edge: "hem" }] } } : stitch) };
-    expect(poloGuidance(brokenInterface, STANDARD_M, noVentNoDrop).find((note) => note.text.startsWith("Side seam (front ↔ back) measures")))
+    expect(poloGuidance(brokenInterface, STANDARD_M, noVentNoDrop).find((note) => note.text.startsWith("Side seam (front ↔ back):")))
       .toMatchObject({ field: "option-sideVentDepth", level: "warn" });
   });
 
@@ -506,4 +506,42 @@ describe("Polo shell (Slice 69)", () => {
     const spacing = POLO_POMS.find((pom) => pom.label === "Button spacing")!;
     expect(() => spacing.measure(malformed)).toThrow('has no point mark "button-1"');
   });
+});
+
+describe("Polo sleeve cap is reported once, with the right action", () => {
+  it("names Bicep for a cap longer than the armhole and never blames the placket", () => {
+    const options = resolvePoloOptions({});
+    const m = { ...STANDARD_M, bicep: 50 };
+    const block = draftPolo(m, options);
+    const cap = stitchChecks(block, block.stitches).find((check) => check.name === "Sleeve-cap ease")!;
+    expect(cap.ok).toBe(false);
+    const notes = poloGuidance(block, m, options).filter((note) => /sleeve|cap|armhole/i.test(note.text));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ level: "warn", field: "bicep" });
+    expect(notes[0]!.text).toContain("longer than the armhole");
+    expect(notes[0]!.text).toContain("Reduce Bicep or increase Target underarm drop");
+    expect(poloGuidance(block, m, options).some((note) => /placket/i.test(note.text) && /cap/i.test(note.text))).toBe(false);
+  });
+});
+
+it("explains a malformed Polo neckline and a crossing collar without changing the draft", () => {
+  const block = draftPolo(STANDARD_M);
+  const front = rolePiece(block, "front");
+  const malformed = { ...block, roles: { ...block.roles, front: { ...front, edges: front.edges.map((edge) =>
+    edge.name === "neckline" ? { kind: "line" as const, name: edge.name, start: { x: 0, y: -5 }, end: { x: 0, y: 0 } } : edge,
+  ) } } };
+  const before = JSON.stringify(malformed);
+  const rise = poloGuidance(malformed, STANDARD_M);
+  expect(rise).toContainEqual({
+    field: "option-standFrontRise", level: "warn",
+    text: "The collar cannot keep the neckline length with this front rise. Reduce Stand front rise.",
+  });
+  expect(JSON.stringify(malformed)).toBe(before);
+
+  const inputs = { collarLeafDepth: 0 };
+  expect(poloGuidance(block, STANDARD_M, inputs)).toContainEqual({
+    field: "option-collarPointExtension", level: "warn",
+    text: "The collar outline crosses itself. Reduce the point extension or deepen the collar.",
+  });
+  expect(inputs.collarLeafDepth).toBe(0);
 });

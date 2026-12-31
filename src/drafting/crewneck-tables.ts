@@ -1,4 +1,5 @@
 import type { Note } from "../guidance/note";
+import { bandName, rangeCorrection } from "../guidance/wording";
 import { crewneckBandMeasurements, type CrewneckBandRole } from "./crewneck-components";
 import { crewneckNecklineNotes } from "./crewneck";
 import type { Block } from "./block";
@@ -11,7 +12,7 @@ import { seam, spanX, spanY, type Pom, type PointRef } from "./pom";
 import type { GradeRule, SizeStep } from "./grading";
 import { TSHIRT_GRADE, TSHIRT_SIZES } from "./tshirt-grade";
 import type { TechPack } from "./recipe";
-import { CREWNECK_DEFAULT_OPTIONS, CREWNECK_OPTION_DEFINITIONS, CREWNECK_STABLE_KNIT_DEFAULT } from "./crewneck-contract";
+import { CREWNECK_DEFAULT_OPTIONS, CREWNECK_OPTION_DEFINITIONS } from "./crewneck-contract";
 import type { GarmentOptions } from "./options";
 
 export const CREWNECK_GRADE: GradeRule = TSHIRT_GRADE;
@@ -180,36 +181,34 @@ export function crewneckGuidance(block: Block, measurements: Measurements, optio
   const bands = crewneckBandMeasurements(block, options);
 
   for (const measurement of bands) {
+    const part = bandName(measurement.role);
     if (measurement.analysis.calculable) {
+      const stretch = measurement.analysis.requiredStretchPercent;
+      const sizes = "The " + part + " is " + measurement.bandLengthCm.toFixed(2) + " cm for a " +
+        measurement.openingLengthCm.toFixed(2) + " cm opening";
       notes.push({
         level: "info",
         field: measurement.optionId,
-        text: measurement.role + " opening " + measurement.openingLengthCm.toFixed(2) +
-          " cm; band " + measurement.bandLengthCm.toFixed(2) + " cm; opening/band " +
-          measurement.analysis.openingToBandRatio.toFixed(3) + "; implied required stretch " +
-          measurement.analysis.requiredStretchPercent.toFixed(1) +
-          "%. This is interface math only, not a material, fit, recovery, or sewability result.",
+        text: sizes + (stretch > 0
+          ? ", so it must stretch about " + stretch.toFixed(1) + "% to fit."
+          : ", so it does not need to stretch."),
       });
       continue;
     }
 
     for (const issue of measurement.analysis.issues) {
-      let action: string;
+      let text: string;
       let field: string | undefined;
       if (issue.field === "bandLengthCm") {
         field = measurement.optionId;
-        action = "Set this band length to a finite value greater than zero; the current value remains visible.";
+        text = "The " + part + " length must be more than 0 cm.";
       } else if (issue.field === "openingLengthCm") {
-        action = "Review the body measurements and neckline settings until the actual walked opening is finite and greater than zero.";
+        text = "The " + part + " opening cannot be measured. Check the neckline and body measurements.";
       } else {
         field = measurement.optionId;
-        action = "Review both the actual opening geometry and this band length; the result cannot be represented.";
+        text = "The " + part + " cannot be worked out. Check the band length.";
       }
-      notes.push({
-        level: "warn",
-        field,
-        text: measurement.role + ": " + issue.message + " " + action,
-      });
+      notes.push({ level: "warn", field, text });
     }
   }
 
@@ -221,8 +220,7 @@ export function crewneckGuidance(block: Block, measurements: Measurements, optio
         notes.push({
           level: "warn",
           field: definition.id,
-          text: definition.label + " must be finite and within " + definition.min + "–" + definition.max +
-            " cm. Set a valid value; the current input remains visible.",
+          text: rangeCorrection(definition.label, definition.min, definition.max, "cm"),
         });
       }
       continue;
@@ -231,16 +229,10 @@ export function crewneckGuidance(block: Block, measurements: Measurements, optio
       notes.push({
         level: "warn",
         field: definition.id,
-        text: definition.label + " is outside its declared " + definition.min + "–" + definition.max +
-          " cm control range. Adjust within that range; the current input remains visible.",
+        text: rangeCorrection(definition.label, definition.min, definition.max, "cm"),
       });
     }
   }
-  notes.push({
-    level: "info",
-    text: CREWNECK_STABLE_KNIT_DEFAULT.name +
-      " is an internal 10% width context seed only. It does not set sweatshirt ease or band length and does not predict material performance.",
-  });
   return notes;
 }
 

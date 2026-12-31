@@ -295,4 +295,15 @@ describe("Electron artwork store bridge", () => {
     await expect(store.get(validId)).rejects.toThrow("Desktop store is unavailable");
     await expect(store.remove(validId)).rejects.toThrow("Desktop store is unavailable");
   });
+
+  it("rejects invalid remove IDs before calling the desktop bridge", async () => {
+    const bridge = {
+      putArtworkAsset: vi.fn(async () => undefined),
+      getArtworkAsset: vi.fn(async () => null),
+      removeArtworkAsset: vi.fn(async () => undefined),
+    };
+    const store = createElectronArtworkStore(bridge);
+    await expect(store.remove("../outside")).rejects.toThrow("Invalid local artwork ID");
+    expect(bridge.removeArtworkAsset).not.toHaveBeenCalled();
+  });
 });

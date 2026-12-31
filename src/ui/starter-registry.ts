@@ -1,4 +1,5 @@
 import type { TeeConstruction } from "../drafting/tshirt";
+import type { GarmentRecipe, GarmentOption, GarmentOptions } from "../drafting";
 import {
   FITTED_CAP_SLEEVE_ENTRY_ID,
   FITTED_PRINCESS_ENTRY_ID,
@@ -11,14 +12,17 @@ import {
   TANK_RACERBACK_ENTRY_ID,
   TANK_N04_ENTRY_ID,
   TANK_N05_ENTRY_ID,
+  TANK_N05_PROFILE_ROUTE_KEY,
   TANK_N06_ENTRY_ID,
+  TANK_N06_PROFILE_ROUTE_KEY,
   TANK_N07_ENTRY_ID,
   TANK_N08_ENTRY_ID,
+  TANK_N08_PROFILE_ROUTE_KEY,
   TANK_N08_SHELF_DROP_OPTION_ID,
   TANK_N08_SHELF_DROP_OPTION,
   TANK_SQUARE_NECK_CORNER_RADIUS_OPTION,
 } from "../drafting/tank";
-import { POLO_BAND_COLLAR_STARTER_ENTRY_ID, POLO_OPTION_DEFINITIONS, POLO_ZIP_PLACKET_STARTER_ENTRY_ID } from "../drafting/polo";
+import { POLO_BAND_COLLAR_PROFILE_OPTION_ID, POLO_BAND_COLLAR_PROFILE_VALUE, POLO_BAND_COLLAR_STARTER_ENTRY_ID, POLO_OPTION_DEFINITIONS, POLO_ZIP_PLACKET_STARTER_ENTRY_ID, POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID, POLO_ZIPPER_CLOSURE_PROFILE_VALUE } from "../drafting/polo";
 import { DEFAULT_WOVEN_SHIRT_OPTIONS, WOVEN_SHIRT_BAND_COLLAR_ENTRY_ID, WOVEN_SHIRT_CAMP_COLLAR_ENTRY_ID, WOVEN_SHIRT_DARTED_BLOUSE_ENTRY_ID, WOVEN_SHIRT_FIELDS, WOVEN_SHIRT_OPTION_DEFINITIONS } from "../drafting/shirt-contract";
 import { STANDARD_M } from "../drafting";
 import type { Measurements } from "../drafting/measurements";
@@ -27,9 +31,10 @@ import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_E
   SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID,
   SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID,
   SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID,
-  SKIRT_CIRCLE_ENTRY_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID, SKIRT_BIAS_CUT_ENTRY_ID } from "../drafting/skirt";
+  SKIRT_CIRCLE_ENTRY_ID, SKIRT_CIRCLE_FULLNESS_OPTION_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY } from "../drafting/skirt";
 import { FIELDS } from "./controls";
-import { DEFAULT_TROUSER_OPTIONS, TROUSER_BARREL_BOW_OPTION, TROUSER_BARREL_LEG_ENTRY_ID as TROUSER_BARREL_LEG_PROFILE_ENTRY_ID, TROUSER_BOOTCUT_ENTRY_ID as TROUSER_BOOTCUT_PROFILE_ENTRY_ID, TROUSER_PLEATED_FRONT_ENTRY_ID as TROUSER_PLEATED_FRONT_PROFILE_ENTRY_ID, TROUSER_ELASTIC_PULLON_ENTRY_ID as TROUSER_ELASTIC_PULLON_PROFILE_ENTRY_ID, TROUSER_CARGO_ENTRY_ID as TROUSER_CARGO_PROFILE_ENTRY_ID, TROUSER_FIELDS, TROUSER_OPTION_DEFINITIONS } from "../drafting/trouser-contract";
+import { rangeCorrection } from "../guidance/wording";
+import { DEFAULT_TROUSER_OPTIONS, TROUSER_BARREL_BOW_OPTION, TROUSER_BARREL_LEG_ENTRY_ID as TROUSER_BARREL_LEG_PROFILE_ENTRY_ID, TROUSER_BOOTCUT_ENTRY_ID as TROUSER_BOOTCUT_PROFILE_ENTRY_ID, TROUSER_PLEATED_FRONT_ENTRY_ID as TROUSER_PLEATED_FRONT_PROFILE_ENTRY_ID, TROUSER_ELASTIC_PULLON_ENTRY_ID as TROUSER_ELASTIC_PULLON_PROFILE_ENTRY_ID, TROUSER_CARGO_ENTRY_ID as TROUSER_CARGO_PROFILE_ENTRY_ID, TROUSER_FIELDS, TROUSER_OPTION_DEFINITIONS, TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY, TROUSER_BOOTCUT_PROFILE_ROUTE_KEY, TROUSER_CARGO_PROFILE_ROUTE_KEY, TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY, TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY, TROUSER_TAPERED_PROFILE_ROUTE_KEY } from "../drafting/trouser-contract";
 
 export const POLO_CLASSIC_TWO_BUTTON_ENTRY_ID = "polo-classic-two-button-digital-v1";
 export const TROUSER_CLASSIC_STRAIGHT_ENTRY_ID = "trouser-classic-straight-digital-v1";
@@ -58,6 +63,61 @@ export interface StarterControl {
   readonly max: number;
   readonly step: number;
   readonly defaultValue: number | null;
+}
+
+/** Option definitions one starting design exposes, shared by the editor and catalog previews. */
+export function starterOptionDefinitions(recipe: GarmentRecipe, starterEntryId?: string): readonly GarmentOption[] {
+  const allDefinitions = recipe.options ?? [];
+  if (recipe.name !== "trouser") return allDefinitions;
+  const definitions = starterEntryId === TROUSER_ELASTIC_PULLON_ENTRY_ID
+    ? allDefinitions.filter((option) => option.id !== "waistbandDepth" && option.id !== "flyLength")
+    : allDefinitions;
+  const profileOptions = starterEntryId === TROUSER_PLEATED_FRONT_ENTRY_ID
+    || starterEntryId === TROUSER_ELASTIC_PULLON_ENTRY_ID
+    || starterEntryId === TROUSER_CARGO_ENTRY_ID
+    ? TROUSER_OPTION_DEFINITIONS.filter((option) => option.appliesToStarterEntryId === starterEntryId
+      && !definitions.some((existing) => existing.id === option.id))
+    : [];
+  const barrelOption = starterEntryId === TROUSER_BARREL_LEG_ENTRY_ID
+    && !definitions.some((option) => option.id === TROUSER_BARREL_BOW_OPTION.id)
+    ? [TROUSER_BARREL_BOW_OPTION]
+    : [];
+  return [...definitions, ...barrelOption, ...profileOptions];
+}
+
+/** Entry-scoped construction profiles, shared by the editor and catalog previews. */
+export function starterRouteOptions(
+  recipe: GarmentRecipe, options: GarmentOptions, targetStyle: string, starterEntryId?: string,
+): GarmentOptions {
+  if (recipe.name === "trouser") {
+    if (starterEntryId === TROUSER_BOOTCUT_ENTRY_ID) return { ...options, [TROUSER_BOOTCUT_PROFILE_ROUTE_KEY]: 1 };
+    if (starterEntryId === TROUSER_BARREL_LEG_ENTRY_ID) return { ...options, [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1 };
+    if (starterEntryId === TROUSER_TAPERED_ENTRY_ID) return { ...options, [TROUSER_TAPERED_PROFILE_ROUTE_KEY]: 1 };
+    if (starterEntryId === TROUSER_PLEATED_FRONT_ENTRY_ID) {
+      return { ...options, [TROUSER_PLEATED_FRONT_PROFILE_ROUTE_KEY]: 1 };
+    }
+    if (starterEntryId === TROUSER_ELASTIC_PULLON_ENTRY_ID) {
+      return { ...options, [TROUSER_ELASTIC_PULLON_PROFILE_ROUTE_KEY]: 1 };
+    }
+    return starterEntryId === TROUSER_CARGO_ENTRY_ID ? { ...options, [TROUSER_CARGO_PROFILE_ROUTE_KEY]: 1 } : options;
+  }
+  if (recipe.name === "polo") {
+    if (starterEntryId === POLO_ZIP_PLACKET_ENTRY_ID) {
+      const zipperOptions = Object.fromEntries(Object.entries(options).filter(([id]) => id !== "buttonCount")) as GarmentOptions;
+      return { ...zipperOptions, [POLO_ZIPPER_CLOSURE_PROFILE_OPTION_ID]: POLO_ZIPPER_CLOSURE_PROFILE_VALUE };
+    }
+    return starterEntryId === POLO_BAND_COLLAR_ENTRY_ID
+      ? { ...options, [POLO_BAND_COLLAR_PROFILE_OPTION_ID]: POLO_BAND_COLLAR_PROFILE_VALUE }
+      : options;
+  }
+  if (recipe.name === "skirt" && starterEntryId === SKIRT_BIAS_CUT_ENTRY_ID) {
+    return { ...options, [SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY]: 1 };
+  }
+  if (recipe.name !== "tank") return options;
+  if (starterEntryId === TANK_N05_ENTRY_ID) return { ...options, [TANK_N05_PROFILE_ROUTE_KEY]: 1 };
+  if (starterEntryId === TANK_N08_ENTRY_ID) return { ...options, [TANK_N08_PROFILE_ROUTE_KEY]: 1 };
+  return starterEntryId === TANK_N06_ENTRY_ID && targetStyle === "Crop tank"
+    ? { ...options, [TANK_N06_PROFILE_ROUTE_KEY]: 1 } : options;
 }
 
 export interface StarterEntry {
@@ -2880,25 +2940,17 @@ export function starterOriginError(value: unknown): string | null {
 export function starterControlError(entryId: string | null, fieldId: string, value: number): string | null {
   if (!entryId) return null;
   const entry = starterEntryById(entryId);
-  if (!entry) return "The selected starter is unavailable; choose a supported design candidate.";
+  if (!entry) return "This starting garment is no longer available. Choose another.";
   const control = entry.supportedControls.find((item) => item.fieldId === fieldId);
   if (!control) return null;
-  if (!Number.isFinite(value)) return control.label + ": enter a finite number in " + control.unit + ".";
-  if (value < control.min || value > control.max) {
-    return control.label + ": this candidate supports " + control.min + "–" + control.max + " " + control.unit + ".";
-  }
   const stepsFromMinimum = (value - control.min) / control.step;
-  if (Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) > 1e-8) {
-    if (control.unit === "buttons") {
-      return control.label + ": choose " + control.min + " or " + control.max + " whole buttons.";
-    }
-    if (control.unit === "groups") {
-      return control.label + ": choose 4, 8 or 12 whole groups.";
-    }
-    if (control.unit === "tiers") {
-      return control.label + ": choose a whole number of tiers from " + control.min + " to " + control.max + ".";
-    }
-    return control.label + ": use " + control.step + " " + control.unit + " increments from " + control.min + " " + control.unit + ".";
+  const offStep = Math.abs(stepsFromMinimum - Math.round(stepsFromMinimum)) > 1e-8;
+  if (Number.isFinite(value) && value >= control.min && value <= control.max) {
+    if (!offStep) return null;
+    if (control.unit === "buttons") return control.label + ": choose " + control.min + " or " + control.max + " buttons.";
+    if (control.unit === "groups") return control.label + ": choose 4, 8 or 12 groups.";
   }
-  return null;
+  const step = control.unit === "tiers" || control.unit === "buttons" || control.unit === "groups" || !offStep
+    ? undefined : control.step;
+  return rangeCorrection(control.label, control.min, control.max, control.unit === "ratio" ? "" : control.unit, step);
 }

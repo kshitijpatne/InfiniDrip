@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import axe from "axe-core";
 import { mountApp } from "./app";
 
-const mount = (): HTMLDivElement => {
+const mount = (options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement => {
   const root = document.createElement("div");
-  mountApp(root);
+  mountApp(root, options);
   document.body.append(root);
   return root;
 };
@@ -30,7 +30,7 @@ describe("Slice 121 accessibility audit", () => {
   });
 
   it("keeps the Welcome, Garment, and Measure stages free of axe violations", async () => {
-    const root = mount();
+    const root = mount({ uiqCanvasTourEnabled: false });
     await audit("welcome");
     click(root, "welcome-start");
     await audit("Garment");
@@ -40,7 +40,7 @@ describe("Slice 121 accessibility audit", () => {
   }, 60_000);
 
   it("covers Style, Check, Export, assembled, view-menu, and load-dialog states", async () => {
-    const root = mount();
+    const root = mount({ uiqCanvasTourEnabled: false });
     click(root, "welcome-start");
     click(root, "journey-step-fit");
     await audit("style");
@@ -62,5 +62,27 @@ describe("Slice 121 accessibility audit", () => {
     await audit("load confirmation dialog");
   // Six whole-app axe runs span more UI states and can exceed one minute when
   // the complete coverage suite is running concurrently.
+  }, 120_000);
+
+  it("covers the chooser, Garment panel, template preview, switch guard and spotlight tour", async () => {
+    const root = mount();
+    await audit("chooser");
+    click(root, "garment-tee");
+    await audit("garment panel");
+    root.querySelector<HTMLDetailsElement>("#help-menu")!.open = true;
+    click(root, "tour-start");
+    await audit("spotlight tour");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    const length = root.querySelector<HTMLInputElement>("#hem-length")!;
+    length.value = "120";
+    length.dispatchEvent(new Event("change", { bubbles: true }));
+    await audit("refused length");
+    length.value = "74";
+    length.dispatchEvent(new Event("change", { bubbles: true }));
+    click(root, "open-templates");
+    root.querySelector<HTMLButtonElement>("[data-starter-entry]:not([data-other-recipe]) [data-starter-entry-id]")!.click();
+    await audit("template preview");
+    click(root, "template-apply");
+    await audit("switch guard");
   }, 120_000);
 });

@@ -106,11 +106,11 @@ describe("measurement-first capture session", () => {
         state: "invalid",
         issue: rawValue.trim() === "" ? "blank" : rawValue === "161" ? "outside-guardrail" : "not-numeric",
       });
-      if (rawValue !== "161") expect(assessment.correction).toContain("original text");
+      if (rawValue !== "161") expect(assessment.correction).toContain("Enter a number");
     }
     const offRange = addCaptureReadingForField(teeSession(), chestId, { ...baseReading(), rawValue: "161" }, "2026-09-26T08:00:01.000Z");
     expect(assessCaptureField(offRange.fields.find((field) => field.fieldId === chestId)!, "tee").correction)
-      .toContain("software guardrail");
+      .toContain("from 60 to 160");
   });
 
   it("keeps explicitly conflicting evidence blocked until a fresh reading is deliberately selected", () => {
@@ -134,7 +134,7 @@ describe("measurement-first capture session", () => {
   it("provides correction actions for missing, ambiguous, and stale recipe fields", () => {
     const session = teeSession();
     expect(assessCaptureField(session.fields[0]!, "tee")).toMatchObject({
-      state: "missing", issue: "missing", correction: expect.stringContaining("preset"),
+      state: "missing", issue: "missing", correction: expect.stringContaining("starting value"),
     });
     const first = addCaptureReadingForField(session, "body.chest-girth", baseReading(), "2026-09-26T08:00:01.000Z");
     const second = addCaptureReadingForField(first, "body.chest-girth", { ...baseReading(READING_2) }, "2026-09-26T08:00:02.000Z");
@@ -158,8 +158,8 @@ describe("measurement-first capture session", () => {
     const field = next.fields.find((candidate) => candidate.fieldId === length.fieldId)!;
     const assessment = assessCaptureField(field, "skirt");
     expect(assessment).toMatchObject({ state: "invalid", issue: "outside-guardrail" });
-    expect(assessment.correction).toContain("Maxi style label extends to 120 cm");
-    expect(assessment.correction).toContain("value is not changed automatically");
+    expect(assessment.correction).toContain("above 100 cm are not available");
+    expect(assessment.correction).toContain("Choose 40–100");
   });
 
   it("requires explicit acceptance for presets and keeps them distinct from captured body facts", () => {

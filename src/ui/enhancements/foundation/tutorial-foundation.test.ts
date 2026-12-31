@@ -31,9 +31,9 @@ describe("UIQ-02 guided-tour foundation adapter", () => {
     expect(host.querySelector<HTMLHeadingElement>("#tutorial-title")?.tabIndex).toBe(-1);
     expect(host.querySelector("#welcome-start")?.textContent).toBe("Start the tour");
     expect(host.querySelector("#welcome-skip")?.textContent).toBe("Skip for now");
-    expect(host.textContent).toContain("Nothing has been sewn or fit-tested");
-    expect(host.textContent).toContain("Create a digital sewing pattern that fits your design intent.");
-    expect(host.textContent).toContain("Step 1 of 5");
+    expect(host.textContent).toContain("Make a sewing pattern from your measurements.");
+    expect(host.textContent).toContain("Tour introduction");
+    expect(host.textContent).not.toContain("Step 1 of 5");
     expect(host.textContent).toBe(before);
     expect(applyTutorialFoundation(host, true)).toBe(false);
   });
@@ -42,9 +42,9 @@ describe("UIQ-02 guided-tour foundation adapter", () => {
     const host = render(tutorialMarkup({ status: "in_progress", step: "measure" }, true));
 
     expect(applyTutorialFoundation(host, true)).toBe(true);
-    expect(host.querySelector("#tutorial-title")?.textContent).toBe("Review measurements.");
+    expect(host.querySelector("#tutorial-title")?.textContent).toBe("Check your measurements.");
     expect(host.querySelector("#tutorial-panel")?.textContent).toContain(
-      "Values that need review stay visible with guidance.",
+      "Enter your measurements. Anything unusual is pointed out.",
     );
     const warning = host.querySelector<HTMLElement>(".tutorial-storage-notice")!;
     expect(warning.getAttribute("role")).toBe("status");

@@ -2,6 +2,7 @@ import { pomsForRecipeOptions, type GarmentRecipe } from "../drafting/recipe";
 import { optionAppliesToStarterEntry, optionAppliesToStyle, type GarmentOptions } from "../drafting/options";
 import type { Measurements } from "../drafting/measurements";
 import { mapTechnicalFlatSources, type FlatMappingIssue } from "./technical-flat-mapping";
+import { rangeCorrection } from "../guidance/wording";
 import type { FlatProjectionIssue } from "./technical-flat-projection";
 import {
   compileTechnicalFlatSourceGeometry,
@@ -68,19 +69,19 @@ function validateValues(
     const candidate = supplied ? input[definition.id] : definition.defaultValue;
     if (typeof candidate !== "number" || !Number.isFinite(candidate)) {
       issues.push({ code: "INVALID_OPTION_VALUE", optionId: definition.id,
-        message: `${definition.label} must be a finite number; enter a value from ${definition.min} to ${definition.max} ${definition.unit ?? ""}.`.trim() });
+        message: rangeCorrection(definition.label, definition.min, definition.max, definition.unit ?? "") });
       continue;
     }
     if (candidate < definition.min || candidate > definition.max) {
       issues.push({ code: "OPTION_OUT_OF_RANGE", optionId: definition.id,
-        message: `${definition.label} must be between ${definition.min} and ${definition.max} ${definition.unit ?? ""}; adjust this option before viewing the flat.`.trim() });
+        message: rangeCorrection(definition.label, definition.min, definition.max, definition.unit ?? "") });
       continue;
     }
     const stepCount = (candidate - definition.min) / definition.step;
     if (!Number.isFinite(definition.step) || definition.step <= 0
       || Math.abs(stepCount - Math.round(stepCount)) > 1e-8) {
       issues.push({ code: "OPTION_OFF_STEP", optionId: definition.id,
-        message: `${definition.label} must follow ${definition.step} ${definition.unit ?? ""} increments from ${definition.min}; choose a declared step value.`.trim() });
+        message: rangeCorrection(definition.label, definition.min, definition.max, definition.unit ?? "", definition.step) });
       continue;
     }
     values[definition.id] = candidate;

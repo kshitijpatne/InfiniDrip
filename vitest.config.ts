@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { coverageInclude, coverageExclude, isHostedCoverageCollector, isHostedInventoryDiscovery } from "./ops/coverage-guard/hosted-shards.mjs";
 import {
   claimCurrentEpic32GlobalCoverageAttempt,
   claimCurrentEpic32VitestProcessLock,
@@ -39,8 +40,10 @@ if (coverageEnabled) {
   }
   process.env.INFINIDRIP_COVERAGE = "1";
 } else {
-  const decision = evaluateCurrentTestRequest(coverageArgs);
-  if (!decision.allowed) throw new Error(`Blocked test command: ${decision.reason}`);
+  if (!isHostedInventoryDiscovery(vitestCliArgs)) {
+    const decision = evaluateCurrentTestRequest(coverageArgs);
+    if (!decision.allowed) throw new Error(`Blocked test command: ${decision.reason}`);
+  }
   const runLock = claimCurrentEpic32VitestProcessLock();
   if (!runLock.allowed) throw new Error(`Blocked test command: ${runLock.reason}`);
   if (runLock.runId) process.once("exit", () => releaseEpic32VitestProcessLock(runLock));
@@ -61,10 +64,11 @@ export default defineConfig({
       provider: "v8",
       // An explicitly focused request overrides the repository default so a
       // narrow command cannot accidentally instrument every production module.
-      include: focusedCoverageIncludes ?? ["src/**/*.ts"],
-      // barrels and the browser entry hold no logic worth covering
-      exclude: ["src/**/*.test.ts", "src/**/index.ts", "src/main.ts"],
-      thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
+      include: focusedCoverageIncludes ?? coverageInclude,
+      // App test-support holds only fixtures/hooks moved from the excluded test file.
+      // Barrels and the browser entry hold no logic worth covering.
+      exclude: coverageExclude,
+      thresholds: isHostedCoverageCollector(coverageArgs) ? undefined : { lines: 100, functions: 100, branches: 100, statements: 100 },
     },
   },
 });

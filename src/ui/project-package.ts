@@ -30,6 +30,7 @@ import {
   verifyFrozenOutputManifest,
   verifyFrozenOutputManifestMetadata,
   verifyStyleRevision,
+  styleRevisionDesignMatches,
   type FrozenOutputManifestRecord,
   type RevisionManifestArtifact,
   type StyleRevisionRecord,
@@ -381,7 +382,7 @@ async function normalizeSnapshotHistory(
         || history[0]?.parentRevisionId !== null || history[0]?.revisionNumber !== 1
         || history.some((revision, at) => revision.revisionNumber !== at + 1
           || revision.parentRevisionId !== (at === 0 ? null : history[at - 1]!.revisionId))
-        || canonical(head.payload.design) !== canonical(style.design)
+        || !styleRevisionDesignMatches(head, style.design)
         || (head.payload.payloadVersion === 2
           && canonical(techPackRevisionContent(head.payload.techPack))
             !== canonical(techPackRevisionContent(style.techPack)))) {
@@ -1200,7 +1201,7 @@ function validateManifestShape(value: unknown): ProjectPackageManifest {
     }
     const head = history[history.length - 1];
     if (head?.payload.payloadVersion === 2
-      && (canonical(head.payload.design) !== canonical(style.design)
+      && (!styleRevisionDesignMatches(head, style.design)
         || canonical(techPackRevisionContent(head.payload.techPack))
           !== canonical(techPackRevisionContent(style.techPack)))) {
       throw new ProjectPackageError("invalid-package", `Style ${style.id} does not match its payload-v2 revision head.`);
@@ -1366,7 +1367,7 @@ async function validateArchiveAssets(
   const total = archive.entries.get("manifest.json")!.uncompressedSize
     + archive.manifest.assets.reduce((sum, asset) => sum + asset.byteLength, 0);
   let completed = archive.entries.get("manifest.json")!.uncompressedSize;
-  const inspect = options.inspectAsset ?? ((file: File) => inspectArtworkFile(file));
+  const inspect = options.inspectAsset ?? inspectStoredArtwork;
   for (const record of archive.manifest.assets) {
     checkCancelled(options.signal);
     const entry = archive.entries.get(record.path);
@@ -1387,6 +1388,9 @@ async function validateArchiveAssets(
     completed += bytes.byteLength;
   }
 }
+
+/** A packaged asset is validated and then stored with its own bytes. */
+const inspectStoredArtwork = (file: File): Promise<InspectedArtworkFile> => inspectArtworkFile(file, { keepOriginal: true });
 
 function copyName(name: string): string {
   const prefix = "Copy of ";
@@ -1483,7 +1487,7 @@ async function verifiedAssetBlob(
   if (bytes.byteLength !== asset.byteLength || await sha256(bytes, options) !== asset.sha256) {
     throw new ProjectPackageError("invalid-package", `Artwork ${asset.assetId} changed between validation and staging.`);
   }
-  const inspect = options.inspectAsset ?? ((file: File) => inspectArtworkFile(file));
+  const inspect = options.inspectAsset ?? inspectStoredArtwork;
   const inspected = await inspect(new File([blobPart(bytes)], asset.name, { type: ASSET_MIME_BY_SUFFIX[asset.mimeType] }));
   if (inspected.mimeType !== ASSET_MIME_BY_SUFFIX[asset.mimeType]
     || await hashBlob(inspected.blob, options) !== asset.sha256) {

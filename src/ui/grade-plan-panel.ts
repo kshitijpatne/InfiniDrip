@@ -1,3 +1,4 @@
+import { formatMeasurementValue } from "../measurement-display";
 import { gradePlanCompletionIssues, type GradePlanRecord } from "./grade-plan";
 
 export interface GradePlanPanelModel {
@@ -16,8 +17,8 @@ function escapeHtml(value: string): string {
 }
 
 function statusLabel(plan: GradePlanRecord): string {
-  if (plan.status === "approved") return "Approved grade-plan record";
-  if (plan.status === "reviewed") return "Reviewed; approval still required";
+  if (plan.status === "approved") return "Approved size plan";
+  if (plan.status === "reviewed") return "Reviewed. Approve it to use it";
   return "Draft — not reviewed";
 }
 
@@ -58,30 +59,30 @@ function targetRows(plan: GradePlanRecord): string {
         `<label>Reason for ${escapeHtml(size.label)} <textarea data-grade-plan-exception-reason data-target-id="${escapeHtml(target.targetId)}"` +
         ` data-size-label="${escapeHtml(size.label)}" maxlength="240"${isBase ? " disabled" : ""}>${escapeHtml(exception?.reason ?? "")}</textarea></label></td>`;
     }).join("");
-    return `<tr><th scope="row"><strong>${escapeHtml(target.label)}</strong><span>${escapeHtml(target.kind)} · base ${target.baseValue} ${escapeHtml(target.unit)}</span></th>${cells}</tr>`;
+    return `<tr><th scope="row"><strong>${escapeHtml(target.label)}</strong><span>${escapeHtml(target.kind)} · base ${formatMeasurementValue(target.baseValue, target.unit)} ${escapeHtml(target.unit)}</span></th>${cells}</tr>`;
   }).join("");
-  return `<p class="grade-plan-scroll-hint">On narrow screens, scroll horizontally to review every size.</p>` +
-    `<div class="grade-plan-table-wrap" role="region" aria-label="Grade plan target and size matrix" tabindex="0"><table class="grade-plan-table"><thead><tr><th scope="col">Target and current base</th>${columns}</tr></thead>` +
+  return `<p class="grade-plan-scroll-hint">Scroll sideways to see every size.</p>` +
+    `<div class="grade-plan-table-wrap" role="region" aria-label="Size plan: measurements by size" tabindex="0"><table class="grade-plan-table"><thead><tr><th scope="col">Measurement and base value</th>${columns}</tr></thead>` +
     `<tbody>${rows}</tbody></table></div>`;
 }
 
 export function gradePlanPanelMarkup(model: GradePlanPanelModel): string {
   const heading = `<section class="grade-plan-panel" aria-labelledby="grade-plan-title">` +
-    `<h3 id="grade-plan-title">Grade plan</h3>` +
-    `<p>Write the size rules for this style. Nothing is filled in from another size chart.</p>` +
-    `<p class="grade-plan-boundary">Approval records your review of these rules. Each declared size must still pass drafting checks and exact, unrounded POM reconciliation before its files can be used.</p>`;
+    `<h3 id="grade-plan-title">Size plan</h3>` +
+    `<p>Write how each size changes from your base size. Nothing is filled in from another size chart.</p>` +
+    `<p class="grade-plan-boundary">Each size is checked before its files can be made.</p>`;
   if (!model.plan) {
-    return `${heading}<p>There is no grade plan for this ${escapeHtml(model.recipeLabel)} style yet.</p>` +
+    return `${heading}<p>There is no size plan for this ${escapeHtml(model.recipeLabel)} style yet.</p>` +
       `${model.message ? `<p role="status">${escapeHtml(model.message)}</p>` : ""}` +
       `${model.createBlocker ? `<p role="status">${escapeHtml(model.createBlocker)}</p>` : ""}` +
-      `<button type="button" data-grade-plan-action="create"${model.canCreate ? "" : " disabled"}>Create a grade plan</button></section>`;
+      `<button type="button" data-grade-plan-action="create"${model.canCreate ? "" : " disabled"}>Create a size plan</button></section>`;
   }
   const plan = model.plan;
-  const issues = model.stale ? ["The base style or measurement capture changed. Refresh this draft from the current base before review."]
+  const issues = model.stale ? ["Your base style or measurements changed. Refresh from the current base before you review."]
     : gradePlanCompletionIssues(plan);
   const issueMarkup = issues.length ? `<ul class="grade-plan-issues" aria-label="Items to resolve">${issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join("")}</ul>` : "";
-  const status = model.stale ? "Stale — approval cannot be used" : statusLabel(plan);
-  const metadata = `<label>Declared range and unsupported edges <textarea data-grade-plan-range maxlength="240">${escapeHtml(plan.declaredRange)}</textarea></label>` +
+  const status = model.stale ? "Out of date. Refresh and approve again" : statusLabel(plan);
+  const metadata = `<label>Size range and limits <textarea data-grade-plan-range maxlength="240">${escapeHtml(plan.declaredRange)}</textarea></label>` +
     `<label>Base size <input data-grade-plan-base-size maxlength="48" value="${escapeHtml(plan.baseSizeLabel ?? "")}"></label>` +
     `<label>Size labels, ordered smallest to largest <textarea data-grade-plan-sizes placeholder="Enter one size label per line">${escapeHtml(plan.sizes.map((size) => size.label).join("\n"))}</textarea></label>` +
     `<p>Choose the base label above. Labels before it receive positions below the base; labels after it receive positions above it. Enter each size’s changes yourself.</p>`;
@@ -90,7 +91,12 @@ export function gradePlanPanelMarkup(model: GradePlanPanelModel): string {
     `<button type="button" data-grade-plan-action="approve"${plan.status === "reviewed" && !model.stale && issues.length === 0 ? "" : " disabled"}>Approve this plan</button>` +
     `<button type="button" data-grade-plan-action="refresh"${model.stale ? "" : " disabled"}>Refresh from current base</button>`;
   return `${heading}<p class="grade-plan-status" role="status">${escapeHtml(status)}</p>` +
-    `${model.message ? `<p role="status">${escapeHtml(model.message)}</p>` : ""}` +
+    `<p role="status" data-grade-plan-message>${escapeHtml(model.message ?? "")}</p>` +
     `<div class="grade-plan-editor">${basisMarkup(plan)}${metadata}${targetRows(plan)}${issueMarkup}` +
-    `<div class="grade-plan-actions">${actionButtons}</div></div></section>`;
+    `<div class="grade-plan-actions">${actionButtons}</div></div>` +
+    `<div id="grade-plan-refresh-confirm" class="workflow-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="grade-refresh-title" aria-describedby="grade-refresh-detail">` +
+    `<div class="workspace-confirm-card"><h2 id="grade-refresh-title">Refresh the size plan's base?</h2>` +
+    `<p id="grade-refresh-detail">Your current values replace the old base. Size rules that still fit are kept as a draft; new or changed measurements need rules. The approval is cleared, so review and approve again.</p>` +
+    `<div class="workspace-confirm-actions"><button type="button" data-grade-plan-action="cancel-refresh">Keep current plan</button>` +
+    `<button type="button" data-grade-plan-action="confirm-refresh">Refresh as draft</button></div></div></div></section>`;
 }

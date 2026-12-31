@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bindTechPackToRevision,
   createEmptyTechPackRecord,
+  locateTechPackRecordProblem,
   parseTechPackRecord,
   TECH_PACK_MAX_RECORDS,
   TECH_PACK_RECORD_VERSION,
@@ -541,5 +542,75 @@ describe("parseTechPackRecord", () => {
       manifestId: state === "FROZEN_FOR_SHARE" ? MANIFEST_ID : null,
     };
     expect(parseTechPackRecord(record).ok).toBe(true);
+  });
+});
+
+describe("locating the record and field behind a rejected tech pack", () => {
+  const USER = "User-entered values require actor, time and capture/selection method.";
+  const TIME_FORMAT = "Field capture time must be a canonical UTC timestamp.";
+  const bad = <T extends TechPackFieldValue>(fieldId: string, kind: TechPackSemanticKind, value: T) =>
+    field<T>(fieldId, kind, value, { method: null });
+
+  it.each([
+    ["a cover field", "Cover", "cover.styleCode", USER,
+      (record: any) => { record.cover.styleCode = bad("cover.styleCode", "STYLE_CONTROL", "S1"); }],
+    ["a numeric material field", "Material 1", "material.weight", TIME_FORMAT,
+      (record: any) => { record.materials[0].weight = field("material.weight", "MATERIAL_PROPERTY", 180, { capturedAt: "today" }); }],
+    ["a rule spanning material fields", "Material 1", null, "A material cost requires its currency and cost basis.",
+      (record: any) => { record.materials[0].unitCost = field("material.cost", "MATERIAL_PROPERTY", 4); }],
+    ["a true-or-false BOM field", "BOM row 1", "bom.required", USER,
+      (record: any) => { record.bomRows[0].requiredness = bad("bom.required", "STYLE_CONTROL", true); }],
+    ["a rule on a BOM row", "BOM row 1", null,
+      "A valid BOM quantity must be positive; retain invalid entries with an actionable correction.",
+      (record: any) => { record.bomRows[0].quantity = field("bom.quantity", "MATERIAL_PROPERTY", -1); }],
+    ["a colorway name", "Colorway 1", "colorway.name", USER,
+      (record: any) => { record.colorways[0].name = bad("colorway.name", "STYLE_CONTROL", "Navy"); }],
+    ["an assignment colour", "Colorway 1, assignment 1", "assignment.color", USER,
+      (record: any) => { record.colorways[0].assignments[0].color = bad("assignment.color", "MATERIAL_PROPERTY", "navy"); }],
+  ] as const)("names %s with the parser's own message", (_name, where, fieldId, error, change) => {
+    const record = validRecord();
+    change(record);
+    expect(parseTechPackRecord(record)).toEqual({ ok: false, error });
+    const problem = locateTechPackRecordProblem(record)!;
+    expect(problem.where).toBe(where);
+    expect(problem.field?.fieldId ?? null).toBe(fieldId);
+    expect(problem.error).toBe(error);
+  });
+
+  it("finds nothing in a valid record, with or without a revision", () => {
+    expect(locateTechPackRecordProblem(validRecord())).toBeNull();
+    expect(locateTechPackRecordProblem({ ...validRecord(), revisionId: null, revisionNumber: 0 })).toBeNull();
+  });
+});
+
+describe("name-only Style name save (owner decision DZ-Q1 = A)", () => {
+  const withCover = (key: "styleName" | "styleCode" | "ownerLabel", value: string) => {
+    const record = createEmptyTechPackRecord(STYLE_ID, "Tee", NOW, NOW);
+    return { ...record, cover: { ...record.cover, [key]: { ...record.cover[key], value } } };
+  };
+
+  it("saves the Style name alone and keeps its honest unsourced status", () => {
+    const parsed = parseTechPackRecord(withCover("styleName", "Weekend Tee"));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const field = parsed.value.cover.styleName;
+    expect(field.value).toBe("Weekend Tee");
+    expect([field.provenance, field.evidenceStatus, field.validationStatus]).toEqual(["UNRESOLVED", "UNCONFIRMED", "INVALID"]);
+    expect([field.sourceRef, field.method, field.capturedBy]).toEqual([null, null, null]);
+  });
+
+  it("still refuses a value on every other unresolved field", () => {
+    for (const key of ["styleCode", "ownerLabel"] as const) {
+      const parsed = parseTechPackRecord(withCover(key, "TEE-01"));
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.error).toBe("Unresolved fields cannot carry a value or confirmed evidence.");
+    }
+  });
+
+  it("refuses a blank name and a name that claims confirmed evidence", () => {
+    expect(parseTechPackRecord(withCover("styleName", "   ")).ok).toBe(false);
+    const record = withCover("styleName", "Weekend Tee");
+    const confirmed = { ...record, cover: { ...record.cover, styleName: { ...record.cover.styleName, evidenceStatus: "SOURCE_CONFIRMED" as const } } };
+    expect(parseTechPackRecord(confirmed).ok).toBe(false);
   });
 });

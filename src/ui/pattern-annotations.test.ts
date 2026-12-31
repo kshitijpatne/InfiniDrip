@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { lineMark, STANDARD_M, draftPolo, rolePiece } from "../drafting";
 import type { PatternMark } from "../drafting";
 import { point } from "../geometry";
-import { BLUEPRINT } from "../render/theme";
+import { UI_INLINE, UI_THEME, UI_THEME_DARK } from "./ui-theme";
 import { patternAnnotationKeyMarkup } from "./view";
 
 function contrastRatio(foreground: string, background: string): number {
@@ -61,9 +61,13 @@ describe("Pattern annotation key", () => {
   });
 
   it("uses three high-contrast colors whose meaning is reinforced by text and shape", () => {
-    for (const color of [BLUEPRINT.patternHeading, BLUEPRINT.patternLabel, BLUEPRINT.patternInstruction]) {
-      expect(contrastRatio(color, BLUEPRINT.background)).toBeGreaterThanOrEqual(4.5);
+    // The key reads --ui-ink, --ui-wine and --ui-warn on --ui-raised in whichever theme is active.
+    for (const theme of [UI_THEME, UI_THEME_DARK]) {
+      for (const color of [theme.ink, theme.wine, theme.warn]) {
+        expect(contrastRatio(color, theme.raised)).toBeGreaterThanOrEqual(4.5);
+      }
     }
-    expect(BLUEPRINT.patternLabel).not.toBe(BLUEPRINT.patternInstruction);
+    expect([UI_INLINE.patternHeading, UI_INLINE.patternLabel, UI_INLINE.patternInstruction, UI_INLINE.background])
+      .toEqual(["var(--ui-ink)", "var(--ui-wine)", "var(--ui-warn)", "var(--ui-raised)"]);
   });
 });
