@@ -28,7 +28,7 @@ export const CATALOG_PREVIEW_UNAVAILABLE = "Preview unavailable";
 
 export interface CatalogPreviewRequest {
   readonly recipeId: string;
-  /** Screen colour roles; the catalog passes its approved ink/wine-on-paper canvas palette. */
+  /** Screen colour roles; the catalog passes its approved ink/accent-on-paper canvas palette. */
   readonly palette: CanvasPalette;
   /** A starter entry's configuration; absent means the recipe's software defaults. */
   readonly configuration?: StarterEntry["configuration"];

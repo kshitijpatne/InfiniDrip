@@ -23,20 +23,20 @@ import {
 } from "./catalog-preview";
 import { UI_CANVAS_DARK, UI_CANVAS_LIGHT } from "./ui-theme";
 
-// Ink and wine on paper, the catalog's approved screen roles.
+// ink and teal on paper, the catalog's approved screen roles.
 const PAPER: CanvasPalette = {
-  background: "#fbf8f3",
+  background: "#ffffff",
   grid: "#efe7dc",
   gridStrong: "#e2d6c6",
-  line: "#221b18",
-  lineActive: "#7b1e2c",
+  line: "#18222b",
+  lineActive: "#006c72",
   fill: "rgba(34,27,24,0.04)",
   fillActive: "rgba(123,30,44,0.10)",
   cloth: "rgba(34,27,24,0.08)",
-  marker: "#7b1e2c",
+  marker: "#006c72",
   label: "#5c4f47",
-  patternHeading: "#221b18",
-  patternLabel: "#7b1e2c",
+  patternHeading: "#18222b",
+  patternLabel: "#006c72",
   patternInstruction: "#5c4f47",
 };
 

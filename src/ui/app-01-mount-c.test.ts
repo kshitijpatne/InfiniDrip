@@ -12,6 +12,7 @@ import { getCaptureFieldDefinitions } from "./field-provenance";
 import * as measurementHelp from "./measurement-help";
 
 import { customOneSizeSpecMarkup } from "./view";
+import { UI_CANVAS_LIGHT } from "./ui-theme";
 
 import { GARMENTS, STANDARD_M, draftTshirt, rolePiece, type GarmentRecipe } from "../drafting";
 
@@ -333,6 +334,11 @@ describe("mountApp", () => {
     root.querySelector<SVGGElement>('#analysis-host svg g.pattern-block-control[data-pattern-piece-index="1"]')!
       .dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
     expect(root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="back"]')!.getAttribute("aria-pressed")).toBe("true");
+    // The drawing repaints with the selection: only the picked block carries the accent outline, with no tinted fill.
+    const outline = (index: number): string | null => root.querySelector(`#analysis-host svg g.pattern-block-control[data-pattern-piece-index="${index}"] > path:not([stroke-dasharray])`)!.getAttribute("stroke");
+    expect(outline(1)).toBe(UI_CANVAS_LIGHT.lineActive);
+    expect(outline(2)).toBe(UI_CANVAS_LIGHT.line);
+    expect(root.querySelector(`#analysis-host svg g.pattern-block-control[data-pattern-piece-index="1"] > path:not([stroke-dasharray])`)!.getAttribute("fill")).toBe(UI_CANVAS_LIGHT.fill);
   });
 
   it("explains option-only blocks without navigating to an unrelated measurement", () => {
@@ -1022,7 +1028,7 @@ describe("mountApp", () => {
       const before = host.innerHTML;
       // Hit: grab the vertex, drag it +6 cm, release.
       host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      expect(host.querySelector('circle[r="1.4"]')!.getAttribute("stroke")).toBe("#221b18"); // selection ring shows
+      expect(host.querySelector('circle[r="1.4"]')!.getAttribute("stroke")).toBe("#18222b"); // selection ring shows
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 6, clientY: sy + 6 }));
       const dragged = host.innerHTML;
       expect(dragged).not.toBe(before); // the outline changed

@@ -4,11 +4,11 @@
 .project-task-group { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 8px 16px 10px; border-left: 1px solid var(--ui-rule); }
 .project-task-group:first-child { padding-left: 0; border-left: 0; }
 .project-task-link { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; color: var(--ui-ink); font: 18px/1.25 var(--ui-serif); text-decoration: none; }
-.project-task-link[aria-current="true"] { color: var(--ui-wine); box-shadow: inset 0 -2px 0 var(--ui-wine); }
+.project-task-link[aria-current="true"] { color: var(--ui-accent); box-shadow: inset 0 -2px 0 var(--ui-accent); }
 .project-task-state { color: var(--ui-ink-2); font-size: 14px; line-height: 1.4; }
 .project-task-state[data-unsaved="true"] { color: var(--ui-warn); font-weight: 700; }
 .project-task-destinations { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
-.project-task-destinations a, .project-task-return { display: inline-flex; align-items: center; min-height: 32px; color: var(--ui-wine); }
+.project-task-destinations a, .project-task-return { display: inline-flex; align-items: center; min-height: 32px; color: var(--ui-accent); }
 .project-task-return { align-self: start; font-size: 14px; }
 .project-task-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .project-task-panel[hidden] { display: none !important; }
@@ -16,11 +16,11 @@
 .project-task-panel > input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 8px; border: 1px solid var(--ui-rule-strong); border-radius: 6px; background: var(--ui-raised); color: var(--ui-ink); }
 .project-destination { min-width: 0; scroll-margin-top: 8px; }
 .project-task-panel:focus, .project-destination:focus, .project-task-heading:focus { outline: none; }
-.project-task-panel:focus-visible, .project-destination:focus-visible, .project-task-heading:focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+.project-task-panel:focus-visible, .project-destination:focus-visible, .project-task-heading:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
 .scenario-row-correction { grid-column: 1 / -1; margin: 0; padding: 6px 9px; border-left: 3px solid var(--ui-error); background: var(--ui-field); color: var(--ui-error); font-size: 14px; line-height: 1.4; }
 .scenario-row-correction[hidden] { display: none; }
 .scenario-editor-panel select[aria-invalid="true"] { border: 2px solid var(--ui-error); }
-.scenario-technical summary, .scenario-source-help summary { min-height: 32px; color: var(--ui-wine); font-size: 14px; font-weight: 700; cursor: pointer; }
+.scenario-technical summary, .scenario-source-help summary { min-height: 32px; color: var(--ui-accent); font-size: 14px; font-weight: 700; cursor: pointer; }
 
 #infini-shell[data-studio-route="projects"] .project-manager > .project-task-nav,
 #infini-shell[data-studio-route="projects"] .project-manager > .project-task-panel { grid-column: 1 / -1; }

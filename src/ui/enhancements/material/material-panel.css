@@ -12,12 +12,12 @@
  */
 
 .uiq-foundation.uiq-material {
-  --uiq-bg: var(--ui-paper, #f5efe6);
-  --uiq-panel: var(--ui-raised, #fbf8f3);
-  --uiq-text: var(--ui-ink, #221b18);
-  --uiq-muted: var(--ui-ink-2, #4f4540);
-  --uiq-accent: var(--ui-wine, #7b1e2c);
-  --uiq-border: var(--ui-rule-strong, #92816d);
+  --uiq-bg: var(--ui-paper, #f3f5f6);
+  --uiq-panel: var(--ui-raised, #ffffff);
+  --uiq-text: var(--ui-ink, #18222b);
+  --uiq-muted: var(--ui-ink-2, #4d5c66);
+  --uiq-accent: var(--ui-accent, #006c72);
+  --uiq-border: var(--ui-rule-strong, #758591);
   --uiq-danger: var(--ui-error, #8c2a12);
   --uiq-radius: 10px;
   --uiq-space: 12px;

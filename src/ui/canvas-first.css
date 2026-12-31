@@ -127,21 +127,21 @@
   min-height: 36px; padding: 5px 10px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
   background: var(--ui-raised); color: var(--ui-ink); cursor: pointer; font-size: 14px;
 }
-#infini-shell #pattern-key-toggle[aria-expanded="true"] { border-color: var(--ui-wine); color: var(--ui-wine); }
+#infini-shell #pattern-key-toggle[aria-expanded="true"] { border-color: var(--ui-accent); color: var(--ui-accent); }
 .hem-handle { cursor: ns-resize; touch-action: none; outline: none; }
-.hem-handle-edge { stroke: var(--ui-wine); stroke-width: 4; }
+.hem-handle-edge { stroke: var(--ui-accent); stroke-width: 4; }
 .hem-handle-hit { fill: transparent; }
-.hem-handle-grip { fill: var(--ui-wine); stroke: var(--ui-raised); stroke-width: 2; }
+.hem-handle-grip { fill: var(--ui-accent); stroke: var(--ui-raised); stroke-width: 2; }
 .hem-handle-arrows { fill: none; stroke: var(--ui-on-accent); stroke-width: 2; }
-.hem-handle-ghost, .hem-handle-ghost-side { stroke: var(--ui-wine); stroke-width: 2; stroke-dasharray: 6 4; }
-.hem-handle-ghost-cap { stroke: var(--ui-wine); stroke-width: 3; visibility: hidden; }
+.hem-handle-ghost, .hem-handle-ghost-side { stroke: var(--ui-accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.hem-handle-ghost-cap { stroke: var(--ui-accent); stroke-width: 3; visibility: hidden; }
 .hem-handle:focus-visible .hem-handle-grip { stroke: var(--ui-ink); stroke-width: 4; }
 /* At a limit the preview stops, solid, with a cap at each end. */
 .hem-handle[data-hem-limit] .hem-handle-ghost { stroke-dasharray: none; stroke-width: 3; }
 .hem-handle[data-hem-limit] .hem-handle-ghost-cap { visibility: inherit; }
 /* The live length, beside the moving edge; only while a drag is held. */
 #infini-shell .hem-drag-label {
-  position: absolute; z-index: 4; margin: 0; padding: 2px 6px; border: 1px solid var(--ui-wine); border-radius: 6px;
+  position: absolute; z-index: 4; margin: 0; padding: 2px 6px; border: 1px solid var(--ui-accent); border-radius: 6px;
   background: var(--ui-raised); color: var(--ui-ink); font: 700 14px/20px var(--ui-sans); white-space: nowrap;
   pointer-events: none;
 }
@@ -159,7 +159,7 @@
 }
 #garment-panel-pieces button { text-transform: capitalize; }
 #infini-shell #garment-panel-pieces button[aria-pressed="true"] {
-  border: 2px solid var(--ui-wine); background: var(--ui-wine-tint); color: var(--ui-wine); font-weight: 700;
+  border: 2px solid var(--ui-accent); background: var(--ui-accent-tint); color: var(--ui-accent); font-weight: 700;
 }
 #garment-panel-pieces button[aria-pressed="true"]::before { content: "✓ "; }
 #garment-panel-piece { border-top: 1px solid var(--ui-rule); padding-top: 10px; }
@@ -190,15 +190,15 @@
 #infini-shell[data-garment-fresh] .garment-card-grid .garment-card {
   background: var(--ui-raised) !important; border-color: var(--ui-rule);
 }
-#template-preview { border: 1px solid var(--ui-wine); border-radius: 10px; padding: 12px; background: var(--ui-field); color: var(--ui-ink); }
+#template-preview { border: 1px solid var(--ui-accent); border-radius: 10px; padding: 12px; background: var(--ui-field); color: var(--ui-ink); }
 #template-preview h3 { margin: 0 0 4px; font-size: 18px; }
 #template-preview p, #template-preview li, #template-preview summary { font-size: 14px; line-height: 1.4; }
 #template-preview .template-overlay { display: block; width: 100%; height: min(260px, 32vh); }
 .template-overlay-current { fill: none; stroke: var(--ui-ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.template-overlay-next { fill: none; stroke: var(--ui-wine); stroke-width: 2.5; }
+.template-overlay-next { fill: none; stroke: var(--ui-accent); stroke-width: 2.5; }
 .template-status { color: var(--ui-ink-2); }
-#infini-shell #template-apply { border-color: var(--ui-wine); background: var(--ui-wine); color: var(--ui-on-accent); font-weight: 700; }
-[data-starter-entry-id][data-previewing] { outline: 3px solid var(--ui-wine); outline-offset: -3px; }
+#infini-shell #template-apply { border-color: var(--ui-accent); background: var(--ui-accent); color: var(--ui-on-accent); font-weight: 700; }
+[data-starter-entry-id][data-previewing] { outline: 3px solid var(--ui-accent); outline-offset: -3px; }
 
 @media (min-width: 761px) {
   #infini-shell[data-garment-view="garment"] #garment-toggle-host { display: none !important; }
@@ -258,7 +258,7 @@
 /* --- spotlight tour ------------------------------------------------------ */
 .spotlight-shade { position: fixed; z-index: 9000; background: var(--ui-scrim); }
 .spotlight-hole {
-  position: fixed; z-index: 9000; box-sizing: border-box; border: 3px solid var(--ui-wine); border-radius: 8px;
+  position: fixed; z-index: 9000; box-sizing: border-box; border: 3px solid var(--ui-accent); border-radius: 8px;
   pointer-events: none;
 }
 .spotlight-card {
@@ -276,7 +276,7 @@
 }
 .spotlight-actions button[hidden] { display: none; }
 .spotlight-actions button:focus-visible, .spotlight-card h2:focus-visible, .help-menu > summary:focus-visible {
-  outline: 3px solid var(--ui-wine); outline-offset: 3px;
+  outline: 3px solid var(--ui-accent); outline-offset: 3px;
 }
 
 /* A narrow window keeps every Marker setting and the estimate, in less height, so
@@ -297,7 +297,7 @@
 #infini-shell #controls-panel[data-controls-layout="tee"] .control-pages { display: none; }
 #infini-shell #controls-panel[data-controls-layout="tee"] fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 #infini-shell #controls-panel[data-controls-layout="tee"] legend {
-  padding: 0; margin: 6px 0 4px; font-size: 14px; font-weight: 700; color: var(--ui-wine);
+  padding: 0; margin: 6px 0 4px; font-size: 14px; font-weight: 700; color: var(--ui-accent);
 }
 #infini-shell #controls-panel[data-controls-layout="tee"] #measurements-title { margin-bottom: 4px !important; }
 .tee-field { margin: 0 0 4px; font-size: 14px; }
@@ -310,7 +310,7 @@
 #infini-shell .tee-field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 #infini-shell .tee-field input[aria-invalid="true"]:not([data-entry-pending]) { border: 2px solid var(--ui-error) !important; }
 #infini-shell .tee-field input:focus-visible, #infini-shell .tee-field button:focus-visible,
-#infini-shell .field-about > summary:focus-visible { outline: 3px solid var(--ui-wine) !important; outline-offset: 2px; }
+#infini-shell .field-about > summary:focus-visible { outline: 3px solid var(--ui-accent) !important; outline-offset: 2px; }
 /* The allowed range reads as text beside the name; the rail stays for assistive tech. */
 #infini-shell .tee-field .numeric-control { flex: 0 0 150px !important; min-width: 150px !important; gap: 0 !important; }
 #infini-shell .tee-field .numeric-stepper button { flex: 0 0 44px !important; width: 44px !important; }
@@ -336,7 +336,7 @@
   box-sizing: border-box; border: 1px solid var(--ui-rule-strong); border-radius: 50%; color: var(--ui-ink);
   font-size: 13px; font-weight: 700;
 }
-.field-about[open] .field-about-more::before { background: var(--ui-wine-tint); border-color: var(--ui-wine); color: var(--ui-wine); }
+.field-about[open] .field-about-more::before { background: var(--ui-accent-tint); border-color: var(--ui-accent); color: var(--ui-accent); }
 .field-about p { margin: 4px 0; line-height: 1.4; color: var(--ui-ink); }
 #infini-shell .field-about button {
   min-height: 32px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-ink); font: inherit;
@@ -352,7 +352,7 @@
 #infini-shell[data-tee-panel] #tee-construction-controls legend {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
 }
-#infini-shell[data-tee-panel] #tee-construction-controls label { display: block; font-size: 14px; font-weight: 700; color: var(--ui-wine); }
+#infini-shell[data-tee-panel] #tee-construction-controls label { display: block; font-size: 14px; font-weight: 700; color: var(--ui-accent); }
 #infini-shell[data-tee-panel] #tee-construction { width: 100%; min-height: 36px; margin-top: 4px; }
 #infini-shell #tee-construction-help { margin: 6px 0 0; font-size: 14px; line-height: 1.4; color: var(--ui-ink); }
 #infini-shell #tee-construction-help[hidden] { display: none; }
@@ -385,7 +385,7 @@
 #infini-shell[data-tee-panel] .appearance-editor input[type="range"] { min-height: 24px; }
 /* Colour swatches: a 24 px target, and a focus ring their inline "no outline" would hide. */
 #infini-shell[data-tee-panel] #swatch-host [data-fabric] { width: 24px !important; height: 24px !important; }
-#infini-shell[data-tee-panel] #swatch-host [data-fabric]:focus-visible { outline: 3px solid var(--ui-wine) !important; outline-offset: 3px !important; }
+#infini-shell[data-tee-panel] #swatch-host [data-fabric]:focus-visible { outline: 3px solid var(--ui-accent) !important; outline-offset: 3px !important; }
 /* "No highlight in this view" has nothing to act on, so it no longer pushes the drawing down. */
 #infini-shell[data-tee-panel] #spatial-cue:has(> #spatial-cue-action[hidden]) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);

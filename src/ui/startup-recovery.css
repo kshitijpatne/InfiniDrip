@@ -31,15 +31,15 @@
   min-width: 44px;
   min-height: 44px;
   padding: 8px 20px;
-  border: 1px solid var(--ui-wine);
+  border: 1px solid var(--ui-accent);
   border-radius: 7px;
-  background: var(--ui-wine);
+  background: var(--ui-accent);
   color: var(--ui-on-accent, #ffffff);
   font: bold 16px/1.2 var(--ui-sans);
   cursor: pointer;
 }
-.startup-recovery-retry:hover { background: var(--ui-wine-pressed); border-color: var(--ui-wine-pressed); }
-.startup-recovery-retry[aria-disabled="true"] { cursor: progress; background: var(--ui-wine-pressed); }
+.startup-recovery-retry:hover { background: var(--ui-accent-pressed); border-color: var(--ui-accent-pressed); }
+.startup-recovery-retry[aria-disabled="true"] { cursor: progress; background: var(--ui-accent-pressed); }
 .startup-recovery-status { margin: 0; font-size: 14px; color: var(--ui-ink-2); }
 .startup-recovery-status-failed { color: var(--ui-error); font-weight: bold; }
 .startup-recovery-details { margin-top: 28px; padding-top: 4px; border-top: 1px solid var(--ui-rule); }
@@ -48,7 +48,7 @@
   box-sizing: border-box;
   min-height: 44px;
   padding: 10px 0;
-  color: var(--ui-wine);
+  color: var(--ui-accent);
   font-weight: bold;
   cursor: pointer;
 }
@@ -64,7 +64,7 @@
 .startup-recovery h1:focus-visible,
 .startup-recovery-retry:focus-visible,
 .startup-recovery-details summary:focus-visible {
-  outline: 3px solid var(--ui-wine);
+  outline: 3px solid var(--ui-accent);
   outline-offset: 2px;
 }
 @media (max-width: 480px) {

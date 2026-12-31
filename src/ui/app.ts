@@ -8329,7 +8329,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelector<SVGElement>(`g.pattern-block-control[data-pattern-piece-index="${index}"]`)?.focus();
   };
   const activatePatternPiece = (index: number): void => {
-    selectedPieceName = drawnPieces()[index]?.name ?? selectedPieceName;
+    const picked = drawnPieces()[index]?.name ?? selectedPieceName;
+    const repaint = picked !== selectedPieceName;
+    selectedPieceName = picked;
+    // The drawing paints the selected piece, so a new selection repaints it before anything else reads the key.
+    if (repaint) draw();
     const keyButton = root.querySelector<HTMLButtonElement>(
       `#pattern-annotation-key button[data-pattern-piece-index="${index}"]`,
     )!;

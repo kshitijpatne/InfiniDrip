@@ -39,10 +39,10 @@
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle {
     display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: flex-start;
     min-height: 44px; padding: 8px 14px; font: inherit; font-size: 16px; line-height: 1.25; cursor: pointer;
-    border: 1px solid var(--ui-wine); border-radius: 8px; background: var(--ui-wine-tint); color: var(--ui-wine);
+    border: 1px solid var(--ui-accent); border-radius: 8px; background: var(--ui-accent-tint); color: var(--ui-accent);
   }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle:focus-visible {
-    outline: 3px solid var(--ui-wine); outline-offset: 3px;
+    outline: 3px solid var(--ui-accent); outline-offset: 3px;
   }
 
   [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #studio-inspector { display: none; }

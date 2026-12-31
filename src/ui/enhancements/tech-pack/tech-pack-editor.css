@@ -9,12 +9,12 @@
  */
 
 .t01-editor {
-  --t01-panel: var(--ui-raised, #fbf8f3);
+  --t01-panel: var(--ui-raised, #ffffff);
   --t01-paper: var(--ui-field, #ffffff);
-  --t01-text: var(--ui-ink, #221b18);
-  --t01-muted: var(--ui-ink-2, #4f4540);
-  --t01-accent: var(--ui-wine, #7b1e2c);
-  --t01-border: var(--ui-rule-strong, #92816d);
+  --t01-text: var(--ui-ink, #18222b);
+  --t01-muted: var(--ui-ink-2, #4d5c66);
+  --t01-accent: var(--ui-accent, #006c72);
+  --t01-border: var(--ui-rule-strong, #758591);
   --t01-unknown-bg: var(--ui-error-tint, #f8e2da);
   --t01-unknown-text: var(--ui-error, #8c2a12);
   --t01-radius: 8px;
@@ -213,12 +213,12 @@
 
 /* Slice 769 T02 sample and QA controls. Scoped to avoid changing the T01/editor shell. */
 .t02-editor {
-  --t02-panel: var(--ui-raised, #fbf8f3);
+  --t02-panel: var(--ui-raised, #ffffff);
   --t02-paper: var(--ui-field, #ffffff);
-  --t02-text: var(--ui-ink, #221b18);
-  --t02-muted: var(--ui-ink-2, #4f4540);
-  --t02-accent: var(--ui-wine, #7b1e2c);
-  --t02-border: var(--ui-rule-strong, #92816d);
+  --t02-text: var(--ui-ink, #18222b);
+  --t02-muted: var(--ui-ink-2, #4d5c66);
+  --t02-accent: var(--ui-accent, #006c72);
+  --t02-border: var(--ui-rule-strong, #758591);
   --t02-unknown-bg: var(--ui-error-tint, #f8e2da);
   --t02-unknown-text: var(--ui-error, #8c2a12);
 
@@ -327,17 +327,17 @@
 .t02-editor .pf-row,
 .t03-editor .pf-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); align-items: end; gap: 8px; min-width: 0; }
 .t02-editor .pf-row,
-.t03-editor .pf-row { padding: 8px; border: 1px dotted var(--t02-border, var(--ui-rule-strong, #92816d)); border-radius: 6px; }
+.t03-editor .pf-row { padding: 8px; border: 1px dotted var(--t02-border, var(--ui-rule-strong, #758591)); border-radius: 6px; }
 .t02-editor .pf-field,
 .t03-editor .pf-field { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 600; }
 .t03-editor .pf-field input,
 .t03-editor .pf-field select,
-.t03-editor .pf-field textarea { width: 100%; max-width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--t02-border, var(--ui-rule-strong, #92816d)); border-radius: 6px; background: var(--t02-paper, var(--ui-field, #ffffff)); color: var(--t02-text, var(--ui-ink, #221b18)); font: 14px/1.4 system-ui, sans-serif; }
+.t03-editor .pf-field textarea { width: 100%; max-width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--t02-border, var(--ui-rule-strong, #758591)); border-radius: 6px; background: var(--t02-paper, var(--ui-field, #ffffff)); color: var(--t02-text, var(--ui-ink, #18222b)); font: 14px/1.4 system-ui, sans-serif; }
 .t03-editor .pf-field input:focus-visible,
 .t03-editor .pf-field select:focus-visible,
 .t03-editor .pf-field textarea:focus-visible,
 .t02-editor summary:focus-visible,
-.t03-editor summary:focus-visible { outline: 2px solid var(--t02-accent, var(--ui-wine, #7b1e2c)); outline-offset: 2px; }
+.t03-editor summary:focus-visible { outline: 2px solid var(--t02-accent, var(--ui-accent, #006c72)); outline-offset: 2px; }
 .t03-editor .pf-field input:disabled,
 .t03-editor .pf-field select:disabled,
 .t03-editor .pf-field textarea:disabled { opacity: .65; cursor: not-allowed; }
@@ -350,7 +350,7 @@
 .t02-editor .pf-add,
 .t03-editor .pf-add,
 .t02-editor .pf-id,
-.t03-editor .pf-id { min-width: 0; padding: 8px 10px; border: 1px solid var(--t02-border, var(--ui-rule-strong, #92816d)); border-radius: 6px; background: var(--t02-paper, var(--ui-field, #ffffff)); }
+.t03-editor .pf-id { min-width: 0; padding: 8px 10px; border: 1px solid var(--t02-border, var(--ui-rule-strong, #758591)); border-radius: 6px; background: var(--t02-paper, var(--ui-field, #ffffff)); }
 .t02-editor .pf-fact > summary,
 .t03-editor .pf-fact > summary,
 .t02-editor .pf-advanced > summary,
@@ -358,7 +358,7 @@
 .t02-editor .pf-add > summary,
 .t03-editor .pf-add > summary,
 .t02-editor .pf-id > summary,
-.t03-editor .pf-id > summary { color: var(--t02-accent, var(--ui-wine, #7b1e2c)); font-size: 14px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.t03-editor .pf-id > summary { color: var(--t02-accent, var(--ui-accent, #006c72)); font-size: 14px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .t02-editor .pf-fact-body,
 .t03-editor .pf-fact-body,
 .t02-editor .pf-advanced[open],
@@ -373,4 +373,4 @@
 .t03-editor .pf-hint,
 .t02-editor .pf-id p,
 .t03-editor .pf-id p,
-.t03-editor .pf-step { margin: 0; color: var(--t02-muted, var(--ui-ink-2, #4f4540)); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
+.t03-editor .pf-step { margin: 0; color: var(--t02-muted, var(--ui-ink-2, #4d5c66)); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }

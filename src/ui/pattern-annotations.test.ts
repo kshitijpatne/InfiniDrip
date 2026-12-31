@@ -61,13 +61,13 @@ describe("Pattern annotation key", () => {
   });
 
   it("uses three high-contrast colors whose meaning is reinforced by text and shape", () => {
-    // The key reads --ui-ink, --ui-wine and --ui-warn on --ui-raised in whichever theme is active.
+    // The key reads --ui-ink, --ui-accent and --ui-warn on --ui-raised in whichever theme is active.
     for (const theme of [UI_THEME, UI_THEME_DARK]) {
-      for (const color of [theme.ink, theme.wine, theme.warn]) {
+      for (const color of [theme.ink, theme.accent, theme.warn]) {
         expect(contrastRatio(color, theme.raised)).toBeGreaterThanOrEqual(4.5);
       }
     }
     expect([UI_INLINE.patternHeading, UI_INLINE.patternLabel, UI_INLINE.patternInstruction, UI_INLINE.background])
-      .toEqual(["var(--ui-ink)", "var(--ui-wine)", "var(--ui-warn)", "var(--ui-raised)"]);
+      .toEqual(["var(--ui-ink)", "var(--ui-accent)", "var(--ui-warn)", "var(--ui-raised)"]);
   });
 });
