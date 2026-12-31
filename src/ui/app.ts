@@ -31,12 +31,13 @@ import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, expo
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
-import { moveHandle, nearestHandle, editorViewBox, viewboxPointToCm, Handle } from "../edit";
+import { moveHandle, nearestHandle, editorViewBox, viewboxPointToCm, edgeHandles, edgeMiddle, Handle } from "../edit";
 import {
   appendSemanticEditOperations,
   blockingGeometryIssue,
   createAnchorMoveOperation,
   emptySemanticEditDocument,
+  foldEdgeName,
   handleAxisLock,
   evaluateSemanticEditDocument,
   inspectSemanticEditCandidate,
@@ -4934,6 +4935,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const directHandlesFor = (target: { readonly roleId: string; readonly piece: Piece }): Handle[] =>
     semanticEditorHandles(recipe.name, block({ [target.roleId]: target.piece }, []), target.roleId);
+  // The middle of each free edge is a target that slides the whole edge in or out, square to its own line.
+  const directEdgesFor = (target: { readonly roleId: string; readonly piece: Piece }): { index: number; at: Point; label: string }[] =>
+    target.piece.edges.flatMap((edge, index) => {
+      const { at, normal } = edgeMiddle(target.piece, index);
+      if (!normal || (target.piece.onFold && foldEdgeName(edge.name))) return [];
+      return [{ index, at, label: `Move the ${edge.name.replace(/[-_]+/g, " ")} edge in or out. Arrow keys move it 0.1 cm; Shift moves 1 cm.` }];
+    });
   const directEditNote = (): string => semanticEdits && !semanticSizeReady(selectedOutputStep())
     ? `Files wait: ${semanticOutputIssues()[0]?.message ?? "your edits are being checked."}` : "";
   const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
@@ -4944,12 +4952,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!target || !transform) return;
     svg.insertAdjacentHTML("beforeend", renderDirectHandles(
       target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
-      (handle) => directHandleLabel(target.piece, handle), transform));
+      (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target)));
     const done = semanticEdits?.past.length ?? 0;
     const undone = semanticEdits?.future.length ?? 0;
     content.insertAdjacentHTML("afterbegin",
       `<div data-direct-edit-bar role="toolbar" aria-label="Pattern edits" class="direct-edit-bar">` +
-      `<span>Drag a corner or curve handle of the selected piece, or focus one and use the arrow keys.</span>` +
+      `<span>Drag a corner, curve handle or edge diamond of the selected piece, or focus one and use the arrow keys.</span>` +
       `<button type="button" id="editor-undo"${done ? "" : " disabled"}>Undo edit</button>` +
       `<button type="button" id="editor-redo"${undone ? "" : " disabled"}>Redo edit</button>` +
       `<button type="button" id="editor-reset"${semanticEdits?.operations.length ? "" : " disabled"}>Clear edits</button>` +
@@ -8552,18 +8560,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const handles = semanticEditorHandles(recipe.name, block({ [roleId]: piece }, []), roleId);
     return { handle: nearestHandle(handles, at, 2), at };
   };
-  const commitSemanticMove = (
-    anchorId: string,
-    delta: { readonly x: number; readonly y: number },
+  const commitSemanticMove = (anchorId: string, delta: { readonly x: number; readonly y: number }): boolean =>
+    commitSemanticMoves([{ anchorId, delta }]);
+  // One gesture, one history step: every moved anchor is appended together or not at all.
+  const commitSemanticMoves = (
+    moves: readonly { readonly anchorId: string; readonly delta: { readonly x: number; readonly y: number } }[],
   ): boolean => {
-    if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
+    if (moves.some(({ delta }) => !Number.isFinite(delta.x) || !Number.isFinite(delta.y))) {
       editedFront = null;
       dragStart = null;
       semanticEditFeedback = "The edit could not be saved.";
       draw();
       return false;
     }
-    if (Math.hypot(delta.x, delta.y) < 1e-9) return false;
+    const real = moves.filter(({ delta }) => Math.hypot(delta.x, delta.y) >= 1e-9);
+    if (real.length === 0) return false;
     if (!semanticEditCanMutate()) {
       editedFront = null;
       dragStart = null;
@@ -8578,10 +8589,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const document = semanticEdits ?? emptySemanticEditDocument(
         recipe.name, source.fingerprint!, source.sourceInputs,
       );
-      const operation = createAnchorMoveOperation(
+      const operations = real.map(({ anchorId, delta }) => createAnchorMoveOperation(
         recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
-      );
-      const candidate = appendSemanticEditOperations(document, [operation]);
+      ));
+      const candidate = appendSemanticEditOperations(document, operations);
       const refused = blockingGeometryIssue(evaluateSemanticDocument(candidate, source.fingerprint!, source.sourceInputs)
         .sizes.flatMap((size) => size.issues));
       if (refused) {
@@ -8595,7 +8606,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       semanticEvaluationCache = null;
       editedFront = null;
       dragStart = null;
-      selectedId = anchorId;
+      selectedId = real.length === 1 ? real[0]!.anchorId : null;
       semanticEditFeedback = "Edit saved.";
       markOutputDirty();
       draw();
@@ -8609,10 +8620,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
   };
   // Pointer and keyboard gestures on the selected piece's handles (see mountDirectHandles).
+  type DirectTarget = { readonly roleId: string; readonly piece: Piece; readonly index: number };
+  // A gesture moves one handle, or every handle of an edge square to that edge, as one undoable step.
+  type DirectGesture = {
+    readonly selector: string; readonly handles: readonly Handle[]; readonly normal: Point | null; readonly selected: string | null;
+  };
   let directDrag: {
-    readonly handle: Handle; readonly target: { readonly roleId: string; readonly piece: Piece; readonly index: number };
+    readonly gesture: DirectGesture; readonly target: DirectTarget;
     readonly svg: SVGSVGElement; readonly transform: string; readonly origin: Point; delta: Point;
   } | null = null;
+  const directGestureFor = (element: Element, target: DirectTarget): DirectGesture | null => {
+    const all = directHandlesFor(target);
+    const edgeIndex = element.closest<SVGElement>("[data-direct-edge]")?.dataset.directEdge;
+    if (edgeIndex !== undefined) {
+      const index = Number(edgeIndex);
+      const normal = edgeMiddle(target.piece, index).normal;
+      const handles = edgeHandles(target.piece, all, index);
+      return normal && handles.length > 0
+        ? { selector: `[data-direct-edge="${index}"]`, handles, normal, selected: null } : null;
+    }
+    const id = element.closest<SVGElement>("[data-direct-handle]")?.dataset.directHandle;
+    const handle = all.find((candidate) => candidate.id === id);
+    return handle ? { selector: `[data-direct-handle="${handle.id}"]`, handles: [handle], normal: null, selected: handle.id } : null;
+  };
+  // What each handle of the gesture does for a pointer or key movement of `raw` cm.
+  const directMoves = (target: DirectTarget, gesture: DirectGesture, raw: Point): { handle: Handle; delta: Point }[] => {
+    const normal = gesture.normal;
+    const along = normal ? raw.x * normal.x + raw.y * normal.y : 0;
+    const free = normal ? { x: normal.x * along, y: normal.y * along } : raw;
+    return gesture.handles.map((handle) => {
+      const lock = handleAxisLock(target.piece, handle);
+      return { handle, delta: { x: lock.x ? 0 : free.x, y: lock.y ? 0 : free.y } };
+    });
+  };
   const directPoint = (svg: SVGSVGElement, transform: string, at: { readonly clientX: number; readonly clientY: number }): Point | null => {
     const box = (svg.getAttribute("viewBox") ?? "").trim().split(/\s+/).map(Number);
     const rect = svg.getBoundingClientRect();
@@ -8625,20 +8665,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     };
   };
   const previewDirectDrag = (drag: NonNullable<typeof directDrag>): void => {
-    const moved = moveHandle(drag.target.piece, drag.handle, {
-      x: drag.handle.pos.x + drag.delta.x, y: drag.handle.pos.y + drag.delta.y,
-    });
+    const moved = directMoves(drag.target, drag.gesture, drag.delta).reduce((piece, { handle, delta }) =>
+      moveHandle(piece, handle, { x: handle.pos.x + delta.x, y: handle.pos.y + delta.y }), drag.target.piece);
     const group = drag.svg.querySelectorAll(":scope > g[transform]")[drag.target.index];
     group?.querySelector("path:not([stroke-dasharray])")?.setAttribute("d", pieceToPath(moved));
     group?.querySelector("path[stroke-dasharray]")?.setAttribute("visibility", "hidden");
     const overlay = drag.svg.querySelector(":scope > [data-direct-handles]");
+    const shown = { roleId: drag.target.roleId, piece: moved };
     overlay?.insertAdjacentHTML("afterend", renderDirectHandles(
-      moved, directHandlesFor({ roleId: drag.target.roleId, piece: moved }), drag.handle.id, activeCanvasPalette(screenTheme),
-      (handle) => directHandleLabel(moved, handle), drag.transform));
+      moved, directHandlesFor(shown), drag.gesture.selected, activeCanvasPalette(screenTheme),
+      (handle) => directHandleLabel(moved, handle), drag.transform, directEdgesFor(shown)));
     overlay?.remove();
   };
-  const refocusDirectHandle = (id: string): void => {
-    canvasHost.querySelector<SVGElement>(`[data-direct-handle="${id}"]`)?.focus();
+  const commitDirectGesture = (target: DirectTarget, gesture: DirectGesture, raw: Point): void => {
+    const moves = directMoves(target, gesture, raw).map(({ handle, delta }) => ({ anchorId: handle.id, delta }));
+    if (commitSemanticMoves(moves)) canvasHost.querySelector<SVGElement>(gesture.selector)?.focus();
   };
   const shiftSemanticHistory = (direction: "undo" | "redo"): void => {
     if (!semanticEdits || !semanticEditCanMutate()) return;
@@ -8650,23 +8691,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     draw();
   };
   canvasHost.addEventListener("pointerdown", (event) => {
-    const handleEl = (event.target as Element | null)?.closest<SVGElement>("[data-direct-handle]");
-    const target = handleEl && (event as MouseEvent).button <= 0 && !refuseWhileHeld() ? directHandleTarget() : null;
-    const svg = handleEl?.closest<SVGSVGElement>("svg");
+    const element = event.target as Element | null;
+    const svg = element?.closest<SVGSVGElement>("svg");
     const transform = svg?.querySelector(":scope > [data-direct-handles]")?.getAttribute("transform");
-    const handle = target && directHandlesFor(target).find((candidate) => candidate.id === handleEl!.dataset.directHandle);
+    const grabbed = element?.closest("[data-direct-handle], [data-direct-edge]");
+    const target = grabbed && (event as MouseEvent).button <= 0 && !refuseWhileHeld() ? directHandleTarget() : null;
+    const gesture = target && directGestureFor(element!, target);
     const origin = svg && transform ? directPoint(svg, transform, event as MouseEvent) : null;
-    if (!target || !svg || !transform || !handle || !origin) return;
+    if (!target || !svg || !transform || !gesture || !origin) return;
     event.preventDefault();
-    selectedId = handle.id;
-    directDrag = { handle, target, svg, transform, origin, delta: { x: 0, y: 0 } };
+    selectedId = gesture.selected;
+    directDrag = { gesture, target, svg, transform, origin, delta: { x: 0, y: 0 } };
   });
   addMountWindowListener("pointermove", (event) => {
     const drag = directDrag;
     const at = drag ? directPoint(drag.svg, drag.transform, event) : null;
     if (!drag || !at) return;
-    const lock = handleAxisLock(drag.target.piece, drag.handle);
-    drag.delta = { x: lock.x ? 0 : at.x - drag.origin.x, y: lock.y ? 0 : at.y - drag.origin.y };
+    drag.delta = { x: at.x - drag.origin.x, y: at.y - drag.origin.y };
     previewDirectDrag(drag);
   });
   addMountWindowListener("pointerup", () => {
@@ -8674,7 +8715,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     directDrag = null;
     if (!drag) return;
     if (Math.hypot(drag.delta.x, drag.delta.y) < 1e-9) { draw(); return; }
-    if (commitSemanticMove(drag.handle.id, drag.delta)) refocusDirectHandle(drag.handle.id);
+    commitDirectGesture(drag.target, drag.gesture, drag.delta);
   });
   addMountWindowListener("pointercancel", () => {
     if (directDrag) { directDrag = null; draw(); }
@@ -8683,8 +8724,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (directDrag && event.key === "Escape") { directDrag = null; draw(); }
   });
   canvasHost.addEventListener("keydown", (event) => {
-    const handleEl = (event.target as Element | null)?.closest<SVGElement>("[data-direct-handle]");
-    if (!handleEl) return;
+    const element = event.target as Element | null;
+    if (!element?.closest("[data-direct-handle], [data-direct-edge]")) return;
     const key = event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && (key === "z" || key === "y")) {
       event.preventDefault();
@@ -8694,12 +8735,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const direction = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[key];
     if (!direction) return;
     event.preventDefault();
+    const target = refuseWhileHeld() ? null : directHandleTarget();
+    const gesture = target && directGestureFor(element, target);
+    if (!target || !gesture) return;
     const step = event.shiftKey ? 1 : 0.1;
-    const id = handleEl.dataset.directHandle!;
-    const target = directHandleTarget();
-    const handle = target && directHandlesFor(target).find((candidate) => candidate.id === id);
-    const lock = target && handle ? handleAxisLock(target.piece, handle) : { x: false, y: false };
-    if (!refuseWhileHeld() && commitSemanticMove(id, { x: lock.x ? 0 : direction[0]! * step, y: lock.y ? 0 : direction[1]! * step })) refocusDirectHandle(id);
+    const normal = gesture.normal;
+    // On an edge the arrow that points in or out of the piece moves it; the sideways arrows wait.
+    const pointing = normal ? direction[0]! * normal.x + direction[1]! * normal.y : 1;
+    if (Math.abs(pointing) < 0.5) return;
+    const sign = normal ? Math.sign(pointing) * step : step;
+    commitDirectGesture(target, gesture, normal ? { x: normal.x * sign, y: normal.y * sign } : { x: direction[0]! * step, y: direction[1]! * step });
   });
   canvasHost.addEventListener("mousedown", (e) => {
     if (view !== "edit" || previewActive || inputErrors().size > 0 || !semanticEditCanMutate()) return;

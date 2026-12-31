@@ -126,4 +126,26 @@ describe("direct pattern editing", () => {
     expect(q(root, "[data-direct-edit-status]").textContent).toMatch(/^Not applied\./);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("slides a whole edge in or out as one undoable edit, and offers no edge diamond on the fold", async () => {
+    const root = await teeBackSelected();
+    const edges = (): SVGElement[] => [...root.querySelectorAll<SVGElement>("#analysis-host svg [data-direct-edge]")];
+    expect(edges().length).toBeGreaterThan(2);
+    expect(edges().some((edge) => /center/i.test(edge.getAttribute("aria-label")!))).toBe(false);
+    const before = pieceOutline(root, 1);
+    const otherBefore = pieceOutline(root, 0);
+    // The hem runs level, so Up and Down are its in and out; Left and Right do nothing to it.
+    const hem = edges().find((edge) => /hem/i.test(edge.getAttribute("aria-label")!))!;
+    const index = hem.dataset.directEdge!;
+    hem.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    expect(pieceOutline(root, 1)).toBe(before);
+    hem.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true }));
+    expect(pieceOutline(root, 1)).not.toBe(before);
+    expect(pieceOutline(root, 0)).toBe(otherBefore);
+    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
+    expect(document.activeElement).toBe(q(root, `[data-direct-edge="${index}"]`));
+    click(root, "#editor-undo"); // one gesture is one step, however many corners moved with the edge
+    expect(pieceOutline(root, 1)).toBe(before);
+    expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
+  });
 });

@@ -85,6 +85,24 @@ export function nearestHandle(
   return best;
 }
 
+/** Handles that travel with edge `index`: its two end corners and, on a curve, both controls. */
+export function edgeHandles(piece: Piece, handles: readonly Handle[], index: number): Handle[] {
+  const next = (index + 1) % piece.edges.length;
+  return handles.filter((h) => (h.kind === "vertex" ? h.edge === index || h.edge === next : h.edge === index));
+}
+
+/** The middle of an edge, and the unit direction perpendicular to its chord (null for a zero-length edge). */
+export function edgeMiddle(piece: Piece, index: number): { readonly at: Point; readonly normal: Point | null } {
+  const e = piece.edges[index]!;
+  const s = edgeStart(e);
+  const f = e.kind === "curve" ? e.curve.end : e.end;
+  const at = e.kind === "curve"
+    ? { x: (s.x + 3 * e.curve.control1.x + 3 * e.curve.control2.x + f.x) / 8, y: (s.y + 3 * e.curve.control1.y + 3 * e.curve.control2.y + f.y) / 8 }
+    : { x: (s.x + f.x) / 2, y: (s.y + f.y) / 2 };
+  const length = distance(s, f);
+  return { at, normal: length < 1e-9 ? null : { x: -(f.y - s.y) / length, y: (f.x - s.x) / length } };
+}
+
 export interface ViewBox {
   readonly minX: number;
   readonly minY: number;

@@ -484,7 +484,7 @@ function hasNonAdjacentCrossing(points: readonly Point[]): boolean {
   return false;
 }
 
-function foldEdgeName(name: string): boolean {
+export function foldEdgeName(name: string): boolean {
   return /^center(?:Front|Back)?$/i.test(name) || /^fold$/i.test(name);
 }
 

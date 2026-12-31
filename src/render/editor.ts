@@ -7,6 +7,7 @@
 // and the pointer maths share one box, so a click lands where you'd expect).
 
 import { Piece } from "../drafting";
+import type { Point } from "../geometry";
 import { Handle, ViewBox } from "../edit";
 import { pieceToPath } from "./shape";
 import type { CanvasPalette } from "./canvas";
@@ -62,13 +63,21 @@ export function renderDirectHandles(
   palette: CanvasPalette,
   describe: (handle: Handle) => string,
   transform: string,
+  edges: readonly { readonly index: number; readonly at: Point; readonly label: string }[] = [],
 ): string {
   const controlColor = palette === BLUEPRINT ? CONTROL : palette.marker;
   const targets = handles.map((h) =>
     `<g data-direct-handle="${h.id}" tabindex="0" role="button" aria-label="${describe(h).replace(/"/g, "&quot;")}" ` +
     `style="cursor:grab">${handleMark(h, h.id === selectedId, palette)}` +
     `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.6" fill="transparent" stroke="none"/></g>`).join("");
-  return `<g data-direct-handles transform="${transform}" style="touch-action:none">${tieMarks(piece, handles, controlColor)}${targets}</g>`;
+  const bars = edges.map((edge) => {
+    const { x, y } = edge.at;
+    return `<g data-direct-edge="${edge.index}" tabindex="0" role="button" aria-label="${edge.label.replace(/"/g, "&quot;")}" style="cursor:grab">` +
+      `<path d="M ${round(x - 0.8)} ${round(y)} L ${round(x)} ${round(y - 0.8)} L ${round(x + 0.8)} ${round(y)} L ${round(x)} ${round(y + 0.8)} Z" ` +
+      `fill="${palette.fill}" stroke="${palette.lineActive}" stroke-width="0.25"/>` +
+      `<circle cx="${round(x)}" cy="${round(y)}" r="1.6" fill="transparent" stroke="none"/></g>`;
+  }).join("");
+  return `<g data-direct-handles transform="${transform}" style="touch-action:none">${tieMarks(piece, handles, controlColor)}${bars}${targets}</g>`;
 }
 
 export function renderEditor(
