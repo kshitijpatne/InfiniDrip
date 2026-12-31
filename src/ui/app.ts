@@ -66,6 +66,8 @@ import { buildReviewNotesContext } from "./review-notes-context";
 import type { ReviewNotesStoreOptions } from "./review-notes-store";
 import { mountMeasurementRail, type MeasurementRail } from "./measurement-rail";
 import { mountNarrowWorkspace, type NarrowWorkspaceController } from "./narrow-workspace";
+import { adviceRow } from "./output-advice";
+import { teeFoldNeckY } from "./tee-fold";
 import "./narrow-workspace.css";
 import "./canvas-first.css";
 import "./check-export.css";
@@ -1146,12 +1148,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const block = teeBlockAt(0);
       if (!block) return null;
       const frame = pieceFrames(block, teeAllowances()).frames.get("front")!;
-      const fold = block.roles.front!.edges.find((edge) => edge.name === "centerFront");
-      if (!fold || fold.kind !== "line") return null;
-      return {
-        centreX: (frame.minX + frame.maxX) / 2, centreY: (frame.minY + frame.maxY) / 2,
-        neckY: Math.min(fold.start.y, fold.end.y),
-      };
+      const neckY = teeFoldNeckY(block.roles.front!);
+      if (neckY === null) return null;
+      return { centreX: (frame.minX + frame.maxX) / 2, centreY: (frame.minY + frame.maxY) / 2, neckY };
     },
     catalogAsset: (assetId) => {
       const record = ARTWORK_CATALOG.find((item) => item.assetId === assetId);
@@ -1786,6 +1785,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         .concat(PRODUCTION_PACK_SECTIONS.filter((candidate) => selected.has(candidate)
           && !PRODUCTION_PACK_PRESETS[productionPackPreset].includes(candidate)));
     } else return;
+    // A read of the saved record for the old sections must not open for the new ones.
+    invalidateInlinePack(false);
     productionPackRequest++;
     productionPackBlockedByFreshness = false;
     const context = productionPackContext(projectWorkflow?.snapshot);
@@ -3698,7 +3699,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       : undefined;
     const label = screenLabel(optionLabel ?? (field.startsWith("option-")
       ? field.slice("option-".length).replace(/([A-Z])/g, " $1").toLowerCase()
-      : FIELDS.find((candidate) => candidate.id === field)?.label ?? field));
+      : FIELDS.find((candidate) => candidate.id === field)!.label));
     // On the edit steps a cue with nothing to open is noise while typing.
     cue.hidden = visibleTarget || (teeEditStep() && !assembledTarget);
     const wording = assembledTarget
@@ -4711,19 +4712,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const displayed = (element: Element | null): boolean => element !== null
       && (typeof (element as HTMLElement).checkVisibility === "function"
         ? (element as HTMLElement).checkVisibility() : element.closest("[hidden]") === null);
+    // An option's note names it as option-<id>; its input carries the bare id.
+    const bare = note.field.startsWith("option-") ? note.field.slice("option-".length) : note.field;
+    const lookup = (): HTMLInputElement | null => root.querySelector<HTMLInputElement>(
+      `#controls-panel input[data-field="${note.field}"], #controls-panel input[data-option="${bare}"]`);
     if (slottedTop()) {
-      const bare = note.field.startsWith("option-") ? note.field.slice("option-".length) : note.field;
-      const input = root.querySelector<HTMLInputElement>(
-        `#controls-panel input[data-field="${note.field}"], #controls-panel input[data-option="${bare}"]`);
+      const input = lookup();
       if (!input || !displayed(input)) return false;
       const slot = root.querySelector<HTMLElement>(`#error-${input.dataset.field ?? `option-${input.dataset.option}`}`);
       return slot !== null && slot.textContent === note.text;
     }
     if (note.field === "ease") return displayed(root.querySelector("#ease-slot"));
-    const input = root.querySelector<HTMLInputElement>(
-      `#controls-panel input[data-field="${note.field}"], #controls-panel input[data-option="${note.field}"]`);
+    const input = lookup();
     if (!input || !displayed(input)) return false;
-    const key = input.dataset.field ?? `option-${note.field}`;
+    const key = input.dataset.field ?? `option-${input.dataset.option}`;
     return note.text === inputErrors().get(key)
       || plausibilityChecks(measurements, activeMeasurementFields()).some((unusual) => unusual.text === note.text);
   };
@@ -5055,8 +5057,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!targetHost || requiredSection.hasAttribute("data-held") || recipe.name === "tee"
       // The Woven shirt gets field slots in M2 but keeps its base on-drawing notes (existing behaviour, unchanged).
       || (slottedTop() && recipe.name !== "woven-shirt")) return;
+    // Only a note that blocks is laid over the drawing; advice (artwork, nesting) names no seam or
+    // dimension and is set aside from its own list, so it never has a place here.
     const candidates = [...new Map(currentNotes
-      .filter((note) => note.level === "warn" && note.field !== undefined && !ignoredGuidance.has(note.field))
+      .filter((note) => note.level === "warn" && note.field !== undefined && currentBlockingNotes.has(note)
+        && !ignoredGuidance.has(note.field))
       .map((note) => [note.field!, note])).values()];
     // The frame is rebuilt on every edit; unchanged warnings must not be announced again.
     const wording = candidates.map((note) => note.text).join("\n");
@@ -5091,14 +5096,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const copy = document.createElement("span");
       copy.className = "spatial-guidance-copy";
       copy.textContent = note.text;
-      const ignore = document.createElement("button");
-      ignore.type = "button";
-      ignore.dataset.ignoreGuidance = note.field!;
-      ignore.textContent = "Dismiss";
-      ignore.setAttribute("aria-label", `Dismiss ${outputTargetName(note.field!, Object.fromEntries(
-        [...FIELDS, ...activeOptionDefinitions()].map((item) => [item.id, item.label])))} advice`);
-      if (currentBlockingNotes.has(note)) noteElement.append(copy);
-      else noteElement.append(copy, ignore);
+      noteElement.append(copy);
       const widthLimit = viewportRect.width > 0 ? Math.max(160, Math.min(230, viewportRect.width - 20)) : 230;
       noteElement.style.width = `${widthLimit}px`;
       host.append(noteElement);
@@ -5447,8 +5445,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           }
         }
         if (problems.length === 0 && !semanticRunReady()) {
-          problems.push(semanticEdits !== null ? fieldProblem("semantic-edit", "One size in the set is not ready. Review your pattern edits.")
-            : fieldProblem(undefined, "One size in the set cannot be drawn from these values."));
+          // Only saved pattern edits can leave the run unready, so the row always leads to them.
+          problems.push(fieldProblem("semantic-edit", "One size in the set is not ready. Review your pattern edits."));
         }
       } catch (error) {
         console.error(error);
@@ -5466,7 +5464,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : gradePlanOutputBaseIsSaved() && gradePlanApproved() && selectedGradePlanSize()?.ready === true
           && selectedGradePlanSize()?.poms.every((pom) => pom.exceptionReason === null) === true;
       if (!selectedReady) {
-        problems.push({ text: selectedSizeRefusal() || "This size cannot be made yet.", selectedSize: true,
+        problems.push({ text: selectedSizeRefusal(), selectedSize: true,
           files: "PDF, A0, SVG, DXF, Tech Pack for this size, Neckband SVG",
           action: "Choose another size", run: () => openExportControl("#export-size"),
           secondary: "Review size plan", runSecondary: openGradePlan, ...waitsForReview() });
@@ -5478,10 +5476,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : "All-size files need every size in your size plan to be ready.";
         problems.push({ text, files: "Tech Pack for all sizes, Projector", action: "Review size plan", run: openGradePlan });
       }
-    }
-    // The guards have the last word: a refusal not named above is still a block.
-    if (problems.length === 0 && checkReviewed && !canExport()) {
-      problems.push(fieldProblem(undefined, "Files cannot be made from these values yet."));
     }
     // Limits on single files, found here so they show before the review mark too.
     const designReady = selectedReady && problems.every((problem) => problem.files !== undefined)
@@ -5520,9 +5514,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         dismissed.push({ text: note.text, restore: field });
         continue;
       }
-      advice.push({ text: note.text, dismiss: field,
-        action: field === undefined ? undefined : field === "ease" ? "Adjust ease" : `Review ${outputName(field)}`,
-        run: () => { if (field !== undefined) openCorrection(field); } });
+      advice.push(adviceRow(note, (named) => `Review ${outputName(named)}`, openCorrection));
     }
     return { advice, dismissed, passed: currentNotes.filter((note) => note.level === "ok").map((note) => note.text) };
   };
@@ -5980,6 +5972,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   // ---- The reader: one saved version, its measurements first, its files in the footer ----
   let readerVersion: number | null = null;
+  /** The reader belongs to one saved version of one style, not to a version number. */
+  let readerRevisionId: string | null = null;
   let disposeTechPackReader: (() => void) | null = null;
   let restoreTechPackReader: (() => void) | null = null;
   let techPackReaderOpener: HTMLElement | null = null;
@@ -6116,6 +6110,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!dispose) return;
     disposeTechPackReader = null;
     readerVersion = null;
+    readerRevisionId = null;
     const reader = teeLayout.reader;
     if (typeof reader.close === "function") reader.close();
     else reader.removeAttribute("open");
@@ -6128,8 +6123,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     back?.focus();
   };
   const openTechPackReader = (number: number, opener: HTMLElement): void => {
-    if (!styleVersions().some((version) => version.revisionNumber === number)) return;
+    const opened = styleVersions().find((version) => version.revisionNumber === number);
+    if (!opened) return;
     readerVersion = number;
+    readerRevisionId = opened.revisionId;
     renderTechPackReader();
     const reader = teeLayout.reader;
     const title = (): HTMLElement => reader.querySelector<HTMLElement>("#tech-pack-reader-title")!;
@@ -6314,7 +6311,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const focus = inlinePackRegion.contains(document.activeElement);
       closeInlinePack(focus);
       inlinePackStatus.textContent = conflict ? "The saved version could not be matched. Reload the project, then try again." : "";
-    } else inlinePackRequest++;
+    } else {
+      inlinePackRequest++;
+      inlinePackPending = false;
+    }
   };
   leaveInlinePack = () => closeInlinePack(inlinePackRegion.contains(document.activeElement));
   recheckInlinePack = () => {
@@ -6367,10 +6367,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const valid = await validatedExportInputs({ record: after.value.record, revision: after.value.revision,
         currentHeadRevisionId: after.value.revision.revisionId, preset, selectedSections });
       const current = productionPackContext(projectWorkflow.snapshot);
-      if (request !== inlinePackRequest || !isCurrentMount() || !inlinePackReachable() || !styleSavedOnce || !current.ok
+      if (request !== inlinePackRequest || !isCurrentMount()) return;
+      if (!inlinePackReachable() || !styleSavedOnce || !current.ok
         || productionPackBindingKey(current.value.binding) !== key || productionPackBlockedByFreshness
         || productionPackCaptureMessage || preset !== productionPackPreset
-        || selectedSections.join("|") !== productionPackSections.join("|")) return;
+        || selectedSections.join("|") !== productionPackSections.join("|")) {
+        throw new Error("stale");
+      }
       const record = valid.record;
       const name = record.cover.styleName.value;
       const section = new Set(valid.sections);
@@ -6416,9 +6419,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const head = headVersion();
     setWords(freezeLink, head ? `Keep a copy of version ${head.revisionNumber}'s files` : "Keep a copy of these files");
     if (readerVersion !== null) {
-      if (!styleVersions().some((version) => version.revisionNumber === readerVersion)) closeTechPackReader();
+      const reading = styleVersions().find((version) => version.revisionId === readerRevisionId);
+      if (!reading) closeTechPackReader();
       else {
-        const note = techPackReaderNote(styleVersions().find((version) => version.revisionNumber === readerVersion)!);
+        const note = techPackReaderNote(reading);
         if (teeLayout.readerNote.dataset.markup !== note) {
           teeLayout.readerNote.dataset.markup = note;
           teeLayout.readerNote.innerHTML = note;
@@ -6489,8 +6493,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       setStep("fit");
       const artwork = root.querySelector<HTMLDetailsElement>("#style-artwork");
       if (artwork) artwork.open = artworkSectionChoice = true;
-      if (recipe.name === "tee") logo.focusLogo();
-      else focusIn("#surface-new-id");
+      logo.focusLogo();
     } else if (button.hasAttribute("data-pack-edit-name")) {
       openNameDialog();
     } else if (button.hasAttribute("data-pack-save")) {
@@ -6726,9 +6729,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field], #controls-panel input[data-option]")
       .forEach((input) => {
         const key = input.dataset.field ?? `option-${input.dataset.option}`;
-        const fieldHost = root.querySelector<HTMLElement>(`#error-${key}`);
+        // Every generated field and option row carries its #error-<key> slot beside the input.
+        const fieldHost = root.querySelector<HTMLElement>(`#error-${key}`)!;
         const slot = key === "ease" && easeSlot ? easeSlot : fieldHost;
-        if (!slot) return;
         const fieldName = input.dataset.field ?? input.dataset.option!;
         let message = slotted
           ? fieldSlotMessage(errors.get(key), slottedFieldNotes(key, fieldName, unusual), fieldName)
@@ -6746,7 +6749,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           if (!ownValidationCleared) return;
           message = null;
         }
-        if (slot !== fieldHost && fieldHost && fieldHost.textContent !== "") fieldHost.textContent = "";
         const text = message?.text ?? "";
         // D-2: a note for a field on a page that is not shown is not written (nothing perceivable changes);
         // the page's own sync writes it when the page is shown. The Tee keeps its own behaviour.
@@ -7378,13 +7380,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const drawnPieces = (): readonly Piece[] => drawnBlock ? blockPieces(drawnBlock) : [];
   /** The typed field's own validation, asked about a length not yet applied. */
-  const lengthError = (next: number): string | null => {
+  /** Asks whether a proposed Length would be refused, without keeping anything of the question:
+   * a relation (armhole against length) refuses at the field whose change tipped it, so the
+   * proposal is judged as the Length being the one that changed, and the trigger is put back. */
+  const lengthError = (next: number, proposal = true): string | null => {
     const current = measurements;
+    const trigger = relationTrigger;
     measurements = { ...measurements, length: next };
+    if (proposal) relationTrigger = "length";
     try {
       return inputErrors().get("length") ?? null;
     } finally {
       measurements = current;
+      relationTrigger = trigger;
     }
   };
   /** Drag, keys and the panel field all enter through the canonical Length input. */
@@ -7435,7 +7443,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const typed = hemRefusal?.typed ?? null;
     hemInput.value = typed ?? (Number.isFinite(measurements.length) ? String(measurements.length) : "");
     // A value not applied is validation; a limit reached by a key is only a tip.
-    const fieldError = hemRefusal?.level === "validation" ? hemRefusal.message : lengthError(measurements.length);
+    const fieldError = hemRefusal?.level === "validation" ? hemRefusal.message : lengthError(measurements.length, false);
     const shown = fieldError ?? (hemRefusal?.level === "limit" ? hemRefusal.message : null);
     hemInput.setAttribute("aria-invalid", String(fieldError !== null));
     if (hemError.textContent !== (shown ?? "")) hemError.textContent = shown ?? "";
@@ -11036,7 +11044,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     exportStep = customOneSizeStyle() ? 0 : snapshot.exportStep;
     fabricWidth = snapshot.fabricWidth;
     nestScope = snapshot.nestScope;
-    const logoStep = recipe.name === "tee" && surfaceBook !== snapshot.surfaceBook;
     surfaceBook = snapshot.surfaceBook;
     syncGarmentCards();
     root.querySelector<HTMLElement>("#controls-panel")!.outerHTML = controlsMarkup(
@@ -11088,16 +11095,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         refusalText.scrollIntoView({ block: "nearest" });
       }
     } else if (!usable(document.activeElement as HTMLElement | null)) {
-      // Nothing usable is focused: Undo if it can still act, else Redo, else the page's first measurement field.
-      const fallback = !undoButton.disabled ? undoButton : !redoButton.disabled ? redoButton
-        : root.querySelector<HTMLElement>("#controls-panel input[data-field]");
-      fallback?.focus({ preventScroll: true });
-    }
-    // Undoing the first logo step switches Undo off and takes the logo's own
-    // controls with it: Redo is then the control that is left.
-    const left = document.activeElement as HTMLButtonElement | null;
-    if (logoStep && (!left || left === document.body || left.disabled)) {
-      (undoButton.disabled ? redoButton : undoButton).focus({ preventScroll: true });
+      // Nothing usable is focused (undoing the first logo step switches Undo off and takes the logo's own
+      // controls with it). A step always fills the opposite stack, so one of the two can still act: Undo,
+      // else Redo.
+      (!undoButton.disabled ? undoButton : redoButton).focus({ preventScroll: true });
     }
   }
 
