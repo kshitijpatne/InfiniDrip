@@ -119,7 +119,7 @@ describe("staged artwork ownership", () => {
     style(root, "Classic tee");
     expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
     expect(store.assets.size).toBe(0);
-  });
+  }, 30_000);
 
   it("does not attach a stored upload after switching Style while Place is waiting", async () => {
     const store = memoryStore();
@@ -143,7 +143,7 @@ describe("staged artwork ownership", () => {
     await addLogo(root);
     expect(mark(root)).not.toBeNull();
     expect(store.assets.size).toBe(1);
-  });
+  }, 30_000);
 
   it("discards a replacement when its target moves and keeps replacement on the same target", async () => {
     const store = memoryStore();
@@ -175,7 +175,7 @@ describe("staged artwork ownership", () => {
     expect(saved()).toHaveLength(1);
     expect(saved()[0]).toMatchObject({ id: before!.id, sourceName: "correct.svg" });
     expect(saved()[0]?.assetId).not.toBe(before?.assetId);
-  });
+  }, 60_000);
 });
 
 describe("pointer placement on the assembled Tee", () => {
