@@ -1333,6 +1333,44 @@ describe("Saved Pack reader recovery", () => {
     }
   }, 60_000);
 
+  it("drops an inline Pack read still loading when the person leaves Export", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
+    const repository = workflow!.repository;
+    const loadProject = repository.loadProject.bind(repository);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const reads = vi.spyOn(repository, "loadProject").mockImplementationOnce(async (id) => {
+      const loaded = await loadProject(id);
+      await gate;
+      return loaded;
+    });
+    try {
+      opener.click();
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+      expect(panel.hidden).toBe(true);
+      click(root, "#journey-step-fit");
+      expect(stage(root)).toBe("fit");
+      release();
+      await reads.mock.results[0]!.value;
+      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent).toBe(""));
+      expect(panel.hidden).toBe(true);
+      expect(panel.childElementCount).toBe(0);
+      next(root);
+      next(root);
+      expect(stage(root)).toBe("output");
+      opener.click();
+      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
+    } finally {
+      release();
+    }
+  }, 60_000);
+
   it("preserves earlier-version focus on redraw and returns focus from the reader", async () => {
     const root = await savedProjectTee();
     next(root);
@@ -1537,6 +1575,22 @@ describe("Saved Pack reader recovery", () => {
 });
 describe("Check reasons from a failed pattern check", () => {
   beforeEach(() => { document.body.innerHTML = ""; });
+  it("leaves opened print facts as they were while a Check edit has the files waiting for review", () => {
+    const root = teeAtExport();
+    const help = get<HTMLDetailsElement>(root, "#output-print-help");
+    help.open = true;
+    help.dispatchEvent(new Event("toggle"));
+    const facts = help.textContent;
+    expect(help.querySelectorAll("li").length).toBeGreaterThan(0);
+    click(root, "#view-check");
+    expect(stage(root)).toBe("refine");
+    ease(root, "9");
+    expect(get<HTMLButtonElement>(root, "#export-pdf").disabled).toBe(true);
+    help.dispatchEvent(new Event("toggle"));
+    expect(help.open).toBe(true);
+    expect(help.textContent).toBe(facts);
+  }, 60_000);
+
   it("lists a failed raglan seam as a blocker whose action leads to Measure", () => {
     localStorage.setItem("patternworks_save_v1", serialize({"neck":41,"chest":63.6,"shoulderWidth":39.7,"bicep":40.9,"length":84.2,"armholeDepth":18.7,"sleeveLength":45.7,"waist":72.9,"hip":146.5,"hipDepth":12.5,"crotchDepth":23.1,"thigh":78.7,"knee":49,"inseam":74.4,"ease":10,"strapWidth":10.9,"neckDrop":7.8,"neckWidthEase":-3.5} as never, "#3A4150", {},
       { ...DEFAULT_WORKSPACE, garment: "tee", teeConstruction: "raglan" }, DEFAULT_APPEARANCE, {}));
