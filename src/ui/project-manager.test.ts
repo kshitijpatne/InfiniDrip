@@ -82,6 +82,7 @@ async function techPackHarness(options: {
   let currentDesign = workflow.snapshot.activeStyle.design;
   let unsavedChanges = false;
   const onStyleLoaded = vi.fn();
+  const setBusy = vi.fn<(busy: boolean) => void>();
   const manager = new ProjectManager({
     host,
     workflow,
@@ -89,7 +90,7 @@ async function techPackHarness(options: {
     getBlankDesign: () => workflow.snapshot.activeStyle.design,
     hasUnsavedChanges: () => unsavedChanges,
     onStyleLoaded,
-    setBusy: vi.fn(),
+    setBusy,
     canFreezeOutputs: options.canFreezeOutputs ?? (() => true),
     ...(options.hasPendingDesignSave ? { hasPendingDesignSave: options.hasPendingDesignSave } : {}),
     getFrozenOutputSet: () => null,
@@ -110,6 +111,7 @@ async function techPackHarness(options: {
     host,
     manager,
     onStyleLoaded,
+    setBusy,
     setCurrentDesign: (design: SavedDesign) => { currentDesign = design; },
     setUnsavedChanges: (value: boolean) => { unsavedChanges = value; },
     close: () => {
@@ -118,6 +120,31 @@ async function techPackHarness(options: {
       document.querySelector("#project-operation-cancel")?.remove();
     },
   };
+}
+
+/**
+ * Runs one specification save and resolves when the Project Manager's own busy cycle for it
+ * ends: setBusy(true) from the operation it started, then the setBusy(false) that follows.
+ * Armed before the click so the cycle cannot be missed; a false before the true is ignored.
+ */
+async function awaitSpecificationSave(
+  state: { readonly setBusy: { mockImplementation(implementation: (busy: boolean) => void): unknown } },
+  click: () => void,
+): Promise<void> {
+  let started = false;
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => { finish = resolve; });
+  state.setBusy.mockImplementation((busy) => {
+    if (busy) started = true;
+    else if (started) finish();
+  });
+  try {
+    click();
+    await finished;
+    expect(started).toBe(true);
+  } finally {
+    state.setBusy.mockImplementation(() => undefined);
+  }
 }
 
 function editT01Field(host: HTMLElement, fieldId: string, property: string, value: string): void {
@@ -652,7 +679,7 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector(".t02-observation")?.textContent).toContain("Sample seam was observed");
       expect(host.querySelector(".t02-observation select")?.textContent).not.toMatch(/pass|fail/i);
 
-      host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
+      await awaitSpecificationSave(state, () => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click());
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved as version r2."));
       const saved = workflow.snapshot.activeStyle.techPack;
       expect(saved.schemaVersion).toBe(2);
@@ -759,7 +786,7 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector("[data-t03-operation-id='operation-1']")?.textContent)
         .toContain("Seams · Not yet sourced");
 
-      host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
+      await awaitSpecificationSave(state, () => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click());
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Saved as version r2."));
       const saved = workflow.snapshot.activeStyle.techPack;
       const head = workflow.snapshot.styleRevisions.find((revision) => revision.revisionId === saved.revisionId)!;
@@ -3337,7 +3364,7 @@ describe("accessible project and style manager", () => {
       editT01Field(host, "cover.styleCode", "capturedAt", "2026-09-24T16:00:02.000Z");
       editT01Field(host, "cover.styleCode", "unresolvedReason", "");
       editT01Field(host, "cover.styleCode", "nextAction", "");
-      host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
+      await awaitSpecificationSave(state, () => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click());
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(originalRevisionId));
       await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")?.disabled).toBe(true));
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("DRAFT");
@@ -4849,7 +4876,7 @@ describe("accessible project and style manager", () => {
       clickT01Action(host, "add-colorway");
       const sourceColorwayId = host.querySelector<HTMLElement>("[data-t01-colorway]")!.dataset.t01Colorway!;
       const oldRevisionId = workflow.snapshot.activeStyle.revisionHeadId;
-      host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click();
+      await awaitSpecificationSave(state, () => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!.click());
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(oldRevisionId));
       const collectionId = idFactory();
       const skuId = idFactory();
@@ -5761,7 +5788,7 @@ describe("accessible project and style manager", () => {
       const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
       const saveSpec = host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
       expect(saveSpec.disabled, host.querySelector("#project-manager-status")?.textContent ?? "Save specification unavailable").toBe(false);
-      saveSpec.click();
+      await awaitSpecificationSave(state, () => saveSpec.click());
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber,
         host.querySelector("#project-manager-status")?.textContent ?? "No specification save status").toBeGreaterThan(revision));
       manager.refresh();
@@ -5868,7 +5895,7 @@ describe("accessible project and style manager", () => {
       choose("name", "USER_DECISION");
       type("name.rationale", "House rule.");
       const revision = workflow.snapshot.activeStyle.techPack.revisionNumber;
-      press("[data-project-action='save-tech-pack']");
+      await awaitSpecificationSave(state, () => press("[data-project-action='save-tech-pack']"));
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.revisionNumber).toBeGreaterThan(revision));
       await settled();
       expect(workflow.snapshot.activeStyle.techPack.operationData!.operations[0]!.name)
