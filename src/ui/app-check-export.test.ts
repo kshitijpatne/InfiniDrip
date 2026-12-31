@@ -1333,6 +1333,30 @@ describe("Saved Pack reader recovery", () => {
     }
   }, 60_000);
 
+  it("closes a reader opened on one style's version when another style is made active, even at the same version number", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    click(root, "#tech-pack-open");
+    const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+    const isOpen = (): boolean => reader.hasAttribute("open") || reader.open;
+    expect(isOpen()).toBe(true);
+    const first = workflow!.snapshot.activeStyle;
+    const firstVersions = workflow!.snapshot.styleRevisions.map((row) => row.revisionId);
+    await workflow!.createStyle("Second tee", first.design);
+    const second = workflow!.snapshot.activeStyle;
+    expect(second.id).not.toBe(first.id);
+    expect(workflow!.snapshot.styleRevisions.map((row) => row.revisionNumber)).toContain(1);
+    expect(workflow!.snapshot.styleRevisions.map((row) => row.revisionId)).not.toEqual(firstVersions);
+    const field = get<HTMLInputElement>(root, 'input[data-field="length"]');
+    field.value = String(Number(field.value) + 1);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(isOpen()).toBe(false));
+    await workflow!.switchStyle(first.id);
+    expect(workflow!.snapshot.activeStyle.id).toBe(first.id);
+  }, 60_000);
+
   it("drops an inline Pack read still loading when the person leaves Export", async () => {
     const root = await savedProjectTee();
     next(root);
@@ -1371,6 +1395,100 @@ describe("Saved Pack reader recovery", () => {
     }
   }, 60_000);
 
+  it("drops an inline Pack read still loading when the window narrows on Export", async () => {
+    const width = window.innerWidth;
+    const resize = (value: number): void => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value });
+      window.dispatchEvent(new Event("resize"));
+    };
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
+    const repository = workflow!.repository;
+    const loadProject = repository.loadProject.bind(repository);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const reads = vi.spyOn(repository, "loadProject").mockImplementationOnce(async (id) => {
+      const loaded = await loadProject(id);
+      await gate;
+      return loaded;
+    });
+    try {
+      opener.click();
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+      expect(panel.hidden).toBe(true);
+      resize(760);
+      expect(stage(root)).toBe("output");
+      release();
+      await reads.mock.results[0]!.value;
+      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent).toBe(""));
+      expect(panel.hidden).toBe(true);
+      expect(panel.childElementCount).toBe(0);
+      resize(1024);
+      opener.click();
+      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
+    } finally {
+      release();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    }
+  }, 60_000);
+
+  it("keeps an open inline Pack through a focus recheck that still matches, and closes it when the sections change during one", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    const status = get<HTMLElement>(root, "[data-inline-pack-status]");
+    vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
+    const repository = workflow!.repository;
+    const loadProject = repository.loadProject.bind(repository);
+    const reads = vi.spyOn(repository, "loadProject");
+    opener.click();
+    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    const heading = get(panel, "#inline-pack-title");
+    const opened = reads.mock.calls.length;
+
+    // A recheck that finds the same saved version leaves the reader exactly as it was.
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(opened));
+    await Promise.all(reads.mock.results.map((read) => read.value));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(panel.hidden).toBe(false);
+    expect(get(panel, "#inline-pack-title")).toBe(heading);
+    expect(status.textContent).toBe("");
+
+    // A recheck stalled on its read, and the person picks other sections meanwhile: the reader closes at once.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    reads.mockImplementationOnce(async (id) => {
+      const loaded = await loadProject(id);
+      await gate;
+      return loaded;
+    });
+    try {
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(opened + 1));
+      const preset = get<HTMLSelectElement>(root, "#production-pack-preset");
+      preset.value = [...preset.options].find((item) => item.value !== preset.value)!.value;
+      preset.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(panel.hidden).toBe(true);
+      expect(panel.childElementCount).toBe(0);
+    } finally {
+      release();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(panel.hidden).toBe(true);
+    expect(status.textContent).toBe("");
+    opener.click();
+    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
+  }, 60_000);
+
   it("preserves earlier-version focus on redraw and returns focus from the reader", async () => {
     const root = await savedProjectTee();
     next(root);
@@ -1404,6 +1522,27 @@ describe("Saved Pack reader recovery", () => {
     click(reader, '[data-tech-pack-reader="close"]');
     expect(nativeClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(opener);
+  }, 60_000);
+
+  it("moves focus to Open when the version row it was on belongs to a style no longer active", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const length = '#controls-panel input[data-field="length"]';
+    edit(root, length, "73");
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
+    earlier.open = true;
+    earlier.dispatchEvent(new Event("toggle"));
+    get<HTMLButtonElement>(earlier, '[data-pack-open-version="1"]').focus();
+    expect(document.activeElement).toBe(get(root, '[data-pack-open-version="1"]'));
+    const first = workflow!.snapshot.activeStyle;
+    await workflow!.createStyle("Second tee", first.design);
+    expect(workflow!.snapshot.activeStyle.id).not.toBe(first.id);
+    edit(root, length, "74");
+    expect(root.querySelector('[data-pack-open-version="1"]:not(#tech-pack-open)')).toBeNull();
+    expect(document.activeElement).toBe(get(root, "#tech-pack-open"));
   }, 60_000);
 
   it("opens a stored legacy Pack head using its bound cover and saved pattern", async () => {

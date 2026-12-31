@@ -156,6 +156,39 @@ describe("repository-backed app workflow", () => {
     expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(active.revisionHeadId);
   }, 60_000);
 
+  it("shows a missing recovered Length as an empty hem field until a number is entered", async () => {
+    workflow = await openProjectWorkflow({
+      repositoryOptions: { name: "project-app-null-length-recovery", factory: new IDBFactory(), crypto: webcrypto as unknown as Crypto },
+      storage: localStorage,
+    });
+    const active = workflow.snapshot.activeStyle;
+    const mount = (): void => {
+      root?.remove();
+      root = document.createElement("div");
+      document.body.append(root);
+      mountApp(root, { projectWorkflow: workflow!, artworkAssetStore: assets });
+    };
+    const input = (field: string): HTMLInputElement => root!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
+    mount();
+    commitField(root!, input("shoulderWidth"), "44");
+    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.shoulderWidth).toBe("44"));
+    const payload = workflow.snapshot.activeRecovery!.payload;
+    await workflow.saveRecovery(active.id, {
+      ...payload, measurements: { ...payload.measurements, length: null },
+      rawMeasurements: { ...payload.rawMeasurements, length: "" },
+    });
+    mount();
+    root!.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
+    expect(input("length").value).toBe("");
+    expect(root!.querySelector<HTMLInputElement>("#hem-length")!.value).toBe("");
+    expect(input("length").getAttribute("aria-invalid")).toBe("true");
+    expect(root!.querySelector<HTMLButtonElement>("#export-pdf")!.disabled).toBe(true);
+    commitField(root!, input("length"), "72");
+    expect(root!.querySelector<HTMLInputElement>("#hem-length")!.value).toBe("72");
+    expect(input("length").getAttribute("aria-invalid")).toBe("false");
+    expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(active.revisionHeadId);
+  }, 60_000);
+
   it("flushes a pending input before opening its field history dialog", async () => {
     workflow = await openProjectWorkflow({
       repositoryOptions: {
