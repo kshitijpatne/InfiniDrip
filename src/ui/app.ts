@@ -4810,11 +4810,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       .trim().split(/[ ,]+/).map(Number);
     return values.length === 4 && values[2] > 0 && values[3] > 0 ? values[2] / values[3] : 1;
   };
-  // Every Tee step above 760 px, Garment included, draws on one surface that holds its camera:
+  // Every garment, on every step above 760 px, draws on one surface that holds its camera:
   // only a view or step change, Fit, zoom, pan or a window resize moves it.
   // A zoom keeps the held camera, scaled; Fit, a resize or a new view take another.
-  const draftingSurfaceActive = (): boolean => (teeSurfaceStep() || (recipe.name === "tee" && journey.step === "start"))
-    && (view === "pattern" || view === "body") && window.innerWidth > 760;
+  const draftingSurfaceActive = (): boolean => (view === "pattern" || view === "body") && window.innerWidth > 760;
   const draftingSurfaceKey = (): string => JSON.stringify([projectWorkflow?.snapshot.activeStyle.id ?? "",
     recipe.name, journey.step, measurementRoute, view, previewActive, bodyCroquisView, patternKeyOpen,
     selectedOutputStep()]);
