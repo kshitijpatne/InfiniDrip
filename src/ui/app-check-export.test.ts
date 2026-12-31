@@ -1398,6 +1398,46 @@ describe("Saved Pack reader recovery", () => {
     }
   }, 60_000);
 
+  it("says the saved version could not be matched when the Pack button is hidden during a read", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    const opener = get<HTMLButtonElement>(root, "[data-inline-pack-read]");
+    const panel = get<HTMLElement>(root, "[data-inline-pack-region]");
+    const shown = [new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList;
+    const rects = vi.spyOn(opener, "getClientRects").mockReturnValue(shown);
+    const repository = workflow!.repository;
+    const loadProject = repository.loadProject.bind(repository);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const reads = vi.spyOn(repository, "loadProject").mockImplementationOnce(loadProject)
+      .mockImplementationOnce(async (id) => {
+        const loaded = await loadProject(id);
+        await gate;
+        return loaded;
+      });
+    try {
+      opener.click();
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+      expect(panel.hidden).toBe(true);
+      rects.mockReturnValue([] as unknown as DOMRectList);
+      release();
+      await reads.mock.results[1]!.value;
+      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent)
+        .toBe("The saved version could not be matched. Reload the project, then try again."));
+      expect(panel.hidden).toBe(true);
+      expect(panel.childElementCount).toBe(0);
+
+      rects.mockReturnValue(shown);
+      opener.click();
+      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      expect(get(root, "[data-inline-pack-status]").textContent).toBe("");
+      expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
+    } finally {
+      release();
+    }
+  }, 60_000);
+
   it("drops an inline Pack read still loading when the window narrows on Export", async () => {
     const width = window.innerWidth;
     const resize = (value: number): void => {
