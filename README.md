@@ -24,7 +24,10 @@ garment patterns.
 3. **Style** — choose how roomy or close-fitting the garment should be, fabric
    and its stretch, color, garment options, and where a design image would go.
    A local artwork image can be added to a placement and previewed in the Style
-   panel; the current version does not apply the artwork to garment geometry.
+   panel. On the Tee it shows at its size and position on the flat garment
+   drawing; the image-bearing Placement PDF has a true-size calibration mark,
+   and the Tech Pack records the placement. Plain sewing files are unchanged,
+   and no fabric drape or cutline change is modelled.
 4. **Check** — review digital warnings and correct issues that affect the
    draft or readiness. Some warnings block Export; others are advisory.
 5. **Export** — choose settings and save the files you need.

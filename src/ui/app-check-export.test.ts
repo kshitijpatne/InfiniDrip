@@ -1456,6 +1456,28 @@ describe("Saved Pack reader recovery", () => {
     expect(root.querySelector("[inert]")).toBeNull();
   }, 60_000);
 
+  it("moves focus to the new Open button when the earlier version it was on belongs to a style no longer active", async () => {
+    const root = await savedProjectTee();
+    next(root);
+    next(root);
+    edit(root, '#controls-panel input[data-field="length"]', "73");
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
+    earlier.open = true;
+    earlier.dispatchEvent(new Event("toggle"));
+    const row = get<HTMLButtonElement>(earlier, '[data-pack-open-version="1"]');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    const first = workflow!.snapshot.activeStyle;
+    await workflow!.createStyle("Second tee", first.design);
+    expect(workflow!.snapshot.activeStyle.id).not.toBe(first.id);
+    window.dispatchEvent(new Event("resize"));
+    edit(root, '#controls-panel input[data-field="length"]', "74");
+    expect(row.isConnected).toBe(false);
+    expect(document.activeElement).toBe(get(root, "#tech-pack-open"));
+  }, 60_000);
+
   it("drops an inline Pack read still loading when the window narrows on Export", async () => {
     const width = window.innerWidth;
     const resize = (value: number): void => {
