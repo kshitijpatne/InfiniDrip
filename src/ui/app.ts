@@ -5037,7 +5037,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   /** Put actionable warnings beside the rendered seam or dimension they name.
    * The note is a screen overlay only: it never enters an SVG or an export. */
-  let announcedSpatialGuidance = "";
   const renderSpatialGuidance = (): void => {
     const host = root.querySelector<HTMLElement>("#spatial-guidance-host");
     if (!host) return;
@@ -5061,10 +5060,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       .filter((note) => note.level === "warn" && note.field !== undefined && currentBlockingNotes.has(note)
         && !ignoredGuidance.has(note.field))
       .map((note) => [note.field!, note])).values()];
-    // The frame is rebuilt on every edit; unchanged warnings must not be announced again.
-    const wording = candidates.map((note) => note.text).join("\n");
-    host.setAttribute("aria-live", teeEditStep() && wording === announcedSpatialGuidance ? "off" : "polite");
-    announcedSpatialGuidance = wording;
+    host.setAttribute("aria-live", "polite");
     if (candidates.length === 0) return;
     const sectionRect = requiredSection.getBoundingClientRect();
     const viewportRect = requiredViewport.getBoundingClientRect();
@@ -5371,7 +5367,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (gradePlanSelectedLabel === null) return "";
     const size = selectedGradePlanSize();
     if (!size) return SIZE_REMOVED_NOTE;
-    if (!size.ready) return cannot(size.label, size.issues[0] ?? "check it in your size plan.");
+    if (!size.ready) return cannot(size.label, size.issues[0]!);
     return size.poms.some((pom) => pom.exceptionReason !== null) ? selectedSizeExceptionNote(size.label) : "";
   };
   /** Said on a Check row whose button leads to a control on Export. */
@@ -5706,11 +5702,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     const wholeDesign = primaryExportProblem(outputProblemsShown);
     const sheet = exportHost.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
-    const needsArtwork = tee && stage && sheet.disabled && surfacePlacementsNow().length === 0
+    const placementBlocked = tee && stage && sheet.disabled
       && !(wholeDesign && wholeDesign.files === undefined);
+    const needsArtwork = placementBlocked && surfacePlacementsNow().length === 0;
     // A logo that cannot be printed where it sits blocks only the placement file.
-    const notReady = tee && stage && sheet.disabled && logo.hasImageLogo()
-      && !(wholeDesign && wholeDesign.files === undefined) ? logo.referenceProblem() : null;
+    const notReady = placementBlocked && logo.hasImageLogo() ? logo.referenceProblem() : null;
     const words = needsArtwork ? "Add artwork to make this sheet. " : notReady === null ? "" : `Not ready: ${notReady} `;
     let reason = exportHost.querySelector<HTMLElement>('[data-export-reason="export-surface-sheet"]');
     if (words === "") reason?.remove();
@@ -5813,14 +5809,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const wholeDesign = primary !== undefined && primary.files === undefined;
         if (wholeDesign) reasonId = "export-blocked-reason";
         else if (all) reasonId = noteFor("Tech Pack for all sizes");
-        else if (button.id === "export-cad-dxf" || button.id === "export-dxf-source-package") {
-          reasonId = customOneSizeStyle() ? "export-cad-reason" : primary ? "export-blocked-reason" : "";
+        else if (customOneSizeStyle() && (button.id === "export-cad-dxf" || button.id === "export-dxf-source-package")) {
+          reasonId = "export-cad-reason";
         } else if (button.id === "export-surface-sheet") reasonId = "export-surface-reason";
         else if (primary?.selectedSize) reasonId = "export-blocked-reason";
         else if (button.id === "export-tee-neckband" && neckbandError !== "") {
           reasonId = "tee-neckband-control-error";
         } else if (button.id === "export-tee-selected-techpack") reasonId = noteFor("Neckband");
-        else if (button.id === "export-pdf" && blocked) reasonId = "export-blocked-reason";
       }
       const described = [staticDescriptions.get(button)!, reasonId].filter(Boolean).join(" ");
       if (described === "") button.removeAttribute("aria-describedby");
@@ -5836,20 +5831,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const PACK_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const savedWhen = (iso: string): string => {
     const at = new Date(iso);
-    if (Number.isNaN(at.getTime())) return "";
     const two = (value: number): string => String(value).padStart(2, "0");
     return `${at.getDate()} ${PACK_MONTHS[at.getMonth()]}, ${two(at.getHours())}:${two(at.getMinutes())}`;
   };
   const styleVersions = (): readonly StyleRevisionRecord[] => {
-    if (!projectWorkflow) return [];
-    const { activeStyle, styleRevisions } = projectWorkflow.snapshot;
+    const { activeStyle, styleRevisions } = projectWorkflow!.snapshot;
     return styleRevisions.filter((revision) => revision.styleId === activeStyle.id)
       .sort((left, right) => left.revisionNumber - right.revisionNumber);
   };
   const headVersion = (): StyleRevisionRecord | null => {
     if (!projectWorkflow) return null;
     const headId = projectWorkflow.snapshot.activeStyle.revisionHeadId;
-    return styleVersions().find((revision) => revision.revisionId === headId) ?? null;
+    return styleVersions().find((revision) => revision.revisionId === headId)!;
   };
   const versionRecord = (version: StyleRevisionRecord): TechPackRecord | null =>
     version.payload.payloadVersion === 2 ? version.payload.techPack
@@ -5886,8 +5879,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const [name, priorName] = [versionName(version), versionName(before)];
     // The new name already leads the identity line, so it is not said a second time (DZ-18).
     if (name !== priorName) {
-      changes.push(priorName === null ? "Style name set"
-        : name === null ? `Style name “${escapeUiText(priorName)}” removed` : `Style name changed from “${escapeUiText(priorName)}”`);
+      if (priorName === null) changes.push("Style name set");
+      else if (name === null) changes.push(`Style name “${escapeUiText(priorName)}” removed`);
+      else changes.push(`Style name changed from “${escapeUiText(priorName)}”`);
     }
     const [now, prior] = [versionFacts(version), versionFacts(before)];
     for (const [key, label] of PACK_FACT_LABELS) {
@@ -6399,7 +6393,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const syncPackContext = (on: boolean): void => {
     // The Tee's card replaces the old record note; other garments keep the record as it was.
     packContext.hidden = true;
-    const footer = on && projectWorkflow ? headVersion()?.revisionNumber ?? null : null;
+    const footer = on && projectWorkflow ? headVersion()!.revisionNumber : null;
     if (footer !== packFooterVersion) {
       packFooterVersion = footer;
       renderProductionPack();
@@ -7462,7 +7456,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const blockerField = journeyHost.querySelector<HTMLElement>("#journey-correction")?.dataset.correctionField;
     const bandShown = blocker !== null
       && (journeyHost.hasAttribute("data-band-note") || blocker.getBoundingClientRect().width > 1);
-    const slotsOff = !onScreen(hemInput.closest("#hem-panel") ?? hemInput)
+    const slotsOff = !onScreen(hemInput.closest("#hem-panel")!)
       && !onScreen(lengthInput?.closest(".tee-field") ?? lengthInput);
     const takeOver = gestureMessage !== null && slotsOff && bandShown && blockerField === "length";
     const bandWords = gestureMessage && slotsOff && (!bandShown || takeOver) ? gestureMessage.message : "";

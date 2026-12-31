@@ -360,6 +360,24 @@ describe("Saved Pack reader recovery", () => {
     click(root, "#tech-pack-open");
     expect(get(root, "#tech-pack-reader-title").textContent).toContain("Legacy Tee");
     expect(get(root, "#tech-pack-reader").textContent).toContain("From the pattern saved in version 2.");
+    click(root, '[data-tech-pack-reader="close"]');
+
+    const { techPack } = workflow.snapshot.activeStyle;
+    await workflow.saveActiveTechPack({
+      ...techPack, cover: { ...techPack.cover, styleName: { ...techPack.cover.styleName, value: "Modern Tee" } },
+    });
+    const reopened = mount({ projectWorkflow: workflow });
+    click(reopened, "#journey-step-fit");
+    next(reopened);
+    next(reopened);
+    expect(get(reopened, "#tech-pack-version-id").textContent).toMatch(/Version 3.*Modern Tee/);
+    const earlier = get<HTMLDetailsElement>(reopened, ".tech-pack-older");
+    earlier.open = true;
+    click(earlier, '[data-pack-open-version="2"]');
+    const reader = get(reopened, "#tech-pack-reader");
+    expect(reader.textContent).toContain("From the pattern saved in version 2.");
+    expect(get(reader, "#tech-pack-reader-title").textContent).not.toMatch(/Legacy Tee|Modern Tee/);
+    expect(get(reader, "#export-techpack").closest("[hidden]")).not.toBeNull();
   }, 60_000);
 
   it("withholds Tee measurements and files from a version saved for another garment", async () => {

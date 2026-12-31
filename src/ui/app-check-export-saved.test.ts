@@ -8,6 +8,35 @@ import { get, click, edit, ease, next, stage, result, blobs, useCheckExportHarne
 let workflow: ProjectWorkflow | null = null;
 const { projectTee, savedProjectTee } = useCheckExportHarness({ get: () => workflow, set: (next) => { workflow = next; } });
 
+it("records setting, renaming and clearing the name across saved Pack versions", async () => {
+  const root = await savedProjectTee();
+  for (const value of ["Workshop Tee", "Weekend Tee", null]) {
+    const { techPack } = workflow!.snapshot.activeStyle;
+    await workflow!.saveActiveTechPack({
+      ...techPack,
+      cover: { ...techPack.cover, styleName: { ...techPack.cover.styleName, value } },
+    });
+  }
+  next(root);
+  next(root);
+  expect(stage(root)).toBe("output");
+  expect(get(root, "#tech-pack-version-id").textContent).toBe("Version 4");
+  expect(get(root, ".tech-pack-change").textContent).toContain("Style name “Weekend Tee” removed");
+
+  const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
+  earlier.open = true;
+  const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
+  for (const [version, name, change] of [
+    [2, "Workshop Tee", "Style name set"],
+    [3, "Weekend Tee", "Style name changed from “Workshop Tee”"],
+  ] as const) {
+    click(earlier, `[data-pack-open-version="${version}"]`);
+    expect(get(reader, "#tech-pack-reader-title").textContent).toContain(name);
+    expect(reader.textContent).toContain(change);
+    click(reader, '[data-tech-pack-reader="close"]');
+  }
+}, 60_000);
+
 describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
   const rename = async (root: HTMLElement, name: string): Promise<void> => {
     click(root, "#tech-pack-card [data-pack-edit-name]");
@@ -60,6 +89,11 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
     const newer = words(await download(ids[0]!));
     expect(newer).toContain("at 85%");
     expect(newer).toContain("Finished width 2.6 cm");
+    expect(head().payload.design.workspace.stretchFabric).toBe("Cotton jersey");
+    click(root, '[data-material-option="Stable sweatshirt knit (10% width seed)"]');
+    await save(root);
+    expect(head().payload.design.workspace.stretchFabric).toBe("Stable sweatshirt knit (10% width seed)");
+    expect(get(root, ".tech-pack-change").textContent).toContain("Fabric Cotton jersey → Stable sweatshirt knit");
   }, 60_000);
 
   it.each([

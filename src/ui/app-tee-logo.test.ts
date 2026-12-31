@@ -356,14 +356,30 @@ describe("logo outputs", () => {
     await vi.waitFor(() => expect(names).toContain("tee-placement.pdf"));
     // The whole file is drawn for 300 dpi at its 20 cm print size.
     expect(readArtworkPixels).toHaveBeenCalledWith(expect.anything(), 2363, 1182);
-    press(root, "#logo-original-download");
+    const original = q<HTMLButtonElement>(root, "#logo-original-download");
+    original.click();
+    expect(names).toEqual(["tee-placement.pdf", "mark.svg"]);
+    const before = texts.length;
+    const status = q(root, "#persist-status").textContent;
+    const unavailable = vi.spyOn(LogoController.prototype, "original").mockReturnValue(null);
+    try {
+      original.click();
+      expect(texts).toHaveLength(before);
+      expect(names).toEqual(["tee-placement.pdf", "mark.svg"]);
+      expect(q(root, "#persist-status").textContent).toBe(status);
+    } finally {
+      unavailable.mockRestore();
+    }
+    original.click();
     press(root, "#export-techpack");
-    expect(names).toEqual(["tee-placement.pdf", "mark.svg", "tee-techpack.pdf"]);
+    expect(names).toEqual(["tee-placement.pdf", "mark.svg", "mark.svg", "tee-techpack.pdf"]);
     const read = (blob: Blob): Promise<string> => new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
       reader.readAsText(blob);
     });
+    expect(await read(texts[before - 1]!)).toBe("<svg/>");
+    expect(await read(texts[before]!)).toBe("<svg/>");
     const pdfs = (await Promise.all(texts.map(read))).filter((text) => text.startsWith("%PDF"));
     expect(pdfs[0]).toContain("Production placement reference");
     const pack = pdfs[pdfs.length - 1]!.replace(/\) Tj ET\nBT \/F1 [\d.]+ Tf [\d.]+ [\d.]+ Td \(/g, "");

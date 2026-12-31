@@ -549,9 +549,9 @@ export class LogoController {
       };
       this.fileMessage = "";
     } catch (error) {
-      if (this.uploadIntent !== intent) return;
-      this.fileMessage = `${file.name}: ${logoFileProblem(error)}`;
+      if (this.uploadIntent === intent) this.fileMessage = `${file.name}: ${logoFileProblem(error)}`;
     }
+    if (this.uploadIntent !== intent) return;
     this.busy = false;
     this.render();
     this.element.querySelector<HTMLElement>(this.pending ? "#logo-new-width, #logo-place" : "#logo-add, [data-logo-action=replace]")?.focus();
@@ -585,13 +585,14 @@ export class LogoController {
     try {
       assetId = await storeArtworkFile(inspected, this.host.assetStore);
     } catch {
-      if (this.uploadIntent !== intent) return;
-      this.busy = false;
-      this.fileMessage = "The image could not be stored, so nothing was added. Try again.";
-      this.render();
-      // Keep the staged file and the width the person typed so Try again is one click.
-      const again = this.element.querySelector<HTMLInputElement>("#logo-new-width");
-      if (again) again.value = input.value;
+      if (this.uploadIntent === intent) {
+        this.busy = false;
+        this.fileMessage = "The image could not be stored, so nothing was added. Try again.";
+        this.render();
+        // Keep the staged file and the width the person typed so Try again is one click.
+        const again = this.element.querySelector<HTMLInputElement>("#logo-new-width");
+        if (again) again.value = input.value;
+      }
       return;
     }
     const live = this.uploadIntent === intent && this.uploadIsCurrent(intent) ? this.host.liveFrame() : null;
@@ -862,15 +863,16 @@ export class LogoController {
       this.render();
       this.element.querySelector<HTMLElement>("#logo-add, [data-logo-action=replace]")?.focus();
     } else if (action === "discard") this.remove(Number(button.dataset.logoIndex));
-    else if (!logo) return;
-    else if (action === "remove") this.remove(logo.index);
-    else if (action === "level") {
-      this.apply(logo, { ...logo.placement, rotationDeg: 0 });
-      this.focusLogo();
-    } else if (action === "move" || action === "fit") {
-      const next = this.refusal(this.host.outputFront().front, logo.placement)?.[action];
-      // The button goes with the warning it fixed.
-      if (next) { this.apply(logo, next); this.focusLogo(); }
+    else if (logo) {
+      if (action === "remove") this.remove(logo.index);
+      else if (action === "level") {
+        this.apply(logo, { ...logo.placement, rotationDeg: 0 });
+        this.focusLogo();
+      } else if (action === "move" || action === "fit") {
+        const next = this.refusal(this.host.outputFront().front, logo.placement)?.[action];
+        // The button goes with the warning it fixed.
+        if (next) { this.apply(logo, next); this.focusLogo(); }
+      }
     }
   }
 

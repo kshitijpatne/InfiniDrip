@@ -7613,14 +7613,21 @@ it("focuses the actual invalid specification control and leaves the persisted ve
         target: "sourceRef", words: "Preset values require a source" },
       { edits: { evidenceStatus: "CONFLICT", validationStatus: "VALID" },
         target: "validationStatus", words: "Unresolved fields cannot be marked valid" },
+      { edits: { unit: "cm" }, target: "unit", words: "Field unit is invalid for its value type" },
+      { edits: { value: "CODE-DRAFT", provenance: "USER_SELECTED", evidenceStatus: "CONFLICT",
+          validationStatus: "VALID", capturedBy: "Maker", capturedAt: "2026-09-24T16:00:00.000Z",
+          method: "Selected in the specification" },
+        target: "evidenceStatus", words: "Conflicting evidence cannot be marked valid" },
+      { edits: { unresolvedReason: "" }, target: "unresolvedReason", words: "require a reason and next action" },
+      { edits: { nextAction: "" }, target: "nextAction", words: "require a reason and next action" },
     ] as const;
 
     for (const { edits, target, words } of cases) {
       for (const [key, value] of Object.entries(edits)) editT01Field(host, field, key, value);
       const save = host.querySelector<HTMLButtonElement>("[data-t01-row-save]")!;
       expect(save.disabled).toBe(false);
-      save.click();
-      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain(words));
+      await awaitSpecificationSave(state, () => save.click());
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain(words);
       expect(control(target).getAttribute("aria-invalid")).toBe("true");
       expect(control(target).getAttribute("aria-describedby")).toBe("project-manager-status");
       expect(document.activeElement).toBe(control(target));

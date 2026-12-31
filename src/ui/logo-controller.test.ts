@@ -318,10 +318,25 @@ describe("choosing a file while things change around it", () => {
     second.resolve({ name: "second.svg", mimeType: "image/svg+xml", blob: new Blob(["b"]), widthPx: 10, heightPx: 5 });
     await later();
     expect(controller.element.querySelector(".logo-new")!.textContent).toContain("second.svg");
-    first.reject(new Error("late failure"));
-    await later();
-    expect(controller.element.querySelector(".logo-new")!.textContent).toContain("second.svg");
+    const currentPreview = controller.element.querySelector(".logo-new")!;
+    const focused = document.activeElement;
+    const failure = new Error("late failure");
+    first.reject(failure);
+    await expect(first.promise).rejects.toBe(failure);
+    expect(controller.element.querySelector(".logo-new")).toBe(currentPreview);
+    expect(currentPreview.textContent).toContain("second.svg");
     expect(controller.element.querySelector("#logo-new-message")!.textContent).toBe("");
+    expect(document.activeElement).toBe(focused);
+
+    const current = deferred<Awaited<ReturnType<LogoHost["inspect"]>>>();
+    inspected.mockImplementationOnce(() => current.promise);
+    act(controller, "add");
+    pickFile(controller, "current.svg");
+    current.reject(failure);
+    await expect(current.promise).rejects.toBe(failure);
+    expect(controller.element.querySelector(".logo-new")).toBeNull();
+    expect(controller.element.textContent).toContain("current.svg:");
+    expect(controller.element.textContent).not.toContain("Checking current.svg");
   });
 
   it("drops a file whose measuring finishes after the style changed, and does not show a preview where URLs are unavailable", async () => {
@@ -372,10 +387,16 @@ describe("choosing a file while things change around it", () => {
     act(controller, "add");
     pickFile(controller, "second.svg");
     await later();
-    writing.reject(new Error("Read-only device"));
-    await later();
+    expect(put).toHaveBeenCalledOnce();
+    const currentPreview = controller.element.querySelector(".logo-new")!;
+    const focused = document.activeElement;
+    const failure = new Error("Read-only device");
+    writing.reject(failure);
+    await expect(writing.promise).rejects.toBe(failure);
     expect(controller.element.querySelector("#logo-new-message")!.textContent).toBe("");
-    expect(controller.element.querySelector(".logo-new")!.textContent).toContain("second.svg");
+    expect(controller.element.querySelector(".logo-new")).toBe(currentPreview);
+    expect(currentPreview.textContent).toContain("second.svg");
+    expect(document.activeElement).toBe(focused);
   });
 
   it("removes a stored image that never got a logo when the style changed before it was saved", async () => {
@@ -564,18 +585,35 @@ describe("the panel while things change", () => {
 });
 
 describe("stale controls and refused fixes", () => {
-  it("ignores a button or field of a logo that has since gone", async () => {
-    const { controller, host, state } = live(book(logo("logo-1", place(10, 0, 8))));
+  it("ignores a button or field of a logo that has since gone, and fits the artwork after returning", async () => {
+    const { controller, host, state } = live(book(logo("logo-1", place(55, 0, 8))));
     await controller.imagesReady();
     controller.render();
     const remove = controller.element.querySelector<HTMLButtonElement>('[data-logo-action="remove"]')!;
     const width = controller.element.querySelector<HTMLInputElement>("#logo-width")!;
     state.key = "tee/Another style";
+    state.styleId = "style-2";
+    expect(remove.isConnected).toBe(true);
     remove.click();
     width.value = "12";
     width.dispatchEvent(new Event("change", { bubbles: true }));
     width.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(host.setBook).not.toHaveBeenCalled();
+
+    state.key = KEY;
+    state.styleId = "style-1";
+    controller.render();
+    expect(controller.referenceProblem()).not.toBeNull();
+    const canvas = document.createElement("div");
+    host.root.append(canvas);
+    controller.syncProblem(canvas, true);
+    const fit = canvas.querySelector<HTMLButtonElement>('[data-logo-action="fit"]');
+    expect(fit?.textContent).toBe("Make it fit");
+    fit!.click();
+    expect(host.setBook).toHaveBeenCalledOnce();
+    controller.render();
+    expect(Number(controller.element.querySelector<HTMLInputElement>("#logo-width")!.value)).toBeLessThan(55);
+    expect(controller.referenceProblem()).toBeNull();
   });
 
   it("offers no fix for a crowded logo an earlier version rotated, and says so once", async () => {
@@ -596,6 +634,9 @@ describe("stale controls and refused fixes", () => {
     crowded.controller.syncProblem(other, true);
     expect([...other.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Move it inside"]);
     expect(other.querySelector(".logo-verdict")!.textContent).toMatch(/It cannot fit here at any size\. Move it first\.$/);
+    other.querySelector<HTMLButtonElement>('[data-logo-action="move"]')!.click();
+    expect(crowded.host.setBook).toHaveBeenCalledOnce();
+    expect(crowded.controller.referenceProblem()).toBeNull();
   });
 });
 

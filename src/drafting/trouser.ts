@@ -1075,13 +1075,12 @@ function sideBoundaryXAtY(piece: Piece, y: number): number | null {
     const low = Math.min(start.y, end.y);
     const high = Math.max(start.y, end.y);
     if (y < low || y > high) continue;
+    const dy = end.y - start.y;
+    if (Math.abs(dy) < 1e-9) continue;
     if (edge.kind === "line") {
-      const dy = edge.end.y - edge.start.y;
-      if (Math.abs(dy) < 1e-9) continue;
       const t = (y - edge.start.y) / dy;
       return edge.start.x + (edge.end.x - edge.start.x) * t;
     }
-    if (Math.abs(edge.curve.end.y - edge.curve.start.y) < 1e-9) continue;
     let lowT = 0;
     let highT = 1;
     const increasing = edge.curve.end.y > edge.curve.start.y;

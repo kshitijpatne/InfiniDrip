@@ -229,5 +229,8 @@ it("offers a usable cover explanation for stored fields with incomplete source m
 
   const confirmed = { ...imported, validationStatus: "VALID" };
   expect(coverReasonText(EMPTY_COVER_REASON, confirmed)).toBe("Nothing more is needed for this value.");
+  const styleCode = { ...record.cover.styleCode, ...user, value: "TEE-01", validationStatus: "VALID" as const };
+  expect(parseTechPackRecord({ ...record, cover: { ...record.cover, styleCode } }).ok).toBe(true);
+  expect(coverReasonText(EMPTY_COVER_REASON, styleCode)).toBe("Nothing more is needed for this style code.");
   expect(coverActionText(EMPTY_COVER_ACTION, confirmed, "elsewhere")).toBe("Save the specification to keep it.");
 });

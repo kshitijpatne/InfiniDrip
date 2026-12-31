@@ -184,8 +184,33 @@ describe("repository-backed app workflow", () => {
     expect(input("length").getAttribute("aria-invalid")).toBe("true");
     expect(root!.querySelector<HTMLButtonElement>("#export-pdf")!.disabled).toBe(true);
     commitField(root!, input("length"), "72");
-    expect(root!.querySelector<HTMLInputElement>("#hem-length")!.value).toBe("72");
+    const hem = root!.querySelector<HTMLInputElement>("#hem-length")!;
+    expect(hem.value).toBe("72");
     expect(input("length").getAttribute("aria-invalid")).toBe("false");
+    try {
+      vi.stubGlobal("innerWidth", 761);
+      window.dispatchEvent(new Event("resize"));
+      hem.focus();
+      hem.value = "";
+      hem.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(document.activeElement).toBe(hem);
+      vi.stubGlobal("innerWidth", 760);
+      window.dispatchEvent(new Event("resize"));
+      expect(document.activeElement).toBe(hem);
+      expect(hem.value).toBe("");
+      hem.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(hem.getAttribute("aria-invalid")).toBe("true");
+      expect(input("length").value).toBe("72");
+      hem.value = "71";
+      hem.dispatchEvent(new Event("input", { bubbles: true }));
+      vi.stubGlobal("innerWidth", 761);
+      window.dispatchEvent(new Event("resize"));
+      expect(document.activeElement).toBe(hem);
+      expect(hem.value).toBe("71");
+      expect(input("length").value).toBe("72");
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(active.revisionHeadId);
   }, 60_000);
 

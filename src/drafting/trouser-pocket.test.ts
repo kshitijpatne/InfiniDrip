@@ -156,6 +156,16 @@ describe("trouser pocket component", () => {
       barrelBowCm: 2,
       [TROUSER_BARREL_LEG_PROFILE_ROUTE_KEY]: 1 as const,
     };
+    const curvedOpeningOptions = { ...barrelOptions, pocketOpening: 25, pocketAngle: 70, pocketDrop: 15 };
+    const curvedOpeningBlock = draftTrouserWithPockets(STANDARD_M, curvedOpeningOptions);
+    const curvedSide = pieceEdge(rolePiece(curvedOpeningBlock, "frontLeft"), "sideThighToKnee");
+    const curvedOpening = trouserPocketOpening(STANDARD_M, curvedOpeningOptions);
+    expect(curvedSide.kind).toBe("curve");
+    expect(curvedOpening.end.y).toBeGreaterThan(edgeStart(curvedSide).y);
+    expect(curvedOpening.end.y).toBeLessThan(edgeEnd(curvedSide).y);
+    expect(trouserPocketGuidance(curvedOpeningBlock, STANDARD_M, curvedOpeningOptions))
+      .not.toContainEqual(expect.objectContaining({ field: "option-pocketOpening" }));
+
     const barrel = draftTrouserWithPockets(STANDARD_M, barrelOptions);
     const barrelFront = rolePiece(barrel, "frontLeft");
     const repositionAtY = (edge: typeof barrelFront.edges[number], startY: number, endY: number) => edge.kind === "line"
