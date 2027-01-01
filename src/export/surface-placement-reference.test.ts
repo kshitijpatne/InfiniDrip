@@ -57,6 +57,48 @@ const parse = (text: string): Promise<PDFDocument> => PDFDocument.load(new TextE
 const imageCount = (doc: PDFDocument): number => [...doc.context.enumerateIndirectObjects()]
   .filter(([, obj]) => obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")).length;
 
+describe("a picture with transparent margins", () => {
+  // 10 x 10 pixels: only the middle 2 x 2 is visible, so the mark is 20% of the box each way.
+  const margins = (() => {
+    const rgba = new Uint8Array(10 * 10 * 4);
+    for (let y = 4; y < 6; y++) for (let x = 4; x < 6; x++) rgba.set([10, 20, 30, 255], (y * 10 + x) * 4);
+    return { width: 10, height: 10, rgba };
+  })();
+  const spot = (() => {
+    const frames = pieceFrames(blockFor(0), shirt.allowances);
+    return clearOffset(frames.area!("front")!, frames.frames.get("front")!, 4, 4)!;
+  })();
+  const run = (placements: ArtworkPlacement[]) => placementReference({
+    garment: "Woven shirt", sizeLabel: "M", block: blockFor(0), allowances: shirt.allowances, placements,
+    pictures: new Map([["builtin-test-mark", margins]]),
+  });
+
+  it("reads the visible mark from the picture's own pixels and reports its true printed size and place", () => {
+    const ref = run([mark({ widthCm: 20, heightCm: 20, transform: { dx: spot.dx, dy: spot.dy, scale: 1, rotationDeg: 0 } })]);
+    const found = ref.pieces.find((piece) => piece.role === "front")!.marks[0]!;
+    expect(found.visible).toMatchObject({ x: 0.4, y: 0.4, w: 0.2, h: 0.2 });
+    expect(found.visible!.widthCm).toBeCloseTo(4, 9);
+    expect(found.visible!.heightCm).toBeCloseTo(4, 9);
+    // Centred ink: its centre is the canvas centre.
+    expect(found.visible!.dx).toBeCloseTo(Math.round(spot.dx * 10) / 10, 9);
+    // The whole 20 cm box would be too big for the piece; the 4 cm mark is what prints, and it has room.
+    expect(found.widthCm).toBe(20);
+    expect(found.problem).toBe("");
+  });
+
+  it("still refuses a visible mark that is too close, and names the piece", () => {
+    const ref = run([mark({ widthCm: 20, heightCm: 20, transform: { dx: 400, dy: 0, scale: 1, rotationDeg: 0 } })]);
+    expect(ref.pieces.find((piece) => piece.role === "front")!.marks[0]!.problem).toMatch(/too close|off the/);
+  });
+
+  it("is said on the placement page in the mark's own size, with the whole box named beside it", async () => {
+    const ref = run([mark({ widthCm: 20, heightCm: 20, transform: { dx: spot.dx, dy: spot.dy, scale: 1, rotationDeg: 0 } })]);
+    const pages = await placementPagesForPack([ref], PAGE_A4);
+    expect(pages!.streams.join("\n")).toContain("Visible mark 4.0 x 4.0 cm");
+    expect(pages!.streams.join("\n")).toContain("box is 20.0 x 20.0 cm");
+  });
+});
+
 describe("placement pages inside the all-sizes tech pack", () => {
   const spotFor = (block: ReturnType<typeof blockFor>) => {
     const frames = pieceFrames(block, shirt.allowances);

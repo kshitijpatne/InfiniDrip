@@ -29,8 +29,11 @@ function artworkSection(ref: SurfacePlacementReference): string {
   if (marks.length === 0 && (ref.notes ?? []).length === 0) return "";
   const rows = marks.map(({ piece, mark }) =>
     `<tr><th scope="row">${esc(mark.fileName)}</th><td>${esc(piece.name)}</td>` +
-    `<td>${cm(mark.widthCm)} x ${cm(mark.heightCm)} cm</td>` +
-    `<td>${cm(mark.dx)}, ${cm(mark.dy)} cm from the piece centre</td>` +
+    (mark.visible
+      ? `<td>${cm(mark.visible.widthCm)} x ${cm(mark.visible.heightCm)} cm visible mark (picture box ${cm(mark.widthCm)} x ${cm(mark.heightCm)} cm)</td>` +
+        `<td>${cm(mark.visible.dx)}, ${cm(mark.visible.dy)} cm from the piece centre</td>`
+      : `<td>${cm(mark.widthCm)} x ${cm(mark.heightCm)} cm</td>` +
+        `<td>${cm(mark.dx)}, ${cm(mark.dy)} cm from the piece centre</td>`) +
     `<td>${mark.problem ? esc(mark.problem) : "Fits inside the printable area"}</td></tr>`).join("");
   const table = marks.length === 0 ? "" :
     `<table class="export-reader__table"><thead><tr><th scope="col">Artwork</th><th scope="col">Piece</th>` +

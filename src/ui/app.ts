@@ -135,7 +135,8 @@ import {
 } from "../surface/store";
 import { artworkInPiece, pieceFrames, resolvePieceFrame, type PieceFrame } from "../surface/piece-frames";
 import { checkMark, type PrintArea } from "../surface/print-area";
-import { artworkReadout, moveArtwork, resizeArtwork, resizeArtworkBy, type ArtworkGesture, type InkShare } from "../surface/artwork-drag";
+import { artworkReadout, moveArtwork, resizeArtwork, resizeArtworkBy, type ArtworkGesture } from "../surface/artwork-drag";
+import { inkIsSmaller, inkRectangle, type InkShare } from "../surface/ink-box";
 import { sheetImages } from "../surface/sheet-images";
 import { clearOffset } from "../surface/default-position";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
@@ -1192,9 +1193,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const reading = techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
       const placements = surfacePlacementsNow();
       const base = recipe.sizes.find((size) => size.step === 0) ?? recipe.sizes[0]!;
+      // Each picture's visible ink is measured once from its file; the reader judges what prints, as the file does.
+      for (const placement of placements) if (typeof placement.assetId === "string") wantInk(placement.assetId);
       const artwork = placements.length === 0 ? null : placementReference({
         garment: garmentScreenName(), sizeLabel: base.label, block: semanticSizeReady(base.step) ? semanticSizeBlock(base.step) : null,
-        allowances: currentAllowances(), placements, pictures: new Map(),
+        allowances: currentAllowances(), placements, pictures: new Map(), ink: inkOf,
       });
       markup = exportReaderMarkup({
         garment: garmentScreenName(), sizes: reading.sizes, rows: reading.rows,
@@ -3395,7 +3398,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const artworkDrawItems = (block: Block, role: string): { readonly piece: Piece; readonly items: readonly ArtworkDrawItem[] } | null => {
     const piece = block.roles[role];
     if (!piece || recipe.name === "tee") return null;
-    const frames = pieceFrames(block, currentAllowances());
+    const frames = pieceFrames(block, currentAllowances(), (placement) => inkOf(placement));
     const frame = frames.frames.get(role)!;
     const area = frames.area?.(role) ?? null;
     const items: ArtworkDrawItem[] = [];
@@ -3424,8 +3427,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (!blob) return null;
       const measured = await (options.measureArtwork ?? measureArtwork)(blob, blob.type);
       return measured.ink.unitsW > 0 && measured.ink.unitsH > 0
-        ? { w: measured.ink.w / measured.ink.unitsW, h: measured.ink.h / measured.ink.unitsH } : null;
-    })().then((share) => { inkShares.set(assetId, share); }, () => { inkShares.set(assetId, null); });
+        ? { w: measured.ink.w / measured.ink.unitsW, h: measured.ink.h / measured.ink.unitsH,
+          x: measured.ink.x / measured.ink.unitsW, y: measured.ink.y / measured.ink.unitsH } : null;
+    })().then((share) => {
+      inkShares.set(assetId, share);
+      // The visible mark, not the file canvas, is what is judged: a picture with transparent margins is drawn again
+      // once it has been measured, so the frame, the clearance and the notes all follow what prints.
+      if (inkIsSmaller(share) && root.isConnected) draw();
+    }, () => { inkShares.set(assetId, null); });
   };
   const inkOf = (placement: ArtworkPlacement): InkShare | null =>
     typeof placement.assetId === "string" ? inkShares.get(placement.assetId) ?? null : null;
@@ -3438,8 +3447,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       id: placement.id, assetId, zOrder: placement.zOrder, rotationDeg: placement.transform.rotationDeg,
       cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
       width: size.widthCm, height: size.heightCm,
-      clear: clear ?? (area ? checkMark(area, artworkInPiece(placement, frame)).ok : true),
+      clear: clear ?? (area ? checkMark(area, artworkInPiece(placement, frame, inkOf(placement))).ok : true),
       url: assetId ? artworkUrl(assetId) : null,
+      ...(inkIsSmaller(inkOf(placement)) ? { ink: inkRectangle(inkOf(placement)!) } : {}),
       label: `Artwork ${placement.id}. ${artworkReadout(placement, inkOf(placement))}. Drag to move, or use the arrow keys.`,
     };
   };
@@ -3530,16 +3540,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let artworkNote = "";
   let artworkDrag: {
     readonly id: string; readonly mode: "move" | "resize"; readonly role: string; readonly start: ArtworkPlacement;
-    readonly frame: PieceFrame; readonly area: PrintArea | null; readonly svg: SVGSVGElement; readonly transform: string;
+    readonly frame: PieceFrame; readonly area: PrintArea | null; readonly ink: InkShare | null; readonly svg: SVGSVGElement; readonly transform: string;
     readonly origin: Point; result: ArtworkGesture;
   } | null = null;
-  const artworkGestureContext = (id: string, role: string): { index: number; start: ArtworkPlacement; frame: PieceFrame; area: PrintArea | null } | null => {
+  const artworkGestureContext = (id: string, role: string): { index: number; start: ArtworkPlacement; frame: PieceFrame; area: PrintArea | null; ink: InkShare | null } | null => {
     if (!drawnBlock || recipe.name === "tee") return null;
     const list = surfacePlacementsNow();
     const index = list.findIndex((placement) => placement.id === id);
     const frames = pieceFrames(drawnBlock, currentAllowances());
     const frame = frames.frames.get(role);
-    return index < 0 || !frame ? null : { index, start: list[index]!, frame, area: frames.area?.(role) ?? null };
+    return index < 0 || !frame ? null : { index, start: list[index]!, frame, area: frames.area?.(role) ?? null, ink: inkOf(list[index]!) };
   };
   const finishArtworkGesture = (index: number, id: string, gesture: ArtworkGesture, verb: string): void => {
     if (gesture.ok) {
@@ -7360,7 +7370,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const surfaceBaseBlock = semanticSizeBlock(0);
     const surfaceFrames = surfacePlacementsNow().length === 0 || !semanticSizeReady(0) || surfaceBaseBlock === null
       ? null
-      : pieceFrames(surfaceBaseBlock, currentAllowances());
+      : pieceFrames(surfaceBaseBlock, currentAllowances(), (placement) => inkOf(placement));
     const editIssues = semanticOutputIssues();
     const savedTeeOptions = garmentOptions.tee ?? {};
     const inactiveNecklineOptions = Object.fromEntries(
@@ -8948,7 +8958,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     event.preventDefault();
     artworkNote = "";
     artworkDrag = {
-      id, mode, role, start: context.start, frame: context.frame, area: context.area, svg, transform, origin,
+      id, mode, role, start: context.start, frame: context.frame, area: context.area, ink: context.ink, svg, transform, origin,
       result: { placement: context.start, attempted: context.start, ok: true, message: "" },
     };
   });
@@ -8957,8 +8967,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const at = drag ? directPoint(drag.svg, drag.transform, event) : null;
     if (!drag || !at) return;
     drag.result = drag.mode === "move"
-      ? moveArtwork(drag.start, drag.frame, drag.area, { x: at.x - drag.origin.x, y: at.y - drag.origin.y }, drag.role)
-      : resizeArtwork(drag.start, drag.frame, drag.area, at, drag.role);
+      ? moveArtwork(drag.start, drag.frame, drag.area, { x: at.x - drag.origin.x, y: at.y - drag.origin.y }, drag.role, drag.ink)
+      : resizeArtwork(drag.start, drag.frame, drag.area, at, drag.role, drag.ink);
     const item = [...drag.svg.querySelectorAll<SVGElement>("[data-artwork-item]")].find((element) => element.dataset.artworkItem === drag.id);
     if (!item) return;
     item.insertAdjacentHTML("afterend", artworkItemsMarkup(
@@ -8989,8 +8999,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     event.preventDefault();
     const step = event.shiftKey ? 1 : 0.1;
     const gesture = grab.hasAttribute("data-artwork-resize")
-      ? resizeArtworkBy(context.start, context.frame, context.area, (direction[0] + direction[1]) * step, role)
-      : moveArtwork(context.start, context.frame, context.area, { x: direction[0] * step, y: direction[1] * step }, role);
+      ? resizeArtworkBy(context.start, context.frame, context.area, (direction[0] + direction[1]) * step, role, context.ink)
+      : moveArtwork(context.start, context.frame, context.area, { x: direction[0] * step, y: direction[1] * step }, role, context.ink);
     artworkNote = "";
     finishArtworkGesture(context.index, id, gesture, grab.hasAttribute("data-artwork-resize") ? "Resized" : "Moved");
   });

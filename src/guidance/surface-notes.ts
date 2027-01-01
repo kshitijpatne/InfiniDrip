@@ -101,13 +101,14 @@ function surfaceFrameNotes(
     }];
   }
   const notes: Note[] = [];
-  const corners = artworkInPiece(item, frame);
+  const ink = frames.ink?.(item) ?? null;
+  const corners = artworkInPiece(item, frame, ink);
   const box = artworkBounds(corners);
   const centreX = (box.minX + box.maxX) / 2;
   const centreY = (box.minY + box.maxY) / 2;
   const centreInsideX = frame.minX <= centreX && centreX <= frame.maxX;
   const centreInsideY = frame.minY <= centreY && centreY <= frame.maxY;
-  if (!artworkInsidePiece(item, frame)) {
+  if (!artworkInsidePiece(item, frame, ink)) {
     notes.push({
       level: "warn",
       field: `surface-${index}-${!centreInsideX ? "dx" : !centreInsideY ? "dy" : "scale"}`,
@@ -141,7 +142,7 @@ function surfaceFrameNotes(
       });
     }
   }
-  const ratio = coverageRatio(item, frame);
+  const ratio = coverageRatio(item, frame, ink);
   if (ratio !== null && ratio >= FULL_COVERAGE_RATIO) {
     notes.push({
       level: "warn",

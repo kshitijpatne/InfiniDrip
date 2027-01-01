@@ -11,6 +11,7 @@ import { A3, A3_WIDE, A4, assemble, imageObject, line, path, picture, points, te
 import { PDF_IMAGE_MASK, type PdfImagePair } from "./pdf";
 import type { PlacementImage } from "./placement-pdf";
 import { artworkCorners } from "../surface/transform";
+import { rotatePoint } from "../geometry/rotate";
 import type { Point } from "../geometry/point";
 
 export interface SurfacePlacementMark {
@@ -28,6 +29,10 @@ export interface SurfacePlacementMark {
   readonly dy: number;
   /** The picture, or null when it could not be read: the page then draws the frame only and says so. */
   readonly image: PlacementImage | null;
+  /** The visible ink inside the picture's box, when it is smaller: shares of the box (x, y from its top left, w, h),
+   *  its printed size, and where its centre sits from the piece's cut-box centre. What prints is what is judged. */
+  readonly visible?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number;
+    readonly widthCm: number; readonly heightCm: number; readonly dx: number; readonly dy: number };
   /** Why the piece has no room for the mark, in words; empty when it fits. */
   readonly problem: string;
   /** The entry names a picture file, so a missing picture is worth saying. */
@@ -101,15 +106,27 @@ function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece
     const image = imageOf(mark);
     if (image !== null) ops.push(picture(`Im${image}`, centre.x - w / 2, centre.y - h / 2, w, h, mark.rotationDeg, sheet));
     const corners = artworkCorners(mark.widthCm * scale, mark.heightCm * scale, { dx: centre.x, dy: centre.y, scale: 1, rotationDeg: mark.rotationDeg });
-    ops.push(mark.problem === "" ? "0.6 w 0.13 0.52 0.52 RG" : "0.6 w 0.7 0.35 0 RG", path(corners, sheet, true),
+    // With measured ink the solid frame is the visible mark and the whole picture box is drawn dashed behind it.
+    const v = mark.visible;
+    const frame = v
+      ? [[v.x, v.y], [v.x + v.w, v.y], [v.x + v.w, v.y + v.h], [v.x, v.y + v.h]].map(([u, t]) => {
+        const turned = rotatePoint({ x: (u! - 0.5) * w, y: (t! - 0.5) * h }, { x: 0, y: 0 }, (mark.rotationDeg * Math.PI) / 180);
+        return { x: turned.x + centre.x, y: turned.y + centre.y };
+      })
+      : corners;
+    if (v) ops.push("q [2 2] 0 d 0.3 w 0.6 0.6 0.6 RG", path(corners, sheet, true), "Q");
+    ops.push(mark.problem === "" ? "0.6 w 0.13 0.52 0.52 RG" : "0.6 w 0.7 0.35 0 RG", path(frame, sheet, true),
       line(centre.x - 0.3, centre.y, centre.x + 0.3, centre.y, sheet), line(centre.x, centre.y - 0.3, centre.x, centre.y + 0.3, sheet), "0 0 0 RG");
   });
   let y = TOP + height * scale + 1.4;
   for (const mark of piece.marks) {
-    const place = [side(mark.dx, "right", "left"), side(mark.dy, "down", "up")].filter(Boolean).join(", ");
+    const v = mark.visible;
+    const place = [side(v ? v.dx : mark.dx, "right", "left"), side(v ? v.dy : mark.dy, "down", "up")].filter(Boolean).join(", ");
     const rows: [string, string][] = [
       [`Artwork "${mark.id}"`, mark.fileName],
-      ["Printed size", `${tenth(mark.widthCm)} x ${tenth(mark.heightCm)} cm (the picture's whole box)`],
+      ["Printed size", v
+        ? `Visible mark ${tenth(v.widthCm)} x ${tenth(v.heightCm)} cm (the picture's box is ${tenth(mark.widthCm)} x ${tenth(mark.heightCm)} cm; its empty margin prints nothing)`
+        : `${tenth(mark.widthCm)} x ${tenth(mark.heightCm)} cm (the picture's whole box)`],
       ["Centre of the mark", place ? `${place} of the centre of the piece's cut box` : "At the centre of the piece's cut box"],
       ["Angle", mark.rotationDeg % 360 === 0 ? "Level" : `Rotated ${mark.rotationDeg} degrees clockwise`],
       ["Room on this piece", mark.problem === "" ? "Clear of the seams and the hem." : mark.problem],

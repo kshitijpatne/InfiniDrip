@@ -22,6 +22,9 @@ export interface ArtworkDrawItem {
   /** False when the mark is too close to a seam or the hem, or off the piece. */
   readonly clear: boolean;
   readonly url: string | null;
+  /** The visible ink inside the picture's canvas, as shares of it (left, top, width, height), when it is smaller.
+   *  The frame and the handles then sit on the mark that prints; the picture is still drawn whole. */
+  readonly ink?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   /** What the artwork is and how to move it, for assistive technology (interactive drawing only). */
   readonly label?: string;
 }
@@ -36,13 +39,18 @@ export function artworkItemsMarkup(items: readonly ArtworkDrawItem[], interactiv
     const image = item.assetId
       ? `<image data-artwork-asset="${escapeAttr(item.assetId)}" ${box} preserveAspectRatio="none"${item.url ? ` href="${escapeAttr(item.url)}"` : ""}/>`
       : "";
-    const frame = `<rect ${box} fill="none" stroke-width="1.4" vector-effect="non-scaling-stroke" ` +
+    const vx = item.ink ? round(x + item.ink.x * item.width) : x;
+    const vy = item.ink ? round(y + item.ink.y * item.height) : y;
+    const vw = item.ink ? round(item.ink.w * item.width) : round(item.width);
+    const vh = item.ink ? round(item.ink.h * item.height) : round(item.height);
+    const mark = `x="${vx}" y="${vy}" width="${vw}" height="${vh}"`;
+    const frame = `<rect ${mark} fill="none" stroke-width="1.4" vector-effect="non-scaling-stroke" ` +
       `style="stroke:var(${item.clear ? "--ui-accent" : "--ui-warn"})"${item.clear ? "" : ' stroke-dasharray="4 3"'}/>`;
     // Grab the artwork to move it; the corner dot resizes it. Both are keyboard reachable.
     const label = escapeAttr(item.label ?? `Artwork ${item.id}`);
     const grab = interactive
-      ? `<rect data-artwork-grab="${escapeAttr(item.id)}" ${box} fill="transparent" pointer-events="all" tabindex="0" role="button" aria-label="${label}" style="cursor:move;touch-action:none"/>` +
-        `<circle data-artwork-resize="${escapeAttr(item.id)}" cx="${round(x + item.width)}" cy="${round(y + item.height)}" r="1" stroke-width="1.4" vector-effect="non-scaling-stroke" ` +
+      ? `<rect data-artwork-grab="${escapeAttr(item.id)}" ${mark} fill="transparent" pointer-events="all" tabindex="0" role="button" aria-label="${label}" style="cursor:move;touch-action:none"/>` +
+        `<circle data-artwork-resize="${escapeAttr(item.id)}" cx="${round(vx + vw)}" cy="${round(vy + vh)}" r="1" stroke-width="1.4" vector-effect="non-scaling-stroke" ` +
         `pointer-events="all" tabindex="0" role="button" aria-label="Resize artwork ${escapeAttr(item.id)}" style="cursor:nwse-resize;touch-action:none;fill:var(--ui-raised);stroke:var(${item.clear ? "--ui-accent" : "--ui-warn"})"/>`
       : "";
     return `<g data-artwork-item="${escapeAttr(item.id)}" data-clear="${item.clear}" data-has-image="${item.assetId !== null}"${pose}>${image}${frame}${grab}</g>`;

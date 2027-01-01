@@ -17,6 +17,7 @@ import { polygonArea } from "../export/nesting";
 import type { Point } from "../geometry/point";
 import { artworkCorners, boundingBox, effectiveResolution, type BoundingBox } from "./transform";
 import { effectiveSize, type ArtworkPlacement } from "./placement";
+import { inkCornersAt, inkIsSmaller, type InkShare } from "./ink-box";
 import { surfacePlaceable } from "./store";
 import { piecePrintArea, type PrintArea } from "./print-area";
 import { foldEdgeName } from "../edit/fold";
@@ -39,11 +40,13 @@ export interface PieceFrameSet {
   readonly roles: readonly string[];
   /** The real shape of a piece for clearance from its seams and hem; null for an unknown role. */
   readonly area?: (role: string) => PrintArea | null;
+  /** The visible ink of a placement's picture when it has been measured; what prints is judged, not the file canvas. */
+  readonly ink?: (placement: ArtworkPlacement) => InkShare | null;
 }
 
 /** True-scale cut frames for every role in the block, at base size. Addressable
  * by role or by piece name; roles always win because they are set last. */
-export function pieceFrames(block: Block, allowance: AllowanceSpec): PieceFrameSet {
+export function pieceFrames(block: Block, allowance: AllowanceSpec, ink?: (placement: ArtworkPlacement) => InkShare | null): PieceFrameSet {
   const frames = new Map<string, PieceFrame>();
   const roles: string[] = [];
   for (const [role, piece] of Object.entries(block.roles)) {
@@ -70,7 +73,7 @@ export function pieceFrames(block: Block, allowance: AllowanceSpec): PieceFrameS
     if (!found) { found = piecePrintArea(piece, foldEdgeName); areas.set(piece.name, found); }
     return found;
   };
-  return { frames, roles, area };
+  return { frames, roles, area, ...(ink ? { ink } : {}) };
 }
 
 /** Resolve a placement's piece role: exact role first, then exact piece name. */
@@ -80,9 +83,11 @@ export function resolvePieceFrame(set: PieceFrameSet, pieceRole: string): PieceF
 
 /** Artwork corners in piece-frame coordinates: the artwork centre sits at the
  * piece-box centre plus the placement offset. */
-export function artworkInPiece(p: ArtworkPlacement, frame: PieceFrame): Point[] {
+export function artworkInPiece(p: ArtworkPlacement, frame: PieceFrame, ink?: InkShare | null): Point[] {
   const cx = (frame.minX + frame.maxX) / 2;
   const cy = (frame.minY + frame.maxY) / 2;
+  // Measured ink smaller than its canvas: the visible mark's corners, not the file's.
+  if (inkIsSmaller(ink)) return inkCornersAt(p, { x: cx + p.transform.dx, y: cy + p.transform.dy }, ink);
   return artworkCorners(p.widthCm, p.heightCm, {
     dx: 0, dy: 0, scale: p.transform.scale, rotationDeg: p.transform.rotationDeg,
   }).map((corner) => ({ x: corner.x + cx + p.transform.dx, y: corner.y + cy + p.transform.dy }));
@@ -96,19 +101,19 @@ export function artworkBounds(corners: readonly Point[]): BoundingBox {
 }
 
 /** True when every artwork corner sits inside (or exactly on) the piece box. */
-export function artworkInsidePiece(p: ArtworkPlacement, frame: PieceFrame): boolean {
-  const box = artworkBounds(artworkInPiece(p, frame));
+export function artworkInsidePiece(p: ArtworkPlacement, frame: PieceFrame, ink?: InkShare | null): boolean {
+  const box = artworkBounds(artworkInPiece(p, frame, ink));
   const outer: BoundingBox = { minX: frame.minX, minY: frame.minY, maxX: frame.maxX, maxY: frame.maxY };
   return outer.minX <= box.minX && box.maxX <= outer.maxX &&
     outer.minY <= box.minY && box.maxY <= outer.maxY;
 }
 
 /** Artwork area over piece area. Null when either side is unmeasurable. */
-export function coverageRatio(p: ArtworkPlacement, frame: PieceFrame): number | null {
+export function coverageRatio(p: ArtworkPlacement, frame: PieceFrame, ink?: InkShare | null): number | null {
   if (!surfacePlaceable(p)) return null;
   if (!(frame.areaCm2 > 0)) return null;
   const size = effectiveSize(p);
-  return (size.widthCm * size.heightCm) / frame.areaCm2;
+  return (size.widthCm * size.heightCm * (inkIsSmaller(ink) ? ink.w * ink.h : 1)) / frame.areaCm2;
 }
 
 /** Effective print resolution from persisted source dimensions. Null when the

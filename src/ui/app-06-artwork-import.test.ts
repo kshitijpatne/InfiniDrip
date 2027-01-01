@@ -231,7 +231,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
       const reloaded = document.createElement("div");
       mountApp(reloaded);
-      await vi.waitFor(() => expect(getArtworkAsset).toHaveBeenCalledOnce());
+      // The reloaded app reads the asset for its status; a piece that shows artwork also reads it once to measure its ink.
+      await vi.waitFor(() => expect(getArtworkAsset).toHaveBeenCalled());
       await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("floral.png"));
     } finally {
       delete window.electronAPI;
@@ -278,7 +279,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       await vi.waitFor(() => expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")?.getAttribute("src")).toBe("blob:local-artwork-preview"));
       const image = root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!;
       expect(image.hidden).toBe(false);
-      expect(createObjectUrl).toHaveBeenCalledOnce();
+      // One URL for the preview; measuring the picture's ink on the drawing may make another and gives it back.
+      expect(createObjectUrl).toHaveBeenCalled();
       root.querySelector<HTMLButtonElement>('button[data-surface-remove-index="0"]')!.click();
       expect(revokeObjectUrl).toHaveBeenCalledWith("blob:local-artwork-preview");
     } finally {

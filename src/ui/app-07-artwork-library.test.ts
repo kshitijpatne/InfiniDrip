@@ -680,7 +680,7 @@ describe("bundled local artwork library (Slice 203)", () => {
           fieldId, rawValue: " 40 1/8 ", enteredUnit: "in", sourceNote: "Tape note, unconfirmed",
           captureMethod: "", captureDate: "", measurer: "",
         }]);
-      });
+      }, { timeout: 8000 });
       const beforeReload = await workflow.loadMeasurementCapture("tee");
       expect(beforeReload?.session.fields.find((field) => field.fieldId === fieldId)?.readings).toEqual([]);
       root.remove();

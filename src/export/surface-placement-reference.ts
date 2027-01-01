@@ -9,6 +9,8 @@ import type { Block } from "../drafting/block";
 import { artworkInPiece, pieceFrames, resolvePieceFrame } from "../surface/piece-frames";
 import { effectiveSize, placementError, type ArtworkPlacement } from "../surface/placement";
 import { checkMark, pieceClearanceText } from "../surface/print-area";
+import { inkIsSmaller, inkRectangle, visibleOffset, visibleSize, type InkShare } from "../surface/ink-box";
+import { scanInk } from "../surface/visible-mark";
 import { surfacePlaceable } from "../surface/store";
 import { flattenPiece } from "./layout";
 import type { PlacementImage } from "./placement-pdf";
@@ -23,6 +25,16 @@ export interface PlacementReferenceInput {
   readonly placements: readonly ArtworkPlacement[];
   /** Decoded pictures by asset id; a missing or null entry is a picture that could not be read. */
   readonly pictures: ReadonlyMap<string, PlacementImage | null>;
+  /** Visible ink already measured from a picture's file; used when the pixels are not at hand (the on-screen reader). */
+  readonly ink?: (placement: ArtworkPlacement) => InkShare | null;
+}
+
+/** How much of a decoded picture's canvas its visible ink covers (the same alpha rule as the measured file). */
+function inkOfPixels(image: PlacementImage): InkShare | null {
+  const scan = scanInk(image.rgba, image.width, image.height);
+  return scan === null ? null : {
+    w: (scan.x1 - scan.x0) / image.width, h: (scan.y1 - scan.y0) / image.height, x: scan.x0 / image.width, y: scan.y0 / image.height,
+  };
 }
 
 export function placementReference(input: PlacementReferenceInput): SurfacePlacementReference {
@@ -50,12 +62,19 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
     const marks = placeable.filter((placement) => resolvePieceFrame(frames, placement.pieceRole) === frame).map((placement) => {
       drawn.add(placement.id);
       const size = effectiveSize(placement);
-      const verdict = area ? checkMark(area, artworkInPiece(placement, frame)) : null;
+      const image = typeof placement.assetId === "string" ? pictures.get(placement.assetId) ?? null : null;
+      // What prints is judged: the visible ink when the picture has been read, else the whole box.
+      const measured = (image ? inkOfPixels(image) : null) ?? input.ink?.(placement) ?? null;
+      const ink = inkIsSmaller(measured) ? measured : null;
+      const verdict = area ? checkMark(area, artworkInPiece(placement, frame, ink)) : null;
+      const visible = ink ? visibleSize(placement, ink) : null;
+      const where = ink ? visibleOffset(placement, ink) : null;
       return {
+        ...(ink && visible && where ? { visible: { ...inkRectangle(ink), widthCm: visible.widthCm, heightCm: visible.heightCm, dx: where.x, dy: where.y } } : {}),
         id: placement.id, fileName: placement.sourceName, widthCm: size.widthCm, heightCm: size.heightCm,
         cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
         rotationDeg: placement.transform.rotationDeg, dx: placement.transform.dx, dy: placement.transform.dy,
-        image: typeof placement.assetId === "string" ? pictures.get(placement.assetId) ?? null : null,
+        image,
         expectsPicture: typeof placement.assetId === "string",
         problem: verdict ? pieceClearanceText(verdict, placement.id, role) : "",
       };
