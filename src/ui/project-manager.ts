@@ -210,7 +210,7 @@ function errorMessage(error: unknown): string {
 }
 
 function styleLabel(style: StyleRecord): string {
-  return `${style.name} · ${style.recipeId} · ${style.recipePresetId}`;
+  return `${style.name} · ${style.recipePresetId}`;
 }
 
 function recordTime(iso: string): string {
@@ -2647,7 +2647,7 @@ export class ProjectManager {
     const rightId = revisions.some((revision) => revision.revisionId === this.compareRightId)
       ? this.compareRightId : revisions[1]?.revisionId ?? revisions[0]?.revisionId ?? "";
     const revisionOptions = (selectedId: string): string => revisions.map((revision) =>
-      `<option value="${escapeHtml(revision.revisionId)}"${revision.revisionId === selectedId ? " selected" : ""}>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)} · ${revision.revisionContentDigest.slice(0, 12)}</option>`).join("");
+      `<option value="${escapeHtml(revision.revisionId)}"${revision.revisionId === selectedId ? " selected" : ""}>Version ${revision.revisionNumber} · ${escapeHtml(recordTime(revision.createdAt))}</option>`).join("");
     const hasUnsavedChanges = this.options.hasUnsavedChanges();
     const frozenRow = (manifest: (typeof manifests)[number]): string => {
       const sourceRevision = revisions.find((revision) => revision.revisionId === manifest.revisionId);
@@ -2676,7 +2676,7 @@ export class ProjectManager {
         const current = revision.revisionId === loaded.activeStyle.revisionHeadId;
         return `<li class="project-timeline-entry" data-timeline-kind="saved"${current ? " aria-current=\"true\"" : ""}>` +
           `<span class="project-timeline-kind">Saved version r${revision.revisionNumber}${current ? " · current" : ""}</span>` +
-          `<span>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)}${revision.parentRevisionId ? "" : " · first version"}` +
+          `<span><time datetime="${escapeHtml(revision.createdAt)}">${escapeHtml(recordTime(revision.createdAt))}</time>${revision.parentRevisionId ? "" : " · first version"}` +
           `</span><details><summary>Saved content verification</summary><code>${escapeHtml(revision.revisionContentDigest)}</code> · SHA-256 verified</details>` +
           `<button type="button" data-project-action="restore-revision" data-revision-id="${escapeHtml(revision.revisionId)}"` +
           `${this.busy || current ? " disabled" : ""}>Restore as new version</button>${frozenFor(revision.revisionId)}</li>`;
