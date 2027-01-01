@@ -10,7 +10,7 @@ import { pdfAscii, wrapHelvetica } from "./pdf-text";
 import { A3, A3_WIDE, A4, assemble, imageObject, line, path, picture, points, text, type Sheet } from "./placement-pdf";
 import { PDF_IMAGE_MASK, type PdfImagePair } from "./pdf";
 import type { PlacementImage } from "./placement-pdf";
-import { artworkCorners } from "../surface/transform";
+import { artworkCorners, boundingBox } from "../surface/transform";
 import type { Point } from "../geometry/point";
 
 export interface SurfacePlacementMark {
@@ -54,44 +54,93 @@ export interface SurfacePlacementReference {
 }
 
 const MARGIN = 2;
-const TOP = 3.6;
-/** Room under the drawing for the readout rows. */
-const ROWS = 7.5;
+const ROW_HEIGHT = 0.42;
+const ROWS = 9.5;
+type Page = { stream: string; sheet: Sheet };
+
+const wrapped = (value: string, font: number, sheet: Sheet, x = MARGIN): string[] =>
+  wrapHelvetica(value, font, points(sheet.width - x - MARGIN));
+
+function heading(title: string, context: string, sheet: Sheet) {
+  let y = 1.7;
+  const lines = wrapped(title, 15, sheet).map((part) => {
+    const line = text(MARGIN, y, 15, part, sheet);
+    y += 0.62;
+    return line;
+  });
+  for (const part of wrapped(context, 9, sheet)) {
+    lines.push(text(MARGIN, y, 9, part, sheet));
+    y += 0.45;
+  }
+  return { lines, y };
+}
+
+function printRows(lines: string[], startY: number, title: string, context: string, sheet: Sheet,
+  rows: readonly (readonly [string, string])[]): Page[] {
+  const pages: Page[] = [];
+  let y = startY;
+  let ops = lines;
+  for (const [label, value] of rows) {
+    const valueX = label ? 7 : MARGIN;
+    const parts = wrapped(value, 8.5, sheet, valueX);
+    for (const [index, part] of parts.entries()) {
+      if (y > sheet.height - MARGIN) {
+        pages.push({ sheet, stream: ops.join("\n") });
+        const next = heading(title, context, sheet);
+        ops = next.lines;
+        y = next.y + 0.5;
+      }
+      if (label && index === 0) ops.push(text(MARGIN, y, 8.5, label, sheet));
+      ops.push(text(valueX, y, 8.5, part, sheet));
+      y += ROW_HEIGHT;
+    }
+    y += 0.07;
+  }
+  pages.push({ sheet, stream: ops.join("\n") });
+  return pages;
+}
 const tenth = (n: number): string => (Math.round(n * 10) / 10).toFixed(1);
 const side = (value: number, plus: string, minus: string): string =>
   Math.abs(value) < 0.05 ? "" : `${tenth(Math.abs(value))} cm ${value > 0 ? plus : minus}`;
 
 /** The smallest listed sheet that takes the piece at true size, else the largest with the scale that fits. A fixed
  *  sheet (the pages inside a tech pack) is used as it is, with the reduction that fits the piece on it. */
-function sheetFor(width: number, height: number, fixed?: Sheet): { sheet: Sheet; scale: number } {
+function sheetFor(width: number, height: number, top: (page: Sheet) => number, fixed?: Sheet): { sheet: Sheet; scale: number } {
   if (fixed) {
-    return { sheet: fixed, scale: Math.min(1, (fixed.width - 2 * MARGIN) / width, (fixed.height - TOP - ROWS) / height) };
+    return { sheet: fixed, scale: Math.min(1, (fixed.width - 2 * MARGIN) / width, (fixed.height - top(fixed) - ROWS) / height) };
   }
-  const fits = (sheet: Sheet): boolean => width <= sheet.width - 2 * MARGIN && height <= sheet.height - TOP - ROWS;
+  const fits = (sheet: Sheet): boolean => width <= sheet.width - 2 * MARGIN && height <= sheet.height - top(sheet) - ROWS;
   const exact = [A4, A3, A3_WIDE].find(fits);
   if (exact) return { sheet: exact, scale: 1 };
   const sheet = A3;
-  return { sheet, scale: Math.min((sheet.width - 2 * MARGIN) / width, (sheet.height - TOP - ROWS) / height) };
+  return { sheet, scale: Math.min((sheet.width - 2 * MARGIN) / width, (sheet.height - top(sheet) - ROWS) / height) };
 }
 
-function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece, imageOf: (mark: SurfacePlacementMark) => number | null,
-  fixed?: Sheet): { stream: string; sheet: Sheet } {
-  const xs = piece.cut.map((p) => p.x);
-  const ys = piece.cut.map((p) => p.y);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const width = Math.max(...xs) - minX;
-  const height = Math.max(...ys) - minY;
-  const { sheet, scale } = sheetFor(width, height, fixed);
+function markCanvas(mark: SurfacePlacementMark): Point[] {
+  return artworkCorners(mark.widthCm, mark.heightCm, { dx: mark.cx, dy: mark.cy, scale: 1, rotationDeg: mark.rotationDeg });
+}
+
+function piecePages(data: SurfacePlacementReference, piece: SurfacePlacementPiece, imageOf: (mark: SurfacePlacementMark) => number | null,
+  fixed?: Sheet): Page[] {
+  const bounds = boundingBox([...piece.cut, ...piece.marks.flatMap(markCanvas)]);
+  if (!bounds) return [];
+  const { minX, minY, maxX, maxY } = bounds;
+  const width = maxX - minX;
+  const height = maxY - minY;
+  const title = "Artwork placement: " + piece.name;
+  const context = data.garment + ", size " + data.sizeLabel + '. Pattern piece "' + piece.role + '".';
+  const top = (page: Sheet): number => heading(title, context, page).y + 0.62;
+  const { sheet, scale } = sheetFor(width, height, top, fixed);
+  const header = heading(title, context, sheet);
   const left = (sheet.width - width * scale) / 2;
-  const on = (p: Point): Point => ({ x: left + (p.x - minX) * scale, y: TOP + (p.y - minY) * scale });
+  const drawingTop = header.y + 0.62;
+  const on = (p: Point): Point => ({ x: left + (p.x - minX) * scale, y: drawingTop + (p.y - minY) * scale });
   const instruction = scale === 1 ? "True size. Print at 100 %."
     : "Drawn at 1:" + (1 / scale).toFixed(2) + ". Dimensions below are full size.";
   const ops = [
     "0 0 0 RG 0 0 0 rg",
-    text(MARGIN, 1.7, 15, `Artwork placement: ${piece.name}`, sheet),
-    text(MARGIN, 2.4, 9, `${data.garment}, size ${data.sizeLabel}. Pattern piece "${piece.role}".`, sheet),
-    text(MARGIN, 3.0, 9, instruction, sheet),
+    ...header.lines,
+    text(MARGIN, header.y, 9, instruction, sheet),
     "0.8 w",
     path(piece.cut.map(on), sheet, true),
     "q [3 2] 0 d 0.4 w",
@@ -104,7 +153,7 @@ function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece
     const h = mark.heightCm * scale;
     const image = imageOf(mark);
     if (image !== null) ops.push(picture(`Im${image}`, centre.x - w / 2, centre.y - h / 2, w, h, mark.rotationDeg, sheet));
-    const corners = artworkCorners(mark.widthCm * scale, mark.heightCm * scale, { dx: centre.x, dy: centre.y, scale: 1, rotationDeg: mark.rotationDeg });
+    const corners = markCanvas(mark).map(on);
     // With measured ink the solid frame is the visible mark and the whole picture box is drawn dashed behind it.
     const v = mark.visible;
     const frame = v ? v.corners.map(on) : corners;
@@ -114,12 +163,11 @@ function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece
       line(registration.x - 0.3, registration.y, registration.x + 0.3, registration.y, sheet),
       line(registration.x, registration.y - 0.3, registration.x, registration.y + 0.3, sheet), "0 0 0 RG");
   });
-  let y = TOP + height * scale + 1.4;
-  for (const mark of piece.marks) {
+  const rows = piece.marks.flatMap((mark): (readonly [string, string])[] => {
     const v = mark.visible;
     const place = [side(v ? v.dx : mark.dx, "right", "left"), side(v ? v.dy : mark.dy, "down", "up")].filter(Boolean).join(", ");
-    const rows: [string, string][] = [
-      [`Artwork "${mark.id}"`, mark.fileName],
+    return [
+      ["Artwork", mark.id + (mark.fileName ? " - " + mark.fileName : "")],
       ["Printed size", v
         ? `Visible mark ${tenth(v.widthCm)} x ${tenth(v.heightCm)} cm (the picture's box is ${tenth(mark.widthCm)} x ${tenth(mark.heightCm)} cm; its empty margin prints nothing)`
         : `${tenth(mark.widthCm)} x ${tenth(mark.heightCm)} cm (the picture's whole box)`],
@@ -128,14 +176,8 @@ function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece
       ["Room on this piece", mark.problem === "" ? "Clear of the seams and the hem." : mark.problem],
       ...(mark.image === null && mark.expectsPicture === true ? [["Picture", "Not available when this file was made: only its frame is drawn."] as [string, string]] : []),
     ];
-    for (const [label, value] of rows) {
-      const lines = wrapHelvetica(value, 8.5, points(sheet.width - 7 - MARGIN));
-      ops.push(text(MARGIN, y, 8.5, label, sheet), ...lines.map((part, i) => text(7, y + i * 0.38, 8.5, part, sheet)));
-      y += lines.length * 0.38 + 0.15;
-    }
-    y += 0.25;
-  }
-  return { stream: ops.join("\n"), sheet };
+  });
+  return printRows(ops, drawingTop + height * scale + 1.3, "Artwork placement notes: " + piece.name, context, sheet, rows);
 }
 
 /** Encode each distinct picture once (colour + alpha mask), in the order the pages first use it. */
@@ -166,15 +208,22 @@ async function encodePictures(pieces: readonly SurfacePlacementPiece[], known = 
   return { order: known, encoded };
 }
 
-/** One page per piece that carries artwork. Returns null when no piece does. */
+/** Draws the pieces that carry artwork and reports any marks that could not be placed. */
 export async function exportSurfacePlacementPdf(data: SurfacePlacementReference): Promise<string | null> {
   const pieces = data.pieces.filter((piece) => piece.marks.length > 0);
-  if (pieces.length === 0) return null;
+  if (pieces.length === 0 && !data.notes?.length) return null;
   // This file puts its pictures first: picture k is object 4 + 2k and its mask the next one.
   const { order, encoded } = await encodePictures(pieces, new Map(), [], (k) => `${4 + k * 2 + 1}`);
   const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image) ?? null;
-  return assemble(pieces.map((piece) => piecePage({ ...data, garment: pdfAscii(data.garment) }, piece, imageOf)),
-    encoded.flatMap((pair) => [pair.rgb, pair.mask]));
+  const pages = pieces.flatMap((piece) => piecePages({ ...data, garment: pdfAscii(data.garment) }, piece, imageOf));
+  return assemble([...pages, ...notPlacedPages(data, A4)], encoded.flatMap((pair) => [pair.rgb, pair.mask]));
+}
+
+function notPlacedPages(ref: SurfacePlacementReference, sheet: Sheet): Page[] {
+  if (!ref.notes?.length) return [];
+  const title = "Artwork not placed: " + ref.sizeLabel;
+  const header = heading(title, ref.garment, sheet);
+  return printRows(header.lines, header.y + 0.5, title, ref.garment, sheet, ref.notes.map((note) => ["", note]));
 }
 
 /** What a tech pack carries for artwork: the page streams and the pictures they draw (see assemblePdf). */
@@ -197,17 +246,9 @@ export async function placementPagesForPack(refs: readonly SurfacePlacementRefer
   const streams: string[] = [];
   for (const ref of refs) {
     for (const piece of ref.pieces.filter((candidate) => candidate.marks.length > 0)) {
-      streams.push(piecePage({ ...ref, garment: pdfAscii(ref.garment) }, piece, imageOf, page).stream);
+      streams.push(...piecePages({ ...ref, garment: pdfAscii(ref.garment) }, piece, imageOf, page).map(({ stream }) => stream));
     }
-    if ((ref.notes?.length ?? 0) > 0) {
-      const lines = [text(MARGIN, 1.7, 15, `Artwork not placed: ${ref.sizeLabel}`, page)];
-      let y = 2.8;
-      for (const note of ref.notes!) {
-        for (const part of wrapHelvetica(note, 9, points(page.width - 2 * MARGIN))) { lines.push(text(MARGIN, y, 9, part, page)); y += 0.42; }
-        y += 0.2;
-      }
-      streams.push(lines.join("\n"));
-    }
+    streams.push(...notPlacedPages(ref, page).map(({ stream }) => stream));
   }
   return { streams, images: encoded };
 }

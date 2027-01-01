@@ -2,7 +2,7 @@
 // embedded for each distinct image, and the numbers a maker needs in the page's own text.
 import { describe, expect, it } from "vitest";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
-import { exportSurfacePlacementPdf, type SurfacePlacementMark, type SurfacePlacementPiece } from "./surface-placement-pdf";
+import { exportSurfacePlacementPdf, placementPagesForPack, type SurfacePlacementMark, type SurfacePlacementPiece } from "./surface-placement-pdf";
 
 const load = (text: string): Promise<PDFDocument> => PDFDocument.load(new TextEncoder().encode(text), { updateMetadata: false });
 const text = (doc: PDFDocument): string => [...doc.context.enumerateIndirectObjects()]
@@ -53,6 +53,30 @@ describe("artwork placement pages for every garment but the Tee", () => {
     const content = text(doc);
     expect(content).toContain("too close to the side seam");
     expect(content).toContain("only its frame is drawn");
+  });
+
+  it("keeps all marks, long filenames and unavailable placements inside the pages", async () => {
+    const marks = Array.from({ length: 8 }, (_, index) => mark({
+      id: "mark-" + index, fileName: "Wide Artwork Filename ".repeat(6) + "end-" + index + ".png",
+      cx: 1, cy: index + 15, widthCm: 80, heightCm: 10, rotationDeg: 25,
+    }));
+    const data = { ...reference([piece("front", marks)]), notes: ["Artwork on collar: piece missing from this size."] };
+    const doc = await load((await exportSurfacePlacementPdf(data))!);
+    expect(doc.getPageCount()).toBeGreaterThan(2);
+    expect(text(doc)).toContain("Artwork placement notes: front");
+    expect(text(doc)).toContain("Artwork on collar: piece missing from this size.");
+    for (const item of marks) expect(text(doc)).toContain("end-" + item.id.slice(-1) + ".png");
+    for (const [, object] of doc.context.enumerateIndirectObjects()) {
+      if (!(object instanceof PDFRawStream) || object.dict.get(PDFName.of("Subtype"))) continue;
+      const content = new TextDecoder().decode(object.contents);
+      for (const [, x, y] of content.matchAll(/Tf ([0-9.]+) ([0-9.]+) Td/g)) {
+        expect(Number(x)).toBeGreaterThan(0);
+        expect(Number(y)).toBeGreaterThan(55);
+      }
+    }
+    const pack = (await placementPagesForPack([data], { width: 21, height: 29.7 }))!;
+    expect(pack.streams.at(-1)).toContain("size.");
+    expect(pack.images).toHaveLength(1);
   });
 
   it("shows a piece too big for a sheet at a stated reduction, and says it", async () => {
