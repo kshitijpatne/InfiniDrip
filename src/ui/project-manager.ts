@@ -262,6 +262,9 @@ function projectPackageFilename(name: string): string {
   return `${safe}.infinidrip.zip`;
 }
 
+const EMPTY_SPEC_REASON = "No sourced value has been entered.";
+const EMPTY_SPEC_ACTION = "Enter a value with its source, or record why it remains unknown and the next action.";
+
 function unresolvedTechPackField<T extends TechPackFieldValue>(
   fieldId: string,
   semanticKind: TechPackSemanticKind,
@@ -282,8 +285,8 @@ function unresolvedTechPackField<T extends TechPackFieldValue>(
     ruleId: null,
     ruleVersion: null,
     inheritedFrom: null,
-    unresolvedReason: "No sourced value has been entered.",
-    nextAction: "Enter a value with its source, or record why it remains unknown and the next action.",
+    unresolvedReason: EMPTY_SPEC_REASON,
+    nextAction: EMPTY_SPEC_ACTION,
     evidenceRefs: [],
     confidence: "NOT_ASSESSED",
   };
@@ -1840,6 +1843,22 @@ export class ProjectManager {
     return next;
   }
 
+  /** Retire placeholder warnings for complete entries. The strict save parser still checks values and sources. */
+  private finalizeSpecEntries(draft: TechPackRecord): TechPackRecord {
+    let completed = draft;
+    for (const field of techPackFields(draft)) {
+      if (field.value === null || field.provenance === "UNRESOLVED" || field.evidenceStatus === "CONFLICT") continue;
+      const seededSpec = field.unresolvedReason === EMPTY_SPEC_REASON && field.nextAction === EMPTY_SPEC_ACTION;
+      const seededCover = isMakerCoverField(field.fieldId) && field.validationStatus === "VALID"
+        && field.unresolvedReason === EMPTY_COVER_REASON && field.nextAction === EMPTY_COVER_ACTION;
+      if (!seededSpec && !seededCover) continue;
+      completed = updateTechPackField(completed, field.fieldId, "validationStatus", "VALID")!;
+      completed = updateTechPackField(completed, field.fieldId, "unresolvedReason", null)!;
+      completed = updateTechPackField(completed, field.fieldId, "nextAction", null)!;
+    }
+    return completed;
+  }
+
   private techPackFieldRow(root: ParentNode, fieldId: string): HTMLElement {
     return [...root.querySelectorAll<HTMLElement>("[data-t01-field]")].find((row) => row.dataset.t01Field === fieldId)!;
   }
@@ -3274,8 +3293,8 @@ export class ProjectManager {
     }
     this.savedSpecification = false;
     if (action === "save-tech-pack") {
-      const candidate = this.techPackDraft;
-      if (!candidate) {
+      const draft = this.techPackDraft;
+      if (!draft) {
         this.message = "Nothing to save.";
         this.render();
         return;
@@ -3285,6 +3304,7 @@ export class ProjectManager {
         this.render();
         return;
       }
+      const candidate = this.finalizeSpecEntries(draft);
       let refused: TechPackRecordProblem | null = null;
       await this.run(async () => {
         const loaded = await this.options.workflow.saveActiveTechPack(candidate).catch((error: unknown) => {

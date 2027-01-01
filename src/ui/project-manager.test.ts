@@ -7165,6 +7165,7 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
       await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(initialRevision), { timeout: 10_000 });
       expect(workflow.snapshot.activeStyle.techPack.cover.styleCode).toMatchObject({
         value: "TS-1", provenance: "USER_SELECTED", method: "Entered in Cover and materials", evidenceStatus: "UNCONFIRMED",
+        validationStatus: "VALID", unresolvedReason: null, nextAction: null,
       });
 
       await vi.waitFor(() => expect(control(host, FIELD, "provenance").disabled).toBe(false));
@@ -7190,6 +7191,36 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
       state.close();
     }
   }, 30_000);
+
+  it("clears only default warnings on saved material entries with source details", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host, workflow } = state;
+      clickT01Action(host, "add-fabric");
+      const id = host.querySelector<HTMLElement>("[data-t01-material]")!.dataset.t01Material!;
+      const supplier = "material." + id + ".supplier";
+      const finish = "material." + id + ".finish";
+      editT01Field(host, supplier, "value", "Fabric mill");
+      origin(host, supplier, "SUPPLIER");
+      editT01Field(host, supplier, "sourceRef", "Mill sheet");
+      editT01Field(host, supplier, "evidenceRefs", "Article 11A");
+      editT01Field(host, supplier, "capturedBy", "Maker");
+      editT01Field(host, supplier, "capturedAt", "2026-12-31T12:00:00.000Z");
+      editT01Field(host, finish, "value", "Washed");
+      origin(host, finish, "USER_SELECTED");
+      editT01Field(host, finish, "method", "Selected for the sample");
+      editT01Field(host, finish, "unresolvedReason", "Finish differs from the sample");
+      editT01Field(host, finish, "nextAction", "Check the next sample");
+      save(host).click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.techPack.materials).toHaveLength(1));
+      expect(workflow.snapshot.activeStyle.techPack.materials[0]).toMatchObject({
+        supplier: { value: "Fabric mill", validationStatus: "VALID", unresolvedReason: null, nextAction: null, sourceRef: "Mill sheet" },
+        finish: { value: "Washed", validationStatus: "INVALID", unresolvedReason: "Finish differs from the sample" },
+      });
+    } finally {
+      state.close();
+    }
+  });
 
   it("keeps the base size note true at every step of an edit and after saving; each named step is accepted (S1347 FIX6)", async () => {
     const state = await techPackHarness();
