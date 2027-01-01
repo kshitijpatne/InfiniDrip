@@ -95,6 +95,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The drafted-dimension readout belongs to the Measure stage, where the numbers are entered. */
+function finishedOnMeasure(root: HTMLElement, field: string): string {
+  root.querySelector<HTMLButtonElement>("#journey-step-measure")!.click();
+  return root.querySelector<HTMLElement>(`[data-finished="${field}"]`)!.textContent!;
+}
+
 describe("EPIC-19 L02 starter binding", () => {
 
   it("rewrites only N01 Tank BOM placements and avoids inventing binding consumption", () => {
@@ -520,7 +526,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!.value).toBe(value);
     }
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
-    expect(root.querySelector<HTMLElement>('[data-finished="chest"]')!.textContent).toBe("113 cm");
+    expect(finishedOnMeasure(root, "chest")).toBe("113 cm");
     expect(root.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-relaxed-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     const relaxedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
@@ -534,7 +540,7 @@ describe("EPIC-19 L02 starter binding", () => {
     chest.dispatchEvent(new Event("input", { bubbles: true }));
     const editedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
     expect(editedSvg).not.toBe(relaxedSvg);
-    expect(root.querySelector<HTMLElement>('[data-finished="chest"]')!.textContent).toBe("116 cm");
+    expect(finishedOnMeasure(root, "chest")).toBe("116 cm");
 
     clickId(root, "save-pattern");
     const stored = JSON.parse(localStorage.getItem("patternworks_save_v1")!);

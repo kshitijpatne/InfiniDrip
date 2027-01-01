@@ -1422,7 +1422,8 @@ describe("mountApp", () => {
       },
     };
     const root = mount({ projectWorkflow: workflow });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    // Keeping a copy asks in the app's own dialog, and only once the copy is ready to be made.
+    const confirmOpen = (): boolean => root.querySelector<HTMLDialogElement>("#workspace-confirm")!.hidden === false;
     try {
       clickIfPresent(root, "welcome-skip");
       clickId(root, "journey-step-fit");
@@ -1438,7 +1439,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("changed in another window"), { timeout: 20000 });
       expect(staleBeforeGeneration).toHaveBeenCalledOnce();
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmOpen()).toBe(false);
       staleBeforeGeneration.mockRestore();
 
       const missingFreshStyle = vi.spyOn(workflow.repository, "loadProject").mockResolvedValueOnce(null);
@@ -1446,7 +1447,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("Save your style first"), { timeout: 20000 });
       expect(missingFreshStyle).toHaveBeenCalledOnce();
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmOpen()).toBe(false);
       missingFreshStyle.mockRestore();
 
       let reads = 0;
@@ -1460,7 +1461,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("changed while the copy was being made"), { timeout: 20000 });
       expect(reads).toBe(2);
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmOpen()).toBe(false);
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED");
       staleRead.mockRestore();
 
@@ -1468,9 +1469,11 @@ describe("mountApp", () => {
       completePreset.value = "complete-pack";
       completePreset.dispatchEvent(new Event("change", { bubbles: true }));
       root.querySelector<HTMLButtonElement>('[data-project-action="freeze-tech-pack-share"]')!.click();
+      await vi.waitFor(() => expect(confirmOpen()).toBe(true), { timeout: 45000 });
+      root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("Copy kept: 2 files."), { timeout: 45000 });
-      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirmOpen()).toBe(false);
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("FROZEN_FOR_SHARE");
       const frozenShares = workflow.snapshot.exportManifests.filter((manifest) => manifest.schemaVersion === 3);
       expect(frozenShares).toHaveLength(1);
@@ -2115,7 +2118,12 @@ describe("mountApp", () => {
       target.value = name;
       target.dispatchEvent(new Event("change", { bubbles: true }));
     };
-    const modeledChest = (): string => root.querySelector<HTMLElement>('[data-finished="chest"]')!.textContent!;
+    // The drafted-dimension readout belongs to the Measure stage, where the numbers are entered.
+    const finished = (field: string): string => {
+      root.querySelector<HTMLButtonElement>("#journey-step-measure")!.click();
+      return root.querySelector<HTMLElement>(`[data-finished="${field}"]`)!.textContent!;
+    };
+    const modeledChest = (): string => finished("chest");
     chooseStyle("Classic tee");
 
     let chestEase = root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!;
@@ -2186,10 +2194,10 @@ describe("mountApp", () => {
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
     expect(root.querySelector<HTMLInputElement>('input[data-option="placketLength"]')).not.toBeNull();
     clickId(root, "garment-skirt");
-    expect(root.querySelector<HTMLElement>('[data-finished="hip"]')!.textContent).toBe("105 cm");
+    expect(finished("hip")).toBe("105 cm");
     clickId(root, "garment-trouser");
-    expect(root.querySelector<HTMLElement>('[data-finished="waist"]')!.textContent).toBe("89 cm");
-    expect(root.querySelector<HTMLElement>('[data-finished="hip"]')!.textContent).toBe("105 cm");
+    expect(finished("waist")).toBe("89 cm");
+    expect(finished("hip")).toBe("105 cm");
     clickId(root, "garment-fitted");
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
     clickId(root, "garment-tee");

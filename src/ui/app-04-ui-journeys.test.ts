@@ -849,6 +849,8 @@ describe("switching to the trouser recipe (Slice 100)", () => {
       expect(root.querySelector(`input[data-field="${field}"]`)).not.toBeNull();
     }
     expect(root.querySelectorAll("input[data-option]")).toHaveLength(11);
+    // The drafted-dimension readout belongs to the Measure stage, where the numbers are entered.
+    root.querySelector<HTMLButtonElement>("#journey-step-measure")!.click();
     expect(root.querySelector('[data-finished="waist"]')).not.toBeNull();
     expect(root.querySelector('[data-finished="hip"]')).not.toBeNull();
     expect(root.querySelector('#garment-host svg[data-garment="trouser"]')).not.toBeNull();
