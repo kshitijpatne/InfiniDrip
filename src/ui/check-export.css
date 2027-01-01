@@ -202,3 +202,16 @@
 .tech-pack-reader-footer [hidden] { display: none !important; }
 .tech-pack-version-reader .tech-pack-reader__document .tech-pack-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ui-accent); }
 #tee-export .tech-pack-links { display: flex; flex-wrap: wrap; gap: 0 4px; align-items: center; }
+
+/* The Tech Pack read on the Export screen (every garment but the Tee). */
+.export-reader { margin: 6px 0; min-width: 0; max-width: 100%; }
+.export-reader > summary { min-height: 36px; padding: 6px 0; cursor: pointer; font-weight: 700; }
+.export-reader__body { max-height: 46vh; min-width: 0; overflow: auto; padding: 0 2px 8px; }
+.export-reader__table--sizes tbody th { position: sticky; left: 0; background: var(--ui-raised, Canvas); min-width: 96px; }
+.export-reader__body h4 { margin: 10px 0 4px; font-size: 15px; }
+.export-reader__table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.export-reader__table :is(th, td) { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--ui-rule); text-align: left; vertical-align: top; }
+.export-reader__table td { font-variant-numeric: tabular-nums; }
+.export-reader__table--sizes :is(td, thead th:not(:first-child)) { white-space: nowrap; }
+.export-reader__note { margin: 4px 0; font-size: 13px; color: var(--ui-muted, inherit); }
+.export-reader__body ol { margin: 4px 0; padding-left: 22px; }

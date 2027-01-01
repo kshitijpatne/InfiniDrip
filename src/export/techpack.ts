@@ -729,6 +729,23 @@ export function exportTechPack(
  * and long POM leaders. `exportTechPack` remains available as the unchanged
  * legacy byte-identity fixture; the UI uses this additive readable route.
  */
+/** What the all-sizes Tech Pack says about the pattern: the measurement table, materials and construction.
+ *  The PDF and the on-screen reader both read it here, so they cannot disagree. */
+export function techPackReading(
+  recipe: GarmentRecipe,
+  m: Measurements,
+  fabric?: StretchFabric,
+  options: GarmentOptions = {},
+) {
+  const outputTechPack = fabric && recipe.techPackForFabric
+    ? recipe.techPackForFabric(fabric)
+    : recipe.techPackForOptions ? recipe.techPackForOptions(options) : recipe.techPack;
+  const poms = pomsForRecipeOptions(recipe, options);
+  const graded = gradeRecipeRun(recipe, m, recipe.sizes, options);
+  const rows = specSheet(graded, withModeledPomLabels(poms, recipe.name === "tee"));
+  return { outputTechPack, rows, sizes: graded.map((g) => g.label) };
+}
+
 export function exportTechPackV2(
   recipe: GarmentRecipe,
   m: Measurements,
@@ -741,14 +758,8 @@ export function exportTechPackV2(
   artworkText?: ArtworkText,
   placementPages?: PlacementPages,
 ): string {
-  const outputTechPack = fabric && recipe.techPackForFabric
-    ? recipe.techPackForFabric(fabric)
-    : recipe.techPackForOptions ? recipe.techPackForOptions(options) : recipe.techPack;
-  const poms = pomsForRecipeOptions(recipe, options);
   const block = recipe.draft(m, options);
-  const graded = gradeRecipeRun(recipe, m, recipe.sizes, options);
-  const rows = specSheet(graded, withModeledPomLabels(poms, recipe.name === "tee"));
-  const sizes = graded.map((g) => g.label);
+  const { outputTechPack, rows, sizes } = techPackReading(recipe, m, fabric, options);
   return assemblePdf(
     [
       ...overviewSketchStreams(block, recipe.label, page, recipe.techPackOverviewGrainlines),

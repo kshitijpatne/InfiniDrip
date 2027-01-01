@@ -143,6 +143,8 @@ import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwor
 import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
 import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
 import { PAGE_A4 } from "../export/pdf";
+import { techPackReading } from "../export/techpack";
+import { exportReaderMarkup } from "./export-reader";
 import { LogoController } from "./logo-controller";
 import { frontRecordKind } from "../surface/tee-logo";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
@@ -1174,6 +1176,41 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return problem === null ? placementPdf() : placementNotReadyPdf(`${garmentScreenName()} front`, problem);
   };
   /** With a logo, the Tee's artwork file is the placement PDF, beside the original image. */
+  /** Every garment but the Tee reads its Tech Pack on the Export screen, from what the file will print. */
+  const syncExportReader = (): void => {
+    const details = root.querySelector<HTMLDetailsElement>("#export-reader");
+    if (!details) return;
+    const show = recipe.name !== "tee" && journey.step === "output";
+    details.hidden = !show;
+    if (!show) return;
+    const body = details.querySelector<HTMLElement>("#export-reader-body")!;
+    let markup: string;
+    try {
+      const techPackRecipe = recipeForTechPackOutputs();
+      const own = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
+      const reading = techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
+      const placements = surfacePlacementsNow();
+      const base = recipe.sizes.find((size) => size.step === 0) ?? recipe.sizes[0]!;
+      const artwork = placements.length === 0 ? null : placementReference({
+        garment: garmentScreenName(), sizeLabel: base.label, block: semanticSizeReady(base.step) ? semanticSizeBlock(base.step) : null,
+        allowances: currentAllowances(), placements, pictures: new Map(),
+      });
+      markup = exportReaderMarkup({
+        garment: garmentScreenName(), sizes: reading.sizes, rows: reading.rows,
+        ...(reading.outputTechPack.measurementSpecNote === undefined ? {} : { measurementNote: reading.outputTechPack.measurementSpecNote }),
+        showTolerance: reading.outputTechPack.measurementSpecToleranceColumn !== false,
+        bom: reading.outputTechPack.bom, construction: reading.outputTechPack.construction,
+        ...(reading.outputTechPack.constructionNotice === undefined ? {} : { constructionNotice: reading.outputTechPack.constructionNotice }),
+        artwork, ...(own ? { ownSizes: own.map((size) => size.label) } : {}),
+      });
+    } catch {
+      markup = `<p>The tech pack cannot be read until the pattern passes Check. Fix the values that fail, then come back.</p>`;
+    }
+    if (body.dataset.markup !== markup) {
+      body.dataset.markup = markup;
+      body.innerHTML = markup;
+    }
+  };
   const syncLogoExports = (): void => {
     const sheet = root.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
     const placed = logo.hasImageLogo();
@@ -6909,6 +6946,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncOutputPanel();
     syncTeeExport();
     syncLogoExports();
+    syncExportReader();
     syncLogoProblem();
     narrowWorkspace?.refresh();
     // Slots may have grown or moved: the band re-reads what can be seen once layout settles.

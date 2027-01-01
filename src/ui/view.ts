@@ -943,6 +943,8 @@ export function exportButtonsMarkup(sizes: readonly SizeStep[], activeGarment = 
     teeNeckband +
     scope("whole-run", "All sizes", "Every size in one file", WHOLE_RUN_EXPORTS) +
     scope("current-style", "Artwork", "Artwork on this style", SURFACE_EXPORTS) +
+    `<details id="export-reader" class="export-reader" open hidden><summary>Read the tech pack here</summary>` +
+    `<div id="export-reader-body" class="export-reader__body" tabindex="0" role="region" aria-label="Tech pack, as the file will print it"></div></details>` +
     `<details id="production-pack-details" class="tech-pack-presentation">` +
     `<summary>Record of a saved version</summary>` +
     `<div id="production-pack-host" aria-live="polite"></div>` +
