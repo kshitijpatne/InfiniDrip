@@ -27,7 +27,7 @@ import {
 import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/wording";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
-import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, exportSurfacePlacementPdf, type SurfacePlacementReference, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
@@ -133,7 +133,7 @@ import {
   type SurfaceBook,
 } from "../surface/store";
 import { artworkInPiece, pieceFrames, resolvePieceFrame, type PieceFrame } from "../surface/piece-frames";
-import { checkMark, type PrintArea } from "../surface/print-area";
+import { checkMark, pieceClearanceText, type PrintArea } from "../surface/print-area";
 import { artworkReadout, moveArtwork, resizeArtwork, resizeArtworkBy, type ArtworkGesture, type InkShare } from "../surface/artwork-drag";
 import { sheetImages } from "../surface/sheet-images";
 import { clearOffset } from "../surface/default-position";
@@ -1181,6 +1181,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const words = placed ? "Where the logo goes, with a true-size page" : "Artwork at true size";
     if (description.textContent !== words) description.textContent = words;
     if (placed) sheet.title = sheet.disabled ? sheet.title : words;
+    // Every other garment: where each picture goes on its piece, as a file a maker can print.
+    const pictured = recipe.name !== "tee" && surfacePlacementsNow().some((p) => typeof p.assetId === "string");
+    let pieces = root.querySelector<HTMLButtonElement>("#surface-placement-pdf");
+    if (!pictured) pieces?.remove();
+    else {
+      if (!pieces) {
+        pieces = document.createElement("button");
+        pieces.type = "button";
+        pieces.id = "surface-placement-pdf";
+        pieces.className = "export-format-button";
+        pieces.textContent = "Placement PDF";
+        pieces.title = "Each picture at true size on its pattern piece, with the numbers to place it";
+        sheet.closest(".export-format")!.append(pieces);
+      }
+      pieces.disabled = sheet.disabled;
+    }
     let original = root.querySelector<HTMLButtonElement>("#logo-original-download");
     if (!placed || logo.original() === null) {
       original?.remove();
@@ -3349,19 +3365,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   // The visible ink of a picture (what prints) against its file canvas, measured once from the file and kept for the
   // session. It only words the readouts; the saved numbers and the clearance judgement stay on the canvas box.
+  const artworkBlob = async (assetId: string): Promise<Blob | null> => {
+    if (assetId.startsWith("builtin-")) {
+      const url = ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl;
+      return url ? (await fetch(url)).blob() : null;
+    }
+    return (await loadArtworkAsset(assetId, artworkAssetStore))?.blob ?? null;
+  };
   const inkShares = new Map<string, InkShare | null>();
   const inkRequested = new Set<string>();
   const wantInk = (assetId: string): void => {
     if (inkRequested.has(assetId)) return;
     inkRequested.add(assetId);
     void (async () => {
-      let blob: Blob | null;
-      if (assetId.startsWith("builtin-")) {
-        const url = ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl;
-        blob = url ? await (await fetch(url)).blob() : null;
-      } else {
-        blob = (await loadArtworkAsset(assetId, artworkAssetStore))?.blob ?? null;
-      }
+      const blob = await artworkBlob(assetId);
       if (!blob) return null;
       const measured = await (options.measureArtwork ?? measureArtwork)(blob, blob.type);
       return measured.ink.unitsW > 0 && measured.ink.unitsH > 0
@@ -3383,6 +3400,49 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       url: assetId ? artworkUrl(assetId) : null,
       label: `Artwork ${placement.id}. ${artworkReadout(placement, inkOf(placement))}. Drag to move, or use the arrow keys.`,
     };
+  };
+  /** Everything the artwork placement pages need: each piece with artwork, its marks, and the pictures read from their files. */
+  const surfacePlacementData = async (): Promise<SurfacePlacementReference | null> => {
+    if (recipe.name === "tee" || !semanticSizeReady(0)) return null;
+    const block = semanticSizeBlock(0);
+    if (block === null) return null;
+    const allowances = currentAllowances();
+    const frames = pieceFrames(block, allowances);
+    const placements = surfacePlacementsNow().filter(surfacePlaceable);
+    const pictures = new Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>();
+    const read = options.readArtworkPixels ?? readPixels;
+    for (const assetId of new Set(placements.flatMap((p) => typeof p.assetId === "string" ? [p.assetId] : []))) {
+      try {
+        const blob = await artworkBlob(assetId);
+        let pixels = blob ? await read(blob) : null;
+        // A very large file is carried at a size a PDF can hold; its printed size does not change.
+        if (blob && pixels && Math.max(pixels.width, pixels.height) > 1200) {
+          const k = 1200 / Math.max(pixels.width, pixels.height);
+          pixels = await read(blob, Math.max(1, Math.round(pixels.width * k)), Math.max(1, Math.round(pixels.height * k)));
+        }
+        pictures.set(assetId, pixels ? { width: pixels.width, height: pixels.height, rgba: pixels.data } : null);
+      } catch {
+        pictures.set(assetId, null);
+      }
+    }
+    const pieces = Object.entries(block.roles).map(([role, piece]) => {
+      const frame = frames.frames.get(role)!;
+      const area = frames.area?.(role) ?? null;
+      const flat = flattenPiece(piece, allowances);
+      const marks = placements.filter((p) => resolvePieceFrame(frames, p.pieceRole) === frame).map((p) => {
+        const size = effectiveSize(p);
+        const verdict = area ? checkMark(area, artworkInPiece(p, frame)) : null;
+        return {
+          id: p.id, fileName: p.sourceName, widthCm: size.widthCm, heightCm: size.heightCm,
+          cx: (frame.minX + frame.maxX) / 2 + p.transform.dx, cy: (frame.minY + frame.maxY) / 2 + p.transform.dy,
+          rotationDeg: p.transform.rotationDeg, dx: p.transform.dx, dy: p.transform.dy,
+          image: typeof p.assetId === "string" ? pictures.get(p.assetId) ?? null : null,
+          problem: verdict ? pieceClearanceText(verdict, p.id, role) : "",
+        };
+      });
+      return { role, name: piece.name, cut: flat.cut, sew: flat.sew, marks };
+    });
+    return { garment: garmentScreenName(), sizeLabel: "base size", pieces };
   };
   /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
   /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
@@ -11006,6 +11066,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
   }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null
     && (!logo.hasImageLogo() || logo.referenceProblem() === null));
+  root.querySelector<HTMLElement>("#export-host")!.addEventListener("click", (event) => {
+    if (!(event.target as Element).closest("#surface-placement-pdf")) return;
+    if (refuseWhileHeld() || !(styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null)) return;
+    exportingButton = "surface-placement-pdf";
+    if (journey.step === "output") showExportResult(exportingButton, "");
+    const filename = `${exportRecipeName()}-artwork-placement.pdf`;
+    void surfacePlacementData().then((data) => data ? exportSurfacePlacementPdf(data) : null).then((output) => {
+      if (output === null) exportFailure("surface-placement-pdf", "No file was made. No picture is placed on a piece yet.");
+      else download(filename, output, "application/pdf", "surface-placement-pdf");
+    }).catch((error: unknown) => exportFailure("surface-placement-pdf",
+      `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
+  });
   /** The picture is the person's own file: its bytes leave exactly as added. */
   root.querySelector<HTMLElement>("#export-host")!.addEventListener("click", (event) => {
     if (!(event.target as Element).closest("#logo-original-download")) return;

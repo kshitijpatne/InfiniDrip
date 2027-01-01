@@ -40,13 +40,13 @@ export interface PlacementReference {
 
 const round = (value: number): number => Math.round(value * 10000) / 10000;
 /** PDF user units: exactly 72 per inch. */
-const pt = (cm: number): number => (cm * 72) / 2.54;
-const points = (cm: number): number => round(pt(cm));
+export const pt = (cm: number): number => (cm * 72) / 2.54;
+export const points = (cm: number): number => round(pt(cm));
 
-interface Sheet { readonly width: number; readonly height: number }
-const A4: Sheet = { width: 21, height: 29.7 };
-const A3_WIDE: Sheet = { width: 42, height: 29.7 };
-const A3: Sheet = { width: 29.7, height: 42 };
+export interface Sheet { readonly width: number; readonly height: number }
+export const A4: Sheet = { width: 21, height: 29.7 };
+export const A3_WIDE: Sheet = { width: 42, height: 29.7 };
+export const A3: Sheet = { width: 29.7, height: 42 };
 /** Room above the file for the title and below it for the 10 cm square. */
 const TOP = 3.8;
 const BOTTOM = 12.4;
@@ -93,7 +93,7 @@ async function deflate(bytes: Uint8Array): Promise<{ data: Uint8Array; filter: s
   return { data: new Uint8Array(await new Response(stream.readable).arrayBuffer()), filter: "[/ASCII85Decode /FlateDecode]" };
 }
 
-async function imageObject(
+export async function imageObject(
   width: number, height: number, data: Uint8Array, colorSpace: string, extra: string,
 ): Promise<string> {
   const packed = await deflate(data);
@@ -102,16 +102,16 @@ async function imageObject(
     `/BitsPerComponent 8${extra} /Filter ${packed.filter} /Length ${body.length} >>\nstream\n${body}\nendstream`;
 }
 
-const text = (x: number, y: number, size: number, value: string, sheet: Sheet): string =>
+export const text = (x: number, y: number, size: number, value: string, sheet: Sheet): string =>
   `BT /F1 ${size} Tf ${points(x)} ${points(sheet.height - y)} Td (${pdfString(pdfAscii(value))}) Tj ET`;
-const path = (list: readonly Pt[], sheet: Sheet, close: boolean): string =>
+export const path = (list: readonly Pt[], sheet: Sheet, close: boolean): string =>
   list.map((p, i) => `${points(p.x)} ${points(sheet.height - p.y)} ${i ? "l" : "m"}`).join(" ") + (close ? " h S" : " S");
-const line = (x1: number, y1: number, x2: number, y2: number, sheet: Sheet): string =>
+export const line = (x1: number, y1: number, x2: number, y2: number, sheet: Sheet): string =>
   path([{ x: x1, y: y1 }, { x: x2, y: y2 }], sheet, false);
 const rect = (x: number, y: number, w: number, h: number, sheet: Sheet): string =>
   `${points(x)} ${points(sheet.height - y - h)} ${points(w)} ${points(h)} re S`;
 /** Draw image `name` in the box, turned clockwise about the box middle. */
-const picture = (name: string, x: number, y: number, w: number, h: number, rotationDeg: number, sheet: Sheet): string => {
+export const picture = (name: string, x: number, y: number, w: number, h: number, rotationDeg: number, sheet: Sheet): string => {
   const angle = (-rotationDeg * Math.PI) / 180;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
@@ -239,7 +239,7 @@ function trueSizePage(data: PlacementReference, index: number): { stream: string
   return { stream: ops.join("\n"), sheet };
 }
 
-function assemble(pages: readonly { stream: string; sheet: Sheet }[], images: readonly string[]): string {
+export function assemble(pages: readonly { stream: string; sheet: Sheet }[], images: readonly string[]): string {
   const objects: string[] = [];
   const imageIds = images.map((_, i) => 4 + i);
   const firstPage = 4 + images.length;

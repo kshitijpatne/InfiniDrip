@@ -12,6 +12,7 @@ export * from "./calibration";
 export * from "./projector";
 export * from "./a0";
 export * from "./surface-sheet";
+export * from "./surface-placement-pdf";
 export * from "./pattern-mark";
 export * from "./dxf-interchange-package";
 export * from "./dxf-interchange-roundtrip";
