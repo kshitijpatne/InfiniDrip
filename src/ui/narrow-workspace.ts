@@ -1,8 +1,8 @@
 /**
  * Selected-pane switching for the Design area at 761–1199px.
  *
- * Narrow-workspace.css shows either the pattern pane or the design controls at
- * that width instead of squeezing both. This module only adds the toggle button
+ * Narrow-workspace.css shows the pattern pane full size, or the design controls
+ * as a drawer under a shortened drawing, instead of squeezing both side by side. This module only adds the toggle button
  * and records the transient pane choice on the root dataset; it reads no
  * project, renderer or store state and stores nothing.
  */

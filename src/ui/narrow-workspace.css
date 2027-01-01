@@ -58,10 +58,19 @@
     display: none;
   }
 
-  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace,
+  /* The controls open as a drawer under the drawing: the garment stays in view while a value is typed. */
   [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #studio-body .measurement-rail { display: none; }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace {
+    display: flex; flex-direction: column; flex: 0 0 auto; height: clamp(200px, 36vh, 380px); min-height: 0; overflow: hidden;
+  }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace > * { flex: none; }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace > #canvas-host {
+    flex: 1 1 auto; min-height: 0; overflow: hidden;
+  }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #canvas-tools { display: none; }
   [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #studio-inspector {
     display: block; flex: 1 1 auto; width: auto; max-width: none; min-height: 0;
     overflow-y: auto; overscroll-behavior: contain;
+    border-top: 2px solid var(--ui-rule-strong); border-radius: 12px 12px 0 0; background: var(--ui-raised);
   }
 }

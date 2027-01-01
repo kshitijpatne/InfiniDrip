@@ -136,6 +136,19 @@ describe("journeyChecklist — readiness", () => {
   });
 });
 
+describe("journeyBarMarkup check count", () => {
+  it("shows how many checks wait on the Check stage, in words and as a number, and nowhere else", () => {
+    const counted = stageDocument(journeyBarMarkup("measure", readiness({ checksOk: false }), undefined, { checkCount: 3 }));
+    const check = counted.querySelector("#journey-step-refine")!;
+    expect(check.querySelector("[data-check-count]")!.textContent).toBe("3");
+    expect(check.getAttribute("aria-label")).toContain("3 to review");
+    expect(counted.querySelectorAll("[data-check-count]")).toHaveLength(1);
+    const none = stageDocument(journeyBarMarkup("measure", readiness(), undefined, { checkCount: 0 }));
+    expect(none.querySelector("[data-check-count]")).toBeNull();
+    expect(none.querySelector("#journey-step-refine")!.getAttribute("aria-label")).not.toContain("to review");
+  });
+});
+
 describe("journeyBarMarkup", () => {
   it("renders five revisitable stage buttons with one current stage", () => {
     const document = stageDocument(journeyBarMarkup("measure", readiness({ exported: false })));

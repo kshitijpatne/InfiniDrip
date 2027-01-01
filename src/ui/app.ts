@@ -4476,6 +4476,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     };
     parts.push(journeyBarMarkup(journey.step, status, blocker, {
       tutorialActive,
+      checkCount: currentNotes.filter((note) => note.level === "warn").length,
       nextLabel: nextLabel[journey.step],
       correctionLabel: tutorialActive && journey.step === "measure" && measurementRoute === "guided" && blocker?.field
         ? "Review first incomplete field"

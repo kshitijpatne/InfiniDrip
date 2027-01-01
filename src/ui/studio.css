@@ -437,6 +437,8 @@ body { margin: 0; }
   background: var(--ui-sunk); border: 1px solid var(--ui-rule); border-radius: 8px; font-size: 14px; }
 .direct-edit-bar > span { flex: 1 1 260px; color: var(--ui-ink-2); }
 .direct-edit-bar button { min-height: 32px; }
+.journey-stage-count { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--ui-accent); color: var(--ui-on-accent); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }
 .seam-legend { flex: 1 1 100%; }
 .seam-legend h3 { margin: 0 0 4px; font-size: 14px; }
 .seam-legend .seam-count { margin-left: 6px; color: var(--ui-ink-2); font-weight: 500; }
