@@ -75,5 +75,5 @@ export function overlayNote(block: Block, overlays: readonly GarmentOverlay[]): 
   if (placed.length === 0) return overlays.find((overlay) => overlay.note)?.note ?? "No piece of this garment can be placed on the figure.";
   const left = Object.values(block.roles).map((piece) => piece.name).filter((name) => !placed.includes(name));
   return `Flat pattern pieces at the figure's scale: ${placed.join(", ")}. The fabric does not drape.` +
-    (left.length === 0 ? "" : ` Not placed: ${left.join(", ")}.`);
+    (left.length === 0 ? "" : ` Not placed: ${left.join(", ")}. They wrap round the arm, neck or body, so a flat piece would show them where they do not sit.`);
 }

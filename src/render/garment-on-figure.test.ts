@@ -61,6 +61,7 @@ describe("garment on the figure", () => {
     const note = overlayNote(block, [front]);
     expect(note).toMatch(/does not drape/);
     expect(note).toMatch(/Not placed:/);
+    expect(note).toMatch(/wrap round/);
     expect(note).toMatch(/hood/i);
   });
 });
