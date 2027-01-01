@@ -1524,7 +1524,7 @@ export function editIssueListMarkup(groups: readonly EditIssueGroup[], title: st
     (group.rows.length === 0 ? "" : `<details data-check-size-values><summary>Exact values by size</summary><ul>` +
       group.rows.map((row) => `<li>${escapeAttr(row.size)}: ${escapeAttr(row.text)}</li>`).join("") + `</ul></details>`) +
     `</span></div>`).join("");
-  return `<section data-check-size-issues aria-label="${escapeAttr(heading)}"><h3 style="margin:14px 0 8px;font-size:14px;color:${T.line}">${escapeAttr(heading)}</h3>${rows}</section>`;
+  return `<section data-check-size-issues aria-label="${escapeAttr(heading)}"><h3 style="margin:14px 0 8px;font:inherit;font-weight:600;color:${T.line}">${escapeAttr(heading)}</h3>${rows}</section>`;
 }
 
 /** The count a heading gives: a size's own wording counts once, an issue that names no check once. */
@@ -1584,7 +1584,7 @@ export function checkMarkup(
       `<button type="button" data-restore-guidance="${note.field}">Restore</button></div>`).join("") +
     `</aside>`;
   const baseHeading = otherSizes?.baseLabel
-    ? `<h3 data-check-base-size style="margin:0 0 8px;font-size:14px;color:${T.line}">Base size ${escapeAttr(otherSizes.baseLabel)}${report.ok ? " — all checks pass" : ""}</h3>` : "";
+    ? `<h3 data-check-base-size style="margin:0 0 8px;font:inherit;font-weight:600;color:${T.line}">Base size ${escapeAttr(otherSizes.baseLabel)}${report.ok ? " — all checks pass" : ""}</h3>` : "";
   const otherMarkup = otherSizes === null ? ""
     : editIssueListMarkup(otherSizes.groups, otherSizes.baseLabel ? "Other sizes" : "Sizes to fix");
   return `<div style="background:${T.background};border-radius:8px;padding:14px">${banner}${gradePlanNotice}${dismissedMarkup}${baseHeading}${rows}${otherMarkup}</div>`;
