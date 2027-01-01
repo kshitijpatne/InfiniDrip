@@ -4070,7 +4070,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const teeSurfaceStep = (): boolean => teeEditStep() || teeOutputStep();
   /** The highlight words. On the Tee's Measure and Style steps they name only the field
    * just edited, never one that merely has hover or focus. */
+  // The cue sits in the flow above the edit controls, so showing or hiding it moves them. A press that also moves
+  // the focus (a measurement's stepper loses it as Undo is pressed) would then end on whatever slid under the
+  // pointer and the click would be lost. The cue waits for the pointer to come up, then catches up once.
+  let pointerPressed = false;
+  let cueWaiting = false;
+  const settleCueAfterPress = (): void => {
+    if (!pointerPressed) return;
+    pointerPressed = false;
+    if (!cueWaiting) return;
+    cueWaiting = false;
+    syncSpatialCue(activeDim);
+  };
+  root.addEventListener("pointerdown", () => { pointerPressed = true; }, true);
+  for (const type of ["pointerup", "pointercancel"] as const) {
+    // After the click that follows the release has been delivered.
+    addMountWindowListener(type, () => { window.setTimeout(settleCueAfterPress, 0); }, true);
+  }
+  addMountWindowListener("blur", settleCueAfterPress);
   const syncSpatialCue = (pointed: string | null): void => {
+    if (pointerPressed) {
+      cueWaiting = true;
+      return;
+    }
     const cue = root.querySelector<HTMLElement>("#spatial-cue")!;
     const before = `${cue.hidden} ${cue.textContent}`;
     if (editedDim && (editedDim.revision !== designRevision || editedDim.step !== journey.step)) editedDim = null;

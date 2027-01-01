@@ -1293,7 +1293,7 @@ export function semanticEditorHintMarkup(
     '<button id="editor-rebase" type="button"' + (state.canRebase ? "" : " hidden") + ">Update edits</button>" +
     '<button id="editor-reset" type="button"' + (state.hasEdits ? "" : " disabled") + ">Clear all edits</button>" +
     '<span role="status" data-editor-state>' + statusText + "</span></div>" +
-    "<p>Pick a piece, then drag a corner, curve point or edge diamond, use the arrow keys, or type exact positions below. The body and assembled pictures do not show edits.</p>" +
+    "<p>Pick a piece, then drag a corner, curve point or edge diamond, use the arrow keys, or type exact positions below. The Body view lays your edited flat pieces on the figure as a reference, not as a sewn garment; the assembled picture does not show edits.</p>" +
     feedback + validation + "</div>";
 }
 
