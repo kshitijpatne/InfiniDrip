@@ -3781,12 +3781,11 @@ export class ProjectManager {
   }
 
   private restoreProjectActionFocus(action: ProjectAction): void {
-    if (document.activeElement !== document.body) return;
-    const target = this.options.host.querySelector<HTMLButtonElement>('[data-project-action="' + action + '"]:enabled');
-    if (!target) return;
+    // The operation ran with the workspace inert and replaced its original trigger.
+    const target = this.options.host.querySelector<HTMLButtonElement>('[data-project-action="' + action + '"]');
+    if (!target || target.disabled) return;
     openEnclosingDetails(target);
-    target.focus();
-
+    target.focus({ preventScroll: true });
   }
 
   private confirm(message: string, accept?: string): boolean | Promise<boolean> {

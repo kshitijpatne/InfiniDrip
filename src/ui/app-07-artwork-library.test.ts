@@ -691,10 +691,12 @@ describe("bundled local artwork library (Slice 203)", () => {
       document.body.append(root);
       mountApp(root, { projectWorkflow: workflow });
       root.querySelector<HTMLButtonElement>("#welcome-start")?.click();
+      await vi.waitFor(() => expect(root.querySelector("#journey-guided")?.textContent).toBe("Resume guided measurements"),
+        { timeout: 8000 });
       root.querySelector<HTMLButtonElement>("#journey-guided")!.click();
       await vi.waitFor(() => expect(
         root.querySelector<HTMLInputElement>(`[data-action="capture-edit-raw"][data-field-id="${fieldId}"]`)?.value,
-      ).toBe(" 40 1/8 "));
+      ).toBe(" 40 1/8 "), { timeout: 8000 });
       expect(root.querySelector<HTMLSelectElement>(`[data-action="capture-change-unit"][data-field-id="${fieldId}"]`)!.value).toBe("in");
       expect(root.querySelector<HTMLInputElement>(`[data-action="capture-edit-source"][data-field-id="${fieldId}"]`)!.value)
         .toBe("Tape note, unconfirmed");
@@ -740,6 +742,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       `2026-09-24T16:00:${String(index + 1).padStart(2, "0")}.000Z`,
     ), createMeasurementCaptureSession(webcrypto.randomUUID(), "tee", "2026-09-24T16:00:00.000Z", styleId));
     await workflow.saveMeasurementCapture(session, []);
+    const saveCapture = workflow.saveMeasurementCapture.bind(workflow);
     const failingSave = vi.spyOn(workflow, "saveMeasurementCapture")
       .mockRejectedValueOnce(new Error("synthetic capture persistence failure"))
       .mockRejectedValueOnce("synthetic non-Error capture persistence failure");
@@ -770,6 +773,36 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(root.querySelector("#current-garment")?.textContent).toBe("Tee");
       expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("start");
       expect(root.querySelector("#project-persistence-state")?.textContent).toBe("Guided measurements could not be saved.");
+
+      // The underlying write can still finish after its transition deadline.
+      const setTimeout = window.setTimeout.bind(window);
+      const deadline = vi.spyOn(window, "setTimeout").mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) =>
+        setTimeout(handler, timeout === 15_000 ? 5 : timeout, ...args)) as typeof window.setTimeout);
+      let finishWrite!: () => void;
+      failingSave.mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => { finishWrite = resolve; });
+        return saveCapture(...args);
+      });
+      try {
+        clickId(root, "journey-step-measure");
+        const current = root.querySelector<HTMLInputElement>('[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]')!;
+        current.value = "41";
+        current.dispatchEvent(new Event("input", { bubbles: true }));
+        clickId(root, "journey-next");
+        await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")?.textContent)
+          .toContain("The save is still pending. This action stopped."));
+        expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("measure");
+        expect(root.querySelector("#current-garment")?.textContent).toBe("Tee");
+        finishWrite();
+        await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")?.textContent)
+          .toBe("Unsaved changes"));
+        expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("measure");
+        clickId(root, "journey-step-start");
+        await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("start"));
+      } finally {
+        deadline.mockRestore();
+        finishWrite?.();
+      }
     } finally {
       workflow.close();
       root.remove();

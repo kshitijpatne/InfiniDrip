@@ -307,6 +307,9 @@ returned. This API never writes a revision, artwork or storage.
 Load and Projects confirmations share one top-layer dialog. Cancellation keeps
 the editor or approval open. Project switches and reloads list the affected
 drafts once, and a conflicting backup import requires a named copy action.
+Saved guided capture is named as a resumable route for its own style and garment.
+For custom grading, the Export reader points to the size plan until all
+sizes can be read and uses that plan's measured base when showing artwork.
 
 The production PDF groups saved facts by material, measurement, sample and operation.
 The exchange JSON preserves full provenance and technical IDs. For a non-Tee

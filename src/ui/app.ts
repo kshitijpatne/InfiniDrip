@@ -1216,6 +1216,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     try {
       const techPackRecipe = recipeForTechPackOutputs();
       const own = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
+      if (own && !(gradePlanApproved() && gradePlanOutputBaseIsSaved() && currentGradePlanRun().wholeRunReady)) {
+        const note = !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? SIZE_PLAN_SAVE_NOTE
+          : !gradePlanApproved() ? "Approve a size plan to read the all-sizes Tech Pack."
+            : currentGradePlanRun().issues[0] ?? "Check each size before reading the all-sizes Tech Pack.";
+        body.dataset.markup = "";
+        if (!body.querySelector("[data-reader-size-plan]")) {
+          body.innerHTML = '<p data-reader-size-plan-status></p><button type="button" data-reader-size-plan>Open size plan</button>';
+          body.querySelector("[data-reader-size-plan]")!.addEventListener("click", openGradePlan);
+        }
+        body.querySelector("[data-reader-size-plan-status]")!.textContent = note;
+        return;
+      }
       // A style with its own size plan reads the declared sizes, exactly as its file prints them.
       const reading = own
         ? techPackReadingForGradePlan(techPackRecipe, own.map((size) => ({ label: size.label, options: size.options!, block: size.block! })),
@@ -1223,11 +1235,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
       const placements = surfacePlacementsNow();
       const base = recipe.sizes.find((size) => size.step === 0) ?? recipe.sizes[0]!;
+      const customBase = own?.find((size) => gradePlanLabelKey(size.label) === gradePlanLabelKey(gradePlanState!.plan!.baseSizeLabel!));
       // Each picture's visible ink is measured once from its file; the reader judges what prints, as the file does.
       for (const placement of placements) if (typeof placement.assetId === "string") wantInk(placement.assetId);
       const artwork = placements.length === 0 ? null : placementReference({
-        garment: garmentScreenName(), sizeLabel: base.label, block: semanticSizeReady(base.step) ? semanticSizeBlock(base.step) : null,
-        allowances: currentAllowances(), placements, pictures: new Map(), ink: inkOf,
+        garment: garmentScreenName(), sizeLabel: customBase?.label ?? base.label,
+        block: customBase ? customBase.block : semanticSizeReady(base.step) ? semanticSizeBlock(base.step) : null,
+        allowances: customBase?.options ? allowancesForOptions(customBase.options) : currentAllowances(),
+        placements, pictures: new Map(), ink: inkOf,
       });
       markup = exportReaderMarkup({
         garment: garmentScreenName(), sizes: reading.sizes, rows: reading.rows,
@@ -2075,6 +2090,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** The garment whose route was open when each style was left. */
   const openRouteGarments = new Map<string, string>();
   const routeKey = (styleId: string | null | undefined, garment: string): string => `${styleId ?? ""}:${garment}`;
+  const savedGuidedRoutes = new Map<string, boolean>();
+  const labelGuidedRoute = (button: HTMLButtonElement): void => {
+    const styleId = projectWorkflow?.snapshot.activeStyle.id;
+    const garment = recipe.name;
+    const key = routeKey(styleId, garment);
+    if (savedGuidedRoutes.get(key) || (measurementCapture && captureSessionMatchesRecipe(measurementCapture, garment)
+      && measurementCapture.styleId === styleId
+      && (captureDrafts.size > 0 || measurementCapture.fields.some((field) => field.readings.length > 0)))) {
+      button.textContent = "Resume guided measurements";
+      return;
+    }
+    if (!styleId || savedGuidedRoutes.has(key)) return;
+    savedGuidedRoutes.set(key, false);
+    // A label lookup never refreshes the compare-and-swap base of an open capture.
+    void projectWorkflow!.repository.readMeasurementCapture(styleId, garment).then((record) => {
+      savedGuidedRoutes.set(key, record !== null);
+      if (!record || !isCurrentMount() || key !== routeKey(projectWorkflow?.snapshot.activeStyle.id, recipe.name)) return;
+      const current = root.querySelector<HTMLButtonElement>("#journey-guided");
+      if (current) current.textContent = "Resume guided measurements";
+    }).catch(() => { /* The guided editor can still be opened or retried. */ });
+  };
   // Waits that a change of style, garment, route or reading must not cut into. While one is
   // pending, actions are refused rather than queued; its operation releases it however it ends.
   type ActionHold = { readonly activity: string; readonly values: ReadonlyMap<EventTarget, string>; readonly recoveryMessage?: string };
@@ -2210,6 +2246,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         projectPersistenceState.dataset.state = "saving";
       }
       await workflow.saveMeasurementCapture(session, drafts);
+      savedGuidedRoutes.set(routeKey(session.styleId, session.recipeId), true);
       recordSaveResult(null);
       if (measurementCapture?.id === session.id && quietSaveStatus()) showDesignSaveState();
       else if (measurementCapture?.id === session.id) {
@@ -2317,7 +2354,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       captureSaveError = null;
       measurementRoute = "guided";
-      captureAnnouncement = measurementCapture!.fields.some((field) => field.readings.length > 0)
+      captureAnnouncement = captureDrafts.size > 0 || measurementCapture!.fields.some((field) => field.readings.length > 0)
         ? "Your saved guided measurements and unfinished entries are ready to review."
         : "Guided measurement capture opened. Each field explains its meaning and use.";
       setStep("measure");
@@ -4921,6 +4958,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const rewritten = !teeSurfaceStep() || markup !== journeyMarkup || !journeyHost.firstElementChild;
     if (rewritten) journeyHost.innerHTML = markup;
     journeyMarkup = markup;
+    const guided = journeyHost.querySelector<HTMLButtonElement>("#journey-guided");
+    if (guided) labelGuidedRoute(guided);
     // A bar sentence that is only the pending hint is styled as one (neutral, no error colour).
     journeyHost.querySelector("#journey-blocker")?.toggleAttribute("data-pending", blocker?.field !== undefined
       && inputErrors().size === 0 && pendingTokens.has(blocker.field));
