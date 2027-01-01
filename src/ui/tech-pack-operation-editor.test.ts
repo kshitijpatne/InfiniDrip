@@ -227,7 +227,8 @@ describe("T03 on-demand finding detail", () => {
     expect(items).toHaveLength(validation.findings.length);
     validation.findings.forEach((finding, index) => {
       expect(items[index]!.getAttribute("data-t03-finding")).toBe(finding.status);
-      expect(items[index]!.textContent).toContain(`${finding.path}: ${finding.message}`);
+      expect(items[index]!.textContent).not.toMatch(/facts\.|operations\./);
+      expect(items[index]!.textContent).toContain(`: ${finding.message}`);
       expect(items[index]!.textContent).toContain(`Next: ${finding.nextAction}`);
     });
     expect(section.querySelectorAll("[data-t03-finding]")).toHaveLength(items.length);
@@ -252,7 +253,11 @@ describe("T03 on-demand finding detail", () => {
     const section = renderedHost(renderTechPackOperationEditor({ record, referenceReconciliation: { ...reconciliation, findings: [finding] } }))
       .querySelector<HTMLElement>(".t03-reference-reconciliation")!;
     const correction = section.querySelector("[data-t03-reference-code=SYNTHETIC_UNKNOWN]")!;
-    expect(correction.textContent).toContain("operations.hem.componentRefs: Unknown component front-x. Next: Use a listed component ID.");
+    // The step is named for the maker (this step is not in the record, so it is a construction step); the stable
+    // path stays on the row for the exchange data, not in the words.
+    expect(correction.textContent).toContain("Construction step · pattern pieces: Unknown component front-x. Next: Use a listed component ID.");
+    expect(correction.textContent).not.toContain("operations.hem");
+    expect(correction.getAttribute("data-t03-reference-path")).toBe("operations.hem.componentRefs");
     expect(correction.closest("details")).toBeNull();
     const details = section.querySelector<HTMLDetailsElement>("details[data-t03-reference-details]")!;
     expect(details.open).toBe(false);
@@ -295,5 +300,38 @@ describe("T03 structured operation fields", () => {
     const rows = renderTechPackOperationRows({ schemaVersion: 1, recipeId: "tee", operations: [unresolvedTechPackOperation("hem-body")] }, true);
     expect(rows).toContain('data-professional-record="hem-body" data-professional-path="name.status" disabled');
     expect(rows).not.toContain('value="RECIPE_DEFAULT"');
+  });
+});
+
+describe("T03 findings name their step, material row, piece and seam", () => {
+  const decision = <T,>(value: T) => ({ status: "USER_DECISION" as const, value, rationale: "Fixture." });
+  it("writes where a reference finding points in the maker's words and keeps the stable path beside it", () => {
+    const base = createEmptyTechPackRecord(STYLE_ID, "tee", NOW, NOW);
+    const recipe = GARMENTS.find((item) => item.name === "tee")!;
+    const step = {
+      id: "join-shoulders", name: decision("Join shoulders"), sequence: decision(3),
+      componentRefs: decision(["no-such-piece"]), seamRefs: decision(["no-such-seam"]), facts: [],
+    };
+    const record = { ...base, operationData: { schemaVersion: 2 as const, recipeId: "tee" as const, operations: [step] } };
+    const reconciliation = buildTechPackReferenceReconciliation(record, recipe, STANDARD_M, {}, record.operationData);
+    const section = renderedHost(renderTechPackOperationEditor({ record, referenceReconciliation: reconciliation }))
+      .querySelector<HTMLElement>(".t03-reference-findings")!;
+    const rows = Object.fromEntries([...section.querySelectorAll("li")].map((row) => [row.getAttribute("data-t03-reference-path"), row.textContent]));
+    expect(rows["operations.join-shoulders.componentRefs.0"]).toContain('Step 3 "Join shoulders" · pattern pieces (piece 1): "no-such-piece" is not a piece in this pattern.');
+    expect(rows["operations.join-shoulders.seamRefs.0"]).toContain('Step 3 "Join shoulders" · seams (seam 1): "no-such-seam" is not a seam in this pattern.');
+    expect(section.textContent).not.toMatch(/operations\.|componentRefs|seamRefs/);
+  });
+
+  it("names a matched piece by its pattern name, never its role key, and a material row by its number", () => {
+    const base = createEmptyTechPackRecord(STYLE_ID, "woven-shirt", NOW, NOW);
+    const recipe = GARMENTS.find((item) => item.name === "woven-shirt")!;
+    const inventory = buildTechPackReferenceReconciliation(base, recipe, STANDARD_M, {}, null).inventory;
+    const component = inventory.components[0]!;
+    const row = { id: "row-a", componentRef: { ...base.bomRows[0]?.componentRef, value: component.id, provenance: "USER_ENTERED" } } as never;
+    const record = { ...base, bomRows: [row] };
+    const text = renderedHost(renderTechPackOperationEditor({ record, referenceReconciliation: buildTechPackReferenceReconciliation(record, recipe, STANDARD_M, {}, null) })).textContent!;
+    expect(text).toContain(`This matches the pattern piece "${component.pieceName}".`);
+    expect(component.role).not.toBe(component.pieceName);
+    expect(text).not.toContain(`"${component.role}"`);
   });
 });

@@ -2114,6 +2114,8 @@ export class ProjectManager {
     validation.innerHTML = renderTechPackOperationValidation(
       data ? evaluateTechPackOperationRecordSet(data) : null,
       error,
+      data,
+      this.renderedTechPackRecord(),
     );
     this.restoreCheckDisclosures();
   }
