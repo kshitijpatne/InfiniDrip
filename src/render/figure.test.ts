@@ -76,7 +76,7 @@ describe("body figure", () => {
   });
 
   it("renders the given hem above or below the reference floor without moving it", () => {
-    const svg = renderFigure(STANDARD_M, "side", { hem: () => ({ y: 152, label: "Hem 111", description: "Leg hem, 111 cm below waist" }) });
+    const svg = renderFigure(STANDARD_M, "side", { hems: () => [{ y: 152, label: "Hem 111", description: "Leg hem, 111 cm below waist" }] });
     expect(svg).toContain("Hem 111");
     expect(svg).toMatch(/data-landmark="hem"[^>]*><line [^>]*y1="152"[^>]*y2="152"/);
     expect(renderFigure(STANDARD_M, "front")).not.toContain('data-landmark="hem"');

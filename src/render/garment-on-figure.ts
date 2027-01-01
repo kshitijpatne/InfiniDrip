@@ -51,23 +51,51 @@ export interface GarmentOverlay {
   readonly placed: readonly string[];
   readonly omitted: readonly string[];
   readonly note: string;
-  readonly hem?: FigureHemLandmark;
+  /** Empty, one line for the whole face, or one per separately drawn piece whose hems differ. */
+  readonly hems: readonly FigureHemLandmark[];
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 
-/** Read the hem from the actual sewing edge, at the outside end of the piece. */
-function hemLandmark(block: Block, roles: FaceRoles, originY: number, from: string, view: "front" | "back"): FigureHemLandmark | undefined {
-  if (block.stitches.some((stitch) => stitch.gather !== undefined && stitch.label.startsWith("Gathered tier "))) return undefined;
-  const points = roles.body.flatMap((role) =>
-    block.roles[role]?.edges.filter((edge) => edge.name === "hem" || edge.name.startsWith("hem~"))
-      .flatMap((edge) => [edgeStart(edge), edgeEnd(edge)]) ?? []);
-  if (points.length === 0) return undefined;
-  const side = points.reduce((outer, point) => Math.abs(point.x) > Math.abs(outer.x) ? point : outer);
-  const panelJoin = block.roles.hemBand ? "Body hem join" : "Hem at side seam";
-  const distance = Math.round(side.y * 10) / 10;
-  return { y: originY + side.y, label: (block.roles.hemBand ? "Hem join " : "Hem ") + distance,
-    description: panelJoin + ", " + view + ": " + distance + " cm below " + from };
+const HEM_TOLERANCE_CM = 0.001;
+
+type Point = { readonly x: number; readonly y: number };
+
+/** The hem point at the outside end of a piece: where it meets the side seam. */
+const outerPoint = (points: readonly Point[]): Point =>
+  points.reduce((outer, point) => Math.abs(point.x) > Math.abs(outer.x) ? point : outer);
+
+function hemLandmark(
+  block: Block, originY: number, from: string, view: "front" | "back", points: readonly Point[], owner?: string, span?: readonly [number, number],
+): FigureHemLandmark {
+  const joinLabel = block.roles.hemBand ? "Body hem join" : "Hem at side seam";
+  const outer = outerPoint(points);
+  const distance = Math.round(outer.y * 10) / 10;
+  return { y: originY + outer.y, label: (block.roles.hemBand ? "Hem join " : "Hem ") + distance,
+    description: joinLabel + ", " + (owner ?? view) + ": " + distance + " cm below " + from, ...(span ? { span } : {}) };
+}
+
+/**
+ * Read the hem from the actual sewing edges. One garment mirrored about its centre has one hem reading. Pieces that
+ * are drawn separately (left and right legs) are edited separately, so when their side-seam hems differ each piece
+ * keeps its own landmark and its own extent instead of one line standing for both.
+ */
+function hemLandmarks(block: Block, roles: FaceRoles, originY: number, from: string, view: "front" | "back"): readonly FigureHemLandmark[] {
+  if (block.stitches.some((stitch) => stitch.gather !== undefined && stitch.label.startsWith("Gathered tier "))) return [];
+  const pieces = roles.body.flatMap((role) => {
+    const piece = block.roles[role];
+    const points = piece?.edges.filter((edge) => edge.name === "hem" || edge.name.startsWith("hem~"))
+      .flatMap((edge) => [edgeStart(edge), edgeEnd(edge)]) ?? [];
+    return piece && points.length > 0 ? [{ name: piece.name, points }] : [];
+  });
+  if (pieces.length === 0) return [];
+  const reference = outerPoint(pieces[0]!.points).y;
+  const alike = roles.mirror === true || pieces.every((piece) => Math.abs(outerPoint(piece.points).y - reference) < HEM_TOLERANCE_CM);
+  if (alike) return [hemLandmark(block, originY, from, view, pieces.flatMap((piece) => piece.points))];
+  return pieces.map((piece) => {
+    const xs = piece.points.map((point) => point.x);
+    return hemLandmark(block, originY, from, view, piece.points, piece.name, [Math.min(...xs), Math.max(...xs)]);
+  });
 }
 
 export function garmentOverlay(
@@ -75,17 +103,21 @@ export function garmentOverlay(
 ): GarmentOverlay {
   const assembly = ASSEMBLY[recipeId];
   const omitted = Object.values(block.roles).map((piece) => piece.name);
-  if (!assembly) return { svg: "", placed: [], omitted, note: "There is no figure placement for this pattern." };
+  if (!assembly) return { svg: "", placed: [], omitted, hems: [], note: "There is no figure placement for this pattern." };
   const offsetY = assembly.origin === "waist" ? figureLandmarks(m).waistY : 0;
   const from = assembly.origin === "waist" ? "the waist seam reference" : "the shoulder reference";
   if (view === "side") {
-    const frontHem = hemLandmark(block, assembly.front, offsetY, from, "front");
-    const backHem = hemLandmark(block, assembly.back, offsetY, from, "back");
-    const hem = frontHem && backHem && Math.abs(frontHem.y - backHem.y) < 0.001
-      ? { ...frontHem, description: frontHem.description.replace(", front:", ", front and back:") } : undefined;
-    return { svg: "", placed: [], omitted,
-      note: "Side view shows body depth. The flat pattern gives no garment depth."
-        + (hem ? " " + hem.description + "." : ""), ...(hem ? { hem } : {}) };
+    const frontHems = hemLandmarks(block, assembly.front, offsetY, from, "front");
+    const backHems = hemLandmarks(block, assembly.back, offsetY, from, "back");
+    const all = [...frontHems, ...backHems];
+    const known = frontHems.length > 0 && backHems.length > 0;
+    const shared = known && all.every((item) => Math.abs(item.y - all[0]!.y) < HEM_TOLERANCE_CM);
+    const hem = shared ? { ...frontHems[0]!, description: frontHems[0]!.description.replace(", front:", ", front and back:") } : undefined;
+    // Differing hems get no single reference line; their actual values are stated instead.
+    const differing = known && !shared
+      ? " The hem is not the same length on every piece, so no single hem line is drawn. " + all.map((item) => item.description).join(". ") + "." : "";
+    return { svg: "", placed: [], omitted, hems: hem ? [hem] : [],
+      note: "Side view shows body depth. The flat pattern gives no garment depth." + (hem ? " " + hem.description + "." : "") + differing };
   }
   const face = assembly[view];
   const shapes: string[] = [];
@@ -129,14 +161,14 @@ export function garmentOverlay(
   }
   const unplaced = omitted.filter((name) => !placed.includes(name));
   if (placed.length === 0) {
-    return { svg: "", placed, omitted: unplaced,
+    return { svg: "", placed, omitted: unplaced, hems: [],
       note: "This face needs an assembled projection. The figure shows the body and its landmarks." };
   }
-  const hem = hemLandmark(block, face, offsetY, from, view);
+  const hems = hemLandmarks(block, face, offsetY, from, view);
   const svg = '<g data-figure-garment aria-hidden="true" transform="translate(0 ' + round(offsetY) + ')" fill="'
     + palette.lineActive + '" fill-opacity="0.16" stroke="' + palette.lineActive + '" stroke-width="1.4" stroke-linejoin="round">'
     + shapes.join("") + "</g>";
-  return { svg, placed, omitted: unplaced, note: "", ...(hem ? { hem } : {}) };
+  return { svg, placed, omitted: unplaced, note: "", hems };
 }
 
 /** Caption refers only to placements in the currently visible orientations. */
@@ -145,7 +177,7 @@ export function overlayNote(overlays: readonly GarmentOverlay[]): string {
   const notes = overlays.map((overlay) => overlay.note).filter(Boolean);
   if (placed.length === 0) return notes.join(" ");
   const omitted = [...new Set(overlays.flatMap((overlay) => overlay.omitted))].filter((name) => !placed.includes(name));
-  const landmarks = overlays.flatMap((overlay) => overlay.hem ? [overlay.hem.description + "."] : []);
+  const landmarks = overlays.flatMap((overlay) => overlay.hems.map((item) => item.description + "."));
   const limitations = omitted.length === 0 ? "" : " Outside this projection: " + omitted.join(", ") + ".";
   return ["Flat sewing outlines at the figure's scale. Drape is not simulated.", ...landmarks, ...notes].join(" ") + limitations;
 }

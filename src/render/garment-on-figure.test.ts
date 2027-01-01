@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { HOODIE, SKIRT, TEE, TROUSER, WOVEN_SHIRT } from "../drafting/recipe";
+import { HOODIE, SHORTS, SKIRT, TEE, TROUSER, WOVEN_SHIRT } from "../drafting/recipe";
+import type { Block } from "../drafting/block";
+import type { Edge, Piece } from "../drafting/piece";
 import { STANDARD_M } from "../drafting";
 import { BLUEPRINT } from "./theme";
 import { figureLandmarks, FIGURE_VIEWBOX } from "./figure";
@@ -24,7 +26,7 @@ describe("garment on the figure", () => {
     // Half the body (front piece) is 27.5 cm wide at the chest; mirrored, the garment is centred on x = 0.
     expect(overlay.svg).toContain('transform="scale(-1 1)"');
     expect(box.minY).toBeCloseTo(0, 1);
-    expect(overlay.hem!.y).toBeCloseTo(STANDARD_M.length, 0);
+    expect(overlay.hems[0]!.y).toBeCloseTo(STANDARD_M.length, 0);
     expect(overlay.svg).toContain('data-mirrored="true"');
   });
 
@@ -63,5 +65,68 @@ describe("garment on the figure", () => {
     expect(note).toMatch(/Drape is not simulated/);
     expect(note).toMatch(/Outside this projection:/);
     expect(note).toMatch(/hood/i);
+  });
+});
+
+/** Lengthen one piece by dropping every point on its lowest line, as a separately edited hem would. */
+function lowerHem(piece: Piece, by: number): Piece {
+  const lowest = Math.max(...piece.edges.flatMap((edge) => edge.kind === "line" ? [edge.start.y, edge.end.y] : [edge.curve.start.y, edge.curve.end.y]));
+  const drop = (point: { x: number; y: number }): { x: number; y: number } => point.y > lowest - 0.001 ? { x: point.x, y: point.y + by } : point;
+  const edges: Edge[] = piece.edges.map((edge) => edge.kind === "line"
+    ? { ...edge, start: drop(edge.start), end: drop(edge.end) }
+    : { ...edge, curve: { start: drop(edge.curve.start), control1: drop(edge.curve.control1), control2: drop(edge.curve.control2), end: drop(edge.curve.end) } });
+  return { ...piece, edges };
+}
+const withRoles = (block: Block, roles: Record<string, Piece>): Block => ({ ...block, roles: { ...block.roles, ...roles } });
+
+describe("hems of separately edited pieces", () => {
+  const drawn = SHORTS.draft(STANDARD_M, {});
+  const waist = figureLandmarks(STANDARD_M).waistY;
+  const hemLength = Math.max(...drawn.roles.frontLeft!.edges.flatMap((edge) => edge.kind === "line" ? [edge.end.y] : [edge.curve.end.y]));
+  const tenths = (cm: number): string => String(Math.round(cm * 10) / 10);
+  const rightLonger = withRoles(drawn, { frontRight: lowerHem(drawn.roles.frontRight!, 3), backRight: lowerHem(drawn.roles.backRight!, 3) });
+
+  it("keeps one label when both legs end together", () => {
+    const front = garmentOverlay(drawn, STANDARD_M, "front", "shorts", BLUEPRINT);
+    expect(front.hems).toHaveLength(1);
+    expect(front.hems[0]!.span).toBeUndefined();
+    expect(front.hems[0]!.y).toBeCloseTo(waist + hemLength, 3);
+  });
+
+  it("reports each leg's own hem when only one leg was lengthened, on both faces", () => {
+    for (const view of ["front", "back"] as const) {
+      const overlay = garmentOverlay(rightLonger, STANDARD_M, view, "shorts", BLUEPRINT);
+      expect(overlay.hems).toHaveLength(2);
+      expect(overlay.hems.map((hem) => hem.label).sort()).toEqual(["Hem " + tenths(hemLength), "Hem " + tenths(hemLength + 3)].sort());
+      const longer = overlay.hems.find((hem) => hem.label === "Hem " + tenths(hemLength + 3))!;
+      const shorter = overlay.hems.find((hem) => hem.label === "Hem " + tenths(hemLength))!;
+      expect(longer.y - shorter.y).toBeCloseTo(3, 3);
+      // Each line covers only its own leg: the lengthened right leg is on the negative side of the figure.
+      expect(longer.span![1]).toBeLessThan(0);
+      expect(shorter.span![0]).toBeGreaterThan(0);
+      expect(overlayNote([overlay])).toContain("shorts " + view + " right");
+    }
+  });
+
+  it("says the side view has no single hem line instead of plotting a false one", () => {
+    const side = garmentOverlay(rightLonger, STANDARD_M, "side", "shorts", BLUEPRINT);
+    expect(side.hems).toEqual([]);
+    expect(side.note).toMatch(/not the same length on every piece, so no single hem line/);
+    expect(side.note).toContain(tenths(hemLength + 3) + " cm");
+    expect(side.note).toContain(tenths(hemLength) + " cm");
+  });
+
+  it("returns to one shared line once the right pieces are matched back", () => {
+    const matched = withRoles(rightLonger, { frontRight: drawn.roles.frontRight!, backRight: drawn.roles.backRight! });
+    expect(garmentOverlay(matched, STANDARD_M, "front", "shorts", BLUEPRINT).hems).toHaveLength(1);
+    expect(garmentOverlay(matched, STANDARD_M, "side", "shorts", BLUEPRINT).hems[0]!.description).toContain("front and back");
+  });
+
+  it("states a front and back difference even when each face is uniform", () => {
+    const longerFront = withRoles(drawn, { frontLeft: lowerHem(drawn.roles.frontLeft!, 2), frontRight: lowerHem(drawn.roles.frontRight!, 2) });
+    const side = garmentOverlay(longerFront, STANDARD_M, "side", "shorts", BLUEPRINT);
+    expect(side.hems).toEqual([]);
+    expect(side.note).toMatch(/not the same length/);
+    expect(side.note).toContain(tenths(hemLength + 2) + " cm");
   });
 });

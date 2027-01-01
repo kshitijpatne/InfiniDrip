@@ -165,13 +165,15 @@ export interface FigureHemLandmark {
   readonly y: number;
   readonly label: string;
   readonly description: string;
+  /** Left and right ends of a hem that belongs to one separately drawn piece; absent means the whole garment width. */
+  readonly span?: readonly [number, number];
 }
 
 export interface FigureOptions {
   /** Measurement fields the garment uses; their landmarks are drawn strong, the rest are quiet. */
   readonly used?: readonly string[];
-  /** The garment's hem as a line on the figure. */
-  readonly hem?: (view: FigureView) => FigureHemLandmark | undefined;
+  /** The garment's hem as a line on the figure; several only when separately drawn pieces end at different lengths. */
+  readonly hems?: (view: FigureView) => readonly FigureHemLandmark[];
   readonly palette?: CanvasPalette;
   /** Markup drawn over the body in the same frame, by view (the garment on the figure). */
   readonly overlay?: (view: FigureView) => string;
@@ -211,7 +213,7 @@ export function renderFigure(m: Measurements, view: FigureView, options: FigureO
   const legC = Math.max(L.hipHalf * 0.5, 1 + L.thighDia / 2);
   const armC = Math.max(L.shoulderHalf - L.upperArmDia / 2 + 1.5, L.chestHalf + L.upperArmDia * 0.42 + 1);
 
-  interface Across { readonly field: string; readonly label: string; readonly y: number; readonly half: number; readonly aria: string }
+  interface Across { readonly field: string; readonly label: string; readonly y: number; readonly half: number; readonly aria: string; readonly span?: readonly [number, number] }
   const across: Across[] = [
     { field: "neck", label: `Neck ${round(m.neck)} (circ)`, y: -4, half: m.neck / Math.PI / 2, aria: circ("Neck", m.neck) },
     ...(side ? [] : [{ field: "shoulderWidth", label: `Shoulder ${round(m.shoulderWidth)}`, y: L.slope + 1, half: L.shoulderHalf, aria: `Shoulder width ${round(m.shoulderWidth)} cm` }]),
@@ -222,20 +224,22 @@ export function renderFigure(m: Measurements, view: FigureView, options: FigureO
     { field: "thigh", label: `Thigh ${round(m.thigh)} (circ)`, y: L.seatY + 8, half: (side ? 0 : legC) + L.thighDia / 2, aria: circ("Thigh", m.thigh) },
     { field: "knee", label: `Knee ${round(m.knee)} (circ)`, y: L.kneeY, half: (side ? 0 : legC) + L.kneeDia / 2, aria: circ("Knee", m.knee) },
   ];
-  const hemMark = options.hem?.(view);
-  if (hemMark && hemMark.y <= vb.y + vb.height - 6) {
-    across.push({ field: "length", label: hemMark.label, y: hemMark.y, half: xr - 2, aria: hemMark.description });
+  for (const hemMark of options.hems?.(view) ?? []) {
+    if (hemMark.y <= vb.y + vb.height - 6) {
+      across.push({ field: "length", label: hemMark.label, y: hemMark.y, half: xr - 2, aria: hemMark.description, ...(hemMark.span ? { span: hemMark.span } : {}) });
+    }
   }
   const rightYs = spread(across.map((row) => row.y));
   const acrossMarks = across.map((row, i) => {
     const strong = used.has(row.field) || row.field === "length";
     const ty = rightYs[i]!;
     const leader = Math.abs(ty - row.y) > 0.1 ? `<polyline points="${num(xr)},${num(row.y)} ${num(xr + 1)},${num(ty)}" fill="none" ${thin}/>` : "";
+    const [left, right] = row.span ?? [-row.half, row.half];
     const tick = (x: number): string => `<line x1="${num(x)}" y1="${num(row.y - 1.6)}" x2="${num(x)}" y2="${num(row.y + 1.6)}" ${thin}/>`;
     return `<g data-dim="${row.field}" data-landmark="${row.field === "length" ? "hem" : row.field}" data-used="${strong}" tabindex="0" role="img" aria-label="${esc(row.aria)}">` +
-      `<line x1="${num(-row.half)}" y1="${num(row.y)}" x2="${num(row.half)}" y2="${num(row.y)}" ${lineAttrs(strong)}/>` +
-      `<line x1="${num(row.half)}" y1="${num(row.y)}" x2="${num(xr)}" y2="${num(row.y)}" ${thin}/>${leader}` +
-      `${tick(-row.half)}${tick(row.half)}${text(xr + 1.5, ty, "start", row.label)}</g>`;
+      `<line x1="${num(left)}" y1="${num(row.y)}" x2="${num(right)}" y2="${num(row.y)}" ${lineAttrs(strong)}/>` +
+      `<line x1="${num(right)}" y1="${num(row.y)}" x2="${num(xr)}" y2="${num(row.y)}" ${thin}/>${leader}` +
+      `${tick(left)}${tick(right)}${text(xr + 1.5, ty, "start", row.label)}</g>`;
   });
 
   interface Down { readonly field: string; readonly label: string; readonly y1: number; readonly y2: number; readonly x: number; readonly aria: string }
