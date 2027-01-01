@@ -50,8 +50,7 @@ describe("ARIA references and names stay true", () => {
       root.querySelector<HTMLElement>(`#journey-step-${step}`)?.click();
       all.push(...offences(root).map((line) => `${step}: ${line}`));
     }
-    // Cards that show a title and a line under it are named by the title alone, in every garment's catalogue;
-    // their names are left as they are. Every other control's name carries the words it shows.
-    expect([...new Set(all)].filter((line) => !/name "Choose /.test(line))).toEqual([]);
+    // Cards with a title and a line under it are named by what they show, so nothing on a card is missing from its name.
+    expect([...new Set(all)]).toEqual([]);
   }, 60000);
 });

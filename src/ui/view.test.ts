@@ -687,7 +687,8 @@ describe("fabricStretchMarkup on screen (S1347 FIX3)", () => {
     const html = fabricStretchMarkup(stored);
     expect(html).toContain(`<option value="${stored}" selected>Stable sweatshirt knit</option>`);
     expect(html).toContain(`data-material-option="${stored}"`);
-    expect(html).toContain("aria-label=\"Choose Stable sweatshirt knit\"");
+    expect(html).not.toContain("aria-label=\"Choose Stable sweatshirt knit\"");
+    expect(html).toMatch(/data-material-option="[^"]*" aria-pressed="(true|false)"><span class="material-card-name">Stable sweatshirt knit<\/span> /);
     expect(html).toContain("<span class=\"material-card-name\">Stable sweatshirt knit</span>");
     expect(html.replace(/(value|data-material-option)="[^"]*"/g, "")).not.toContain("width seed");
   });
@@ -1001,7 +1002,7 @@ describe("garmentToggleMarkup", () => {
     expect(html).toContain("12 drafting blocks");
     expect(html).toContain("Straight-leg trouser");
     expect(html).toContain('id="garment-jeans"');
-    expect(html).toContain('data-garment-region="Lower body" aria-pressed="false" aria-label="Choose Jeans"');
+    expect(html).toContain('data-garment-region="Lower body" aria-pressed="false">');
     expect(html).toContain("Rigid-woven jeans draft");
     expect(html).toContain("Rise, yoke, fly, waistband and pocket controls");
     expect(html).toContain("Stable woven shorts");

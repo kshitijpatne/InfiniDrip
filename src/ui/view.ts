@@ -508,8 +508,8 @@ export function styleMarkup(
     `letter-spacing:0.04em;margin-bottom:7px">Target fit</label>`;
   const cards = `<div class="fit-intent-cards" role="group" aria-label="Fit intent">` +
     allNames.map((name) => `<button type="button" class="fit-intent-card" data-style-target="${name}" ` +
-      `aria-pressed="${name === targetName}" aria-label="Choose ${name}" title="${styleDescription(name)}">` +
-      `<span class="fit-intent-card-name">${name}</span>` +
+      `aria-pressed="${name === targetName}" title="${styleDescription(name)}">` +
+      `<span class="fit-intent-card-name">${name}</span> ` +
       `<span class="fit-intent-card-description">${styleDescription(name)}</span></button>`).join("") +
     `</div>`;
 
@@ -958,8 +958,8 @@ export function fabricStretchMarkup(current: string): string {
     .map((f) => `<option value="${f.name}" ${f.name === current ? "selected" : ""}>${screenFabricName(f.name)}</option>`)
     .join("");
   const cards = STRETCH_FABRICS.map((f) => `<button type="button" class="material-card" ` +
-    `data-material-option="${f.name}" aria-pressed="${f.name === current}" aria-label="Choose ${screenFabricName(f.name)}">` +
-    `<span class="material-card-name">${screenFabricName(f.name)}</span>` +
+    `data-material-option="${f.name}" aria-pressed="${f.name === current}">` +
+    `<span class="material-card-name">${screenFabricName(f.name)}</span> ` +
     `<span class="material-card-detail">${f.family === "knit" ? `${f.stretchPercent}% stretch` : "Stable woven"}</span></button>`).join("");
   return `<div id="stretch-host" role="group" aria-label="Material and stretch" style="display:flex;flex-direction:column;gap:7px;margin:4px 0">` +
     `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Material / stretch</span>` +
@@ -1166,10 +1166,10 @@ export function garmentToggleMarkup(
   const cards = GARMENTS.map((g) => {
     const ui = GARMENT_UI[g.name];
     return `<button id="garment-${g.name}" class="garment-card" type="button" data-catalog-item ` +
-      `data-garment-region="${ui.region}" aria-pressed="${g.name === active}" aria-label="Choose ${g.label}">` +
+      `data-garment-region="${ui.region}" aria-pressed="${g.name === active}">` +
       catalogThumbnail(theme, g.name, { recipeId: g.name, mainPiecesOnly: true }) +
-      `<span class="garment-card-title">${g.label}</span>` +
-      `<span class="garment-card-summary">${ui.summary}</span>` +
+      `<span class="garment-card-title">${g.label}</span> ` +
+      `<span class="garment-card-summary">${ui.summary}</span> ` +
       `<span class="garment-card-detail">${ui.detail}</span></button>`;
   }).join("");
   const starterCards = (entries: typeof STARTER_REGISTRY.entries): string => entries.map((entry) => {
@@ -1181,7 +1181,7 @@ export function garmentToggleMarkup(
       `<button id="starter-${escapeAttr(entry.entryId)}" class="garment-card starter-entry-select" type="button" ` +
       `data-starter-entry-id="${escapeAttr(entry.entryId)}" aria-pressed="${selected}" aria-describedby="${limitsId}">` +
       starterThumbnail(theme, entry) +
-      `<span class="garment-card-title">${escapeAttr(screenGarmentName(entry.label))}</span>` +
+      `<span class="garment-card-title">${escapeAttr(screenGarmentName(entry.label))}</span> ` +
       `<span class="garment-card-summary">${escapeAttr(words.summary)}</span>` +
       `</button>` +
       `<details id="${limitsId}" class="starter-entry-limits"><summary>About this starter</summary>` +

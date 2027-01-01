@@ -134,7 +134,8 @@ describe("P01 Classic two-button Polo Starter Blank", () => {
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')!.textContent)
         .toBe("Front button count: choose 2 or 3 buttons.");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+      // A value that fails leaves the drawing where it was and says so; the field itself carries the reason.
+      expect(root.querySelector("#canvas-host #held-drawing-note")).not.toBeNull();
 
       commitField(root, buttonCountInput(), "2");
       expect(root.querySelector<HTMLElement>('[data-input-error="option-buttonCount"]')!.textContent).toBe("");
@@ -249,7 +250,8 @@ describe("P02 Classic long-sleeve Polo Starter Blank", () => {
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent)
         .toContain("from 45 to 70 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+      // A value that fails leaves the drawing where it was and says so; the field itself carries the reason.
+      expect(root.querySelector("#canvas-host #held-drawing-note")).not.toBeNull();
 
       commitField(root, sleeveInput(), "55");
       expect(root.querySelector<HTMLElement>('[data-input-error="sleeveLength"]')!.textContent).toBe("");
@@ -369,7 +371,8 @@ describe("P03 Relaxed Polo Starter Blank", () => {
       commitField(root, easeInput(), "12");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 13 to 18 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+      // A value that fails leaves the drawing where it was and says so; the field itself carries the reason.
+      expect(root.querySelector("#canvas-host #held-drawing-note")).not.toBeNull();
 
       commitField(root, easeInput(), "15");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
@@ -653,7 +656,8 @@ describe("P05 Low-ease Polo Starter Blank", () => {
         expect(easeInput().value).toBe(String(invalidEase));
         expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 3 to 6 cm");
         expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-        expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+        // A value that fails leaves the drawing where it was and says so; the field itself carries the reason.
+        expect(root.querySelector("#canvas-host #held-drawing-note")).not.toBeNull();
       }
       commitField(root, easeInput(), "5");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toBe("");
@@ -802,7 +806,8 @@ describe("P06 Longline Polo Starter Blank", () => {
       expect(easeInput().value).toBe("6");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 7 to 18 cm");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+      // A value that fails leaves the drawing where it was and says so; the field itself carries the reason.
+      expect(root.querySelector("#canvas-host #held-drawing-note")).not.toBeNull();
       setValue('[data-field="ease"]', 19);
       expect(easeInput().value).toBe("19");
       expect(root.querySelector<HTMLElement>('[data-input-error="ease"]')!.textContent).toContain("from 7 to 18 cm");
@@ -999,7 +1004,8 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       setOption("placketWidth", 4.5);
       expect(widthInput().value).toBe("4.5");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      expect(root.querySelector<HTMLElement>("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+      // A value that fails leaves the drawing where it was and says so; the field itself carries the reason.
+      expect(root.querySelector("#canvas-host #held-drawing-note")).not.toBeNull();
 
       setOption("placketLength", 20);
       setOption("placketWidth", 3.5);
