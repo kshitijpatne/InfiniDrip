@@ -17,6 +17,7 @@ export * from "./fabric";
 export * from "./editor";
 export * from "./body";
 export * from "./figure";
+export * from "./garment-on-figure";
 export * from "./surface-artwork";
 export * from "./croquis";
 export * from "./croquis-view";

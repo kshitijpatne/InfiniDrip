@@ -167,6 +167,8 @@ export interface FigureOptions {
   /** The garment's hem as a line on the figure. */
   readonly hem?: { readonly y: number; readonly label: string };
   readonly palette?: CanvasPalette;
+  /** Markup drawn over the body in the same frame, by view (the garment on the figure). */
+  readonly overlay?: (view: FigureView) => string;
 }
 
 const FONT = 'font-family="system-ui, sans-serif"';
@@ -265,7 +267,7 @@ export function renderFigure(m: Measurements, view: FigureView, options: FigureO
   return `<svg viewBox="${vb.x} ${vb.y} ${vb.width} ${vb.height}" width="100%" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="${title}" data-figure="${view}" ` +
     `style="background:${T.background};border-radius:8px"><title>${title}</title><desc>${esc(desc)}</desc>` +
     `<g data-figure-grid aria-hidden="true">${grid.join("")}</g>` +
-    `<g data-edge="figure" data-figure-body>${body}</g>` +
+    `<g data-edge="figure" data-figure-body>${body}</g>` + (options.overlay?.(view) ?? "") +
     (view === "back" ? `<line x1="0" y1="0" x2="0" y2="${num(L.seatY)}" stroke="${T.marker}" stroke-width="0.6" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" aria-hidden="true"/>` : "") +
     `<g data-figure-landmarks>${marks.join("")}${hem}</g></svg>`;
 }

@@ -80,3 +80,30 @@ describe("bare body figure in the Body view", () => {
     expect(q(root, "#canvas-host svg[data-figure]").getAttribute("viewBox")).toBe(frame);
   });
 });
+
+describe("garment on the body figure", () => {
+  it.each(catalog)("%s: its pattern pieces sit on the same fixed frame, or the view says why not", (id) => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    mountApp(root);
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
+    q(root, `#${id}`).click();
+    q(root, "#view-body").click();
+    const button = q<HTMLButtonElement>(root, "#body-garment");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    q(root, "#body-front").click();
+    button.click();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(q(root, "#body-figure").getAttribute("aria-pressed")).toBe("true");
+    const svg = q<SVGElement>(root, "#canvas-host svg[data-figure]");
+    expect(svg.getAttribute("viewBox")).toBe(frame);
+    const note = q(root, "[data-figure-garment-note]").textContent!;
+    if (svg.querySelector("[data-figure-garment]")) expect(note).toMatch(/does not drape/);
+    else expect(note.length).toBeGreaterThan(10);
+    button.click();
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(q(root, "#body-figure").getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector("[data-figure-garment]")).toBeNull();
+    expect(root.querySelector("[data-figure-garment-note]")).toBeNull();
+  });
+});
