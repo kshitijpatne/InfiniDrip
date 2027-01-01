@@ -203,6 +203,8 @@ export type ProjectPackageImportOutcome =
   | { readonly status: "already-imported"; readonly receipt: ProjectImportReceipt }
   | { readonly status: "copy-required"; readonly reason: string };
 type ProjectPackageImportedOutcome = Exclude<ProjectPackageImportOutcome, { readonly status: "copy-required" }>;
+type ConfirmProjectPackageImport = (copyReason: string | null) => boolean | Promise<boolean>;
+type ConfirmedProjectPackageOutcome = ProjectPackageImportedOutcome | { readonly status: "canceled" };
 
 function progress(options: ProjectPackageOptions, phase: ProjectPackageProgress["phase"], completedBytes: number, totalBytes: number): void {
   checkCancelled(options.signal);
@@ -1848,13 +1850,20 @@ export function importProjectPackage(
   asCopy: false,
   options?: ProjectPackageOptions,
 ): Promise<ProjectPackageImportOutcome>;
+export function importProjectPackage(
+  repository: ProjectRepository,
+  artworkStore: ArtworkAssetStore,
+  archive: ProjectPackageArchive,
+  confirm: ConfirmProjectPackageImport,
+  options?: ProjectPackageOptions,
+): Promise<ConfirmedProjectPackageOutcome>;
 export async function importProjectPackage(
   repository: ProjectRepository,
   artworkStore: ArtworkAssetStore,
   archive: ProjectPackageArchive,
-  asCopy: boolean,
+  decision: boolean | ConfirmProjectPackageImport,
   options: ProjectPackageOptions = {},
-): Promise<ProjectPackageImportOutcome> {
+): Promise<ProjectPackageImportOutcome | ConfirmedProjectPackageOutcome> {
   checkCancelled(options.signal);
   const priorReceipt = await repository.readProjectImportReceipt(archive.packageSha256);
   if (priorReceipt) return { status: "already-imported", receipt: priorReceipt };
@@ -1870,17 +1879,18 @@ export async function importProjectPackage(
     safeAssetMetadata(existing);
     if (await hashBlob(existing.blob, options) !== asset.sha256) assetCollision = true;
   }
-  if (!asCopy && (projectCollision || styleCollision || assetCollision)) {
-    return {
-      status: "copy-required",
-      reason: projectCollision
-        ? "A project with these source IDs is already on this device. Importing a separate copy keeps both versions safe."
-        : styleCollision
-          ? "A style ID in this backup is already on this device. Importing a separate copy keeps both versions safe."
-        : "An artwork ID on this device contains different bytes. Importing a separate copy keeps the existing artwork unchanged.",
-    };
-  }
+  const copyReason = projectCollision
+    ? "A project with these source IDs is already on this device. Importing a separate copy keeps both versions safe."
+    : styleCollision
+      ? "A style ID in this backup is already on this device. Importing a separate copy keeps both versions safe."
+      : assetCollision ? "An artwork ID on this device contains different bytes. Importing a separate copy keeps the existing artwork unchanged."
+        : null;
+  if (decision === false && copyReason) return { status: "copy-required", reason: copyReason };
   await validateArchiveAssets(archive, options);
+  // Ask only once the backup is verified, before storing assets or activating a project.
+  if (typeof decision === "function" && !await decision(copyReason)) return { status: "canceled" };
+  checkCancelled(options.signal);
+  const asCopy = decision === true || (typeof decision === "function" && copyReason !== null);
   const now = canonicalTimestamp((options.now ?? canonicalNow)());
   const uuid = options.idFactory ?? freshUuid;
   const assetMap = new Map<string, string>();

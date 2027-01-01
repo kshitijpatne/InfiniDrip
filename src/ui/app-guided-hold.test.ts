@@ -9,7 +9,6 @@ import {
 type Workflow = Awaited<ReturnType<typeof openProjectWorkflow>>;
 const MISMATCH = "Your pattern is not using your reading";
 const REVIEW_HELD = "Before review, use your reading for Chest and save the style, or choose “Back to standard editor”.";
-const OTHER_GARMENT = "Choose “Guide my measurements” for this garment before continuing.";
 
 const fieldId = (inputKey: string): string =>
   getCaptureFieldDefinitions("tee").find((definition) => definition.inputKey === inputKey)!.id;
@@ -302,16 +301,17 @@ describe("an unresolved guided route survives reloading its style", () => {
     });
   }, 120_000);
 
-  it("keeps holding, and refuses review, when the reloaded garment is not the one the readings are for", async () => {
-    await withApp("guided-hold-garment", nothing, async (root) => {
+  it("keeps the file hold on the garment being guided and lets the reloaded garment use its own review", async () => {
+    await withApp("guided-hold-garment", nothing, async (root, workflow) => {
       clickId(root, "garment-skirt");
       await chooseGuided(root);
-      await runProjectAction(root, "reload", "Reloaded");
-      expect(guidedActive(root)).toBe(true);
-      expect(packStatus(root)).toBe(OTHER_GARMENT);
       expect(generate(root).disabled).toBe(true);
+      await runProjectAction(root, "reload", "Reloaded");
+      expect(guidedActive(root)).toBe(false);
+      expect(workflow.snapshot.activeStyle.design.workspace.garment).toBe("tee");
       await fillReviewForm(root);
-      await runProjectAction(root, "begin-tech-pack-review", OTHER_GARMENT);
+      await runProjectAction(root, "begin-tech-pack-review", "Review started for");
+      expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("REVIEW");
     });
   }, 120_000);
 });
@@ -673,8 +673,9 @@ describe("choosing a garment keeps each garment's guided route", () => {
     type(rawEntry(root, skirtField()), "7");
     clickId(root, "load-pattern");
     clickId(root, "workspace-confirm-accept");
-    expect(blocker(root)).toBe(OTHER_GARMENT);
-    clickId(root, "journey-step-start");
+    expect(guidedActive(root)).toBe(false);
+    expect(panelText(root)).toBe("");
+    clickId(root, "journey-step-measure");
     await chooseGuided(root);
     expect(panelText(root)).not.toBe("");
     pick(root, "skirt");
@@ -813,19 +814,43 @@ describe("choosing a garment keeps each garment's guided route", () => {
     });
   }, 120_000);
 
-  it("keeps a reloaded style's other-garment route while guided capture opens for the loaded one", async () => {
+  it("opens the saved garment in its own editor and resumes another garment's raw entry explicitly", async () => {
     await withApp("guided-garment-reload", nothing, async (root, workflow) => {
+      await save(root, workflow, 100);
       pick(root, "skirt");
+      clickId(root, "journey-step-measure");
       await chooseGuided(root);
       type(rawEntry(root, skirtField()), "7");
       await runProjectAction(root, "reload", "Reloaded");
-      clickId(root, "journey-step-start");
-      await chooseGuided(root);
-      await vi.waitFor(() => expect(panelText(root)).not.toBe(""));
+      clickId(root, "recovery-discard");
       expect(workflow.snapshot.activeStyle.design.workspace.garment).toBe("tee");
+      expect(pressed(root, "tee")).toBe("true");
+      clickId(root, "journey-step-measure");
+      expect(guidedActive(root)).toBe(false);
+      expect(panelText(root)).toBe("");
+      expect(root.querySelector("#journey-guided")?.textContent).toBe("Guide my measurements");
+      await chooseGuided(root);
+      expect(panelText(root)).toContain("Tee guided measurements and targets");
+      expect(rawEntry(root, fieldId("chest"))).not.toBeNull();
+      expect(rawEntry(root, skirtField())).toBeNull();
+
+      const reload = vi.spyOn(workflow, "reload");
+      onTestFinished(() => reload.mockRestore());
       await runProjectAction(root, "reload", "Reloaded");
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+      await reload.mock.results[0]!.value;
+      await projectAction(root, "reload");
       pick(root, "skirt");
-      await vi.waitFor(() => expect(rawEntry(root, skirtField())?.value).toBe("7"));
+      await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"));
+      expect(blocker(root)).not.toContain("Chest");
+      expect(root.querySelector("#message-announcer")?.textContent ?? "").not.toContain("Chest");
+      expect(guidedActive(root)).toBe(false);
+      clickId(root, "journey-step-measure");
+      expect(root.querySelector("#journey-guided")?.textContent).toBe("Resume guided measurements");
+      await chooseGuided(root);
+      expect(panelText(root)).toContain("Skirt guided measurements and targets");
+      expect(rawEntry(root, skirtField()).value).toBe("7");
+      expect(rawEntry(root, fieldId("chest"))).toBeNull();
     });
   }, 120_000);
 

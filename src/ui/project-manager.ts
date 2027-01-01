@@ -829,13 +829,7 @@ export class ProjectManager {
       if (!(target instanceof HTMLInputElement) || target.id !== "project-package-file") return;
       const file = target.files?.[0] ?? null;
       target.value = "";
-      if (file) {
-        if (this.options.flushPendingFieldObservations
-          && this.options.hasPendingFieldObservations?.() !== false) {
-          void this.runAfterFieldHistory(() => this.importPackage(file));
-        }
-        else void this.importPackage(file);
-      }
+      if (file && !this.busy) void this.importPackage(file);
     });
     this.render();
     const repository = options.workflow.repository as ProjectWorkflow["repository"] | undefined;
@@ -3338,10 +3332,8 @@ export class ProjectManager {
       this.render();
       return;
     }
-    const mayLeaveT01Draft = action === "import-package" || action === "switch-project" || action === "create"
-      || action === "duplicate" || action === "reload" || action === "switch" || action === "restore-revision";
-    const combinedConfirmation = action === "switch-project" || action === "reload" || action === "restore-revision";
-    if (this.techPackDraft && mayLeaveT01Draft && !combinedConfirmation && !await this.confirmTechPackDraftDiscard()) return;
+    const replacesStyle = action === "create" || action === "duplicate" || action === "switch";
+    if (this.techPackDraft && replacesStyle && !await this.confirmTechPackDraftDiscard()) return;
     if (action === "export-package") return this.exportPackage();
     if (action === "import-package") {
       this.options.host.querySelector<HTMLInputElement>("#project-package-file")?.click();
@@ -3403,12 +3395,7 @@ export class ProjectManager {
         this.render();
         return;
       }
-      if (!await this.confirmDraftReplacement("Open this local project?", [
-        this.options.hasUnsavedChanges() && "Design",
-        this.collectionDraftIsDirty() && "Collections",
-        this.scenarioDraftIsDirty() && "Scenarios",
-        this.brandProfileIsDirty() && "Brand profile and staged artwork",
-      ])) return;
+      if (!await this.confirmDraftReplacement("Open this local project?", this.projectDrafts())) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.switchProject(selectedId);
         this.options.onStyleLoaded(loaded, recoveryPayloadOrNull(loaded));
@@ -3456,12 +3443,7 @@ export class ProjectManager {
     }
     if (action === "reload") {
       const hadUnsaved = this.options.hasUnsavedChanges();
-      if (!await this.confirmDraftReplacement("Reload this project?", [
-        hadUnsaved && "Design",
-        this.collectionDraftIsDirty() && "Collections",
-        this.scenarioDraftIsDirty() && "Scenarios",
-        this.brandProfileIsDirty() && "Brand profile and staged artwork",
-      ])) return;
+      if (!await this.confirmDraftReplacement("Reload this project?", this.projectDrafts(hadUnsaved))) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.reload();
         this.syncBrandProfileProject(true);
@@ -3721,23 +3703,20 @@ export class ProjectManager {
       this.render();
       if (file.size > 256 * 1024 * 1024) throw new ProjectPackageError("limit-exceeded", "Project backup must be no larger than 256 MiB.");
       const archive = await readProjectPackage(file, this.packageOptions(controller.signal));
-      const options = this.packageOptions(controller.signal);
-      const initialResult = await importProjectPackage(
-        this.options.workflow.repository, artworkStore, archive, false, options,
+      const result = await importProjectPackage(
+        this.options.workflow.repository, artworkStore, archive, async (copyReason) => {
+          const existing = this.projectLabels(this.options.workflow.snapshot).get(archive.manifest.project.id);
+          const existingContext = existing ? "\n\nAlready on this device: " + existing + "." : "";
+          const message = copyReason ? copyReason + existingContext + "\n\nImport this backup as a separate copy?"
+            : "Import and open this project backup?";
+          if (!await this.confirmDraftReplacement(message, this.projectDrafts(), copyReason ? "Import separate copy" : undefined)) return false;
+          if (this.options.hasPendingFieldObservations?.() !== false) await this.options.flushPendingFieldObservations?.();
+          return true;
+        }, this.packageOptions(controller.signal),
       );
-      let result: Exclude<typeof initialResult, { readonly status: "copy-required" }>;
-      if (initialResult.status === "copy-required") {
-        const existing = this.projectLabels(this.options.workflow.snapshot).get(archive.manifest.project.id);
-        const existingContext = existing ? `\n\nAlready on this device: ${existing}.` : "";
-        if (!await this.confirm(initialResult.reason + existingContext + "\n\nImport this backup as a separate copy?", "Import separate copy")) {
-          this.message = "Project backup import canceled; local data was unchanged.";
-          return;
-        }
-        result = await importProjectPackage(
-          this.options.workflow.repository, artworkStore, archive, true, options,
-        );
-      } else {
-        result = initialResult;
+      if (result.status === "canceled") {
+        this.message = "Project backup import canceled; local data was unchanged.";
+        return;
       }
       if (result.status === "already-imported") {
         this.message = `This project backup was already imported on ${new Date(result.receipt.importedAt).toLocaleString()}.`;
@@ -3772,10 +3751,20 @@ export class ProjectManager {
     }
   }
 
-  private confirmDraftReplacement(message: string, drafts: readonly (string | false)[]): boolean | Promise<boolean> {
+  private projectDrafts(hasUnsavedDesign = this.options.hasUnsavedChanges()): readonly (string | false)[] {
+    return [
+      hasUnsavedDesign && "Design",
+      this.collectionDraftIsDirty() && "Collections",
+      this.scenarioDraftIsDirty() && "Scenarios",
+      this.brandProfileIsDirty() && "Brand profile and staged artwork",
+    ];
+  }
+
+  private confirmDraftReplacement(message: string, drafts: readonly (string | false)[], accept?: string): boolean | Promise<boolean> {
     const areas = [...drafts, this.techPackDraft !== null && "Specification"].filter(Boolean);
-    return areas.length === 0 || this.confirm(message + "\n\nUnsaved changes to discard: " + areas.join(", ")
-      + ". Cancel keeps your drafts open. Your saved versions stay available.");
+    if (areas.length === 0) return accept === undefined || this.confirm(message, accept);
+    return this.confirm(message + "\n\nUnsaved changes to discard: " + areas.join(", ")
+      + ". Cancel keeps your drafts open. Your saved versions stay available.", accept);
   }
 
   private whenConfirmed(message: string, proceed: () => void): void {

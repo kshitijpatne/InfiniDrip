@@ -445,10 +445,10 @@ describe("Tee Style says things once", () => {
     click(root, '[data-set-option="teeVNeckDropCm"]');
     const now = get(root, "[data-neckline-now]");
     const mode = get(root, '[data-option-mode="chestEase"]');
-    const modeled = get(root, '[data-finished="chest"]');
+    const modeled = (): string | null => get(root, '[data-finished="chest"]').textContent;
     expect(now.textContent).toBe("Drawn now: V-neck.");
     expect(mode.textContent).toBe("Uses Ease.");
-    expect(modeled.textContent).toBe("110 cm");
+    expect(modeled()).toBe("110 cm");
     expect(get(root, "[data-fit-result]").textContent).toBe("");
 
     type(vDrop(root), "99");
@@ -459,9 +459,10 @@ describe("Tee Style says things once", () => {
 
     type(field(root, "ease"), "99");
     expect(mode.textContent).toBe("Uses Ease.");
-    expect(modeled.textContent).toBe("110 cm");
+    expect(modeled()).toBe("110 cm");
+    expect(get(root, "[data-fit-result]").textContent).toBe("");
     type(field(root, "ease"), "20");
-    expect(modeled.textContent).toBe("120 cm");
+    expect(modeled()).toBe("120 cm");
     expect(get(root, "[data-fit-result]").textContent).toMatch(/^Reduce ease by \d+ cm on Style\.$/);
   });
 

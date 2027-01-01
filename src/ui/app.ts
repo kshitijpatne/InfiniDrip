@@ -1063,7 +1063,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     onCatalog: () => { setStep("start"); showGarmentSurface("chooser"); },
     onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); refreshPackRecord(); },
     onLeaveProjects: () => projectManager?.forgetOutcome(),
-    onProjects: () => projectManager?.syncDesignSaveState(),
+    onProjects: () => {
+      if (canvasDrag) draw();
+      projectManager?.syncDesignSaveState();
+    },
   });
   registerMountCleanup(() => studioNavigation.dispose());
   const flatReading = mountFlatReading(root);
@@ -2092,8 +2095,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     readonly saveError: string | null;
     readonly guided: boolean;
   }>();
-  /** The garment whose route was open when each style was left. */
-  const openRouteGarments = new Map<string, string>();
   const routeKey = (styleId: string | null | undefined, garment: string): string => `${styleId ?? ""}:${garment}`;
   const savedGuidedRoutes = new Map<string, boolean>();
   const labelGuidedRoute = (button: HTMLButtonElement): void => {
@@ -2285,13 +2286,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (captureSaveError) throw new Error(captureSaveError);
   };
   /** Move the open route, whole, under its own style and garment. */
-  const setRouteAside = (): void => {
+  const setRouteAside = (keepGuided = true): void => {
     if (!measurementCapture) return;
     // A debounced entry belongs to the route being set aside: write it first.
     if (captureSaveTimer !== null) void saveCaptureNow().catch(() => undefined);
     heldRoutes.set(routeKey(measurementCapture.styleId, measurementCapture.recipeId), {
       session: measurementCapture, drafts: new Map(captureDrafts), saveError: captureSaveError,
-      guided: measurementRoute === "guided",
+      guided: keepGuided && measurementRoute === "guided",
     });
     measurementCapture = null;
     captureDrafts.clear();
@@ -2312,11 +2313,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (captureSaveError !== null) scheduleCaptureSave();
   };
   /** Undo and Load can bring a garment back without a garment choice. */
-  const followGarment = (): void => {
+  const followGarment = (previousRecipe: string): void => {
+    if (previousRecipe !== recipe.name) {
+      announcedSlots.clear();
+      if (announcer) announcer.textContent = "";
+    }
     const styleId = projectWorkflow?.snapshot.activeStyle.id;
-    if (!heldRoutes.has(routeKey(styleId, recipe.name))) return;
+    if (measurementCapture?.styleId === styleId && measurementCapture?.recipeId === recipe.name) return;
     setRouteAside();
     takeRoute(styleId, recipe.name);
+    editorReturnNotice = false;
   };
   const openGuidedCapture = async (): Promise<void> => {
     try {
@@ -3714,11 +3720,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // Artwork is moved and resized right on its piece. A move or resize the piece has no room for is refused with
   // the reason; nothing is nudged, shrunk or saved behind the person's back.
   let artworkNote = "";
-  let artworkDrag: {
+  type ArtworkDrag = {
+    readonly kind: "artwork";
     readonly id: string; readonly mode: "move" | "resize"; readonly role: string; readonly start: ArtworkPlacement;
     readonly frame: PieceFrame; readonly area: PrintArea | null; readonly ink: InkShare | null; readonly svg: SVGSVGElement; readonly transform: string;
     readonly origin: Point; result: ArtworkGesture;
-  } | null = null;
+  };
+  let canvasDrag: ((DirectDrag | ArtworkDrag) & { readonly pointerId: number }) | null = null;
   const artworkGestureContext = (id: string, role: string): { index: number; start: ArtworkPlacement; frame: PieceFrame; area: PrintArea | null; ink: InkShare | null } | null => {
     if (!drawnBlock || recipe.name === "tee") return null;
     const list = surfacePlacementsNow();
@@ -7109,6 +7117,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
   });
   const draw = (): void => {
+    // A redraw replaces the drawing and its coordinate frame, so any preview is invalid.
+    canvasDrag = null;
     closeGradeRefresh();
     syncProductionPackCapture();
     logo.prime();
@@ -8632,7 +8642,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           if (!isCurrentMount()) return;
           release();
           // The new style starts resolved; the original keeps its own route and guard.
-          openRouteGarments.set(measurementCapture.styleId!, measurementCapture.recipeId);
           setRouteAside();
           measurementCapture = savedCapture.session;
           for (const draft of savedCapture.drafts) captureDrafts.set(draft.fieldId, {
@@ -9114,10 +9123,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   type DirectGesture = {
     readonly selector: string; readonly handles: readonly Handle[]; readonly normal: Point | null; readonly selected: string | null;
   };
-  let directDrag: {
+  type DirectDrag = {
+    readonly kind: "direct";
     readonly gesture: DirectGesture; readonly target: DirectTarget;
     readonly svg: SVGSVGElement; readonly transform: string; readonly origin: Point; delta: Point;
-  } | null = null;
+  };
   const directGestureFor = (element: Element, target: DirectTarget): DirectGesture | null => {
     const all = directHandlesFor(target);
     const edgeIndex = element.closest<SVGElement>("[data-direct-edge]")?.dataset.directEdge;
@@ -9153,7 +9163,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       y: box[1]! + (at.clientY - rect.top - (rect.height - box[3]! * scale) / 2) / scale - Number(shift[2]),
     };
   };
-  const previewDirectDrag = (drag: NonNullable<typeof directDrag>): void => {
+  const previewDirectDrag = (drag: DirectDrag): void => {
     const moved = directMoves(drag.target, drag.gesture, drag.delta).reduce((piece, { handle, delta }) =>
       moveHandle(piece, handle, { x: handle.pos.x + delta.x, y: handle.pos.y + delta.y }), drag.target.piece);
     const group = drag.svg.querySelectorAll(PIECE_GROUPS)[drag.target.index];
@@ -9199,38 +9209,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
   };
   canvasHost.addEventListener("pointerdown", (event) => {
+    if (canvasDrag) return;
     const element = event.target as Element | null;
     const svg = element?.closest<SVGSVGElement>("svg");
     const transform = svg?.querySelector(":scope > [data-direct-handles]")?.getAttribute("transform");
     const grabbed = element?.closest("[data-direct-handle], [data-direct-edge]");
-    const target = grabbed && (event as MouseEvent).button <= 0 && !refuseWhileHeld() ? directHandleTarget() : null;
+    const target = grabbed && event.button <= 0 && !refuseWhileHeld() ? directHandleTarget() : null;
     const gesture = target && directGestureFor(element!, target);
-    const origin = svg && transform ? directPoint(svg, transform, event as MouseEvent) : null;
+    const origin = svg && transform ? directPoint(svg, transform, event) : null;
     if (!target || !svg || !transform || !gesture || !origin) return;
     event.preventDefault();
     (grabbed as SVGElement).focus({ preventScroll: true });
     selectedId = gesture.selected;
-    directDrag = { gesture, target, svg, transform, origin, delta: { x: 0, y: 0 } };
-  });
-  addMountWindowListener("pointermove", (event) => {
-    const drag = directDrag;
-    const at = drag ? directPoint(drag.svg, drag.transform, event) : null;
-    if (!drag || !at) return;
-    drag.delta = { x: at.x - drag.origin.x, y: at.y - drag.origin.y };
-    previewDirectDrag(drag);
-  });
-  addMountWindowListener("pointerup", () => {
-    const drag = directDrag;
-    directDrag = null;
-    if (!drag) return;
-    if (Math.hypot(drag.delta.x, drag.delta.y) < 1e-9) { draw(); return; }
-    commitDirectGesture(drag.target, drag.gesture, drag.delta);
-  });
-  addMountWindowListener("pointercancel", () => {
-    if (directDrag) { directDrag = null; draw(); }
-    if (artworkDrag) { artworkDrag = null; draw(); }
+    canvasDrag = { kind: "direct", pointerId: event.pointerId, gesture, target, svg, transform, origin, delta: { x: 0, y: 0 } };
   });
   canvasHost.addEventListener("pointerdown", (event) => {
+    if (canvasDrag) return;
     const grab = (event.target as Element | null)?.closest<SVGElement>("[data-artwork-grab], [data-artwork-resize]");
     const layer = grab?.closest<SVGElement>("[data-artwork-layer]");
     const svg = grab?.closest<SVGSVGElement>("svg");
@@ -9238,21 +9232,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const mode = grab?.hasAttribute("data-artwork-resize") ? "resize" : "move";
     const id = grab?.dataset.artworkGrab ?? grab?.dataset.artworkResize;
     const role = layer?.dataset.pieceRole;
-    if (!grab || !svg || !transform || !id || !role || (event as MouseEvent).button > 0 || refuseWhileHeld()) return;
+    if (!grab || !svg || !transform || !id || !role || event.button > 0 || refuseWhileHeld()) return;
     const context = artworkGestureContext(id, role);
-    const origin = context ? directPoint(svg, transform, event as MouseEvent) : null;
+    const origin = context ? directPoint(svg, transform, event) : null;
     if (!context || !origin) return;
     event.preventDefault();
     artworkNote = "";
-    artworkDrag = {
-      id, mode, role, start: context.start, frame: context.frame, area: context.area, ink: context.ink, svg, transform, origin,
+    canvasDrag = {
+      kind: "artwork", pointerId: event.pointerId, id, mode, role, start: context.start, frame: context.frame, area: context.area, ink: context.ink, svg, transform, origin,
       result: { placement: context.start, attempted: context.start, ok: true, message: "" },
     };
   });
   addMountWindowListener("pointermove", (event) => {
-    const drag = artworkDrag;
-    const at = drag ? directPoint(drag.svg, drag.transform, event) : null;
-    if (!drag || !at) return;
+    const drag = canvasDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const at = directPoint(drag.svg, drag.transform, event);
+    if (!at) return;
+    if (drag.kind === "direct") {
+      drag.delta = { x: at.x - drag.origin.x, y: at.y - drag.origin.y };
+      previewDirectDrag(drag);
+      return;
+    }
     drag.result = drag.mode === "move"
       ? moveArtwork(drag.start, drag.frame, drag.area, { x: at.x - drag.origin.x, y: at.y - drag.origin.y }, drag.role, drag.ink)
       : resizeArtwork(drag.start, drag.frame, drag.area, at, drag.role, drag.ink);
@@ -9262,17 +9262,28 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       [artworkDrawItem(drag.result.attempted, drag.frame, drag.area, drag.result.ok)], true));
     item.remove();
   });
-  addMountWindowListener("pointerup", () => {
-    const drag = artworkDrag;
-    artworkDrag = null;
-    if (!drag) return;
+  addMountWindowListener("pointerup", (event) => {
+    const drag = canvasDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    canvasDrag = null;
+    if (drag.kind === "direct") {
+      if (Math.hypot(drag.delta.x, drag.delta.y) < 1e-9) { draw(); return; }
+      commitDirectGesture(drag.target, drag.gesture, drag.delta);
+      return;
+    }
     const context = artworkGestureContext(drag.id, drag.role);
     const unchanged = drag.result.ok && drag.result.attempted === drag.start;
     if (!context || unchanged) { draw(); return; }
     finishArtworkGesture(context.index, drag.id, drag.result, drag.mode === "move" ? "Moved" : "Resized");
   });
+  addMountWindowListener("pointercancel", (event) => {
+    if (canvasDrag && canvasDrag.pointerId === event.pointerId) draw();
+  });
+  addMountWindowListener("blur", () => {
+    if (canvasDrag) draw();
+  });
   addMountWindowListener("keydown", (event) => {
-    if (artworkDrag && event.key === "Escape") { artworkDrag = null; draw(); }
+    if (canvasDrag && event.key === "Escape") draw();
   });
   canvasHost.addEventListener("keydown", (event) => {
     const grab = (event.target as Element | null)?.closest<SVGElement>("[data-artwork-grab], [data-artwork-resize]");
@@ -9280,7 +9291,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const id = grab?.dataset.artworkGrab ?? grab?.dataset.artworkResize;
     const role = layer?.dataset.pieceRole;
     const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number] | undefined>)[event.key];
-    if (!grab || !id || !role || !direction || event.ctrlKey || event.metaKey || event.altKey || refuseWhileHeld()) return;
+    if (canvasDrag || !grab || !id || !role || !direction || event.ctrlKey || event.metaKey || event.altKey || refuseWhileHeld()) return;
     const context = artworkGestureContext(id, role);
     if (!context) return;
     event.preventDefault();
@@ -9291,12 +9302,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     artworkNote = "";
     finishArtworkGesture(context.index, id, gesture, grab.hasAttribute("data-artwork-resize") ? "Resized" : "Moved");
   });
-  addMountWindowListener("keydown", (event) => {
-    if (directDrag && event.key === "Escape") { directDrag = null; draw(); }
-  });
   canvasHost.addEventListener("keydown", (event) => {
     const element = event.target as Element | null;
-    if (!element?.closest("[data-direct-handle], [data-direct-edge]") || event.defaultPrevented
+    if (canvasDrag || !element?.closest("[data-direct-handle], [data-direct-edge]") || event.defaultPrevented
       || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key.toLowerCase();
     const direction = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[key];
@@ -9490,11 +9498,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     recipe = garmentForConstruction(name, teeConstruction);
     if (previousRecipe !== recipe.name || previousConstruction !== teeConstruction) starterOrigin = null;
     // Choosing the current garment again leaves its guided state alone.
-    if (previousRecipe !== recipe.name) {
-      setRouteAside();
-      takeRoute(projectWorkflow?.snapshot.activeStyle.id, recipe.name);
-      editorReturnNotice = false;
-    }
+    if (previousRecipe !== recipe.name) followGarment(previousRecipe);
     if (!materialSelectionExplicit) {
       const defaultMaterial = defaultStretchFabricForGarment(recipe.name);
       stretchFabric = STRETCH_FABRICS.find((f) => f.name === defaultMaterial)!;
@@ -11027,9 +11031,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     semanticEdits = loaded.semanticEdits;
     semanticSourceCache = null;
     semanticEvaluationCache = null;
+    const previousRecipe = recipe.name;
     teeConstruction = loaded.workspace.teeConstruction!;
     recipe = garmentForConstruction(loaded.workspace.garment, teeConstruction);
-    followGarment();
+    followGarment(previousRecipe);
     starterOrigin = loaded.workspace.starterOrigin ?? null;
     targetStyle = loaded.workspace.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((f) => f.name === loaded.workspace.stretchFabric)!;
@@ -11731,9 +11736,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     semanticEdits = file.semanticEdits ?? null;
     semanticSourceCache = null;
     semanticEvaluationCache = null;
+    const previousRecipe = recipe.name;
     teeConstruction = file.workspace.teeConstruction!;
     recipe = garmentForConstruction(file.workspace.garment, teeConstruction);
-    followGarment();
+    followGarment(previousRecipe);
     starterOrigin = file.workspace.starterOrigin ?? null;
     targetStyle = file.workspace.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === file.workspace.stretchFabric)!;
@@ -11787,9 +11793,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     garmentOptions = copyOptions(snapshot.garmentOptions);
     fabric = snapshot.fabric;
     appearance = { ...snapshot.appearance };
+    const previousRecipe = recipe.name;
     teeConstruction = snapshot.teeConstruction;
     recipe = garmentForConstruction(snapshot.garment, teeConstruction);
-    followGarment();
+    followGarment(previousRecipe);
     starterOrigin = snapshot.starterOrigin;
     targetStyle = snapshot.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === snapshot.stretchFabric)!;
@@ -11946,17 +11953,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       getBlankDesign: blankSavedDesign,
       hasUnsavedChanges: () => persistentOutputRevision !== savedPersistentOutputRevision,
       onStyleLoaded: (loaded: LoadedProject, recovery: RecoveryPayload | null) => {
-        // A guided route, and its export guard, belongs to its style until the editor is chosen:
-        // leaving the style sets it aside, and loading that style again brings it back.
-        if (measurementCapture) openRouteGarments.set(measurementCapture.styleId!, measurementCapture.recipeId);
-        setRouteAside();
         const { id, design } = loaded.activeStyle;
-        const garment = design.workspace.garment;
-        // Prefer the loaded garment's route; otherwise the one left open, which still holds.
-        takeRoute(id, heldRoutes.has(routeKey(id, garment)) ? garment : openRouteGarments.get(id) ?? garment);
-        openRouteGarments.delete(id);
+        // Reload can replace an unsaved garment. Keep its entries available through Resume
+        // while restoring the saved garment's own editor and file checks.
+        setRouteAside(measurementCapture?.styleId !== id || measurementCapture.recipeId === design.workspace.garment);
         editorReturnNotice = false;
-        applyLoaded(loaded.activeStyle.design, recovery, false);
+        applyLoaded(design, recovery, false);
         styleSavedOnce = !styleNeverSaved(loaded);
         projectPersistenceState.textContent = recovery
           ? "Style loaded · unfinished recovery is available below"
