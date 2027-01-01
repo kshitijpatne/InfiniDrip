@@ -32,6 +32,7 @@ import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
 import { plainPatternName } from "../edit/plain-names";
+import { editIssueDetails, editIssueSummary, groupEditIssues, withoutInternalSize } from "../edit/issue-groups";
 import { latestMemo } from "./latest-memo";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
@@ -72,7 +73,7 @@ import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
-import { appShellMarkup, controlsMarkup, teeRangeText, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
+import { appShellMarkup, controlsMarkup, teeRangeText, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, editIssueListMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
 import { mountPhoneWorkspace, type PhoneWorkspaceHandle } from "./phone-workspace";
 import { mountReviewNotesWorkspace, type ReviewNotesWorkspace } from "./review-notes-workspace";
 import { buildReviewNotesContext } from "./review-notes-context";
@@ -3140,12 +3141,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const semanticOutputIssues = (): readonly SemanticEditIssue[] => {
     const state = currentSemanticState();
     if (!state) return [];
-    if (state.evaluation) return state.evaluation.issues;
+    if (state.evaluation) return customOneSizeStyle() ? withoutInternalSize(state.evaluation.issues) : state.evaluation.issues;
     if (state.source.status === "failed") return [{
       code: "invalid-source", recipeId: recipe.name,
       message: state.source.error!,
     }];
     return [];
+  };
+  /** What the pattern edit broke, as one row per issue that names no check and one row for the seams and checks
+   * that fail in particular sizes, so each size is named once and the exact values stay one click away. */
+  const editIssueNotes = (issues: readonly SemanticEditIssue[]): Note[] => {
+    const groups = groupEditIssues(issues);
+    const sized = groups.filter((group) => group.rows.length > 0);
+    return [
+      ...groups.filter((group) => group.rows.length === 0)
+        .map((group): Note => ({ level: "warn", field: "semantic-edit", text: group.title })),
+      ...(sized.length === 0 ? [] : [{ level: "warn", field: "semantic-edit", text: editIssueSummary(sized),
+        detail: editIssueDetails(sized) } satisfies Note]),
+    ];
   };
   /** A size with edits stays drawn unless its geometry is unsound; files still wait on every other issue. */
   const semanticSizeDrawable = (step: number): boolean => !semanticEdits
@@ -4958,7 +4971,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : recipe.name === "tee" && blocker?.field !== undefined
             ? `Go to ${fieldScreenName(blocker.field)}`
             : slottedTop() && blocker?.field === "ease" ? "Adjust ease"
-              : undefined,
+              : blocker?.field === "semantic-edit" ? "Review pattern edit"
+                : undefined,
       hideNextWhenBlocked: tutorialActive && journey.step === "refine",
       blockerAction: blocker && blocker.message === unappliedRecordedValues()?.message
         ? { id: "journey-use-recorded", label: "Use recorded values" } : undefined,
@@ -6009,9 +6023,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           problems.push(fieldProblem(CHECK_FIELDS[check.name], `${check.name}: ${checkDetailText(check.detail)}`));
         }
         if (semanticEdits !== null) {
-          for (const issue of semanticOutputIssues()) {
-            noted.add(issue.message);
-            problems.push(fieldProblem("semantic-edit", issue.message));
+          for (const issue of semanticOutputIssues()) noted.add(issue.message);
+          for (const note of editIssueNotes(semanticOutputIssues())) {
+            noted.add(note.text);
+            problems.push(fieldProblem("semantic-edit", note.text));
           }
         }
         if (problems.length === 0 && !semanticRunReady()) {
@@ -7623,7 +7638,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ...(semanticEdits && semanticState?.source.status === "checking"
         ? [{ level: "info" as const, field: "semantic-edit", text: "Checking your pattern edits. Files wait until it is done." }]
         : []),
-      ...editIssues.map((issue) => ({ level: "warn" as const, field: "semantic-edit", text: issue.message })),
+      ...editIssueNotes(editIssues),
       ...fabricNote,
       ...(materialNote ? [materialNote] : []),
       ...advisoryNotes,
@@ -7708,9 +7723,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       canvasContent = semanticSizeReady(0)
         ? checkMarkup(currentCheckReport(), valid, dismissedGuidance,
           customOneSizeStyle(), gradePlanApproved(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan,
-          stop?.text ?? null, stop?.selectedSize)
+          stop?.text ?? null, stop?.selectedSize,
+          semanticEdits === null ? null : { baseLabel: recipe.sizes.find((size) => size.step === 0)?.label ?? "M", groups: groupEditIssues(editIssues) })
           + (customOneSizeStyle() ? sizeRunMarkup() : "")
-        : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`;
+        : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`
+          + (editIssues.length === 0 ? "" : editIssueListMarkup(groupEditIssues(editIssues), "Sizes to fix"));
     } else if (view === "spec" && customOneSizeStyle()) {
       const outputRecipe = recipeForCurrentOutputs();
       canvasContent = customOneSizeSpecMarkup(

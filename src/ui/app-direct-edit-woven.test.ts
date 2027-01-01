@@ -39,4 +39,33 @@ describe("Woven shirt pattern edit that is not ready at every size", () => {
     expect(root.textContent).not.toContain("cannot be drawn from these values");
     root.remove();
   }, 60000);
+
+  it("names the sizes it fails in on Check, apart from the base size that passes", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    mountApp(root);
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
+    q(root, "#garment-woven-shirt").click();
+    openPatternEdit(root, "woven front");
+    await vi.waitFor(() => expect(root.querySelectorAll("#analysis-host svg [data-direct-handle]").length).toBeGreaterThan(2), { timeout: 8000 });
+    q<SVGElement>(root, "#analysis-host svg [data-direct-handle]")
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    q(root, "#journey-step-refine").click();
+    const check = q(root, "#analysis-host").textContent!;
+    expect(check).toContain("Fix the sizes listed below before making files.");
+    expect(check).toContain("Base size M — all checks pass");
+    expect(check).toContain("Other sizes — 8 issues");
+    const failed = [...root.querySelectorAll("[data-check-size-issue]")].map((row) => row.firstElementChild!.nextElementSibling!.firstChild!.textContent);
+    expect(failed).toEqual([
+      "Button placket ↔ right front centre front (sizes XS, S, L and XL)",
+      "Buttonhole placket ↔ left front centre front (sizes XS, S, L and XL)",
+    ]);
+    const guidance = [...root.querySelectorAll("[data-guidance-field=semantic-edit]")];
+    expect(guidance).toHaveLength(1);
+    expect(guidance[0]!.querySelectorAll("[data-guidance-detail] li")).toHaveLength(8);
+    expect(guidance[0]!.textContent).toContain("Button placket ↔ right front centre front — XS: off by 0.1 cm (58.4 vs 58.3 cm)");
+    expect(root.querySelectorAll("[data-guidance-focus=semantic-edit]")).toHaveLength(1);
+    expect(q<HTMLButtonElement>(root, "#export-svg").disabled).toBe(true);
+    root.remove();
+  }, 60000);
 });

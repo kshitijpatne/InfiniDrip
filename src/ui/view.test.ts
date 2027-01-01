@@ -35,19 +35,19 @@ describe("controlsMarkup", () => {
     expect(html).not.toContain("Sleeve length (cap to hem target)");
   });
 
-  it("labels the Tee chest calculation as modeled, with no routine caveat", () => {
+  // Since M35 the finished chest is read on the Measure step beside the drawing (covered by the mounted
+  // Tee and trouser journeys), so the controls panel no longer carries a chest summary of its own.
+  it("keeps the chest summary out of the controls panel for the Tee", () => {
     const html = controlsMarkup(STANDARD_M, TEE.fields, [], {}, "tee");
     expect(html).toContain("Ease");
-    expect(html).toContain("Modeled chest circumference:");
-    expect(html).not.toMatch(/sewn sample/);
-    expect(html).toContain("110 cm");
+    expect(html).not.toContain("Modeled chest circumference:");
     expect(html).not.toContain("Finished chest:");
+    expect(html).not.toMatch(/sewn sample/);
   });
 
-  it("preserves the chest summary wording for non-Tee recipes", () => {
+  it("keeps the chest summary out of the controls panel for other recipes", () => {
     const html = controlsMarkup(STANDARD_M, ["chest", "ease"], [], {}, "woven-shirt");
-    expect(html).toContain("Finished chest:");
-    expect(html).toContain("110 cm");
+    expect(html).not.toContain("Finished chest:");
     expect(html).not.toContain("Modeled chest circumference");
   });
 

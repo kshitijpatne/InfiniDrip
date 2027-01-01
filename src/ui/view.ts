@@ -13,6 +13,7 @@ import { catalogPreviewMarkup, type CatalogPreviewRequest } from "./catalog-prev
 import "./catalog-preview.css";
 import { Note, SEVERITY_ICON } from "../guidance";
 import { screenFabricName, screenLabel } from "../guidance/wording";
+import { editIssueLine, sizedIssueText, type EditIssueGroup } from "../edit/issue-groups";
 import { Report } from "../guidance";
 import { StyleMatch, Delta } from "../style";
 import { FIELDS, Field, numericRangeState } from "./controls";
@@ -345,6 +346,12 @@ export function controlsMarkup(
 
 const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(FIELDS.map((field) => [field.id, field.label]));
 
+/** The exact wording behind a summarising note, folded away until asked for. */
+function detailMarkup(lines: readonly string[] | undefined): string {
+  return !lines || lines.length === 0 ? ""
+    : `<details data-guidance-detail><summary>Exact values by size</summary><ul>${lines.map((line) => `<li>${escapeAttr(line)}</li>`).join("")}</ul></details>`;
+}
+
 const DOT: Record<Note["level"], string> = { ok: OK, info: T.label, warn: T.lineActive };
 
 /** The guidance panel: a top-line verdict, then one line per note. Each line leads
@@ -372,7 +379,7 @@ export function guidanceMarkup(
         ? `<button type="button" data-restore-guidance="${fieldName}" ` +
           `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Restore</button>`
-        : `<button type="button" data-guidance-focus="${fieldName}" aria-controls="${controlId}" ` +
+        : `<button type="button" data-guidance-focus="${fieldName}"${fieldName === "semantic-edit" ? "" : ` aria-controls="${controlId}"`} ` +
           `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">${fieldName === "ease" ? "Adjust ease" : `Review ${actionLabel}`}</button>` +
           // A note that blocks files is never set aside: that would not lift the block.
@@ -384,7 +391,7 @@ export function guidanceMarkup(
     return `<div data-guidance-row="${index}"${fieldName ? ` data-guidance-field="${fieldName}"` : ""}${isIgnored ? " data-guidance-ignored" : ""} ` +
       `style="display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start;margin-bottom:10px;font-size:14px;line-height:1.4">` +
       `<span style="color:${DOT[n.level]};font-weight:700" aria-hidden="true">${SEVERITY_ICON[n.level]}</span>` +
-      `<span data-guidance-copy style="min-width:0;color:${T.line};overflow-wrap:anywhere">${n.text}${ignoredState}</span>` +
+      `<span data-guidance-copy style="min-width:0;color:${T.line};overflow-wrap:anywhere">${n.text}${ignoredState}${detailMarkup(n.detail)}</span>` +
       `<div data-guidance-actions style="grid-column:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${action}</div></div>`;
   }).join("");
   return panel("Guidance", verdict + rows);
@@ -1270,7 +1277,7 @@ export function semanticEditorHintMarkup(
     ? '<ul style="margin:4px 0 0;padding-left:22px">' + issues.map((issue) =>
       '<li data-editor-issue="' + escapeAttr(issue.code) + '"' +
       (issue.sizeLabel ? ' data-editor-size="' + escapeAttr(issue.sizeLabel) + '"' : "") + ">" +
-      (issue.sizeLabel ? escapeAttr(issue.sizeLabel) + ": " : "") + escapeAttr(issue.message) + "</li>").join("") + "</ul>"
+      escapeAttr(sizedIssueText(issue)) + "</li>").join("") + "</ul>"
     : "";
   const validation = state.status === "checking"
     ? '<p role="status" data-editor-validation="checking">Checking your edit in every size. Files wait until it is done.</p>'
@@ -1500,6 +1507,31 @@ export function gradePlanNoticeMarkup(approved: boolean, outputBaseSaved: boolea
   return text === "" ? "" : `<p role="status" data-grade-plan-required>${text}</p>`;
 }
 
+/** Pattern-edit problems that are in sizes other than the one the checks above read. */
+export interface CheckSizeIssues {
+  /** The size the list above judges; null where no list is shown. */
+  readonly baseLabel: string | null;
+  readonly groups: readonly EditIssueGroup[];
+}
+
+/** One failing row per seam or check, with the sizes it fails in and the exact values folded beneath. */
+export function editIssueListMarkup(groups: readonly EditIssueGroup[], title: string): string {
+  const count = editIssueCount(groups);
+  const heading = `${title} — ${count} ${count === 1 ? "issue" : "issues"}`;
+  const rows = groups.map((group) => `<div data-check-size-issue style="display:flex;gap:10px;align-items:baseline;margin-bottom:9px;font-size:14px">` +
+    `<span style="flex:0 0 14px;color:${T.lineActive};font-weight:700" aria-hidden="true">✗</span>` +
+    `<span style="flex:1;color:${T.line};overflow-wrap:anywhere">${escapeAttr(editIssueLine(group))}` +
+    (group.rows.length === 0 ? "" : `<details data-check-size-values><summary>Exact values by size</summary><ul>` +
+      group.rows.map((row) => `<li>${escapeAttr(row.size)}: ${escapeAttr(row.text)}</li>`).join("") + `</ul></details>`) +
+    `</span></div>`).join("");
+  return `<section data-check-size-issues aria-label="${escapeAttr(heading)}"><h3 style="margin:14px 0 8px;font-size:14px;color:${T.line}">${escapeAttr(heading)}</h3>${rows}</section>`;
+}
+
+/** The count a heading gives: a size's own wording counts once, an issue that names no check once. */
+export function editIssueCount(groups: readonly EditIssueGroup[]): number {
+  return groups.reduce((sum, group) => sum + Math.max(1, group.rows.length), 0);
+}
+
 /** The production-readiness report: a pass/fail verdict banner over the check list.
  *  `plausible` gates the GREEN state: geometry can pass (it sews) while the numbers
  *  are still an impossible body — that must not read as a green "ready". */
@@ -1515,11 +1547,16 @@ export function checkMarkup(
   blockedBy: string | null = null,
   /** Only some files are stopped; the banner says no more than that. */
   someFilesOnly = false,
+  /** Problems a pattern edit causes in other sizes, which the list above (one size) cannot show. */
+  sizeIssues: CheckSizeIssues | null = null,
 ): string {
-  const green = report.ok && plausible && blockedBy === null;
+  const otherSizes = sizeIssues !== null && sizeIssues.groups.length > 0 ? sizeIssues : null;
+  const green = report.ok && plausible && blockedBy === null && otherSizes === null;
   const bannerText = green ? ""
     : !report.ok
       ? "✗ Fix the failed checks before making files."
+      : otherSizes !== null && blockedBy === null
+        ? "✗ Fix the sizes listed below before making files."
       : blockedBy === null
         ? "⚠ Fix the highlighted items before making files."
         : `⚠ ${someFilesOnly ? "Some files need a fix first" : "Fix this before making files"}: ${escapeAttr(blockedBy)}`;
@@ -1546,7 +1583,11 @@ export function checkMarkup(
       `<span>⚠ ${note.text}</span>` +
       `<button type="button" data-restore-guidance="${note.field}">Restore</button></div>`).join("") +
     `</aside>`;
-  return `<div style="background:${T.background};border-radius:8px;padding:14px">${banner}${gradePlanNotice}${dismissedMarkup}${rows}</div>`;
+  const baseHeading = otherSizes?.baseLabel
+    ? `<h3 data-check-base-size style="margin:0 0 8px;font-size:14px;color:${T.line}">Base size ${escapeAttr(otherSizes.baseLabel)}${report.ok ? " — all checks pass" : ""}</h3>` : "";
+  const otherMarkup = otherSizes === null ? ""
+    : editIssueListMarkup(otherSizes.groups, otherSizes.baseLabel ? "Other sizes" : "Sizes to fix");
+  return `<div style="background:${T.background};border-radius:8px;padding:14px">${banner}${gradePlanNotice}${dismissedMarkup}${baseHeading}${rows}${otherMarkup}</div>`;
 }
 
 /** Area switcher for the shell. It stays hidden until mountStudioNavigation()
