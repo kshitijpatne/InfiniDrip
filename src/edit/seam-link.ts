@@ -9,6 +9,7 @@ import { Point, distance } from "../geometry";
 import { Block, Edge, Interface, InterfaceRef, Piece, Stitch, edgeEnd, edgeLength, edgeStart, interfaceLength, stitchChecks } from "../drafting";
 import { Handle, moveHandle } from "./edit";
 import { handleAxisLock } from "./semantic-edit";
+import { plainPatternName as plain } from "./plain-names";
 
 /** How a seam is meant to be sewn: exactly, to an eased band, or gathered. */
 export type SeamKind = "plain" | "eased" | "gathered";
@@ -88,7 +89,6 @@ export interface SeamMatchRefusal {
   readonly reason: string;
 }
 
-const plain = (name: string): string => name.replace(/[-_]+/g, " ");
 
 const vertexHandleAt = (handles: readonly Handle[], edge: number): Handle | undefined =>
   handles.find((handle) => handle.kind === "vertex" && handle.edge === edge);

@@ -4,11 +4,11 @@
 import type { Edge, Piece } from "../drafting";
 import { pieceDarts } from "../drafting";
 import { topologyRefusal } from "../edit/topology";
+import { plainPatternName as plain } from "../edit/plain-names";
 import { dartTips, dartWords } from "../edit/dart-tip";
 import type { Block } from "../drafting/block";
 
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const plain = (name: string): string => name.replace(/[-_~]+/g, " ");
 const WAITING = "Editing waits until your edits are checked against your measurements.";
 
 export const DEFAULT_DART = { at: 0.5, widthCm: 1.5, depthCm: 6 } as const;

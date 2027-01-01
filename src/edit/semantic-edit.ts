@@ -11,6 +11,7 @@ import type { SizeStep } from "../drafting/grading";
 import { stitchChecks } from "../drafting/stitch";
 import { outlinePoints } from "../render/allowance";
 import { foldEdgeName } from "./fold";
+import { plainPatternName } from "./plain-names";
 import { TOPOLOGY_VERSION, TopologyError, applyTopologyAction, type TopologyAction } from "./topology";
 import { gradeRecipeRun } from "../drafting/recipe";
 
@@ -601,15 +602,17 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
     });
   }
   for (const [roleId, piece] of Object.entries(block.roles)) {
+    // Messages name the piece the way the pattern does, never its internal role key.
+    const where = piece.name;
     const names = piece.edges.map((edge) => edge.name);
-    if (new Set(names).size !== names.length) add({ code: "piece-edge-name-duplicate", roleId, message: `${roleId}: two edges have the same name. Undo the edit.` });
+    if (new Set(names).size !== names.length) add({ code: "piece-edge-name-duplicate", roleId, message: `${where}: two edges have the same name. Undo the edit.` });
     const finitePoints: Point[] = [];
     for (const edge of piece.edges) {
       finitePoints.push(edgeStart(edge), edgeEnd(edge));
       if (edge.kind === "curve") finitePoints.push(edge.curve.control1, edge.curve.control2);
     }
     if (finitePoints.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
-      add({ code: "piece-non-finite", roleId, message: `${roleId}: a point cannot be placed. Undo the edit.` });
+      add({ code: "piece-non-finite", roleId, message: `${where}: a point cannot be placed. Undo the edit.` });
       continue;
     }
     for (let index = 0; index < piece.edges.length; index++) {
@@ -618,25 +621,25 @@ function validateBlock(recipe: GarmentRecipe, measurements: Measurements, block:
       const end = edgeEnd(edge);
       const start = edgeStart(next);
       if (Math.hypot(end.x - start.x, end.y - start.y) > JOIN_EPS) {
-        add({ code: "piece-open", roleId, message: `${roleId}: the outline is open between "${edge.name}" and "${next.name}". Undo or adjust the edit.` });
+        add({ code: "piece-open", roleId, message: `${where}: the outline is open between the ${plainPatternName(edge.name)} and ${plainPatternName(next.name)} edges. Undo or adjust the edit.` });
         break;
       }
     }
     const sewOutline = outlinePoints(piece);
     const area = polygonArea(sewOutline);
-    if (!Number.isFinite(area) || area <= AREA_EPS) add({ code: "piece-degenerate", roleId, message: `${roleId}: the piece has no area left. Undo or adjust the edit.` });
-    if (hasNonAdjacentCrossing(sewOutline)) add({ code: "piece-self-intersection", roleId, message: `${roleId}: this edit makes the outline cross itself. Undo or adjust it.` });
+    if (!Number.isFinite(area) || area <= AREA_EPS) add({ code: "piece-degenerate", roleId, message: `${where}: the piece has no area left. Undo or adjust the edit.` });
+    if (hasNonAdjacentCrossing(sewOutline)) add({ code: "piece-self-intersection", roleId, message: `${where}: this edit makes the outline cross itself. Undo or adjust it.` });
     if (piece.onFold) {
       const foldEdges = piece.edges.filter((edge) => foldEdgeName(edge.name));
       if (foldEdges.length !== 1) {
-        add({ code: "fold-edge-ambiguous", roleId, message: `${roleId}: a folded piece needs exactly one fold edge. Undo the edit.` });
+        add({ code: "fold-edge-ambiguous", roleId, message: `${where}: a folded piece needs exactly one fold edge. Undo the edit.` });
       } else {
         const fold = foldEdges[0];
         if (fold.kind !== "line" || Math.abs(fold.start.x) > FOLD_EPS || Math.abs(fold.end.x) > FOLD_EPS) {
-          add({ code: "fold-edge-invalid", roleId, message: `${roleId}: the fold edge "${fold.name}" must stay straight. Undo or adjust the edit.` });
+          add({ code: "fold-edge-invalid", roleId, message: `${where}: the fold edge (${plainPatternName(fold.name)}) must stay straight. Undo or adjust the edit.` });
         }
         if (sewOutline.some((point) => point.x < -FOLD_EPS)) {
-          add({ code: "fold-side-crossed", roleId, message: `${roleId}: the outline crosses its fold. Undo or adjust the edit.` });
+          add({ code: "fold-side-crossed", roleId, message: `${where}: the outline crosses its fold. Undo or adjust the edit.` });
         }
       }
     }

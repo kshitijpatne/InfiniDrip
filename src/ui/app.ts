@@ -31,6 +31,7 @@ import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, expo
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
+import { plainPatternName } from "../edit/plain-names";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -5334,7 +5335,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const tips = dartTips(piece);
     return new Set(handles.filter((handle) => handle.kind === "vertex" && tips.some((tip) => tip.edgeIndex === handle.edge)).map((handle) => handle.id));
   };
-  const patternEdgeName = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_~]+/g, " ").toLowerCase();
+  const patternEdgeName = plainPatternName;
   const directHandleLabel = (piece: Piece, handle: Handle): string => {
     const plain = patternEdgeName;
     const count = piece.edges.length;
@@ -5382,7 +5383,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       feedback: semanticEditFeedback,
     });
     const seamSet = target ? seamsOf(target.roleId) : null;
-    const seams = seamSet ? seamLegendMarkup(seamSet.pairs, { canEdit: mutable, refusals: seamSet.refusals }) : "";
+    const seams = seamSet ? seamLegendMarkup(seamSet.pairs, {
+      canEdit: mutable, refusals: seamSet.refusals, pieceName: (roleId) => drawnBlock?.roles[roleId]?.name ?? plainPatternName(roleId),
+    }) : "";
     const curved = target ? target.piece.edges.flatMap((edge, index) => edge.kind === "curve"
       ? [{ index, name: edge.name, flat: straightenEdgeMoves(target.piece, directHandlesFor(target), index).length === 0 }] : []) : [];
     const shapes = edgeShapesMarkup(curved, mutable);
@@ -9279,7 +9282,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const kind = target.closest<HTMLButtonElement>("button[data-edge-kind]");
     const remove = target.closest<HTMLButtonElement>("button[data-remove-dart]");
     const add = target.closest<HTMLButtonElement>("#dart-add");
-    const words = (name: string): string => name.replace(/[-_~]+/g, " ");
+    const words = plainPatternName;
     if (kind) {
       const to = kind.dataset.to === "curve" ? "curve" : "line";
       commitTopology({ type: "edge-kind", roleId: shown.roleId, edge: kind.dataset.edgeKind!, to, bulgeCm: 0.8 },
@@ -9307,7 +9310,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const index = Number(button.dataset.straightenEdge);
     const moves = straightenEdgeMoves(shown.piece, directHandlesFor(shown), index);
     if (moves.length === 0) return;
-    commitSemanticMoves(moves, `Straightened the ${shown.piece.edges[index]!.name.replace(/[-_]+/g, " ")} edge.`);
+    commitSemanticMoves(moves, `Straightened the ${plainPatternName(shown.piece.edges[index]!.name)} edge.`);
   });
   const clearSemanticEdits = (): void => {
     semanticEdits = null;

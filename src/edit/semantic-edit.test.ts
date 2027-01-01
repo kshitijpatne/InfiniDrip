@@ -246,6 +246,10 @@ describe("semantic edit source and operations", () => {
     const crossing = createAnchorMoveOperation(squareRecipe.name, fingerprint, square, "cross", corner.id, { x: -20, y: 5 });
     const crossed = evaluateSemanticEditDocument(squareRecipe, STANDARD_M, {}, appendSemanticEditOperations(document, [crossing]), fingerprint);
     expect(crossed.issues.some((issue) => issue.code === "piece-self-intersection")).toBe(true);
+    // A refusal names the piece the way the pattern does, not its internal role key.
+    const refusal = crossed.issues.find((issue) => issue.code === "piece-self-intersection")!;
+    expect(refusal.message).toContain(crossed.sizes[0]!.block.roles[refusal.roleId!]!.name + ":");
+    expect(refusal.message).not.toContain(refusal.roleId! + ":");
 
     const collapsed: Block = { ...square, roles: { front: { ...square.roles.front, edges: square.roles.front.edges.map((edge) => ({ kind: "line" as const, name: edge.name, start: point(0, 0), end: point(0, 0) })) } } };
     const collapsedRecipe: GarmentRecipe = { ...squareRecipe, name: "collapsed", draft: () => collapsed };

@@ -7,6 +7,7 @@
 //   side (start → mouth), dart-d1-a (mouth → apex), dart-d1-b (apex → mouth), side~d1 (mouth → end)
 // and the seams that sewed "side" now name both of its remaining parts, so the stitch graph stays true.
 
+import { plainPatternName as plain } from "./plain-names";
 import { Point, CubicBezier, cubicLength, cubicPoint, distance } from "../geometry";
 import { Block, Dart, Edge, Piece, Stitch, InterfaceRef, Interface, edgeEnd, edgeStart, pieceDarts } from "../drafting";
 import { outlinePoints } from "../render/allowance";
@@ -30,7 +31,6 @@ const MIN_DEPTH_CM = 1;
 export const DART_KEY = /^[a-z][a-z0-9]{0,11}$/;
 const legNames = (key: string): readonly [string, string] => [`dart-${key}-a`, `dart-${key}-b`];
 const restName = (edge: string, key: string): string => `${edge}~${key}`;
-const plain = (name: string): string => name.replace(/[-_~]+/g, " ");
 
 const finite = (value: number): boolean => Number.isFinite(value);
 
