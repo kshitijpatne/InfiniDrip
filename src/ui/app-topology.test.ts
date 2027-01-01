@@ -111,6 +111,8 @@ describe("a dart's tip on the drawing", () => {
     expect(tip().getAttribute("aria-label")).toMatch(/^Move the dart's tip: now 6\.0 cm deep, 1\.5 cm wide at the mouth, tip centred on the mouth\./);
     expect(root.querySelector("[data-dart-readout]")!.textContent).toBe("6.0 cm deep, 1.5 cm wide at the mouth, tip centred on the mouth");
     const before = root.querySelector("[data-dart-readout]")!.textContent;
+    // The typed-position row for the tip is named as the tip, as its handle on the drawing is.
+    expect(root.querySelector('input[data-editor-coordinate][data-editor-axis="x"][aria-label="Dart tip 1 X coordinate"]')).not.toBeNull();
     tip().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true }));
     const after = root.querySelector("[data-dart-readout]")!.textContent;
     expect(after).not.toBe(before);

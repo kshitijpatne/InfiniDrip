@@ -1307,12 +1307,14 @@ export function semanticEditorHintMarkup(
     feedback + validation + "</div>";
 }
 
-/** Numeric equivalents for every pointer handle. They keep Edit usable with a
+/** Numeric equivalents for every pointer handle; a dart's tip is named as one, like its handle on the drawing. They keep Edit usable with a
  * keyboard or assistive technology while retaining the pointer canvas as a
  * quick exploratory surface. */
-export function editorHandleControlsMarkup(handles: readonly Handle[]): string {
+export function editorHandleControlsMarkup(handles: readonly Handle[], dartTipIds: ReadonlySet<string> = new Set()): string {
+  let tipNumber = 0;
   const rows = handles.map((handle, index) => {
-    const label = handle.kind === "vertex" ? `Corner ${index + 1}` : `Curve control ${index + 1}`;
+    const label = dartTipIds.has(handle.id) ? `Dart tip ${++tipNumber}`
+      : handle.kind === "vertex" ? `Corner ${index + 1}` : `Curve control ${index + 1}`;
     const input = (axis: "x" | "y", value: number): string =>
       `<label style="display:inline-flex;gap:4px;align-items:center;font-size:14px;color:${T.label}">` +
       `${axis.toUpperCase()} ${numericControlMarkup(

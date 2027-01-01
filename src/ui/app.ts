@@ -5218,7 +5218,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const topology = target && drawnBlock
       ? topologyPanelMarkup({ block: drawnBlock, roleId: target.roleId, canEdit: mutable }).replace("<details ", topologyPanelOpen ? "<details open " : "<details ") : "";
     const positions = target
-      ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target))}</details>` : "";
+      ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target), dartTipIds(target.piece, directHandlesFor(target)))}</details>` : "";
     // The seams stay in view; the rest of the ways to shape the piece wait behind one quiet control.
     const more = shapes + topology + positions === "" ? "" :
       `<details class="edit-more" data-edit-more${editMoreOpen ? " open" : ""}><summary>More ways to shape this piece</summary>${shapes}${topology}${positions}</details>`;

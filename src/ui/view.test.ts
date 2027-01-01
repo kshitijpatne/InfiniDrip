@@ -637,6 +637,10 @@ describe("editorHandleControlsMarkup", () => {
     expect((html.match(/data-editor-coordinate/g) || [])).toHaveLength(handles.length * 2);
     expect(html).toContain('data-editor-handle-id="v0"');
     expect(html).toContain('aria-label="Corner 1 X coordinate"');
+    const tipHtml = editorHandleControlsMarkup(handles, new Set([handles[0]!.id]));
+    expect(tipHtml).toContain('aria-label="Dart tip 1 X coordinate"');
+    expect(tipHtml).not.toContain('aria-label="Corner 1 X coordinate"');
+    expect((tipHtml.match(/data-editor-coordinate/g) || [])).toHaveLength(handles.length * 2);
     expect(html).toContain('data-step-direction="-1"');
     expect(html).toContain('data-step-direction="1"');
     expect(html).toContain(">−∞<");
