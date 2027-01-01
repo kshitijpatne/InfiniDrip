@@ -31,7 +31,7 @@ import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, expo
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, figureHem, DEFAULT_FABRIC, type FigureView } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
 import { moveHandle, edgeHandles, edgeMiddle, straightenEdgeMoves, Handle } from "../edit";
@@ -2281,6 +2281,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let view: ViewName = saved ? initialWorkspace.view : stepView(journey.step);
   let technicalFlatFace: TechnicalFlatViewKind = "FRONT_FLAT";
   let bodyCroquisView: BodyCroquisView = initialWorkspace.bodyCroquisView;
+  /** The bare figure replaces the garment croquis in the Body view; a view choice, not saved with the project. */
+  let bodyFigureOn = false;
   let selectedId: string | null = null; // handle highlighted in the editor
   let semanticSourceCache: SemanticSourceRuntime | null = null;
   let semanticEvaluationCache: {
@@ -4774,7 +4776,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // A zoom keeps the held camera, scaled; Fit, a resize or a new view take another.
   const draftingSurfaceActive = (): boolean => (view === "pattern" || view === "body") && window.innerWidth > 760;
   const draftingSurfaceKey = (): string => JSON.stringify([projectWorkflow?.snapshot.activeStyle.id ?? "",
-    recipe.name, journey.step, measurementRoute, view, previewActive, bodyCroquisView, patternKeyOpen,
+    recipe.name, journey.step, measurementRoute, view, previewActive, bodyCroquisView, bodyFigureOn, patternKeyOpen,
     selectedOutputStep()]);
   const surfaceAnchor = (): DrawingAnchor => view === "pattern" && !previewActive ? "origin" : "centre";
   /** `grid` is where the grid starts; a new camera puts it at the scroll origin. */
@@ -7236,7 +7238,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         measureText: technicalFlatTextMeasurer,
       });
     } else if (view === "body") {
-      if (recipe.name === "jeans") {
+      if (bodyFigureOn) {
+        const region = (recipe.region ?? (recipe.fields.includes("chest") ? "upper" : "lower")) as "upper" | "lower";
+        const shown: readonly FigureView[] = bodyCroquisView === "front-back" ? ["front", "back"] : [bodyCroquisView];
+        canvasContent = renderFigures(measurements, shown, { used: recipe.fields, hem: figureHem(measurements, recipe.fields, region), palette });
+      } else if (recipe.name === "jeans") {
         // The earlier Jeans readiness gate returns before rendering unless both
         // reviews are ready, so this is the already-approved shared source block.
         if (bodyCroquisView === "side") {
@@ -7708,12 +7714,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     flat: root.querySelector<HTMLButtonElement>("#view-flat")!,
   };
   const bodyCroquisHost = root.querySelector<HTMLElement>("#body-croquis-toggle-host")!;
+  const bodyFigureButton = root.querySelector<HTMLButtonElement>("#body-figure")!;
   const bodyCroquisBtns = {
     frontBack: root.querySelector<HTMLButtonElement>("#body-front-back")!,
     front: root.querySelector<HTMLButtonElement>("#body-front")!,
     back: root.querySelector<HTMLButtonElement>("#body-back")!,
     side: root.querySelector<HTMLButtonElement>("#body-side")!,
   };
+  bodyFigureButton.addEventListener("click", () => {
+    bodyFigureOn = !bodyFigureOn;
+    syncBodyCroquisButton(bodyFigureButton, bodyFigureOn);
+    draw();
+  });
   const syncBodyCroquisButton = (button: HTMLButtonElement, on: boolean): void => {
     button.style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
     button.style.color = on ? UI_INLINE.onActive : UI_INLINE.line;

@@ -16,6 +16,7 @@ export * from "./nest";
 export * from "./fabric";
 export * from "./editor";
 export * from "./body";
+export * from "./figure";
 export * from "./croquis";
 export * from "./croquis-view";
 export * from "./neckline-path";

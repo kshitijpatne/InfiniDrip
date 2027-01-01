@@ -1007,7 +1007,9 @@ export function bodyCroquisToggleMarkup(active: BodyCroquisView): string {
     `${btn("body-front-back", "Front + Back", active === "front-back")}` +
     `${btn("body-front", "Front", active === "front")}` +
     `${btn("body-back", "Back", active === "back")}` +
-    `${btn("body-side", "Side", active === "side")}</div>`;
+    `${btn("body-side", "Side", active === "side")}` +
+    `<button id="body-figure" type="button" aria-label="Show the bare body figure, drawn from your measurements" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;margin-left:8px;` +
+    `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Bare figure</button></div>`;
 }
 
 const INSPECTION_TITLES: Record<string, string> = {
