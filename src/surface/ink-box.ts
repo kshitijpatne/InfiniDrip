@@ -26,7 +26,7 @@ const inkOrigin = (ink: InkShare): { readonly x: number; readonly y: number } =>
 
 /** True when the ink is smaller than the canvas, so it makes a difference to any judgement. */
 export const inkIsSmaller = (ink: InkShare | null | undefined): ink is InkShare =>
-  ink != null && ink.w > 0 && ink.h > 0 && (ink.w < 0.995 || ink.h < 0.995);
+  ink != null && ink.w > 0 && ink.h > 0 && (ink.w < 1 || ink.h < 1);
 
 /** The visible mark's printed size in cm. */
 export function visibleSize(p: ArtworkPlacement, ink: InkShare): { widthCm: number; heightCm: number } {

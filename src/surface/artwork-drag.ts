@@ -79,7 +79,10 @@ export function resizeArtwork(start: ArtworkPlacement, frame: PieceFrame, area: 
 /** Make the printed width `widthCm` (a whole tenth, at least the minimum), keeping the centre and the proportions.
  *  With measured ink the width is the visible mark's, and the visible mark's centre stays where it is. */
 function printAt(start: ArtworkPlacement, frame: PieceFrame, area: PrintArea | null, widthCm: number, role: string, ink?: InkShare | null): ArtworkGesture {
-  const width = Math.max(MIN_PRINTED_WIDTH_CM, tenth(widthCm));
+  const width = tenth(widthCm);
+  if (width < MIN_PRINTED_WIDTH_CM) return {
+    placement: start, attempted: start, ok: false, message: "Keep the printed width at least 0.5 cm."
+  };
   if (inkIsSmaller(ink)) {
     const scale = micro(width / ink.w / start.widthCm);
     const grow = scale / start.transform.scale;
@@ -115,8 +118,10 @@ export function artworkReadout(p: ArtworkPlacement, ink?: InkShare | null): stri
   const side = (value: number, plus: string, minus: string): string =>
     value === 0 ? "" : `${Math.abs(value).toFixed(1)} cm ${value > 0 ? plus : minus}`;
   const place = [side(across, "right", "left"), side(down, "down", "up")].filter(Boolean).join(", ");
-  const visible = inkIsSmaller(ink)
-    ? `, visible mark ${(size.widthCm * ink.w).toFixed(1)} × ${(size.heightCm * ink.h).toFixed(1)} cm` : "";
-  return `Printed ${size.widthCm.toFixed(1)} × ${size.heightCm.toFixed(1)} cm${visible}` +
+  const box = `${size.widthCm.toFixed(1)} \u00d7 ${size.heightCm.toFixed(1)} cm`;
+  const reading = inkIsSmaller(ink)
+    ? `Visible mark ${(size.widthCm * ink.w).toFixed(1)} \u00d7 ${(size.heightCm * ink.h).toFixed(1)} cm (picture box ${box})`
+    : "Printed " + box;
+  return reading +
     (place ? `, ${place} of the piece centre` : ", at the piece centre");
 }

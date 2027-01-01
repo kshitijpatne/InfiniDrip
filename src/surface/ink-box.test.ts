@@ -97,7 +97,7 @@ describe("the visible ink of a picture on its piece", () => {
 
   it("reads the visible mark's own size and place, not the canvas's", () => {
     const p = mark("front", 0, 0, 10, 10);
-    expect(artworkReadout(p, corner)).toBe("Printed 10.0 × 10.0 cm, visible mark 4.0 × 3.0 cm, 2.5 cm left, 2.5 cm up of the piece centre");
-    expect(artworkReadout(p, { w: 0.4, h: 0.3 })).toBe("Printed 10.0 × 10.0 cm, visible mark 4.0 × 3.0 cm, at the piece centre");
+    expect(artworkReadout(p, corner)).toBe("Visible mark 4.0 × 3.0 cm (picture box 10.0 × 10.0 cm), 2.5 cm left, 2.5 cm up of the piece centre");
+    expect(artworkReadout(p, { w: 0.4, h: 0.3 })).toBe("Visible mark 4.0 × 3.0 cm (picture box 10.0 × 10.0 cm), at the piece centre");
   });
 });

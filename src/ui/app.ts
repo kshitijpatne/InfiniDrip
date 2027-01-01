@@ -144,7 +144,7 @@ import { clearOffset } from "../surface/default-position";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
 import { getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
-import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
+import { measureArtwork, readArtworkAnalysis, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
 import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
 import { PAGE_A4 } from "../export/pdf";
 import { techPackReading, techPackReadingForGradePlan } from "../export/techpack";
@@ -3439,7 +3439,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return items.length === 0 ? null : { piece, items };
   };
   // The visible ink of a picture (what prints) against its file canvas, measured once from the file and kept for the
-  // session. It only words the readouts; the saved numbers and the clearance judgement stay on the canvas box.
+  // session. The same ink bounds drive the readout, grips and clearance while the saved file-box numbers stay intact.
   const artworkBlob = async (assetId: string): Promise<Blob | null> => {
     if (assetId.startsWith("builtin-")) {
       const url = ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl;
@@ -3494,18 +3494,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       allowances: currentAllowances(), placements, pictures: await artworkPictures(placements),
     });
   };
-  /** The pictures of the placements, read from their files at a size a PDF can hold (the printed size never changes). */
+  /** Use the same pixel grid as the on-screen ink measurement, including normalized vector canvases. */
   const artworkPictures = async (placements: readonly ArtworkPlacement[]): Promise<Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>> => {
     const pictures = new Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>();
     const read = options.readArtworkPixels ?? readPixels;
     for (const assetId of new Set(placements.flatMap((p) => typeof p.assetId === "string" ? [p.assetId] : []))) {
       try {
         const blob = await artworkBlob(assetId);
-        let pixels = blob ? await read(blob) : null;
-        if (blob && pixels && Math.max(pixels.width, pixels.height) > 1200) {
-          const k = 1200 / Math.max(pixels.width, pixels.height);
-          pixels = await read(blob, Math.max(1, Math.round(pixels.width * k)), Math.max(1, Math.round(pixels.height * k)));
-        }
+        const pixels = blob ? (await readArtworkAnalysis(blob, blob.type, read)).pixels : null;
         pictures.set(assetId, pixels ? { width: pixels.width, height: pixels.height, rgba: pixels.data } : null);
       } catch {
         pictures.set(assetId, null);
@@ -9051,7 +9047,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     artworkDrag = null;
     if (!drag) return;
     const context = artworkGestureContext(drag.id, drag.role);
-    const unchanged = drag.result.attempted === drag.start;
+    const unchanged = drag.result.ok && drag.result.attempted === drag.start;
     if (!context || unchanged) { draw(); return; }
     finishArtworkGesture(context.index, drag.id, drag.result, drag.mode === "move" ? "Moved" : "Resized");
   });

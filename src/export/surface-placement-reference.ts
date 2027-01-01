@@ -29,12 +29,18 @@ export interface PlacementReferenceInput {
   readonly ink?: (placement: ArtworkPlacement) => InkShare | null;
 }
 
-/** How much of a decoded picture's canvas its visible ink covers (the same alpha rule as the measured file). */
+const measuredPictures = new WeakMap<PlacementImage, InkShare | null>();
+
+/** Read each immutable decoded canvas once, even when it is used on several graded pages. */
 function inkOfPixels(image: PlacementImage): InkShare | null {
+  const cached = measuredPictures.get(image);
+  if (cached !== undefined) return cached;
   const scan = scanInk(image.rgba, image.width, image.height);
-  return scan === null ? null : {
+  const ink = scan === null ? null : {
     w: (scan.x1 - scan.x0) / image.width, h: (scan.y1 - scan.y0) / image.height, x: scan.x0 / image.width, y: scan.y0 / image.height,
   };
+  measuredPictures.set(image, ink);
+  return ink;
 }
 
 export function placementReference(input: PlacementReferenceInput): SurfacePlacementReference {
@@ -64,7 +70,7 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
       const size = effectiveSize(placement);
       const image = typeof placement.assetId === "string" ? pictures.get(placement.assetId) ?? null : null;
       // What prints is judged: the visible ink when the picture has been read, else the whole box.
-      const measured = (image ? inkOfPixels(image) : null) ?? input.ink?.(placement) ?? null;
+      const measured = image ? inkOfPixels(image) : input.ink?.(placement) ?? null;
       const ink = inkIsSmaller(measured) ? measured : null;
       const verdict = area ? checkMark(area, artworkInPiece(placement, frame, ink)) : null;
       const cx = (frame.minX + frame.maxX) / 2 + placement.transform.dx;
@@ -83,7 +89,8 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
         rotationDeg: placement.transform.rotationDeg, dx: placement.transform.dx, dy: placement.transform.dy,
         image,
         expectsPicture: typeof placement.assetId === "string",
-        problem: verdict ? pieceClearanceText(verdict, placement.id, role) : "",
+        problem: image && measured === null ? "The picture contains no visible ink."
+          : verdict ? pieceClearanceText(verdict, placement.id, role) : "",
       };
     });
     return { role, name: piece.name, cut: flat.cut, sew: flat.sew, marks };

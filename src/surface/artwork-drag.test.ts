@@ -72,7 +72,9 @@ describe("moving and resizing artwork on a piece", () => {
     expect(effectiveSize(grown.placement).widthCm).toBeCloseTo(6, 6);
     expect(effectiveSize(grown.placement).heightCm).toBeCloseTo(6, 6);
     const tiny = resizeArtwork(start, frame, area, centre, "front");
-    expect(effectiveSize(tiny.placement).widthCm).toBeCloseTo(MIN_PRINTED_WIDTH_CM, 6);
+    expect(tiny.ok).toBe(false);
+    expect(tiny.placement).toBe(start);
+    expect(tiny.message).toContain(String(MIN_PRINTED_WIDTH_CM));
     const huge = resizeArtwork(start, frame, area, { x: centre.x + 300, y: centre.y + 300 }, "front");
     expect(huge.ok).toBe(false);
     expect(huge.placement).toBe(start);
@@ -106,7 +108,7 @@ describe("moving and resizing artwork on a piece", () => {
     expect(artworkReadout(mark("front", 0, 0))).toBe("Printed 4.0 × 4.0 cm, at the piece centre");
     expect(artworkReadout(mark("front", 3.5, -2, 4, 2, 1.5))).toBe("Printed 6.0 × 3.0 cm, 3.5 cm right, 2.0 cm up of the piece centre");
     // A picture whose ink covers 70% x 50% of its canvas: the visible mark is named beside the canvas size.
-    expect(artworkReadout(mark("front", 0, 0, 10, 8), { w: 0.7, h: 0.5 })).toBe("Printed 10.0 × 8.0 cm, visible mark 7.0 × 4.0 cm, at the piece centre");
+    expect(artworkReadout(mark("front", 0, 0, 10, 8), { w: 0.7, h: 0.5 })).toBe("Visible mark 7.0 × 4.0 cm (picture box 10.0 × 8.0 cm), at the piece centre");
     expect(artworkReadout(mark("front", 0, 0, 10, 8), { w: 1, h: 1 })).toBe("Printed 10.0 × 8.0 cm, at the piece centre");
     expect(artworkReadout(mark("front", 0, 0, 10, 8), null)).toBe("Printed 10.0 × 8.0 cm, at the piece centre");
   });

@@ -832,8 +832,8 @@ export function surfaceMarkup(data: SurfacePanelData): string {
     `<div id="surface-piece-preview">${data.piecePreview}</div>` +
     `<p class="surface-help">The image as saved, at its printed size, on the piece it is set on. A dashed frame means it is too close to a seam or the hem, or off the piece.</p></div>`;
   const newDimension = (id: "width" | "height", label: string, value: number): string =>
-    `<div class="surface-field"><label for="surface-new-${id}">Placement ${label.toLowerCase()} (cm)</label>` +
-    `<input id="surface-new-${id}" type="number" min="0" step="any" value="${value}" inputmode="decimal" aria-describedby="surface-new-size-help surface-form-error" aria-label="New placement ${label.toLowerCase()} in centimetres"/></div>`;
+    `<div class="surface-field"><label for="surface-new-${id}">Picture box ${label.toLowerCase()} (cm)</label>` +
+    `<input id="surface-new-${id}" type="number" min="0" step="any" value="${value}" inputmode="decimal" aria-describedby="surface-new-size-help surface-form-error"/></div>`;
   const form = `<section class="surface-add-form" aria-labelledby="surface-add-title">` +
     `<h3 id="surface-add-title">Add artwork placement</h3>` +
     `<fieldset class="surface-fieldset"><legend>Identity and target</legend>` +
@@ -842,7 +842,7 @@ export function surfaceMarkup(data: SurfacePanelData): string {
     `<div class="surface-field"><label for="surface-new-role">Pattern piece role</label><input id="surface-new-role" type="text" list="surface-piece-role-options" placeholder="Choose a role from the list" aria-label="New placement pattern piece role" aria-describedby="surface-new-role-help surface-form-error"/>${surfaceRoleHelp("surface-new-role-help", roles)}</div>` +
     `<div class="surface-field"><label for="surface-new-source">Source / asset reference (optional)</label><input id="surface-new-source" type="text" aria-label="New placement source or asset reference" aria-describedby="surface-new-source-help surface-form-error"/><p class="surface-help" id="surface-new-source-help">${SURFACE_SOURCE_HELP}</p></div></fieldset>` +
     `<fieldset class="surface-fieldset"><legend>Placement size</legend>` +
-    `<p class="surface-help" id="surface-new-size-help">Width and height are the size of the artwork area in cm.</p>` +
+    `<p class="surface-help" id="surface-new-size-help">These dimensions include transparent margins. On the pattern, you can move and resize the visible mark.</p>` +
     `<div class="surface-numeric-stack">${newDimension("width", "Width", 20)}${newDimension("height", "Height", 25)}</div></fieldset>` +
     `<div class="surface-dropzone" data-surface-new-dropzone>` +
     `<p>Drop one PNG, JPEG, WebP or SVG file here.</p>` +

@@ -48,7 +48,7 @@ async function shirtWithMark(width: string): Promise<HTMLElement> {
 describe("artwork measured by its visible ink", () => {
   it("names the visible mark, frames it, and puts the handle on its corner once the file is measured", async () => {
     const root = await shirtWithMark("10");
-    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.0 × 2\.0 cm/));
+    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.0 × 2\.0 cm/i));
     // The frame and the grab box are the 2 cm mark inside the 10 cm picture, not the picture's box.
     expect(Number(q(root, "[data-artwork-grab]").getAttribute("width"))).toBeCloseTo(2, 2);
     const item = q(root, "[data-artwork-item]");
@@ -61,21 +61,21 @@ describe("artwork measured by its visible ink", () => {
 
   it("a big picture box is no reason to refuse a small mark: a 30 cm canvas with a 6 cm mark fits the front", async () => {
     const root = await shirtWithMark("30");
-    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 6\.0 × 6\.0 cm/));
+    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 6\.0 × 6\.0 cm/i));
     expect(q(root, "[data-artwork-item]").getAttribute("data-clear")).toBe("true");
   });
 
   it("arrow keys move and resize the visible mark in whole tenths, and the reading says where the mark is", async () => {
     const root = await shirtWithMark("10");
-    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark/));
+    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark/i));
     const press = (selector: string, key: string, shiftKey = false): void => {
       q(root, selector).dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
     };
     press("[data-artwork-resize]", "ArrowRight");
-    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.1 × 2\.1 cm/));
+    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.1 × 2\.1 cm/i));
     press("[data-artwork-grab]", "ArrowRight");
-    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.1 × 2\.1 cm/));
+    await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.1 × 2\.1 cm/i));
     expect(q(root, "[data-artwork-note]").textContent).toMatch(/Moved artwork/);
-    expect(q(root, "[data-artwork-note]").textContent).toMatch(/visible mark 2\.1 × 2\.1 cm/);
+    expect(q(root, "[data-artwork-note]").textContent).toMatch(/visible mark 2\.1 × 2\.1 cm/i);
   });
 });
