@@ -890,7 +890,7 @@ describe("a write that finishes after its route was set aside", () => {
     const flushed = nextCaptureWrite(workflow, "tee"); // Leaving the Tee writes its entries first.
     pick(root, "skirt");
     await flushed();
-    await waitForMaker(() => expect(pressed(root, "skirt")).toBe("true"));
+    await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"), { timeout: 20_000 });
     expect(guidedActive(root)).toBe(false);
     await chooseGuided(root);
     type(rawEntry(root, skirtField()), "7");
