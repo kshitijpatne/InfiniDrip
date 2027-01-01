@@ -32,6 +32,7 @@ import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
 import { plainPatternName } from "../edit/plain-names";
+import { latestMemo } from "./latest-memo";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -3319,11 +3320,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const usesHomePrintWriter = (outputRecipe: GarmentRecipe): boolean => starterOrigin
     ? starterOrigin.recipeId === outputRecipe.name && HOME_PRINT_STARTER_IDS.has(starterOrigin.entryId)
     : HOME_PRINT_CARD_RECIPES.has(outputRecipe.name);
+  const heldGuidance = latestMemo<Note[]>();
   const guideCurrentRecipe = (value: Measurements, options: GarmentOptions = recipeOptions()): Note[] => {
     const guidanceRecipe = starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && recipe.name === "polo"
       ? poloLowEaseRecipeForOutput(recipe, options)
       : recipe;
-    return guide(guidanceRecipe, value, options);
+    return heldGuidance(
+      [guidanceRecipe.name, guidanceRecipe.fields, guidanceRecipe.draft, guidanceRecipe.draftReview, guidanceRecipe.guidance],
+      JSON.stringify({ value, options }),
+      () => guide(guidanceRecipe, value, options),
+    ).slice();
   };
   const allowancesForOptions = (options: GarmentOptions): AllowanceSpec => recipe.name === "woven-shirt"
     ? wovenShirtAllowances(options.hemTurn)
@@ -4534,8 +4540,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   };
   const k04RunProblem = (): Note | undefined => k04SizeProblem(0) ?? k04RunProblems()[0];
-  const garmentReportForCurrentStyle = (checkRecipe: GarmentRecipe) =>
-    garmentReport(checkRecipe, measurements, recipeOptions(), { includeSizeRun: !customOneSizeStyle() });
+  // The report and the guidance read only the recipe's own members, the measurements and the options. A pattern edit
+  // changes none of them, yet every draw asks for each several times and every run re-drafts the whole size run.
+  const heldReport = latestMemo<ReturnType<typeof garmentReport>>();
+  const garmentReportForCurrentStyle = (checkRecipe: GarmentRecipe): ReturnType<typeof garmentReport> => {
+    const includeSizeRun = !customOneSizeStyle();
+    return heldReport(
+      [checkRecipe.name, checkRecipe.draft, checkRecipe.draftReview, checkRecipe.checks, checkRecipe.notches, checkRecipe.notchesForOptions,
+        checkRecipe.sizeMetric, checkRecipe.sizes, checkRecipe.grade, checkRecipe.resolveOptionsForSize],
+      JSON.stringify({ measurements, options: recipeOptions(), includeSizeRun }),
+      () => garmentReport(checkRecipe, measurements, recipeOptions(), { includeSizeRun }));
+  };
   const fittedDartClearanceNotesAt = (sizeMeasurements: Measurements): Note[] =>
     guide(recipe, sizeMeasurements, recipeOptions()).filter((note) =>
       note.level === "warn" && note.field === "option-bustApexVertical");
