@@ -9,7 +9,7 @@ import type { Block } from "../drafting/block";
 import { artworkInPiece, pieceFrames, resolvePieceFrame } from "../surface/piece-frames";
 import { effectiveSize, placementError, type ArtworkPlacement } from "../surface/placement";
 import { checkMark, pieceClearanceText } from "../surface/print-area";
-import { inkIsSmaller, inkRectangle, visibleOffset, visibleSize, type InkShare } from "../surface/ink-box";
+import { inkCentreOffset, inkCornersAt, inkIsSmaller, visibleSize, type InkShare } from "../surface/ink-box";
 import { scanInk } from "../surface/visible-mark";
 import { surfacePlaceable } from "../surface/store";
 import { flattenPiece } from "./layout";
@@ -67,12 +67,19 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
       const measured = (image ? inkOfPixels(image) : null) ?? input.ink?.(placement) ?? null;
       const ink = inkIsSmaller(measured) ? measured : null;
       const verdict = area ? checkMark(area, artworkInPiece(placement, frame, ink)) : null;
-      const visible = ink ? visibleSize(placement, ink) : null;
-      const where = ink ? visibleOffset(placement, ink) : null;
+      const cx = (frame.minX + frame.maxX) / 2 + placement.transform.dx;
+      const cy = (frame.minY + frame.maxY) / 2 + placement.transform.dy;
+      const shift = ink ? inkCentreOffset(placement, ink) : null;
+      const visible = ink && shift ? {
+        ...visibleSize(placement, ink),
+        centre: { x: cx + shift.x, y: cy + shift.y },
+        corners: inkCornersAt(placement, { x: cx, y: cy }, ink),
+        dx: placement.transform.dx + shift.x, dy: placement.transform.dy + shift.y,
+      } : undefined;
       return {
-        ...(ink && visible && where ? { visible: { ...inkRectangle(ink), widthCm: visible.widthCm, heightCm: visible.heightCm, dx: where.x, dy: where.y } } : {}),
+        ...(visible ? { visible } : {}),
         id: placement.id, fileName: placement.sourceName, widthCm: size.widthCm, heightCm: size.heightCm,
-        cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
+        cx, cy,
         rotationDeg: placement.transform.rotationDeg, dx: placement.transform.dx, dy: placement.transform.dy,
         image,
         expectsPicture: typeof placement.assetId === "string",

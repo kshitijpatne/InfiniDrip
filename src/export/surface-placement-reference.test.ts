@@ -76,14 +76,41 @@ describe("a picture with transparent margins", () => {
   it("reads the visible mark from the picture's own pixels and reports its true printed size and place", () => {
     const ref = run([mark({ widthCm: 20, heightCm: 20, transform: { dx: spot.dx, dy: spot.dy, scale: 1, rotationDeg: 0 } })]);
     const found = ref.pieces.find((piece) => piece.role === "front")!.marks[0]!;
-    expect(found.visible).toMatchObject({ x: 0.4, y: 0.4, w: 0.2, h: 0.2 });
+    expect(found.visible!.centre).toEqual({ x: found.cx, y: found.cy });
     expect(found.visible!.widthCm).toBeCloseTo(4, 9);
     expect(found.visible!.heightCm).toBeCloseTo(4, 9);
     // Centred ink: its centre is the canvas centre.
-    expect(found.visible!.dx).toBeCloseTo(Math.round(spot.dx * 10) / 10, 9);
+    expect(found.visible!.dx).toBeCloseTo(spot.dx, 9);
     // The whole 20 cm box would be too big for the piece; the 4 cm mark is what prints, and it has room.
     expect(found.widthCm).toBe(20);
     expect(found.problem).toBe("");
+  });
+
+  it("uses the rotated ink centre for the crosshair and the placement readout", async () => {
+    const image = { width: 10, height: 10, rgba: new Uint8Array(10 * 10 * 4) };
+    for (const i of [18, 19, 28, 29]) image.rgba[i * 4 + 3] = 255;
+    // 20 x 10 cm box, ink centre (8, -3) cm before turning 90 degrees clockwise.
+    const block = blockFor(0);
+    const ref = placementReference({
+      garment: "Woven shirt", sizeLabel: "M", block, allowances: shirt.allowances,
+      placements: [mark({ widthCm: 20, heightCm: 10, transform: { dx: 1, dy: -2, scale: 1, rotationDeg: 90 } })],
+      pictures: new Map([["builtin-test-mark", image]]),
+    });
+    const piece = ref.pieces.find((candidate) => candidate.role === "front")!;
+    const found = piece.marks[0]!;
+    expect(found.visible!.dx).toBeCloseTo(4, 9);
+    expect(found.visible!.dy).toBeCloseTo(6, 9);
+    expect(found.visible!.widthCm).toBe(4);
+    expect(found.visible!.heightCm).toBe(2);
+    const content = (await placementPagesForPack([ref], PAGE_A4))!.streams[0]!;
+    const spans = [...content.matchAll(/^(-?[\d.]+) (-?[\d.]+) m (-?[\d.]+) (-?[\d.]+) l S$/gm)];
+    const horizontal = spans.find((span) => span[2] === span[4])!;
+    const imageMatrix = content.match(/(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) cm \/Im\d+ Do/)!;
+    const [a, b, c, d, tx, ty] = imageMatrix.slice(1).map(Number) as [number, number, number, number, number, number];
+    // PDF image coordinates start at the bottom left. The ink centre is at (0.9, 0.8) in the image.
+    expect((Number(horizontal[1]) + Number(horizontal[3])) / 2).toBeCloseTo(tx + 0.9 * a + 0.8 * c, 2);
+    expect(Number(horizontal[2])).toBeCloseTo(ty + 0.9 * b + 0.8 * d, 2);
+    expect(content).toContain("4.0 cm right, 6.0 cm down");
   });
 
   it("still refuses a visible mark that is too close, and names the piece", () => {

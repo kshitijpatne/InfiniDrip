@@ -8933,11 +8933,28 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const shiftSemanticHistory = (direction: "undo" | "redo"): void => {
     if (!semanticEdits || !semanticEditCanMutate()) return;
-    semanticEdits = direction === "undo" ? undoSemanticEdit(semanticEdits) : redoSemanticEdit(semanticEdits);
+    const next = direction === "undo" ? undoSemanticEdit(semanticEdits) : redoSemanticEdit(semanticEdits);
+    if (next === semanticEdits) return;
+
+    const focused = document.activeElement;
+    const handle = focused?.closest<SVGElement>("[data-direct-handle], [data-direct-edge]");
+    const button = focused?.id === "editor-undo" || focused?.id === "editor-redo" ? focused.id : null;
+    const inEditPanel = focused?.closest("#pattern-edit-panel");
+    semanticEdits = next;
     semanticEvaluationCache = null;
     semanticEditFeedback = direction === "undo" ? "Last pattern edit undone." : "Pattern edit restored.";
     markOutputDirty();
     draw();
+    const equivalent = handle && [...canvasHost.querySelectorAll<SVGElement>("[data-direct-handle], [data-direct-edge]")]
+      .find((candidate) => candidate.dataset.directHandle === handle.dataset.directHandle
+        && candidate.dataset.directEdge === handle.dataset.directEdge);
+    if (equivalent) equivalent.focus({ preventScroll: true });
+    else if (handle || inEditPanel) {
+      const available = (button && canvasHost.querySelector<HTMLButtonElement>("#" + button + ":enabled"))
+        || canvasHost.querySelector<HTMLButtonElement>("#editor-undo:enabled, #editor-redo:enabled")
+        || canvasHost.querySelector<HTMLElement>("#pattern-edit-panel");
+      available?.focus({ preventScroll: true });
+    }
   };
   canvasHost.addEventListener("pointerdown", (event) => {
     const element = event.target as Element | null;
@@ -9036,13 +9053,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   canvasHost.addEventListener("keydown", (event) => {
     const element = event.target as Element | null;
-    if (!element?.closest("[data-direct-handle], [data-direct-edge]")) return;
+    if (!element?.closest("[data-direct-handle], [data-direct-edge]") || event.defaultPrevented
+      || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key.toLowerCase();
-    if ((event.ctrlKey || event.metaKey) && (key === "z" || key === "y")) {
-      event.preventDefault();
-      shiftSemanticHistory(key === "y" || event.shiftKey ? "redo" : "undo");
-      return;
-    }
     const direction = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[key];
     if (!direction) return;
     event.preventDefault();
@@ -11631,16 +11644,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       || element instanceof HTMLSelectElement || element?.isContentEditable === true;
   };
   addMountWindowListener("keydown", (event) => {
-    if (activeMountRoot !== root) return;
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || nativeEditingTarget(event.target)) return;
+    if (activeMountRoot !== root || event.defaultPrevented || event.isComposing
+      || !(event.ctrlKey || event.metaKey) || event.altKey || nativeEditingTarget(event.target)) return;
     const key = event.key.toLowerCase();
-    if ((key === "z" || key === "y") && refuseWhileHeld()) {
+    if (key !== "z" && key !== "y") return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("#studio-route-projects, dialog")) return;
+    if (refuseWhileHeld()) {
       event.preventDefault();
       return;
     }
-    const handled = key === "z" ? (event.shiftKey ? performRedo() : performUndo())
-      : key === "y" ? performRedo() : false;
-    if (handled) event.preventDefault();
+    const redo = key === "y" || event.shiftKey;
+    // Focus owns the shortcut even when its pattern history is empty.
+    if (target?.closest("[data-direct-handles], #pattern-edit-panel")) {
+      event.preventDefault();
+      shiftSemanticHistory(redo ? "redo" : "undo");
+    } else if (redo ? performRedo() : performUndo()) {
+      event.preventDefault();
+    }
   });
   addMountWindowListener("beforeunload", (event) => {
     if (activeMountRoot !== root) return;

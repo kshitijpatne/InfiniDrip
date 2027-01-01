@@ -24,6 +24,8 @@ describe("exportSurfaceSheet", () => {
     expect(doc.querySelector("parsererror")).toBeNull();
     const svg = doc.querySelector("svg")!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 82.5 66.5");
+    expect(svg.getAttribute("width")).toBe("82.5cm");
+    expect(svg.getAttribute("height")).toBe("66.5cm");
     const square = [...doc.querySelectorAll("rect")].find((r) => r.getAttribute("width") === "10")!;
     expect(square.getAttribute("height")).toBe("10");
     expect(square.getAttribute("x")).toBe("5");

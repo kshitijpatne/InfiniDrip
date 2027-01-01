@@ -112,7 +112,7 @@ export function exportSurfaceSheet(
     return `<text x="${MARGIN + 13}" y="${round(y)}" fill="#000000" font-size="${size}" ` +
       `font-family="sans-serif">${escapeAttr(line)}</text>`;
   }).join("");
-  return `<svg viewBox="0 0 ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg" ` +
+  return `<svg viewBox="0 0 ${width} ${height}" width="${width}cm" height="${height}cm" xmlns="http://www.w3.org/2000/svg" ` +
     `role="img" aria-label="Artwork print sheet">${header}` +
     calibrationSvg(MARGIN, headerH + 2, "#000000", 0.2) +
     pictures + surfaceOverlay(moved) + `</svg>`;

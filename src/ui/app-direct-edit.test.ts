@@ -51,6 +51,33 @@ describe("direct pattern editing", () => {
     await vi.waitFor(() => expect(handles(root)).toHaveLength(0));
   });
 
+  it("routes a focused pattern shortcut to edit history even when the design has an earlier garment choice", async () => {
+    const root = await teeBackSelected();
+    click(root, "#journey-step-start");
+    click(root, "#garment-woven-shirt");
+    click(root, "#journey-step-measure");
+    click(root, "#view-pattern");
+    click(root, "#pattern-annotation-key [data-pattern-piece-name]");
+    await vi.waitFor(() => expect(handles(root).length).toBeGreaterThan(3));
+    const before = pieceOutline(root, 0);
+    const handle = handles(root)[1]!;
+    const id = handle.dataset.directHandle!;
+    const key = (key: string, modifiers: KeyboardEventInit = {}): void => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+    };
+    handle.focus();
+    key("ArrowDown");
+    const moved = pieceOutline(root, 0);
+    expect(moved).not.toBe(before);
+    key("z", { ctrlKey: true });
+    key("z", { ctrlKey: true });
+    expect(pieceOutline(root, 0)).toBe(before);
+    expect(q(root, "#garment-woven-shirt").getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(q(root, `[data-direct-handle="${id}"]`));
+    key("Z", { metaKey: true, shiftKey: true });
+    expect(pieceOutline(root, 0)).toBe(moved);
+  });
+
   it("moves a corner with the arrow keys as one undoable edit and leaves the other pieces alone", async () => {
     const root = await teeBackSelected();
     const before = pieceOutline(root, 1);

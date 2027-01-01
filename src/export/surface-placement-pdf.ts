@@ -11,7 +11,6 @@ import { A3, A3_WIDE, A4, assemble, imageObject, line, path, picture, points, te
 import { PDF_IMAGE_MASK, type PdfImagePair } from "./pdf";
 import type { PlacementImage } from "./placement-pdf";
 import { artworkCorners } from "../surface/transform";
-import { rotatePoint } from "../geometry/rotate";
 import type { Point } from "../geometry/point";
 
 export interface SurfacePlacementMark {
@@ -20,7 +19,7 @@ export interface SurfacePlacementMark {
   /** Printed size of the picture's canvas, after scale, in cm. */
   readonly widthCm: number;
   readonly heightCm: number;
-  /** Centre of the mark in the piece's own plane, and its turn (degrees clockwise). */
+  /** Centre of the full image in the piece plane, and its turn (degrees clockwise). */
   readonly cx: number;
   readonly cy: number;
   readonly rotationDeg: number;
@@ -29,9 +28,8 @@ export interface SurfacePlacementMark {
   readonly dy: number;
   /** The picture, or null when it could not be read: the page then draws the frame only and says so. */
   readonly image: PlacementImage | null;
-  /** The visible ink inside the picture's box, when it is smaller: shares of the box (x, y from its top left, w, h),
-   *  its printed size, and where its centre sits from the piece's cut-box centre. What prints is what is judged. */
-  readonly visible?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number;
+  /** Visible ink in the piece plane, with its printed size and offset from the centre of the cut box. */
+  readonly visible?: { readonly centre: Point; readonly corners: readonly Point[];
     readonly widthCm: number; readonly heightCm: number; readonly dx: number; readonly dy: number };
   /** Why the piece has no room for the mark, in words; empty when it fits. */
   readonly problem: string;
@@ -87,12 +85,13 @@ function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece
   const { sheet, scale } = sheetFor(width, height, fixed);
   const left = (sheet.width - width * scale) / 2;
   const on = (p: Point): Point => ({ x: left + (p.x - minX) * scale, y: TOP + (p.y - minY) * scale });
+  const instruction = scale === 1 ? "True size. Print at 100 %."
+    : "Drawn at 1:" + (1 / scale).toFixed(2) + ". Dimensions below are full size.";
   const ops = [
     "0 0 0 RG 0 0 0 rg",
     text(MARGIN, 1.7, 15, `Artwork placement: ${piece.name}`, sheet),
-    text(MARGIN, 2.4, 9, `${data.garment}, size ${data.sizeLabel}. Pattern piece "${piece.role}". `
-      + (scale === 1 ? "Drawn at true size: print at 100 % (not fit to page)."
-        : `Drawn at 1:${(1 / scale).toFixed(2)}: pictures and sizes are reduced together; the centimetres below are the real ones.`), sheet),
+    text(MARGIN, 2.4, 9, `${data.garment}, size ${data.sizeLabel}. Pattern piece "${piece.role}".`, sheet),
+    text(MARGIN, 3.0, 9, instruction, sheet),
     "0.8 w",
     path(piece.cut.map(on), sheet, true),
     "q [3 2] 0 d 0.4 w",
@@ -108,15 +107,12 @@ function piecePage(data: SurfacePlacementReference, piece: SurfacePlacementPiece
     const corners = artworkCorners(mark.widthCm * scale, mark.heightCm * scale, { dx: centre.x, dy: centre.y, scale: 1, rotationDeg: mark.rotationDeg });
     // With measured ink the solid frame is the visible mark and the whole picture box is drawn dashed behind it.
     const v = mark.visible;
-    const frame = v
-      ? [[v.x, v.y], [v.x + v.w, v.y], [v.x + v.w, v.y + v.h], [v.x, v.y + v.h]].map(([u, t]) => {
-        const turned = rotatePoint({ x: (u! - 0.5) * w, y: (t! - 0.5) * h }, { x: 0, y: 0 }, (mark.rotationDeg * Math.PI) / 180);
-        return { x: turned.x + centre.x, y: turned.y + centre.y };
-      })
-      : corners;
+    const frame = v ? v.corners.map(on) : corners;
+    const registration = v ? on(v.centre) : centre;
     if (v) ops.push("q [2 2] 0 d 0.3 w 0.6 0.6 0.6 RG", path(corners, sheet, true), "Q");
     ops.push(mark.problem === "" ? "0.6 w 0.13 0.52 0.52 RG" : "0.6 w 0.7 0.35 0 RG", path(frame, sheet, true),
-      line(centre.x - 0.3, centre.y, centre.x + 0.3, centre.y, sheet), line(centre.x, centre.y - 0.3, centre.x, centre.y + 0.3, sheet), "0 0 0 RG");
+      line(registration.x - 0.3, registration.y, registration.x + 0.3, registration.y, sheet),
+      line(registration.x, registration.y - 0.3, registration.x, registration.y + 0.3, sheet), "0 0 0 RG");
   });
   let y = TOP + height * scale + 1.4;
   for (const mark of piece.marks) {
