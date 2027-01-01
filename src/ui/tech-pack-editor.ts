@@ -490,7 +490,7 @@ function coverSection(record: TechPackRecord, disabledSuffix: string): string {
   const emptyNote = rows.every(([, field]) => emptyCoverValue(field.value))
     ? '<p class="t01-meta" data-t01-cover-empty-note="true">' + EMPTY_COVER_NOTE + "</p>"
     : "";
-  return '<fieldset class="t01-cover" data-t01-cover="true"><legend>Cover — six style fields</legend>' +
+  return '<fieldset class="t01-cover" data-t01-cover="true"><legend>Cover</legend>' +
     emptyNote +
     rows.map(([label, field]) => textFieldRow(label, field, "cover", disabledSuffix)).join("") +
     "</fieldset>";

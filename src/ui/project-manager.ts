@@ -213,6 +213,11 @@ function styleLabel(style: StyleRecord): string {
   return `${style.name} · ${style.recipePresetId}`;
 }
 
+/** The garment's own name for a stored recipe id, so screens never show "woven-shirt". */
+function garmentNameFor(recipeId: string): string {
+  return GARMENTS.find((item) => item.name === recipeId)?.label ?? recipeId;
+}
+
 function recordTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
@@ -1730,7 +1735,7 @@ export class ProjectManager {
   private syncTechPackFieldNotes(record: TechPackRecord, fieldId: string): void {
     const live = this.techPackFieldRow(this.options.host, fieldId);
     const template = document.createElement("template");
-    template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    template.innerHTML = renderTechPackEditor({ record, recipeLabel: garmentNameFor(record.recipeId) });
     // The same editor draws both rows, so the one that exists on screen exists in the fresh copy.
     const fresh = this.techPackFieldRow(template.content, fieldId);
     for (const name of ["data-t01-provenance", "data-t01-evidence-status", "data-t01-validation-status"]) {
@@ -1797,7 +1802,7 @@ export class ProjectManager {
   private refreshTechPackFieldRow(record: TechPackRecord, fieldId: string, control: HTMLElement): void {
     const live = this.techPackFieldRow(this.options.host, fieldId);
     const template = document.createElement("template");
-    template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    template.innerHTML = renderTechPackEditor({ record, recipeLabel: garmentNameFor(record.recipeId) });
     const fresh = this.techPackFieldRow(template.content, fieldId);
     const focused = document.activeElement === control;
     fresh.querySelector("details")!.open = live.querySelector("details")!.open;
@@ -3083,7 +3088,7 @@ export class ProjectManager {
         `<button type="button" data-project-action="discard-tech-pack"${this.busy || !this.techPackDraft ? " disabled" : ""}>Discard specification edits</button></div>` +
         `${this.renderTechPackShareControls(techPackModels.t02.record, loaded)}` +
         projectDestination("project-destination-cover", "Cover and materials",
-          renderTechPackEditor({ record: techPackModels.t02.record, recipeLabel: loaded.activeStyle.recipeId, disabled: this.busy })) +
+          renderTechPackEditor({ record: techPackModels.t02.record, recipeLabel: garmentNameFor(loaded.activeStyle.recipeId), disabled: this.busy })) +
         projectDestination("project-destination-pom", "Measurements", renderTechPackT02Editor(techPackModels.t02)) +
         projectDestination("project-destination-construction", "Construction", renderTechPackOperationEditor(techPackModels.t03)) +
         `</section>`

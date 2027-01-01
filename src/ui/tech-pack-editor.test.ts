@@ -854,7 +854,7 @@ describe("tech-pack editor renderer", () => {
     const html = renderTechPackEditor({ record: fullRecord(), recipeLabel: "Tee" });
     expect(html).toContain('aria-labelledby="t01-editor-title"');
     expect(html).toContain("<fieldset");
-    expect(html).toContain("<legend>Cover — six style fields</legend>");
+    expect(html).toContain("<legend>Cover</legend>");
     expect(html).toContain("<h3>Materials</h3>");
     expect(html).toContain("<h3>Bill of materials</h3>");
     expect(html).toContain("<h3>Colorways</h3>");
