@@ -349,7 +349,11 @@ function selectArtworkFiles(input: HTMLInputElement, files: readonly File[]): vo
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function harness(initialStatusMessage?: string, getFreezeBlocker?: () => string | null) {
+function harness(
+  initialStatusMessage?: string,
+  getFreezeBlocker?: () => string | null,
+  confirm?: (message: string) => boolean | Promise<boolean>,
+) {
   const initial = loadedProject();
   let snapshot = initial;
   const second = { ...initial.styles[1], archivedAt: null };
@@ -401,6 +405,7 @@ function harness(initialStatusMessage?: string, getFreezeBlocker?: () => string 
     setBusy,
     initialStatusMessage,
     getFreezeBlocker,
+    ...(confirm ? { confirm } : {}),
   });
   return {
     host, manager, workflow, setBusy, onStyleLoaded,
@@ -412,6 +417,17 @@ function harness(initialStatusMessage?: string, getFreezeBlocker?: () => string 
 
 async function clickAndSettle(host: HTMLElement, selector: string): Promise<void> {
   host.querySelector<HTMLButtonElement>(selector)!.click();
+  await vi.waitFor(() => expect(host.querySelector<HTMLElement>("#project-manager-status")?.textContent).not.toBe("Saving the style change…"));
+}
+
+/**
+ * For an action that first awaits the draft confirmation: the operation starts a microtask after the click, so the
+ * status can still be the old one when the click returns. Wait for the operation itself to start (`started`),
+ * then for its busy cycle to finish.
+ */
+async function clickAndSettleWhenStarted(host: HTMLElement, selector: string, started: () => void): Promise<void> {
+  host.querySelector<HTMLButtonElement>(selector)!.click();
+  await vi.waitFor(started);
   await vi.waitFor(() => expect(host.querySelector<HTMLElement>("#project-manager-status")?.textContent).not.toBe("Saving the style change…"));
 }
 
@@ -2422,7 +2438,8 @@ describe("accessible project and style manager", () => {
   });
 
   it("creates, duplicates, renames, switches, archives, and restores styles", async () => {
-    const { host, workflow, setBusy, onStyleLoaded, setUnsavedChanges, setSnapshot, manager } = harness();
+    const confirm = vi.fn(() => true);
+    const { host, workflow, setBusy, onStyleLoaded, setUnsavedChanges, setSnapshot, manager } = harness(undefined, undefined, confirm);
     expect(host.textContent).toContain("Current style: Untitled tee");
     expect(host.querySelectorAll("[data-project-action='switch']")).toHaveLength(2);
     expect(host.textContent).toContain("No archived styles.");
@@ -2447,8 +2464,9 @@ describe("accessible project and style manager", () => {
     host.querySelector<HTMLInputElement>("#project-style-name")!.value = "Renamed";
     await clickAndSettle(host, "[data-project-action='rename']");
     expect(workflow.renameActiveStyle).toHaveBeenCalledWith("Renamed");
-    await clickAndSettle(host, "[data-project-action='reload']");
-    expect(workflow.reload).toHaveBeenCalledOnce();
+    await clickAndSettleWhenStarted(host, "[data-project-action='reload']", () => expect(workflow.reload).toHaveBeenCalledOnce());
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Unsaved changes to discard: Design"));
     expect(host.textContent).toContain("latest stored project version is now loaded");
     await clickAndSettle(host, `[data-project-action='switch'][data-style-id='${STYLE_ID}']`);
     expect(workflow.switchStyle).toHaveBeenCalledWith(STYLE_ID);
@@ -2463,7 +2481,7 @@ describe("accessible project and style manager", () => {
     setUnsavedChanges(false);
     setSnapshot(noRecoveryReload);
     vi.mocked(workflow.reload).mockResolvedValueOnce(noRecoveryReload);
-    await clickAndSettle(host, "[data-project-action='reload']");
+    await clickAndSettleWhenStarted(host, "[data-project-action='reload']", () => expect(workflow.reload).toHaveBeenCalledTimes(2));
     expect(onStyleLoaded).toHaveBeenLastCalledWith(noRecoveryReload, null);
     await clickAndSettle(host, `[data-project-action='switch'][data-style-id='${STYLE_ID}']`);
     expect(workflow.switchStyle).toHaveBeenCalledTimes(2);
@@ -2607,9 +2625,14 @@ describe("accessible project and style manager", () => {
       setFile(host, await inputFile(conflictPackage, "conflict.infinidrip.zip"));
       await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("already imported"));
 
-      host.querySelector<HTMLDetailsElement>(".project-manager-details")!.querySelector("summary")!.click();
+      // The project disclosure is already open here (a second summary click would close it and drop the planning panels).
+      expect(host.querySelector<HTMLDetailsElement>(".project-manager-details")!.open).toBe(true);
       await vi.waitFor(() => expect(host.querySelector(".project-collection-editor")).not.toBeNull());
+      // The real route: Planning, then its Collections destination, whose Add button must be enabled.
+      host.querySelector<HTMLElement>("[data-project-task-target='project-destination-collections']")!.click();
+      await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('[data-collection-action="add-collection"]')?.disabled).toBe(false));
       clickCollectionAction(host, "add-collection");
+      await vi.waitFor(() => expect(host.querySelector('[data-ce-scope="collection"][data-ce-field="name"]')).not.toBeNull());
       editCollectionField(host, '[data-ce-scope="collection"][data-ce-field="name"]', "Switch draft only");
       unsaved = false;
       permitCopy = false;
@@ -2632,7 +2655,8 @@ describe("accessible project and style manager", () => {
       confirm.mockClear();
       host.querySelector<HTMLSelectElement>("#project-select")!.value = copiedProjectId;
       host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
-      await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("This design has unsaved edits")));
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Unsaved changes to discard: Design.")));
+      expect(confirm).toHaveBeenCalledTimes(1);
       expect(workflow.snapshot.project.id).toBe(localProjectId);
       permitCopy = true;
       confirm.mockClear();
@@ -3338,8 +3362,11 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>(".project-manager")?.getAttribute("aria-busy")).toBe("true"));
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>(".project-manager")?.getAttribute("aria-busy")).toBe("false"));
       expect(workflow.snapshot.activeStyle.techPack.approval.state, host.querySelector("#project-manager-status")?.textContent).toBe("FROZEN_FOR_SHARE");
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Keep a copy of"));
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("production-pack.techpack.zip"));
+      // One prompt, naming the style and both files, with the accept button labelled "Keep copy".
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Keep a copy of"), "Keep copy");
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("production-pack.techpack.zip"), "Keep copy");
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("production-pack.pdf"), "Keep copy");
       expect(host.textContent).toContain("Copy kept: 2 files.");
       expect(host.textContent).toContain("Download production-pack.pdf");
       expect(host.textContent).toContain("Matches the current version");
@@ -3607,6 +3634,83 @@ describe("accessible project and style manager", () => {
     }
   });
 
+  it("asks before opening another project over an unsaved Brand Profile and keeps it on Cancel", async () => {
+    let allowDiscard = false;
+    const confirm = vi.fn(() => allowDiscard);
+    const state = await techPackHarness({ confirm });
+    try {
+      const { host, workflow } = state;
+      const projectId = workflow.snapshot.project.id;
+      const otherId = "88000000-0000-4000-8000-000000000002";
+      // The picker is redrawn after every operation, so it is looked up (and given the second project) each time.
+      const openSelected = (id: string): void => {
+        const projectSelect = host.querySelector<HTMLSelectElement>("#project-select")!;
+        if (![...projectSelect.options].some((option) => option.value === otherId)) {
+          const otherProject = document.createElement("option");
+          otherProject.value = otherId;
+          otherProject.textContent = "Other local project";
+          projectSelect.add(otherProject);
+        }
+        projectSelect.value = id;
+        host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
+      };
+      const switchProject = vi.spyOn(workflow, "switchProject").mockResolvedValue(workflow.snapshot);
+      const colorName = (): string => host.querySelector<HTMLInputElement>('[data-brand-profile-color-field="name"]')?.value ?? "";
+      const staged = (): string => host.querySelector("[data-brand-profile-staged-files]")?.textContent ?? "";
+      const nothingStaged = staged();
+
+      // Nothing unsaved: opening another project is not interrupted.
+      openSelected(otherId);
+      await vi.waitFor(() => expect(switchProject).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Opened"));
+      expect(confirm).not.toHaveBeenCalled();
+      switchProject.mockClear();
+
+      // A colour and a staged artwork file are both unsaved.
+      host.querySelector<HTMLButtonElement>('[data-brand-profile-action="add-color"]')!.click();
+      const name = host.querySelector<HTMLInputElement>('[data-brand-profile-color-field="name"]')!;
+      name.value = "Unsaved QC palette fixture";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      const file = new NodeFile(["image"], "unsaved-mark.png", { type: "image/png" }) as unknown as File;
+      selectArtworkFiles(host.querySelector<HTMLInputElement>("#brand-profile-artwork-files")!, [file]);
+      expect(staged()).toContain("unsaved-mark.png");
+      expect(host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')!.disabled).toBe(false);
+
+      // Cancel keeps the colour, the staged file, the project and the Save button, and changes nothing.
+      openSelected(otherId);
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Unsaved changes to discard: Brand profile and staged artwork"));
+      expect(switchProject).not.toHaveBeenCalled();
+      expect(workflow.snapshot.project.id).toBe(projectId);
+      expect(colorName()).toBe("Unsaved QC palette fixture");
+      expect(staged()).toContain("unsaved-mark.png");
+      expect(host.querySelector<HTMLButtonElement>('[data-brand-profile-action="save-profile"]')!.disabled).toBe(false);
+      expect("brandProfile" in workflow.snapshot.project && workflow.snapshot.project.brandProfile).toBeFalsy();
+
+      // Choosing the project that is already open neither asks nor discards.
+      confirm.mockClear();
+      openSelected(projectId);
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("already open"));
+      expect(confirm).not.toHaveBeenCalled();
+      expect(switchProject).not.toHaveBeenCalled();
+      expect(colorName()).toBe("Unsaved QC palette fixture");
+      expect(staged()).toContain("unsaved-mark.png");
+
+      // Accepting discards only the named drafts, once, and opens the other project.
+      allowDiscard = true;
+      openSelected(otherId);
+      await vi.waitFor(() => expect(switchProject).toHaveBeenCalledTimes(1));
+      expect(switchProject).toHaveBeenCalledWith(otherId);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(colorName()).toBe(""));
+      expect(staged()).toBe(nothingStaged);
+      expect("brandProfile" in workflow.snapshot.project && workflow.snapshot.project.brandProfile).toBeFalsy();
+      switchProject.mockRestore();
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
   it("edits and saves a local Brand Profile only after explicit save, including staged artwork and text guidance", async () => {
     const { store, assets } = memoryArtworkStore();
     let nextId = 0;
@@ -3830,8 +3934,11 @@ describe("accessible project and style manager", () => {
       expect(Array.from(host.querySelectorAll<HTMLInputElement>("[data-brand-profile-color-field='hex']"))
         .map((input) => input.value)).toEqual(["#112233", "#334455"]);
 
-      await clickAndSettle(host, "[data-project-action='reload']");
-      expect(reloadSpy).toHaveBeenCalledOnce();
+      // The accepted reload starts a microtask after the click; wait for it, then for the reloaded profile itself.
+      await clickAndSettleWhenStarted(host, "[data-project-action='reload']", () => expect(reloadSpy).toHaveBeenCalledOnce());
+      expect(confirm).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>("[data-brand-profile-color-field='name']")?.value).toBe("Indigo v2"));
+      expect(host.querySelector("#project-manager-status")?.textContent).toContain("Reloaded");
       expect(saveProfileSpy).not.toHaveBeenCalled();
       const reloadedName = host.querySelector<HTMLInputElement>("[data-brand-profile-color-field='name']")!;
       expect(reloadedName.value).toBe("Indigo v2");
@@ -4786,8 +4893,12 @@ describe("accessible project and style manager", () => {
       expect(host.querySelector<HTMLInputElement>('[data-ce-scope="collection"][data-ce-field="name"]')?.value).toBe("Rejected draft");
 
       const reloadSpy = vi.spyOn(workflow, "reload");
+      confirm.mockClear();
       host.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("discard unsaved collection edits"));
+      // Only the Collections draft is unsaved, so the one prompt names just that area.
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Reload this project\?\n\nUnsaved changes to discard: Collections\. Cancel keeps your drafts open\./));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(reloadSpy).not.toHaveBeenCalled();
       expect(host.querySelector<HTMLInputElement>('[data-ce-scope="collection"][data-ce-field="name"]')?.value).toBe("Rejected draft");
 
@@ -4795,6 +4906,7 @@ describe("accessible project and style manager", () => {
       host.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
       await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('[data-ce-scope="collection"][data-ce-field="name"]')?.value)
         .toBe("Saved outside the open draft"));
+      expect(confirm).toHaveBeenCalledTimes(2);
       expect(reloadSpy).toHaveBeenCalledOnce();
       expect(workflow.snapshot.project).toEqual(externallySavedProject);
       saveSpy.mockRestore();
@@ -5016,12 +5128,18 @@ describe("accessible project and style manager", () => {
       editScenarioField(host, `[data-se-scenario="${scenarioId}"][data-se-row-kind="units"][data-se-field="units"]`, "99");
       reload.mockClear();
       const beforeCancelledReload = reload;
+      confirm.mockClear();
       host.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("only unsaved scenario editor edits"));
+      // Only the scenario draft is unsaved, so the one prompt names just that area and Cancel changes nothing.
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Reload this project\?\n\nUnsaved changes to discard: Scenarios\. Cancel keeps your drafts open\./));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(beforeCancelledReload).not.toHaveBeenCalled();
       expect(host.querySelector<HTMLInputElement>(`[data-se-scenario="${scenarioId}"][data-se-row-kind="units"][data-se-field="units"]`)?.value).toBe("99");
       allowDiscard = true;
       host.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
+      await vi.waitFor(() => expect(beforeCancelledReload).toHaveBeenCalledOnce());
+      expect(confirm).toHaveBeenCalledTimes(2);
       await vi.waitFor(() => expect(host.querySelector<HTMLElement>("#project-manager-status")?.textContent).toContain("Reloaded"));
       await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>(`[data-se-scenario="${scenarioId}"][data-se-row-kind="units"][data-se-field="units"]`)?.value).toBe("10"));
 
@@ -5034,8 +5152,11 @@ describe("accessible project and style manager", () => {
       projectSelect.add(otherProject);
       projectSelect.value = otherProject.value;
       const switchProject = vi.spyOn(workflow, "switchProject").mockResolvedValue(workflow.snapshot);
+      confirm.mockClear();
       host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("only unsaved scenario editor edits"));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Open this local project\?\n\nUnsaved changes to discard: Scenarios\. Cancel keeps your drafts open\./));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(switchProject).not.toHaveBeenCalled();
       expect(host.querySelector<HTMLInputElement>(`[data-se-scenario="${scenarioId}"][data-se-row-kind="units"][data-se-field="units"]`)?.value).toBe("77");
       allowDiscard = true;
@@ -5954,7 +6075,12 @@ describe("accessible project and style manager", () => {
 
       // Reload: the saved record returns and the abandoned draft's text does not.
       typeThenLeave("Before reload");
+      const reloadSpy = vi.spyOn(workflow, "reload");
       press("[data-project-action='reload']");
+      // The reload starts after the draft confirmation resolves; wait for it and for its result, not for a control that was already enabled.
+      await vi.waitFor(() => expect(reloadSpy).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(host.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+      reloadSpy.mockRestore();
       await settled();
       choose("name", "UNRESOLVED");
       expect(field("name.unresolvedReason").value).toBe("");
@@ -7637,7 +7763,9 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
 it("focuses the actual invalid specification control and leaves the persisted version unchanged", async () => {
   const state = await techPackHarness();
   const { host, workflow, manager } = state;
-  const field = "cover.styleCode";
+  // Not a maker-authored cover label: typing a value into Style code, Owner or Intended use now records the entry
+  // as the maker's own (covered by the cover-entry test), so those cannot reach these validation errors from the screen.
+  const field = "cover.baseSizeId";
   const selector = (key: string) => `[data-t01-field-id="${field}"][data-t01-field-property="${key}"]`;
   const control = (key: string) => host.querySelector<HTMLInputElement>(selector(key))!;
   try {

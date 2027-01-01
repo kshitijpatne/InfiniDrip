@@ -3407,10 +3407,12 @@ export class ProjectManager {
         this.options.hasUnsavedChanges() && "Design",
         this.collectionDraftIsDirty() && "Collections",
         this.scenarioDraftIsDirty() && "Scenarios",
+        this.brandProfileIsDirty() && "Brand profile and staged artwork",
       ])) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.switchProject(selectedId);
         this.options.onStyleLoaded(loaded, recoveryPayloadOrNull(loaded));
+        this.syncBrandProfileProject(true);
         this.syncCollectionProject(true);
         this.syncScenarioProject(true);
         this.discardTechPackDraft();

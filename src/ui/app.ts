@@ -424,6 +424,8 @@ function starterFieldLabelOverrides(entryId: string | null | undefined): Readonl
 const SKIRT_HEM_NOTE = "The hem sits at or above the fullest part of the hip. Lengthen the skirt or reduce the hip depth.";
 const STYLE_CONFIRM_NOTE = "Return to Style and choose Confirm style and continue.";
 const JEANS_PAUSE_NOTE = "This view cannot be drawn until the flagged jeans values are fixed.";
+/** How long a press that never produces a click may hold the highlight cue still. */
+const PRESS_BACKSTOP_MS = 1000;
 const EDITS_PAUSE_CHECKS_NOTE = "Your saved pattern edits need review before checks can run.";
 /** What a thrown storage or file error says on screen: the screen sentence when one is
  * written for it, otherwise the error's own message. */
@@ -4085,22 +4087,43 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
    * just edited, never one that merely has hover or focus. */
   // The cue sits in the flow above the edit controls, so showing or hiding it moves them. A press that also moves
   // the focus (a measurement's stepper loses it as Undo is pressed) would then end on whatever slid under the
-  // pointer and the click would be lost. The cue waits for the pointer to come up, then catches up once.
+  // pointer and the click would be lost. So the cue holds still for the whole activation, which is longer than the
+  // pointer: a touch tap delivers its compatibility mousedown, focus change, mouseup and click after pointerup.
+  // The activation ends at the click, at a cancelled pointer, or when the window loses focus. A press that can
+  // never click (released on a disabled control, or dragged away) is released by a single backstop timer so the
+  // cue cannot stay stale; a new press clears it.
   let pointerPressed = false;
   let cueWaiting = false;
+  let pressBackstop: number | undefined;
+  let pressSequence = 0;
   const settleCueAfterPress = (): void => {
+    window.clearTimeout(pressBackstop);
+    pressBackstop = undefined;
     if (!pointerPressed) return;
     pointerPressed = false;
     if (!cueWaiting) return;
     cueWaiting = false;
     syncSpatialCue(activeDim);
   };
-  root.addEventListener("pointerdown", () => { pointerPressed = true; }, true);
-  for (const type of ["pointerup", "pointercancel"] as const) {
-    // After the click that follows the release has been delivered.
-    addMountWindowListener(type, () => { window.setTimeout(settleCueAfterPress, 0); }, true);
+  root.addEventListener("pointerdown", () => {
+    window.clearTimeout(pressBackstop);
+    pressSequence += 1;
+    pointerPressed = true;
+  }, true);
+  // Captured on the window, so the click reaches its control first; the cue moves after the click is delivered,
+  // and only if no newer press has begun since.
+  for (const type of ["click", "pointercancel"] as const) {
+    addMountWindowListener(type, () => {
+      const ended = pressSequence;
+      window.setTimeout(() => { if (ended === pressSequence) settleCueAfterPress(); }, 0);
+    }, true);
   }
+  addMountWindowListener("pointerup", () => {
+    window.clearTimeout(pressBackstop);
+    pressBackstop = window.setTimeout(settleCueAfterPress, PRESS_BACKSTOP_MS);
+  }, true);
   addMountWindowListener("blur", settleCueAfterPress);
+  registerMountCleanup(() => window.clearTimeout(pressBackstop));
   const syncSpatialCue = (pointed: string | null): void => {
     if (pointerPressed) {
       cueWaiting = true;
