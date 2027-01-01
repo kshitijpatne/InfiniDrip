@@ -49,7 +49,7 @@ const savedRecord = (): { measurements: Record<string, number> } =>
   JSON.parse(localStorage.getItem("patternworks_save_v1")!);
 
 describe.each([
-  ["tank", "The armhole is as deep as the whole top. Reduce Target underarm drop below 40 cm or lengthen the tank; it is 40 cm now."],
+  ["tank", "The armhole reaches the hem. Make the armhole shallower or lengthen the tank."],
   ["fitted", "Target underarm drop is the same as Length (40 cm), so there is no room for the bust dart. Reduce Target underarm drop below 40 cm, or increase Length."],
 ])("%s: the underarm cannot reach the hem", (garment, sentence) => {
   it("refuses at the field whose commit tipped the rule, and Undo and Redo move it with the step", () => {
@@ -107,14 +107,23 @@ describe.each([
 });
 
 describe("a field with its own range refusal is not also blamed for the pair", () => {
+  it("accepts a 40 cm Tank with a 30 cm drop without an adult-range warning", () => {
+    const root = mount("tank");
+    commit(root, "length", "40");
+    commit(root, "armholeDepth", "30");
+    expect(slot(root, "length")).toBe("");
+    expect(input(root, "length").hasAttribute("data-outside-range")).toBe(false);
+    expect(nextDisabled(root)).toBe(false);
+  });
+
   it("Length 30 is a range refusal and the pair sentence steps aside", () => {
     const root = mount("tank");
     commit(root, "length", "40");
     commit(root, "armholeDepth", "40");
-    expect(slot(root, "armholeDepth")).toContain("as deep as the whole top");
+    expect(slot(root, "armholeDepth")).toBe("The armhole reaches the hem. Make the armhole shallower or lengthen the tank.");
     commit(root, "length", "30");
     expect(slot(root, "length")).toContain("enter a number from 40 to 100");
-    expect(root.textContent).not.toContain("as deep as the whole top");
+    expect(root.textContent).not.toContain("The armhole reaches the hem. Make the armhole shallower or lengthen the tank.");
     expect(input(root, "armholeDepth").value).toBe("40");
   });
 });

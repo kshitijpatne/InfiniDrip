@@ -602,7 +602,7 @@ describe("S1211 N06 Cropped Tank", () => {
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="length"]')!.value).toBe("40");
       expect(reopened.querySelector<HTMLInputElement>('input[data-field="armholeDepth"]')!.value).toBe("40");
       expect(reopened.querySelector<HTMLElement>("#error-armholeDepth")!.textContent)
-        .toContain("The armhole is as deep as the whole top");
+        .toContain("The armhole reaches the hem. Make the armhole shallower or lengthen the tank.");
 
       clickIfPresent(reopened, "welcome-start");
       clickId(reopened, "journey-step-fit");

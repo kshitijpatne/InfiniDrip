@@ -4,7 +4,7 @@
 // measurement-sanity tiers, which apply to any set of numbers.
 
 import { Measurements, GarmentRecipe, GarmentOptions } from "../drafting";
-import { plausibilityChecks, coherenceChecks } from "./plausibility";
+import { plausibilityChecks, coherenceChecks, guidanceMeasurementFields } from "./plausibility";
 
 // Note / Level / SEVERITY_ICON now live in the dependency-free ./note module so a
 // recipe can speak in Notes without a cycle. Re-exported here so existing importers
@@ -18,13 +18,14 @@ import { Note } from "./note";
 export function guide(recipe: GarmentRecipe, m: Measurements, options: GarmentOptions = {}): Note[] {
   const review = recipe.draftReview?.(m, options);
   const block = review?.block ?? (review ? null : recipe.draft(m, options));
+  const fields = guidanceMeasurementFields(recipe, m);
   // Garment-specific first (does it sew as this garment?), then the number-sanity
   // tiers (are the inputs real?). The sanity tiers warn only — they never change a
   // measurement.
   return [
     ...(review?.notes ?? []),
     ...(block ? recipe.guidance(block, m, options) : []),
-    ...plausibilityChecks(m, recipe.fields),
-    ...coherenceChecks(m, recipe.fields),
+    ...plausibilityChecks(m, fields),
+    ...coherenceChecks(m, fields),
   ];
 }

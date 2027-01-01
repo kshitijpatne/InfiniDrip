@@ -65,7 +65,7 @@ import type { Block } from "../drafting/block";
 import { activeCanvasPalette, UI_INLINE } from "./ui-theme";
 import { createThemeController, mountThemeSettings, type ThemeController } from "./theme-controller";
 import { guide, Note } from "../guidance";
-import { garmentReport, implausibleFields, MEASUREMENT_BOUNDS, plausibilityChecks, RATIO_BOUNDS } from "../guidance";
+import { garmentReport, guidanceMeasurementFields, implausibleFields, MEASUREMENT_BOUNDS, plausibilityChecks, RATIO_BOUNDS } from "../guidance";
 import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
@@ -1017,6 +1017,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let recipe: GarmentRecipe = garmentForConstruction(initialWorkspace.garment, teeConstruction);
   const activeMeasurementFields = (forRecipe: GarmentRecipe = recipe) =>
     starterMeasurementFields(starterOrigin?.recipeId === forRecipe.name ? starterOrigin.entryId : null, forRecipe.fields);
+  const activeGuidanceFields = () => guidanceMeasurementFields(recipe, measurements, activeMeasurementFields());
   const initialTeeNeckbandOptions: GarmentOptions = Object.fromEntries(
     TEE_NECKBAND_OPTIONS.map((option) => [
       option.id,
@@ -4109,7 +4110,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && unappliedRecordedValues() === null
       && inputErrors().size === 0
       && pendingTokens.size === 0
-      && implausibleFields(measurements, activeMeasurementFields()).length === 0,
+      && implausibleFields(measurements, activeGuidanceFields()).length === 0,
     styleReviewed,
     checksOk: designValid(),
     checkReviewed,
@@ -4572,7 +4573,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   /** An unusual Tee value, named with its number and the usual adult range it is outside. */
   const teeBandUnusual = (field: keyof Measurements): string => {
-    const note = plausibilityChecks(measurements, activeMeasurementFields()).find((candidate) => candidate.field === field)!;
+    const note = plausibilityChecks(measurements, activeGuidanceFields()).find((candidate) => candidate.field === field)!;
     const bound = MEASUREMENT_BOUNDS[field];
     if (field !== "length" || !bound) return note.text;
     const longer = measurements.length > bound.max;
@@ -4599,7 +4600,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (captureBlocker) return captureBlocker;
     }
     const error = inputErrors().entries().next().value;
-    const implausible = implausibleFields(measurements, activeMeasurementFields())[0];
+    const implausible = implausibleFields(measurements, activeGuidanceFields())[0];
     const pendingField = FIELDS.find((candidate) => pendingTokens.has(candidate.id));
     if (!error && pendingField) {
       return { message: pendingLine(pendingField, pendingTokens.get(pendingField.id)!), field: pendingField.id, step: "measure" };
@@ -4612,7 +4613,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       // The Tee's band names the field and its numbers; it stands in for that field's slot.
       // Everywhere else the bar names every field that blocks Continue and the range it needs;
       // its action goes to the first of them in panel order.
-      const outside = inPanelOrder(implausibleFields(measurements, activeMeasurementFields()));
+      const outside = inPanelOrder(implausibleFields(measurements, activeGuidanceFields()));
       return {
         message: recipe.name === "tee" ? teeBandUnusual(implausible)
           : "One measurement looks unusual. Check the highlighted field.",
@@ -4863,7 +4864,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!holdBand) {
       blockerSlotField = teeEditStep() && blocker?.step === journey.step && blocker.field !== undefined
         && (inputErrors().has(blocker.field)
-          || implausibleFields(measurements, activeMeasurementFields()).includes(blocker.field as keyof Measurements))
+          || implausibleFields(measurements, activeGuidanceFields()).includes(blocker.field as keyof Measurements))
         ? blocker.field : null;
     }
     // Only a slot that can be read where it stands stands in for the band (R1).
@@ -4995,7 +4996,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!input || !displayed(input)) return false;
     const key = input.dataset.field ?? `option-${input.dataset.option}`;
     return note.text === inputErrors().get(key)
-      || plausibilityChecks(measurements, activeMeasurementFields()).some((unusual) => unusual.text === note.text);
+      || plausibilityChecks(measurements, activeGuidanceFields()).some((unusual) => unusual.text === note.text);
   };
   /** A slotted top's shoulder note names an Ease fix only where this garment's Ease field
    * accepts it (a template such as Low-ease polo allows only 3–6 cm). */
@@ -7149,7 +7150,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const errors = inputErrors();
     // A field's help row holds two short lines: its validation, else an unusual-value note.
     // Ease has a slot of its own, big enough for what the number does to the tee.
-    const unusual = plausibilityChecks(measurements, activeMeasurementFields());
+    const unusual = plausibilityChecks(measurements, activeGuidanceFields());
     const easeNotes = currentNotes.filter((note) => note.field === "ease" && !ignoredGuidance.has("ease"));
     const easeSlot = root.querySelector<HTMLElement>("#ease-slot");
     root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field], #controls-panel input[data-option]")
@@ -7193,7 +7194,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** M2-2: a field outside the range Continue requires carries the warn mark (2px --ui-warn, drawn by
    * the stylesheet and replaced by the focus ring while the field has focus); red stays for refusals. */
   const syncOutsideRangeMarks = (): void => {
-    const flagged = new Set<string>(implausibleFields(measurements, activeMeasurementFields()));
+    const flagged = new Set<string>(implausibleFields(measurements, activeGuidanceFields()));
     root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
       inp.toggleAttribute("data-outside-range", flagged.has(inp.dataset.field!));
     });

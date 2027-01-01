@@ -42,13 +42,13 @@ describe("R1: the underarm reaches the hem", () => {
     }
   });
 
-  it("keeps the Tee and Tank sentences byte-for-byte, for equal and for longer", () => {
+  it("uses the approved messages at and beyond the hem", () => {
     for (const drop of [40, 45]) {
       const m = { ...STANDARD_M, length: 40, armholeDepth: drop };
       expect(teeArmholeLengthNote(m)?.text).toBe(
         `The armhole is as deep as the whole top. Reduce Target underarm drop below 40 cm or lengthen the tee; it is ${drop} cm now.`);
       expect(tankN06ArmholeLengthNote(m)?.text).toBe(
-        `The armhole is as deep as the whole top. Reduce Target underarm drop below 40 cm or lengthen the tank; it is ${drop} cm now.`);
+        "The armhole reaches the hem. Make the armhole shallower or lengthen the tank.");
     }
   });
 

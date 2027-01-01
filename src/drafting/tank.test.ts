@@ -344,9 +344,8 @@ describe("tankGuidance", () => {
     const invalid = { ...STANDARD_M, length: 40, armholeDepth: 40 };
     const note = tankN06ArmholeLengthNote(invalid);
     expect(note).toMatchObject({ level: "warn", field: "armholeDepth" });
-    expect(note?.text).toContain("lengthen the tank");
-    expect(note?.text).toContain("Target underarm drop");
-    expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: 41 })?.text).toContain("41 cm");
+    expect(note?.text).toBe("The armhole reaches the hem. Make the armhole shallower or lengthen the tank.");
+    expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: 41 })?.text).toBe(note?.text);
     expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: 39 })).toBeNull();
     expect(tankN06ArmholeLengthNote({ ...invalid, armholeDepth: Number.POSITIVE_INFINITY })).toBeNull();
     expect(tankN06ArmholeLengthNote({ ...invalid, length: Number.NaN })).toBeNull();
