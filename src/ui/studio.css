@@ -439,6 +439,16 @@ body { margin: 0; }
 .direct-edit-bar button { min-height: 32px; }
 .journey-stage-count { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--ui-accent); color: var(--ui-on-accent); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }
+/* Edge shapes and darts: one quiet disclosure under the seam legend, shared by every garment. */
+.topology-panel { flex: 1 1 100%; border-top: 1px solid var(--ui-rule); padding-top: 6px; }
+.topology-panel summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.topology-panel h3 { margin: 8px 0 4px; font-size: 13px; }
+.topology-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.topology-panel li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.topology-panel .dart-form { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
+.topology-panel .dart-form label { display: grid; gap: 2px; font-size: 12px; color: var(--ui-ink-2); }
+.topology-panel .dart-form input, .topology-panel .dart-form select { min-height: 32px; max-width: 100%; }
+.topology-panel .topology-note { margin: 0; color: var(--ui-ink-2); font-size: 13px; }
 .seam-legend { flex: 1 1 100%; }
 .seam-legend h3 { margin: 0 0 4px; font-size: 14px; }
 .seam-legend .seam-count { margin-left: 6px; color: var(--ui-ink-2); font-weight: 500; }

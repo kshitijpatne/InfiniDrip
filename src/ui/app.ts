@@ -39,6 +39,7 @@ import {
   appendSemanticEditOperations,
   blockingGeometryIssue,
   createAnchorMoveOperation,
+  createTopologyOperation,
   emptySemanticEditDocument,
   foldEdgeName,
   handleAxisLock,
@@ -54,8 +55,11 @@ import {
   type SemanticEditDocument,
   type SemanticEditEvaluation,
   type SemanticEditIssue,
+  type SemanticEditOperation,
   type SemanticEditSourceInputs,
 } from "../edit/semantic-edit";
+import type { TopologyAction } from "../edit/topology";
+import { DEFAULT_DART, nextDartKey, topologyPanelMarkup } from "./topology-panel";
 import type { Block } from "../drafting/block";
 import { activeCanvasPalette, UI_INLINE } from "./ui-theme";
 import { createThemeController, mountThemeSettings, type ThemeController } from "./theme-controller";
@@ -4939,9 +4943,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const curved = target ? target.piece.edges.flatMap((edge, index) => edge.kind === "curve"
       ? [{ index, name: edge.name, flat: straightenEdgeMoves(target.piece, directHandlesFor(target), index).length === 0 }] : []) : [];
     const shapes = edgeShapesMarkup(curved, mutable);
+    const topology = target && drawnBlock
+      ? topologyPanelMarkup({ block: drawnBlock, roleId: target.roleId, canEdit: mutable }).replace("<details ", topologyPanelOpen ? "<details open " : "<details ") : "";
     const positions = target
       ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target))}</details>` : "";
-    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${seams}${shapes}${positions}</section>`;
+    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${seams}${shapes}${topology}${positions}</section>`;
   };
   const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
     svg.querySelector(":scope > [data-direct-handles]")?.remove();
@@ -8430,6 +8436,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     const real = moves.filter(({ delta }) => Math.hypot(delta.x, delta.y) >= 1e-9);
     if (real.length === 0) return false;
+    return commitSemanticOperations((source) => real.map(({ anchorId, delta }) => createAnchorMoveOperation(
+      recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
+    )), saved, real.length === 1 ? real[0]!.anchorId : null);
+  };
+  // One change of shape (a line bent, a dart cut or closed): one operation, one history step, refused with its reason.
+  const commitTopology = (action: TopologyAction, saved: string): boolean => {
+    if (!drawnBlock) return false;
+    const block = drawnBlock;
+    return commitSemanticOperations((source) => [createTopologyOperation(
+      recipe, source.fingerprint!, block, nextSemanticOperationId(), action,
+    )], saved, null);
+  };
+  const commitSemanticOperations = (
+    build: (source: SemanticSourceRuntime) => readonly SemanticEditOperation[], saved: string, selection: string | null,
+  ): boolean => {
     if (!semanticEditCanMutate()) {
       semanticEditFeedback = "Editing waits until your edits are checked against your measurements.";
       draw();
@@ -8442,10 +8463,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const document = semanticEdits ?? emptySemanticEditDocument(
         recipe.name, source.fingerprint!, source.sourceInputs,
       );
-      const operations = real.map(({ anchorId, delta }) => createAnchorMoveOperation(
-        recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
-      ));
-      const candidate = appendSemanticEditOperations(document, operations);
+      const candidate = appendSemanticEditOperations(document, build(source));
       // A dangerous edit is refused before it exists, so the sheet never holds one. Restored or rebased edits that
       // turn out unsound still pause the files and wait for Undo, Clear or Update.
       const refused = blockingGeometryIssue(evaluateSemanticDocument(
@@ -8457,7 +8475,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       semanticEdits = candidate;
       semanticEvaluationCache = null;
-      selectedId = real.length === 1 ? real[0]!.anchorId : null;
+      selectedId = selection;
       semanticEditFeedback = saved;
       markOutputDirty();
       draw();
@@ -8628,6 +8646,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return;
     }
     commitSemanticMoves([{ anchorId: plan.anchorId, delta: plan.delta }], plan.summary);
+  });
+  let topologyPanelOpen = false;
+  canvasHost.addEventListener("toggle", (e) => {
+    const details = (e.target as HTMLElement).closest<HTMLDetailsElement>("details[data-topology-panel]");
+    if (details) topologyPanelOpen = details.open;
+  }, true);
+  // Shape changes: bend or straighten an edge, cut a dart, close a dart.
+  canvasHost.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement;
+    const shown = directPieceTarget();
+    if (!shown) return;
+    const kind = target.closest<HTMLButtonElement>("button[data-edge-kind]");
+    const remove = target.closest<HTMLButtonElement>("button[data-remove-dart]");
+    const add = target.closest<HTMLButtonElement>("#dart-add");
+    const words = (name: string): string => name.replace(/[-_~]+/g, " ");
+    if (kind) {
+      const to = kind.dataset.to === "curve" ? "curve" : "line";
+      commitTopology({ type: "edge-kind", roleId: shown.roleId, edge: kind.dataset.edgeKind!, to, bulgeCm: 0.8 },
+        to === "curve" ? `Made the ${words(kind.dataset.edgeKind!)} edge curved.` : `Made the ${words(kind.dataset.edgeKind!)} edge a straight line.`);
+    } else if (remove) {
+      commitTopology({ type: "remove-dart", roleId: shown.roleId, upperLeg: remove.dataset.removeDart! }, "Dart closed.");
+    } else if (add) {
+      const value = (id: string, fallback: number): number => {
+        const raw = canvasHost.querySelector<HTMLInputElement>(`#${id}`)?.value.trim() ?? "";
+        return raw === "" ? fallback : Number(raw);
+      };
+      const edge = canvasHost.querySelector<HTMLSelectElement>("#dart-edge")?.value;
+      if (!edge) return;
+      commitTopology({
+        type: "add-dart", roleId: shown.roleId, edge, key: nextDartKey(shown.piece), skewCm: 0,
+        at: value("dart-at", DEFAULT_DART.at), widthCm: value("dart-width", DEFAULT_DART.widthCm), depthCm: value("dart-depth", DEFAULT_DART.depthCm),
+      }, `Dart cut into the ${words(edge)} edge. Check the seam it shortens.`);
+    }
   });
   // Lay a curved edge flat: its two control anchors move onto the chord as one history step; the corners stay.
   canvasHost.addEventListener("click", (e) => {
