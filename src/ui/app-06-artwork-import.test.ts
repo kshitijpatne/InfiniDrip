@@ -398,6 +398,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     const root = document.createElement("div");
     mountApp(root, { artworkAssetStore: assets.store, inspectArtworkFile: inspector });
     toFitStep(root);
+    // The source check settles once after the first draw; later redraws keep what was typed but replace the elements.
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "local-art";
     root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
 
@@ -464,6 +466,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     const root = document.createElement("div");
     mountApp(root, { artworkAssetStore: assets.store, inspectArtworkFile: inspector });
     toFitStep(root);
+    // The source check settles once after the first draw; later redraws keep what was typed but replace the elements.
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const styleHost = root.querySelector<HTMLElement>("#style-host")!;
 
     const unrelatedDrag = dispatchArtworkDrag(styleHost, "dragover");

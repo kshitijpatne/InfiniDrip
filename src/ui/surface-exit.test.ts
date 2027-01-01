@@ -35,6 +35,9 @@ describe("EPIC-6 exit audit", () => {
         const role = ROLE_FOR[garment] ?? "front";
         root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "exit-print";
         root.querySelector<HTMLInputElement>("#surface-new-role")!.value = role;
+        // A mark that fits the real shape of every garment's piece (the 20 x 25 cm default does not fit a trouser leg).
+        root.querySelector<HTMLInputElement>("#surface-new-width")!.value = "6";
+        root.querySelector<HTMLInputElement>("#surface-new-height")!.value = "6";
         root.querySelector<HTMLButtonElement>("#surface-add")!.click();
         if (garment === "trouser") {
           // Quarter leg panels are narrow; fit the audit artwork inside them.

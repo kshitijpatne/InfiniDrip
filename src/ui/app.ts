@@ -135,6 +135,7 @@ import {
 import { artworkInPiece, pieceFrames, resolvePieceFrame } from "../surface/piece-frames";
 import { checkMark } from "../surface/print-area";
 import { sheetImages } from "../surface/sheet-images";
+import { clearOffset } from "../surface/default-position";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
 import { getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
@@ -3354,6 +3355,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return items.length === 0 ? null : { piece, items };
   };
   /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
+  /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
+  const startingOffset = (role: string, widthCm: number, heightCm: number): { dx?: number; dy?: number } => {
+    const block = recipe.name === "tee" || !semanticSizeReady(0) ? null : semanticSizeBlock(0);
+    if (!block) return {};
+    const frames = pieceFrames(block, currentAllowances());
+    const frame = resolvePieceFrame(frames, role);
+    const area = frame ? frames.area?.(role) ?? null : null;
+    const offset = frame && area ? clearOffset(area, frame, widthCm, heightCm) : null;
+    return offset && (offset.dx !== 0 || offset.dy !== 0) ? offset : {};
+  };
   const artworkPiecePreview = (): string => {
     if (recipe.name === "tee" || surfacePlacementsNow().length === 0) return "";
     const block = semanticSizeBlock(0);
@@ -6771,6 +6782,32 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     scheduleBandRecheck();
   };
 
+  const NEW_ARTWORK_FIELDS = ["surface-new-id", "surface-new-kind", "surface-new-role", "surface-new-source", "surface-new-width", "surface-new-height"] as const;
+  let clearNewArtworkForm = false;
+  const newArtworkDraft = (): { readonly key: string; readonly values: ReadonlyMap<string, string>; readonly focus: string | null; readonly selection: [number | null, number | null] } | null => {
+    if (clearNewArtworkForm) { clearNewArtworkForm = false; return null; }
+    const values = new Map<string, string>();
+    for (const id of NEW_ARTWORK_FIELDS) {
+      const field = styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      if (field) values.set(id, field.value);
+    }
+    if (values.size === 0) return null;
+    const active = document.activeElement as HTMLInputElement | null;
+    const focus = active && styleHost.contains(active) && NEW_ARTWORK_FIELDS.includes(active.id as never) ? active.id : null;
+    return { key: surfaceKeyNow(), values, focus, selection: [active?.selectionStart ?? null, active?.selectionEnd ?? null] };
+  };
+  const restoreNewArtworkDraft = (draft: NonNullable<ReturnType<typeof newArtworkDraft>>): void => {
+    if (draft.key !== surfaceKeyNow()) return;
+    for (const [id, value] of draft.values) {
+      const field = styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      if (field && field.value !== value) field.value = value;
+    }
+    const focused = draft.focus ? styleHost.querySelector<HTMLInputElement>(`#${draft.focus}`) : null;
+    if (focused) {
+      focused.focus();
+      try { if (draft.selection[0] !== null) focused.setSelectionRange(draft.selection[0], draft.selection[1]); } catch { /* not a text field */ }
+    }
+  };
   const renderStyleHosts = (
     match: Parameters<typeof styleMarkup>[1], names: readonly string[], plausible: boolean,
   ): void => {
@@ -6788,7 +6825,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     if (!tee) {
       logo.element.remove();
+      // A redraw for any other reason (a check finishing, a size changing) must not take what is being typed
+      // into the new-artwork form; only adding the artwork clears it.
+      const draft = newArtworkDraft();
       styleHost.innerHTML = fit + gradePlanPanel() + renderSurface();
+      if (draft) restoreNewArtworkDraft(draft);
       return;
     }
     // The artwork section is kept, not rebuilt, so focus stays on its controls.
@@ -9972,7 +10013,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       pieceRole: role,
       widthCm,
       heightCm,
-      transform: { ...EMPTY_TRANSFORM },
+      transform: { ...EMPTY_TRANSFORM, ...startingOffset(role, widthCm, heightCm) },
       zOrder: nextZOrder(surfacePlacementsNow()),
       sourceName: sourceInput.value.trim() || pendingArtwork?.name ||
         (pendingBuiltInArtwork ? artworkSourceReference(pendingBuiltInArtwork) : ""),
@@ -10019,7 +10060,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (currentAddButton) currentAddButton.disabled = false;
     }
     markOutputDirty(false, true);
+    clearNewArtworkForm = true;
     draw();
+    clearNewArtworkForm = false;
     // Confirm where the new row is: a note inside it, with focus on its title.
     const addedIndex = surfacePlacementsNow().findIndex((placement) => placement.id === basePlacement.id);
     const addedRow = addedIndex < 0 ? null
