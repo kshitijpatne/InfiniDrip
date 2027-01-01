@@ -586,7 +586,7 @@ describe("surface output (Slice 127)", () => {
     expect(created).toEqual(["fitted-surface-sheet.svg"]);
   });
 
-  it("downloads the tech pack with the artwork section for the current style", () => {
+  it("downloads the tech pack with the artwork section for the current style", async () => {
     localStorage.clear();
     const root = mount();
     const created = captureDownloads();
@@ -594,7 +594,8 @@ describe("surface output (Slice 127)", () => {
     addArtwork(root, "chest-print");
     reachExportStage(root);
     root.querySelector<HTMLButtonElement>("#export-techpack")!.dispatchEvent(new Event("click"));
-    expect(created).toEqual(["fitted-techpack.pdf"]);
+    // Placed artwork adds placement pages, which are read before the file is made.
+    await vi.waitFor(() => expect(created).toEqual(["fitted-techpack.pdf"]), { timeout: 5000 });
   });
 
   it("leaves export filenames stable when the style is empty", () => {

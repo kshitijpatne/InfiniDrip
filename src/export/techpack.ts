@@ -47,6 +47,7 @@ import {
 } from "../drafting";
 import { flattenPiece, layoutPieces, polylineBounds } from "./layout";
 import { assemblePdf, pt, PAGE_A4, PageSize } from "./pdf";
+import type { PlacementPages } from "./surface-placement-pdf";
 import { pdfAscii, wrapHelvetica } from "./pdf-text";
 import { formatMeasurementValue } from "../measurement-display";
 import { grainlineMarkSegments, resolveGrainline } from "../render/notch";
@@ -738,6 +739,7 @@ export function exportTechPackV2(
   styleLabel = "",
   statusNote?: string,
   artworkText?: ArtworkText,
+  placementPages?: PlacementPages,
 ): string {
   const outputTechPack = fabric && recipe.techPackForFabric
     ? recipe.techPackForFabric(fabric)
@@ -758,8 +760,10 @@ export function exportTechPackV2(
         outputTechPack.fitRecordPassColumn !== false, outputTechPack.fitRecordTitle,
         outputTechPack.fitRecordToleranceColumn !== false),
       ...surfaceSpecStreams(surface, styleLabel, page, artworkText),
+      ...(placementPages?.streams ?? []),
     ],
-    page
+    page,
+    placementPages?.images,
   );
 }
 
@@ -784,6 +788,7 @@ export function exportTechPackV2ForGradePlan(
   statusNote?: string,
   exactValues = true,
   artworkText?: ArtworkText,
+  placementPages?: PlacementPages,
 ): string {
   if (run.length === 0) throw new Error("A Tech Pack requires a validated non-empty grade-plan run.");
   const baseIndex = run.findIndex((size) => size.label.toLocaleLowerCase("en-US") === baseSizeLabel.toLocaleLowerCase("en-US"));
@@ -847,8 +852,10 @@ export function exportTechPackV2ForGradePlan(
         outputTechPack.fitRecordToleranceColumn !== false),
       ...exceptionPages,
       ...surfaceSpecStreams(surface, styleLabel, page, artworkText),
+      ...(placementPages?.streams ?? []),
     ],
     page,
+    placementPages?.images,
   );
 }
 
@@ -867,6 +874,7 @@ export function exportTechPackV2ForSelectedSize(
   styleLabel = "",
   exactValues = false,
   artworkText?: ArtworkText,
+  placementPages?: PlacementPages,
 ): string {
   const outputTechPack = fabric && recipe.techPackForFabric
     ? recipe.techPackForFabric(fabric)
@@ -883,5 +891,6 @@ export function exportTechPackV2ForSelectedSize(
     outputTechPack.fitRecordStatusNote ?? "Digital draft only; physical fit has not been validated.",
     exactValues,
     artworkText,
+    placementPages,
   );
 }

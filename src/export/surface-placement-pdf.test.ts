@@ -14,10 +14,10 @@ const picture = { width: 2, height: 2, rgba: new Uint8Array([255, 0, 0, 255, 0, 
 const square = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 60 }, { x: 0, y: 60 }];
 const mark = (over: Partial<SurfacePlacementMark> = {}): SurfacePlacementMark => ({
   id: "chest-print", fileName: "tiger.png", widthCm: 12, heightCm: 8, cx: 20, cy: 24, rotationDeg: 0, dx: 0, dy: -6,
-  image: picture, problem: "", ...over,
+  image: picture, problem: "", expectsPicture: true, ...over,
 });
 const piece = (role: string, marks: SurfacePlacementMark[]): SurfacePlacementPiece => ({ role, name: role, cut: square, sew: square, marks });
-const reference = (pieces: SurfacePlacementPiece[]) => ({ garment: "Woven shirt", sizeLabel: "base size", pieces });
+const reference = (pieces: SurfacePlacementPiece[]) => ({ garment: "Woven shirt", sizeLabel: "M", pieces });
 
 describe("artwork placement pages for every garment but the Tee", () => {
   it("makes no file when no piece carries artwork", async () => {

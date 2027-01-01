@@ -27,7 +27,7 @@ import {
 import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/wording";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
-import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, exportSurfacePlacementPdf, type SurfacePlacementReference, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, exportSurfacePlacementPdf, placementReference, placementPagesForPack, type PlacementPages, type SurfacePlacementReference, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
@@ -133,7 +133,7 @@ import {
   type SurfaceBook,
 } from "../surface/store";
 import { artworkInPiece, pieceFrames, resolvePieceFrame, type PieceFrame } from "../surface/piece-frames";
-import { checkMark, pieceClearanceText, type PrintArea } from "../surface/print-area";
+import { checkMark, type PrintArea } from "../surface/print-area";
 import { artworkReadout, moveArtwork, resizeArtwork, resizeArtworkBy, type ArtworkGesture, type InkShare } from "../surface/artwork-drag";
 import { sheetImages } from "../surface/sheet-images";
 import { clearOffset } from "../surface/default-position";
@@ -142,6 +142,7 @@ import { getFieldArtifactDependency, type FieldArtifactDependency } from "./arti
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
 import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
 import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
+import { PAGE_A4 } from "../export/pdf";
 import { LogoController } from "./logo-controller";
 import { frontRecordKind } from "../surface/tee-logo";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
@@ -1049,6 +1050,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const studioNavigation = mountStudioNavigation(root, {
     onCatalog: () => { setStep("start"); showGarmentSurface("chooser"); },
     onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); refreshPackRecord(); },
+    onLeaveProjects: () => projectManager?.forgetOutcome(),
   });
   registerMountCleanup(() => studioNavigation.dispose());
   const flatReading = mountFlatReading(root);
@@ -3406,16 +3408,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (recipe.name === "tee" || !semanticSizeReady(0)) return null;
     const block = semanticSizeBlock(0);
     if (block === null) return null;
-    const allowances = currentAllowances();
-    const frames = pieceFrames(block, allowances);
-    const placements = surfacePlacementsNow().filter(surfacePlaceable);
+    const placements = surfacePlacementsNow();
+    return placementReference({
+      garment: garmentScreenName(), sizeLabel: recipe.sizes.find((size) => size.step === 0)?.label ?? "M", block,
+      allowances: currentAllowances(), placements, pictures: await artworkPictures(placements),
+    });
+  };
+  /** The pictures of the placements, read from their files at a size a PDF can hold (the printed size never changes). */
+  const artworkPictures = async (placements: readonly ArtworkPlacement[]): Promise<Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>> => {
     const pictures = new Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>();
     const read = options.readArtworkPixels ?? readPixels;
     for (const assetId of new Set(placements.flatMap((p) => typeof p.assetId === "string" ? [p.assetId] : []))) {
       try {
         const blob = await artworkBlob(assetId);
         let pixels = blob ? await read(blob) : null;
-        // A very large file is carried at a size a PDF can hold; its printed size does not change.
         if (blob && pixels && Math.max(pixels.width, pixels.height) > 1200) {
           const k = 1200 / Math.max(pixels.width, pixels.height);
           pixels = await read(blob, Math.max(1, Math.round(pixels.width * k)), Math.max(1, Math.round(pixels.height * k)));
@@ -3425,24 +3431,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         pictures.set(assetId, null);
       }
     }
-    const pieces = Object.entries(block.roles).map(([role, piece]) => {
-      const frame = frames.frames.get(role)!;
-      const area = frames.area?.(role) ?? null;
-      const flat = flattenPiece(piece, allowances);
-      const marks = placements.filter((p) => resolvePieceFrame(frames, p.pieceRole) === frame).map((p) => {
-        const size = effectiveSize(p);
-        const verdict = area ? checkMark(area, artworkInPiece(p, frame)) : null;
-        return {
-          id: p.id, fileName: p.sourceName, widthCm: size.widthCm, heightCm: size.heightCm,
-          cx: (frame.minX + frame.maxX) / 2 + p.transform.dx, cy: (frame.minY + frame.maxY) / 2 + p.transform.dy,
-          rotationDeg: p.transform.rotationDeg, dx: p.transform.dx, dy: p.transform.dy,
-          image: typeof p.assetId === "string" ? pictures.get(p.assetId) ?? null : null,
-          problem: verdict ? pieceClearanceText(verdict, p.id, role) : "",
-        };
-      });
-      return { role, name: piece.name, cut: flat.cut, sew: flat.sew, marks };
-    });
-    return { garment: garmentScreenName(), sizeLabel: "base size", pieces };
+    return pictures;
+  };
+  /** The placement pages that go inside the all-sizes tech pack: each size's own pieces, the pictures embedded once.
+   *  The Tee keeps its own placement flow. */
+  const techPackPlacementPages = async (): Promise<PlacementPages | null> => {
+    if (recipe.name === "tee") return null;
+    const placements = surfacePlacementsNow();
+    if (placements.length === 0) return null;
+    const pictures = await artworkPictures(placements);
+    const garment = garmentScreenName();
+    const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
+    const refs = planRun
+      ? planRun.map((size) => placementReference({
+        garment, sizeLabel: size.label, block: size.block ?? null, allowances: allowancesForOptions(size.options!), placements, pictures,
+      }))
+      : recipe.sizes.map((size) => placementReference({
+        garment, sizeLabel: size.label, block: semanticSizeReady(size.step) ? semanticSizeBlock(size.step) : null,
+        allowances: currentAllowances(), placements, pictures,
+      }));
+    return placementPagesForPack(refs, PAGE_A4);
   };
   /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
   /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
@@ -11014,7 +11022,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // The draft tech pack is a whole-style document (paginated piece overview +
   // graded table), so it uses live measurements and ignores the size picker.
   // The overview is explicitly not to scale; cutting files remain separate.
-  onExport("#export-techpack", () => fromSavedVersion(runFilesReady, () => {
+  const downloadTechPack = (placementPages: PlacementPages | null): void => fromSavedVersion(runFilesReady, () => {
     const techPackRecipe = recipeForTechPackOutputs();
     const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
     const vNeckActive = isTeeVNeckActive(recipeOptions()) && !hasConflictingTeeNecklineOptions(recipeOptions());
@@ -11027,11 +11035,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         options: vNeckActive ? { ...size.options!, ...currentTeeNeckbandOptions() } : size.options!,
         block: size.block!,
       })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-        pomExceptionRows(planRun), starterOutputStatusNote(), false, logoArtworkText)
+        pomExceptionRows(planRun), starterOutputStatusNote(), false, logoArtworkText, placementPages ?? undefined)
       : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
-        starterOutputStatusNote(), logoArtworkText);
+        starterOutputStatusNote(), logoArtworkText, placementPages ?? undefined);
     download(`${exportRecipeName()}-techpack.pdf`, output, "application/pdf");
-  }), canExportRun, true);
+  });
+  // Placed artwork adds pages with the pictures, which take a moment to read; with none the file is made at once.
+  onExport("#export-techpack", () => {
+    if (recipe.name === "tee" || surfacePlacementsNow().length === 0) { downloadTechPack(null); return; }
+    void techPackPlacementPages().then(downloadTechPack).catch((error: unknown) => exportFailure("export-techpack",
+      `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
+  }, canExportRun, true);
   // The projector file carries EVERY graded size as a toggleable layer, so it too
   // is a whole-style file and ignores the per-size picker.
   onExport("#export-projector", () => {
@@ -11705,15 +11719,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const wholeRunOptions = vNeckActive && !vNeckConflict
           ? { ...recipeOptions(), ...bandOptions }
           : recipeOptions();
+        const frozenPlacementPages = (await techPackPlacementPages()) ?? undefined;
         const techPack = customRun
           ? exportTechPackV2ForGradePlan(techPackRecipe, customRun.map((size) => ({
             label: size.label, measurements: size.measurements!,
             options: vNeckActive && !vNeckConflict ? { ...size.options!, ...bandOptions } : size.options!,
             block: size.block!,
           })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-            pomExceptionRows(customRun), starterOutputStatusNote(), false, logoArtworkText)
+            pomExceptionRows(customRun), starterOutputStatusNote(), false, logoArtworkText, frozenPlacementPages)
           : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
-            starterOutputStatusNote(), logoArtworkText);
+            starterOutputStatusNote(), logoArtworkText, frozenPlacementPages);
         const selectedSizeOptions = recipeOptions(currentRecipe);
         const artifacts = [
           { artifactId: "selected-size-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}.svg`, mediaType: "image/svg+xml", content: exportSvg(pieces, allowances, notchesForRecipeOptions(currentRecipe, selectedSizeOptions)) },

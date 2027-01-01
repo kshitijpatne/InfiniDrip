@@ -23,6 +23,7 @@ import {
   RECOVERY_RECORD_VERSION,
   STYLE_RECORD_VERSION,
   projectScenarios,
+  followGarmentName,
   type MeasurementCaptureDraft,
   type MeasurementCaptureRecord,
   type RecoveryPayload,
@@ -864,6 +865,8 @@ export class ProjectWorkflow {
       if (!previousObservations) throw new ProjectRepositoryError("invalid-data", "The active style has no field history record.");
       const style: StyleRecord = {
         ...current.activeStyle,
+        name: followGarmentName(current.activeStyle.name, current.activeStyle.recipeId, design.workspace.garment,
+          current.styles.filter((other) => other.id !== current.activeStyle.id).map((other) => other.name)),
         recipeId: design.workspace.garment,
         recipePresetId: design.workspace.targetStyle,
         design,

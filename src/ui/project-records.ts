@@ -210,6 +210,17 @@ const STYLE_V2_KEYS = STYLE_V3_KEYS;
 const CURRENT_STYLE_KEYS = [...STYLE_KEYS, "techPack"];
 const LEGACY_CUSTOM_STYLE_KEYS = [...STYLE_KEYS, "sizeMode"];
 const CURRENT_CUSTOM_STYLE_KEYS = [...CURRENT_STYLE_KEYS, "sizeMode"];
+/** The name a style gets before anyone names it. */
+export const untitledStyleName = (garment: string): string => `Untitled ${garment.replace(/-/g, " ")}`;
+
+/** A style still carrying its automatic name follows a change of garment; a name the person chose is never touched. */
+export function followGarmentName(name: string, previousGarment: string, nextGarment: string, taken: readonly string[]): string {
+  // Names made before the hyphen was dropped ("Untitled woven-shirt") are still automatic names.
+  if (previousGarment === nextGarment || (name !== untitledStyleName(previousGarment) && name !== `Untitled ${previousGarment}`)) return name;
+  const next = untitledStyleName(nextGarment);
+  return taken.includes(next) ? name : next;
+}
+
 export const LEGACY_STYLE_RECORD_KEYS = Object.freeze(["schemaVersion", "id", "projectId", "name", "recipeId", "recipePresetId", "createdAt", "updatedAt", "revision", "design"]);
 const RECOVERY_KEYS = ["schemaVersion", "styleId", "payload"];
 const MIGRATION_KEYS = ["schemaVersion", "sourceKeys", "sourceSaveVersion", "sourceSha256", "migratedAt", "projectId", "styleId"];
@@ -627,7 +638,7 @@ export function migrateLegacySaveFile(input: LegacySaveMigrationInput): RecordRe
     schemaVersion: STYLE_RECORD_VERSION,
     id: styleId,
     projectId,
-    name: `Untitled ${currentDesign.workspace.garment}`,
+    name: untitledStyleName(currentDesign.workspace.garment),
     recipeId: currentDesign.workspace.garment,
     recipePresetId: currentDesign.workspace.targetStyle,
     createdAt: input.migratedAt,

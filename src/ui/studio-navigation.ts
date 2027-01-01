@@ -17,6 +17,8 @@ export interface StudioNavigationOptions {
   /** Open the existing garment step before presenting its catalog. */
   onCatalog?: () => void;
   onDesign?: () => void;
+  /** Projects was left for another area: what it said about the last operation is no longer news. */
+  onLeaveProjects?: () => void;
 }
 
 const ROUTES: readonly StudioRoute[] = ["projects", "design", "catalog"];
@@ -58,6 +60,7 @@ export function mountStudioNavigation(root: HTMLElement, options: StudioNavigati
   };
 
   const select = (route: StudioRoute): void => {
+    if (shell.dataset.studioRoute === "projects" && route !== "projects") options.onLeaveProjects?.();
     show(route);
     if (route === "projects") {
       // The project area is only useful expanded; ProjectManager renders its detail on toggle.

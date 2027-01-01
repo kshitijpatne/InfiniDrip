@@ -847,6 +847,15 @@ export class ProjectManager {
     this.render();
   }
 
+  /** The outcome of the last operation (a refused import, a restore) is said where it happened and is not carried
+   * to other screens. Messages that still need the person's action (unsaved edits, a draft) stay. */
+  forgetOutcome(): void {
+    if (this.busy || this.techPackDraft !== null || this.options.hasUnsavedChanges()) return;
+    this.message = this.options.initialStatusMessage ?? "Saved project is ready on this device.";
+    const status = this.options.host.querySelector<HTMLElement>("#project-manager-status");
+    if (status) status.textContent = this.message;
+  }
+
   syncDesignSaveState(): void {
     this.updateTechPackStatus(this.message);
   }
