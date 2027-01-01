@@ -4544,7 +4544,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // changes none of them, yet every draw asks for each several times and every run re-drafts the whole size run.
   const heldReport = latestMemo<ReturnType<typeof garmentReport>>();
   const garmentReportForCurrentStyle = (checkRecipe: GarmentRecipe): ReturnType<typeof garmentReport> => {
-    const includeSizeRun = !customOneSizeStyle();
+    // A pattern edit is checked across the size run only while every size of it can be drawn; a size that cannot
+    // is named by the edit issues, and the run's files stay paused, rather than sending the whole screen to failure.
+    const includeSizeRun = !customOneSizeStyle() && (checkRecipe === recipe || semanticRunReady());
     return heldReport(
       [checkRecipe.name, checkRecipe.draft, checkRecipe.draftReview, checkRecipe.checks, checkRecipe.notches, checkRecipe.notchesForOptions,
         checkRecipe.sizeMetric, checkRecipe.sizes, checkRecipe.grade, checkRecipe.resolveOptionsForSize],
