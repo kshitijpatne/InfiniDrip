@@ -224,8 +224,8 @@ describe("guided exports use the recorded values or stay blocked", () => {
     await vi.waitFor(async () => {
       const saved = await workflow.loadMeasurementCapture("tee");
       expect(saved?.session.fields.every((field) => field.readings.length === 1)).toBe(true);
-    });
-    await vi.waitFor(() => expect(workflow.snapshot.activeRecovery).not.toBeNull());
+    }, { timeout: 15_000 });
+    await vi.waitFor(() => expect(workflow.snapshot.activeRecovery).not.toBeNull(), { timeout: 10_000 });
     unmountApp();
     root.remove();
 

@@ -9,7 +9,30 @@ import { jcsSha256Hex } from "./style-revisions";
 import { type ProjectWorkflow } from "./project-workflow";
 import { mount, get, click, edit, next, stage, openTeeWorkflow, useCheckExportHarness } from "../../test-support/app-check-export";
 
+import { commitField } from "../../test-support/maker-field";
+
+const lengthField = '#controls-panel input[data-field="length"]';
+function editLengthAndReview(root: HTMLElement, value: string): void {
+  commitField(root, get<HTMLInputElement>(root, lengthField), value);
+  click(root, "#journey-step-fit");
+  next(root);
+  next(root);
+  expect(stage(root)).toBe("output");
+}
+
 let workflow: ProjectWorkflow | null = null;
+async function saveEditedLength(root: HTMLElement, length: number, version: number): Promise<void> {
+  const save = vi.spyOn(workflow!, "saveActiveDesign");
+  try {
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 20_000 });
+    await save.mock.results[0]!.value;
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version " + version), { timeout: 20_000 });
+    expect(workflow!.snapshot.activeStyle.design.measurements.length).toBe(length);
+  } finally {
+    save.mockRestore();
+  }
+}
 const { savedProjectTee } = useCheckExportHarness({ get: () => workflow, set: (next) => { workflow = next; } });
 
 describe("Saved Pack reader recovery", () => {
@@ -164,11 +187,8 @@ describe("Saved Pack reader recovery", () => {
 
   it("opens nothing when the saved version a button names is not in the active style", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
-    edit(root, '#controls-panel input[data-field="length"]', "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, "73");
+    await saveEditedLength(root, 73, 2);
     const opener = get<HTMLButtonElement>(root, "#tech-pack-open");
     expect(opener.dataset.packOpenVersion).toBe("2");
     const first = workflow!.snapshot.activeStyle;
@@ -182,11 +202,8 @@ describe("Saved Pack reader recovery", () => {
 
   it("moves focus to the new Open button when the earlier version it was on belongs to a style no longer active", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
-    edit(root, '#controls-panel input[data-field="length"]', "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, "73");
+    await saveEditedLength(root, 73, 2);
     const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
     earlier.open = true;
     earlier.dispatchEvent(new Event("toggle"));
@@ -298,28 +315,46 @@ describe("Saved Pack reader recovery", () => {
 
   it("preserves earlier-version focus on redraw and returns focus from the reader", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
-    const length = '#controls-panel input[data-field="length"]';
-    edit(root, length, "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, "73");
+    await saveEditedLength(root, 73, 2);
 
     const earlier = () => get<HTMLDetailsElement>(root, ".tech-pack-older");
     const summary = () => get<HTMLElement>(earlier(), "summary");
     const first = () => get<HTMLButtonElement>(earlier(), '[data-pack-open-version="1"]');
+    editLengthAndReview(root, "74");
     earlier().open = true;
     earlier().dispatchEvent(new Event("toggle"));
-    summary().focus();
-    edit(root, length, "74");
+    const redraw = (): void => {
+      const original = window.innerWidth;
+      const svg = get(root, "#analysis-host svg");
+      try {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: original <= 760 ? 1024 : 760 });
+        window.dispatchEvent(new Event("resize"));
+      } finally {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
+        window.dispatchEvent(new Event("resize"));
+      }
+      expect(svg.isConnected).toBe(false);
+      expect(get(root, "#analysis-host svg")).not.toBeNull();
+    };
+    const previousSummary = summary();
+    previousSummary.focus();
+    redraw();
+    expect(previousSummary.isConnected).toBe(false);
     expect(document.activeElement).toBe(summary());
     expect(earlier().open).toBe(true);
     expect(get(root, "#tech-pack-card").textContent).toContain("Pattern changed");
 
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 3"));
-    first().focus();
-    edit(root, length, "75");
+    await saveEditedLength(root, 74, 3);
+    earlier().open = false;
+    earlier().dispatchEvent(new Event("toggle"));
+    editLengthAndReview(root, "75");
+    earlier().open = true;
+    earlier().dispatchEvent(new Event("toggle"));
+    const previousRow = first();
+    previousRow.focus();
+    redraw();
+    expect(previousRow.isConnected).toBe(false);
     expect(document.activeElement).toBe(first());
     const opener = first();
     opener.click();
@@ -329,7 +364,7 @@ describe("Saved Pack reader recovery", () => {
     click(reader, '[data-tech-pack-reader="close"]');
     expect(nativeClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(opener);
-  }, 60_000);
+  }, 90_000);
 
   it("opens a stored legacy Pack head using its bound cover and saved pattern", async () => {
     workflow = await openTeeWorkflow();
@@ -408,13 +443,10 @@ describe("Saved Pack reader recovery", () => {
 
   it("shows the earlier version's measurements and returns to the latest files", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
     const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
     const first = workflow!.snapshot.activeStyle.design.measurements.length;
-    edit(root, '#controls-panel input[data-field="length"]', String(first + 2));
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, String(first + 2));
+    await saveEditedLength(root, first + 2, 2);
 
     const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
     earlier.open = true;

@@ -643,10 +643,13 @@ describe("tech-pack editor renderer", () => {
     });
     const unknowns = html.match(/data-t01-unknown="true"/g) ?? [];
     expect(unknowns.length).toBe(5);
-    expect(html).toContain(
-      `<input type="text" data-t01-input="true" data-t01-field-id="cover.styleCode" data-t01-field-property="value" maxlength="240" value="TS-001">` +
-      `</label><label class="t01-source-entry">`,
-    );
+    const row = html.split('data-t01-field="cover.styleCode"')[1]!.split('class="t01-field"')[0]!;
+    expect(row).toContain('data-t01-field-property="value" maxlength="240" value="TS-001"');
+    expect(row).not.toContain('data-t01-unknown="true"');
+    const [entry, details] = row.split('<details class="t01-controls" data-t01-controls="cover.styleCode"');
+    expect(entry).not.toContain('class="t01-source-entry"');
+    expect(details).toContain('class="t01-source-entry"');
+    expect(details).toContain('data-t01-field-id="cover.styleCode" data-t01-field-property="provenance"');
   });
 
   it("renders complete scalar source, provenance, and evidence state", () => {

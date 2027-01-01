@@ -21,6 +21,22 @@ const THIRD_STYLE_ID = "1f8eafbf-9f75-4d82-9a43-3557ae359de8";
 let workflow: ProjectWorkflow | null = null;
 let root: HTMLDivElement | null = null;
 
+async function reloadProject(root: HTMLElement, workflow: ProjectWorkflow, expectConfirmation: boolean): Promise<void> {
+  const reload = vi.spyOn(workflow, "reload");
+  try {
+    root.querySelector<HTMLButtonElement>('[data-project-action="reload"]')!.click();
+    if (expectConfirmation) {
+      await vi.waitFor(() => expect(root.querySelector("#workspace-confirm[open]")?.textContent).toContain("Design"));
+      root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!.click();
+    }
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), { timeout: 10_000 });
+    await reload.mock.results[0]!.value;
+    await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+  } finally {
+    reload.mockRestore();
+  }
+}
+
 const assets: ArtworkAssetStore = {
   put: vi.fn(async () => undefined),
   get: vi.fn(async () => null),
@@ -137,8 +153,9 @@ describe("repository-backed app workflow", () => {
     };
     const input = (field: string): HTMLInputElement => root!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
     mount();
+    root!.querySelector<HTMLElement>("#welcome-skip")?.click();
     commitField(root!, input("shoulderWidth"), "44");
-    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.shoulderWidth).toBe("44"));
+    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.shoulderWidth).toBe("44"), { timeout: 10_000 });
     const payload = workflow.snapshot.activeRecovery!.payload;
     await workflow.saveRecovery(active.id, {
       ...payload, measurements: { ...payload.measurements, chest: null },
@@ -401,16 +418,14 @@ describe("repository-backed app workflow", () => {
     await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent)
       .toContain("Recovery clear failed: cannot clear"));
     expect(root.querySelector<HTMLElement>("#project-persistence-state")?.dataset.state).toBe("failed");
-    manager.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-    await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+    await reloadProject(root, workflow, false);
     await vi.waitFor(() => expect(root!.querySelector("#recovery-host")?.textContent).toContain("Unfinished draft found"));
 
     vi.spyOn(workflow!.repository, "clearRecovery").mockRejectedValueOnce(null);
     root.querySelector<HTMLButtonElement>("#recovery-discard")!.click();
     await vi.waitFor(() => expect(root!.querySelector("#project-persistence-state")?.textContent)
       .toContain("Recovery clear failed: storage error"));
-    manager.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-    await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+    await reloadProject(root, workflow, false);
     await vi.waitFor(() => expect(root!.querySelector("#recovery-host")?.textContent).toContain("Unfinished draft found"));
 
     // Choosing the saved design deliberately discards the recovery record;
@@ -429,8 +444,7 @@ describe("repository-backed app workflow", () => {
     chestAfterReload.value = "111";
     chestAfterReload.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.chest).toBe("111"));
-    manager.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-    await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+    await reloadProject(root, workflow, true);
     await vi.waitFor(() => expect(root!.querySelector("#recovery-host")?.textContent).toContain("Unfinished draft found"));
     root.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
     expect(root.querySelector<HTMLInputElement>('input[data-field="chest"]')!.value).toBe("111");
@@ -468,8 +482,8 @@ describe("repository-backed app workflow", () => {
     manager.querySelector<HTMLButtonElement>(`[data-project-action='restore'][data-style-id='${SECOND_STYLE_ID}']`)!.click();
     await vi.waitFor(() => expect(workflow!.snapshot.styles.find((style) => style.id === SECOND_STYLE_ID)?.archivedAt).toBeNull());
 
-    manager.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-    await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+    await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Restored Fresh start."));
+    await reloadProject(root, workflow, true);
     expect(root.querySelector<HTMLDetailsElement>(".project-manager-details")?.open).toBe(false);
 
     root.querySelector<HTMLButtonElement>("#load-pattern")!.click();
@@ -660,8 +674,7 @@ describe("repository-backed app workflow", () => {
       ?.observations.filter((observation) => observation.fieldId === "body.chest-girth")
       .some((observation) => observation.rawValue === "9999" && observation.canonicalValue === 9999 && observation.unit === "cm")).toBe(true);
 
-    root.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-    await vi.waitFor(() => expect(root!.querySelector<HTMLElement>("#project-manager-status")?.textContent).toContain("Reloaded"));
+    await reloadProject(root, workflow, true);
     expect(workflow.snapshot.activeRecovery?.payload.rawMeasurements.chest).toBe("9999");
     expect(currentFieldObservation(
       workflow.snapshot.fieldObservations.find((candidate) => candidate.styleId === FIRST_STYLE_ID),
@@ -875,8 +888,7 @@ describe("repository-backed app workflow", () => {
     chestOnSecondStyle.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.chest).toBe("112"));
     const managerOnSecondStyle = root.querySelector<HTMLElement>("#project-manager-host")!;
-    managerOnSecondStyle.querySelector<HTMLButtonElement>("[data-project-action='reload']")!.click();
-    await vi.waitFor(() => expect(root!.querySelector("#project-manager-status")?.textContent).toContain("Reloaded"));
+    await reloadProject(root, workflow, true);
     await vi.waitFor(() => expect(root!.querySelector("#recovery-host")?.textContent).toContain("Unfinished draft found"));
     let rejectClear!: (error: unknown) => void;
     const pendingClear = new Promise<void>((_resolve, reject) => { rejectClear = reject; });

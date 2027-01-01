@@ -5129,6 +5129,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (designChanged || persistentOutputChanged) persistentOutputRevision++;
     editedSinceSave ||= designChanged || persistentOutputChanged;
     if (designChanged) {
+      if (canvasDrag?.kind === "direct") {
+        semanticEditFeedback = "Editing waits for the updated pattern. Start the edit again.";
+      }
       designRevision++;
       ignoredGuidance.clear();
       styleReviewed = false;
@@ -10990,7 +10993,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let settleConfirmation: ((accepted: boolean) => void) | null = null;
   let disposeConfirmFocus: (() => void) | null = null;
   const finishConfirmation = (accepted = false): void => {
-    if (!settleConfirmation) return;
     const done = settleConfirmation;
     settleConfirmation = null;
     if (typeof confirmHost.close === "function") confirmHost.close();
@@ -10998,7 +11000,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     confirmHost.hidden = true;
     disposeConfirmFocus?.();
     disposeConfirmFocus = null;
-    done(accepted);
+    done?.(accepted);
   };
   const presentConfirmation = (title: string, message: string, accept: string, cancel: string, done: (accepted: boolean) => void): void => {
     if (!isCurrentMount() || settleConfirmation) { done(false); return; }
@@ -11906,7 +11908,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const key = event.key.toLowerCase();
     if (key !== "z" && key !== "y") return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("#studio-route-projects, dialog")) return;
+    const dialog = target?.closest("dialog");
+    // The read-only Tech Pack can close onto Check when design history changes.
+    if (target?.closest("#studio-route-projects") || (dialog && dialog !== teeLayout.reader)) return;
     if (refuseWhileHeld()) {
       event.preventDefault();
       return;

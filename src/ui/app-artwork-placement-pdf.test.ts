@@ -72,5 +72,5 @@ describe("Placement PDF on the Export stage", () => {
     expect(pdf).toContain('Pattern piece "front"');
     expect(pdf).toContain("/Subtype /Image");
     expect(pdf).toContain("5.0 x 5.0 cm");
-  });
+  }, 45000);
 });

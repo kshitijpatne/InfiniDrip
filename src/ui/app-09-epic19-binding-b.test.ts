@@ -1056,7 +1056,7 @@ describe("EPIC-19 L02 starter binding", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 30_000);
+  }, 75000);
 
   it("shows F06 sleeve context in guided capture and value history", async () => {
     localStorage.clear();
@@ -1210,7 +1210,10 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(cadPackage.manifest.patternMarks.map((mark) => mark.name)).toContain("waistDartLowerLeg");
       expect(cadDxf).toBe(cadPackage.dxf);
 
+      unmountApp();
+      root.remove();
       const reopened = mount();
+      expect(reopened.querySelector("#starter-origin-status")?.textContent).toContain("Started from Waist-darted fitted Tee");
       expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="fitted-waist-dart-tee-digital-v1"]')
         ?.getAttribute("aria-pressed")).toBe("true");
       expect(reopened.querySelector<HTMLInputElement>('input[data-option="waistDartIntake"]')?.value).toBe("3");

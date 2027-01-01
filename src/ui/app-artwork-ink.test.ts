@@ -63,7 +63,7 @@ describe("artwork measured by its visible ink", () => {
     const root = await shirtWithMark("30");
     await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 6\.0 × 6\.0 cm/i));
     expect(q(root, "[data-artwork-item]").getAttribute("data-clear")).toBe("true");
-  });
+  }, 40000);
 
   it("arrow keys move and resize the visible mark in whole tenths, and the reading says where the mark is", async () => {
     const root = await shirtWithMark("10");

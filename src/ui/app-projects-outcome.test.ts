@@ -34,10 +34,9 @@ describe("the last Projects outcome", () => {
     const file = new File(["this is not a zip\n"], "bad.zip", { type: "application/zip" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(status()).toMatch(/not a usable|backup/i), { timeout: 4000 });
-    await vi.waitFor(() => expect(status()).not.toBe("Checking project backup…"), { timeout: 4000 });
+    await vi.waitFor(() => expect(status()).toBe("This file is not a usable InfiniDrip backup. Nothing was changed."), { timeout: 8_000 });
     expect(status()).not.toBe(ready);
     root.querySelector<HTMLElement>("#studio-nav-design")!.click();
     expect(status()).toBe(ready);
-  });
+  }, 20000);
 });

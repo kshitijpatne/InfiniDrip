@@ -319,16 +319,26 @@ describe("Tee Check", () => {
 describe("Check reasons from a failed pattern check", () => {
   beforeEach(() => { document.body.innerHTML = ""; });
   it("keeps the drawing and offers Measure when guidance fails only after the Check panel is shown", async () => {
-    const root = teeAtStyle();
     const guidance = await import("../guidance");
     const original = guidance.guide;
-    const panel = get<HTMLElement>(root, "#output-panel");
+    let root: HTMLElement | undefined;
     let failures = 0;
-    // The drawing is made while the panel is still hidden; the panel's own list is read right after it opens.
+    // Check reads a copy of the cached guidance. Fail that read once, after
+    // the panel is visible, while leaving the drawing and its earlier read intact.
     vi.spyOn(guidance, "guide").mockImplementation((...args) => {
-      if (!panel.hidden && failures === 0) { failures++; throw new Error("guidance unavailable"); }
-      return original(...args);
+      const notes = original(...args);
+      const copy = notes.slice.bind(notes);
+      notes.slice = (...range) => {
+        if (root?.querySelector("#output-panel:not([hidden])") && failures === 0
+          && new Error().stack?.includes("outputProblems")) {
+          failures++;
+          throw new Error("guidance unavailable");
+        }
+        return copy(...range);
+      };
+      return notes;
     });
+    root = teeAtStyle();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     click(root, "#view-check");
     expect(failures).toBe(1);

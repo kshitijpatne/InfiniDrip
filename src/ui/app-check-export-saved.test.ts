@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Saved-version files, the unsaved draft and the Tech Pack names, mounted.
 // Split from app-check-export.test.ts; harness in test-support/app-check-export.ts.
+import { commitField } from "../../test-support/maker-field";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ProjectWorkflow } from "./project-workflow";
 import { get, click, edit, ease, next, stage, result, blobs, useCheckExportHarness } from "../../test-support/app-check-export";
@@ -150,7 +151,8 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
     /** Version 1, then one edit for each value, then the reader open on Export. */
     const readerAfter = async (...values: string[]): Promise<HTMLElement> => {
       const root = await savedProjectTee();
-      values.forEach((value) => ease(root, value));
+      const control = () => get<HTMLInputElement>(root, '#controls-panel input[data-field="ease"]');
+      for (const value of values) commitField(root, control(), value);
       click(root, "#journey-step-fit");
       next(root);
       next(root);
@@ -213,6 +215,7 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
       reopened();
       shortcut(root, "y");
       reopened();
+
     }, 60_000);
 
     it("closes when the window becomes phone sized", async () => {

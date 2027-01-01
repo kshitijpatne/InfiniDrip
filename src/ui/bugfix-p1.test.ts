@@ -96,9 +96,12 @@ describe("P1 input truth", () => {
   });
   it("updates chest/hip totals in place, including incomplete inputs", () => {
     const root = mount();
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
+    click(root, "journey-step-measure");
     const chest = input(root, '[data-field="chest"]', "120");
     expect(root.querySelector('[data-finished="chest"]')!.textContent).toBe("130 cm");
     expect(root.querySelector('[data-field="chest"]')).toBe(chest);
+    click(root, "journey-step-fit");
     input(root, '[data-field="ease"]', "");
     // A blank still being typed is not applied: the total keeps the last complete number.
     expect(root.querySelector('[data-finished="chest"]')!.textContent).toBe("130 cm");
@@ -106,6 +109,7 @@ describe("P1 input truth", () => {
     click(root, "garment-skirt");
     // The edit is unsaved, so the switch waits for an explicit choice.
     click(root, "switch-confirm-save");
+    click(root, "journey-step-measure");
     input(root, '[data-field="hip"]', "110");
     expect(root.querySelector('[data-finished="hip"]')!.textContent).toBe("120 cm");
   });

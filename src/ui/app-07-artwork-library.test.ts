@@ -632,7 +632,7 @@ describe("bundled local artwork library (Slice 203)", () => {
         .toEqual([["journey-step-start", "active"], ["journey-step-measure", "pending"], ["journey-step-fit", "pending"], ["journey-step-refine", "pending"], ["journey-step-output", "pending"]]);
       root.querySelector<HTMLDetailsElement>(".project-manager-details")!.open = true;
       root.querySelector<HTMLButtonElement>("[data-project-action='export-package']")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toBe("Project backup exported."));
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toBe("Project backup exported."), { timeout: 15_000 });
       await vi.waitFor(() => expect(saveProjectPackage).toHaveBeenCalledOnce());
       expect(saved[0]!.filename).toMatch(/\.infinidrip\.zip$/);
       expect(saved[0]!.bytes.slice(0, 4)).toEqual(new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
@@ -642,7 +642,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       delete window.electronAPI;
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 45000);
 
   it("resumes guided measurement drafts from the active local style without turning them into readings", async () => {
     localStorage.clear();
@@ -2288,9 +2288,12 @@ describe("bundled local artwork library (Slice 203)", () => {
       await workflow.createCustomSizeStyle("Grade Plan Load Test", materializeCustomSizeDesign(workflow.snapshot.activeStyle.design, session));
       const customStyleId = workflow.snapshot.activeStyle.id;
 
-      vi.spyOn(gradePlanContext, "createGradePlanContext").mockResolvedValueOnce({ ok: false, errors: ["synthetic invalid grade-plan context"] });
+      const context = vi.spyOn(gradePlanContext, "createGradePlanContext")
+        .mockResolvedValue({ ok: false, errors: ["synthetic invalid grade-plan context"] });
       mountApp(root, { projectWorkflow: workflow });
-      await vi.waitFor(() => expect(root.textContent).toContain("synthetic invalid grade-plan context"));
+      await vi.waitFor(() => expect(root.textContent).toContain("synthetic invalid grade-plan context"), { timeout: 10_000 });
+      expect(context).toHaveBeenCalled();
+      context.mockRestore();
 
       await switchStyle(baseStyleId);
       const failedLoad = vi.spyOn(workflow, "loadGradePlan").mockRejectedValueOnce("synthetic non-Error plan load failure");

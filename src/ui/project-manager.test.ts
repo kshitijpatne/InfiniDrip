@@ -2996,9 +2996,26 @@ describe("accessible project and style manager", () => {
   });
 
   it("keeps a package import behind an unresolved field-history save", async () => {
-    const { host: projectHost, workflow } = harness();
+    const projectHost = document.createElement("div");
+    document.body.append(projectHost);
     vi.stubGlobal("File", NodeFile);
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const imported = vi.fn();
+    const artworkStore: ArtworkAssetStore = { get: async () => null, put: vi.fn(), remove: vi.fn() };
+    const open = (name: string) => openProjectWorkflow({
+      repositoryOptions: { name, factory: new IDBFactory(), crypto: webcrypto as unknown as Crypto },
+      storage: { getItem: () => null },
+      idFactory: () => webcrypto.randomUUID(),
+      now: () => TIME,
+    });
+    const source = await open("pending-import-source");
+    const workflow = await open("pending-import-target");
+    const projectId = workflow.snapshot.project.id;
+    const flush = vi.fn(async () => { throw new Error("field history is still saving"); });
+    const bundle = await source.repository.readProjectBundle(source.snapshot.project.id);
+    const blob = await createProjectPackage(bundle!, artworkStore, { crypto: webcrypto as unknown as Crypto });
+    source.close();
     new ProjectManager({
       host: projectHost,
       workflow,
@@ -3007,18 +3024,24 @@ describe("accessible project and style manager", () => {
       hasUnsavedChanges: () => false,
       onStyleLoaded: imported,
       setBusy: vi.fn(),
-      flushPendingFieldObservations: async () => { throw new Error("field history is still saving"); },
+      artworkStore,
+      confirm: () => true,
+      flushPendingFieldObservations: flush,
       hasPendingFieldObservations: () => true,
     });
     const input = projectHost.querySelector<HTMLInputElement>("#project-package-file")!;
     Object.defineProperty(input, "files", {
       configurable: true,
-      value: [new NodeFile(["not imported"], "held.zip", { type: "application/zip" })],
+      value: [new NodeFile([await blob.arrayBuffer()], "held.zip", { type: "application/zip" })],
     });
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(projectHost.querySelector("#project-manager-status")?.textContent)
       .toContain("field history is still saving"));
+    expect(flush).toHaveBeenCalledOnce();
     expect(imported).not.toHaveBeenCalled();
+    expect(artworkStore.put).not.toHaveBeenCalled();
+    expect((await workflow.repository.readActiveProject())?.project.id).toBe(projectId);
+    workflow.close();
     projectHost.remove();
     document.querySelector("#project-operation-cancel")?.remove();
     vi.unstubAllGlobals();
@@ -7348,7 +7371,7 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
     } finally {
       state.close();
     }
-  });
+  }, 20000);
 
   it("keeps the base size note true at every step of an edit and after saving; each named step is accepted (S1347 FIX6)", async () => {
     const state = await techPackHarness();

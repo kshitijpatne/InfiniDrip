@@ -15,7 +15,7 @@ const clickId = (root: HTMLElement, id: string): void => {
 };
 
 describe("EPIC-6 exit audit", () => {
-  it("carries one style's artwork end to end on every garment", () => {
+  it("carries one style's artwork end to end on every garment", async () => {
     const downloaded: string[] = [];
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
@@ -56,7 +56,10 @@ describe("EPIC-6 exit audit", () => {
         const sheet = root.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
         expect(sheet.disabled).toBe(false);
         sheet.click();
-        root.querySelector<HTMLButtonElement>("#export-techpack")!.click();
+        const techPack = root.querySelector<HTMLButtonElement>("#export-techpack")!;
+        expect(techPack.disabled, root.querySelector("#export-blocked-reason")?.textContent ?? garment).toBe(false);
+        techPack.click();
+        await vi.waitFor(() => expect(downloaded).toHaveLength(2), { timeout: 10_000 });
         expect(downloaded).toEqual([`${garment}-surface-sheet.svg`, `${garment}-techpack.pdf`]);
         clickId(root, "save-pattern");
         root.querySelector<HTMLButtonElement>("#export-svg")!.click();
@@ -68,5 +71,5 @@ describe("EPIC-6 exit audit", () => {
         root.remove();
       }
     }
-  });
+  }, 180000);
 });

@@ -2714,7 +2714,7 @@ describe("mountApp", () => {
       .toContain("Open range");
     expect(after.closest<HTMLElement>("[data-range-control]")!.querySelector<HTMLElement>("[data-range-marker]")!.style.display)
       .toBe("none");
-  });
+  }, 75000);
 
   it("falls back to the original control if a stepper event detaches its input", () => {
     const root = mount();

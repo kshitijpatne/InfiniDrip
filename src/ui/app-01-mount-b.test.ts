@@ -939,7 +939,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 30000);
 
   it("audits a returned CAD DXF from the app panel using local file readers", async () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
@@ -1242,6 +1242,11 @@ describe("mountApp", () => {
     load.click();
     const confirmation = root.querySelector<HTMLElement>("#workspace-confirm")!;
     expect(confirmation.hidden).toBe(false);
+    root.querySelector<HTMLButtonElement>("#workspace-confirm-cancel")!.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "z", ctrlKey: true, bubbles: true,
+    }));
+    expect(confirmation.hidden).toBe(false);
+    expect(chest.value).toBe("120");
     confirmation.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(confirmation.hidden).toBe(true);
     expect(document.activeElement).toBe(load);

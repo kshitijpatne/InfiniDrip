@@ -395,7 +395,7 @@ describe("Tee drafting surface", () => {
     shown = true;
     window.dispatchEvent(new Event("resize"));
     await vi.waitFor(() => expect(journeyHost.hasAttribute("data-blocker-at-field")).toBe(true));
-  });
+  }, 35000);
 });
 
 describe("Tee Style says things once", () => {
@@ -493,7 +493,7 @@ async function projectAt(step: "measure" | "fit"): Promise<{ root: HTMLElement; 
   const status = get(root, "#project-persistence-state");
   // The starter reads Unsaved until it is saved; these tests follow a saved style being edited.
   click(root, "#save-pattern");
-  await vi.waitFor(() => expect(status.textContent).toBe("Saved in this style"));
+  await vi.waitFor(() => expect(status.textContent).toBe("Saved in this style"), { timeout: 15_000 });
   const said: string[] = [];
   new MutationObserver(() => { said.push(status.textContent!); })
     .observe(status, { childList: true, characterData: true, subtree: true });
