@@ -243,7 +243,7 @@ import {
 } from "./grade-plan";
 import { createGradePlanContext, type GradePlanContext } from "./grade-plan-context";
 import { gradePlanPanelMarkup } from "./grade-plan-panel";
-import { evaluateGradePlanRun, type GradePlanRunEvaluation, type GradePlanRunSize } from "./grade-plan-run";
+import { evaluateGradePlanRun, type GradePlanBlockAdjustment, type GradePlanRunEvaluation, type GradePlanRunSize } from "./grade-plan-run";
 import { gradePlanRunMarkup } from "./grade-plan-run-panel";
 import {
   GRADE_PLAN_EXPORT_MANIFEST_SCHEMA_VERSION,
@@ -1772,8 +1772,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : fresh.message);
         return;
       }
-      const attachments = productionPackSections.includes("artwork")
-        ? await resolveProductionPackAttachments(fresh.value.revision) : [];
+      const artwork = await productionPackArtwork(fresh.value, productionPackSections);
       if (request !== productionPackRequest || !isCurrentMount()) return;
       const outputs = await createProductionPackOutputs({
         record: fresh.value.record,
@@ -1781,7 +1780,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         currentHeadRevisionId: fresh.value.revision.revisionId,
         preset: productionPackPreset,
         selectedSections: productionPackSections,
-        attachments,
+        ...artwork,
       });
       const after = await readFreshProductionPackContext();
       if (request !== productionPackRequest || !isCurrentMount()) return;
@@ -3008,23 +3007,25 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       .map((option) => [option.fallbackMeasurement!, recipeOptions()[option.id]!])) as Partial<Measurements>;
     return Object.keys(overrides).length === 0 ? measurements : { ...measurements, ...overrides };
   };
-  const currentSemanticSourceInputs = (): SemanticEditSourceInputs => {
-    const sourceMeasurements = new Set<string>(activeMeasurementFields());
+  const semanticSourceInputsFor = (sourceRecipe: GarmentRecipe, sourceValues: Measurements,
+    sourceOptions: GarmentOptions, origin: StarterOrigin | null): SemanticEditSourceInputs => {
+    const sourceMeasurements = new Set<string>(starterMeasurementFields(origin?.recipeId === sourceRecipe.name ? origin.entryId : null, sourceRecipe.fields));
     // Tank shoulderWidth is deliberately not converted to strapWidth, but it is
     // a visible fit input that must still trigger explicit edit review/rebase.
-    if (recipe.name === "tank") sourceMeasurements.add("shoulderWidth");
-    const optionValues = recipeOptions();
-    const sourceOptions: Record<string, number> = {};
-    for (const option of optionDefinitionsForRecipe()) {
-      const value = optionValues[option.id];
-      if (value !== undefined) sourceOptions[option.id] = value;
+    if (sourceRecipe.name === "tank") sourceMeasurements.add("shoulderWidth");
+    const optionValues: Record<string, number> = {};
+    for (const option of optionDefinitionsForRecipe(sourceRecipe, origin)) {
+      const value = sourceOptions[option.id];
+      if (value !== undefined) optionValues[option.id] = value;
     }
     return {
       measurements: Object.fromEntries([...sourceMeasurements].map((field) =>
-        [field, measurements[field as keyof Measurements]])),
-      options: sourceOptions,
+        [field, sourceValues[field as keyof Measurements]])),
+      options: optionValues,
     };
   };
+  const currentSemanticSourceInputs = (): SemanticEditSourceInputs =>
+    semanticSourceInputsFor(recipe, measurements, recipeOptions(), starterOrigin);
   const resolveSemanticSource = (): SemanticSourceRuntime => {
     const sourceInputs = currentSemanticSourceInputs();
     let baseBlock: Block;
@@ -3536,13 +3537,78 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
     const refs = planRun
       ? planRun.map((size) => placementReference({
-        garment, sizeLabel: size.label, block: size.block ?? null, allowances: allowancesForOptions(size.options!), placements, pictures,
+        garment, sizeLabel: size.label, block: size.ready ? size.block : null,
+        allowances: allowancesForOptions(size.options ?? recipeOptions()), placements, pictures,
       }))
       : recipe.sizes.map((size) => placementReference({
         garment, sizeLabel: size.label, block: semanticSizeReady(size.step) ? semanticSizeBlock(size.step) : null,
         allowances: currentAllowances(), placements, pictures,
       }));
     return placementPagesForPack(refs, PAGE_A4);
+  };
+  /** The exchange PDF derives its placement pages from the bound saved revision, even with another draft open. */
+  const productionPackArtwork = async (context: ProductionPackContext, sections: readonly ProductionPackSection[]) => {
+    if (!sections.includes("artwork")) return { attachments: [] };
+    const { revision, loaded } = context;
+    const attachments = await resolveProductionPackAttachments(revision);
+    const design = revision.payload.design;
+    const { garment, teeConstruction: construction, targetStyle: style, starterOrigin: origin = null } = design.workspace;
+    const placements = surfaceList(design.surface, surfaceKey(garment, style));
+    if (garment === "tee" || placements.length === 0) return { attachments };
+
+    const sourceRecipe = garmentForConstruction(garment, construction ?? "set-in");
+    const definitions = optionDefinitionsForRecipe(sourceRecipe, origin);
+    const optionsForDraft = starterRouteOptions(sourceRecipe,
+      garmentOptionsForStyle(definitions, design.garmentOptions[garment] ?? {}, style, true, origin?.entryId), style, origin?.entryId);
+    const custom = isCustomOneSizeStyle(loaded.activeStyle);
+    const sizes = custom ? [{ label: "One size", step: 0 }] : sourceRecipe.sizes;
+    const edits = design.semanticEdits;
+    const sourceInputs = semanticSourceInputsFor(sourceRecipe, design.measurements, optionsForDraft, origin);
+    const fingerprint = edits ? await semanticEditSourceFingerprint(sourceRecipe.name,
+      sourceRecipe.draft(design.measurements, optionsForDraft), globalThis.crypto, sourceInputs) : null;
+    const evaluated = edits && fingerprint ? evaluateSemanticEditDocument(sourceRecipe, design.measurements, optionsForDraft,
+      edits, fingerprint, sourceInputs, sizes) : null;
+    const blockAt = (step: number): Block | null => evaluated
+      ? evaluated.canExportSize(step) ? evaluated.sizes.find((size) => size.step === step)?.block ?? null : null
+      : draftRecipeReviewAtSize(sourceRecipe, design.measurements, step, optionsForDraft).block;
+    let draftSizes = sizes.map(({ label, step }) => ({ label, block: blockAt(step), options: optionsForDraft }));
+    if (custom) {
+      const [capture, plan] = await Promise.all([
+        projectWorkflow!.loadMeasurementCapture(garment), projectWorkflow!.loadGradePlan(garment),
+      ]);
+      const baseBlock = draftSizes[0]?.block;
+      if (capture && plan?.status === "approved" && baseBlock) {
+        const gradeContext = await createGradePlanContext(loaded.project.id, loaded.activeStyle, capture, undefined, baseBlock);
+        if (gradeContext.ok) {
+          const adjust: GradePlanBlockAdjustment | undefined = edits && fingerprint ? (size, values, sizeOptions, block) => {
+            const [replayed] = replaySemanticEditsForDrafts(sourceRecipe, edits, fingerprint,
+              [{ label: size.label, measurements: values, block, options: sizeOptions }]);
+            return { block: replayed!.block, issues: replayed!.issues.map((issue) => issue.message) };
+          } : undefined;
+          const run = evaluateGradePlanRun(sourceRecipe, design.measurements, optionsForDraft, plan, gradeContext.value, adjust);
+          if (run.sizes.length > 0) draftSizes = run.sizes.map((size) => ({
+            label: size.label, block: size.ready ? size.block : null, options: size.options ?? optionsForDraft,
+          }));
+        }
+      }
+    }
+    const pictures = new Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>();
+    const read = options.readArtworkPixels ?? readPixels;
+    for (const attachment of attachments) {
+      const blob = new Blob([new Uint8Array(attachment.bytes)], { type: attachment.mediaType });
+      try {
+        const { pixels } = await readArtworkAnalysis(blob, attachment.mediaType, read);
+        pictures.set(attachment.assetId, pixels ? { width: pixels.width, height: pixels.height, rgba: pixels.data } : null);
+      } catch {
+        pictures.set(attachment.assetId, null);
+      }
+    }
+    const label = screenGarmentName(recipeDisplayLabel(sourceRecipe, optionsForDraft));
+    const refs = draftSizes.map((size) => placementReference({
+      garment: label, sizeLabel: size.label, block: size.block, placements, pictures,
+      allowances: sourceRecipe.name === "woven-shirt" ? wovenShirtAllowances(size.options.hemTurn) : sourceRecipe.allowances,
+    }));
+    return { attachments, placementPages: await placementPagesForPack(refs, PAGE_A4) };
   };
   /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
   /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
@@ -11822,15 +11888,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             : fresh.message);
         }
         const sections = [...productionPackSections];
-        const attachments = sections.includes("artwork")
-          ? await resolveProductionPackAttachments(fresh.value.revision) : [];
+        const artwork = await productionPackArtwork(fresh.value, sections);
         const outputs = await createProductionPackOutputs({
           record: fresh.value.record,
           revision: fresh.value.revision,
           currentHeadRevisionId: fresh.value.revision.revisionId,
           preset: productionPackPreset,
           selectedSections: sections,
-          attachments,
+          ...artwork,
         });
         const after = await readFreshProductionPackContext();
         if (!after.ok || productionPackBindingKey(after.value.binding) !== expectedKey

@@ -722,14 +722,14 @@ describe("revision-bound production pack files", () => {
     const qa = await createProductionPackOutputs(exportInput(value, { preset: "measurements-qa" }));
     expect(qa.manifest.selectedSections).toEqual(PRODUCTION_PACK_PRESETS["measurements-qa"]);
     expect(qa.presentation.omittedSections).toEqual(["materials-bom", "construction", "artwork"]);
-    expect(decoder.decode(qa.pdfBytes)).toContain("measurements and QA.definitions.recipeId: \"tee\"");
+    expect(decoder.decode(qa.pdfBytes)).toContain("Points of measure");
     expect(decoder.decode(qa.pdfBytes)).toContain("Sections omitted: materials-bom, construction, artwork");
     const custom = await createProductionPackOutputs(exportInput(value, {
       selectedSections: ["construction"],
     }));
     expect(custom.manifest.selectedSections).toEqual(["identity", "construction", "sources-open-items", "approval-disclaimer"]);
     expect(custom.presentation.omittedSections).toEqual(["materials-bom", "measurements-qa", "artwork"]);
-    expect(decoder.decode(custom.pdfBytes)).toContain("construction operations");
+    expect(decoder.decode(custom.pdfBytes)).toContain("Construction operations and references");
   });
 
   it("renders synthetic T01 materials, BOM quantities, boolean requiredness and colorway assignments", async () => {
@@ -738,7 +738,7 @@ describe("revision-bound production pack files", () => {
     expect(output.recordJson).toContain("Synthetic sample fabric");
     expect(decoder.decode(output.pdfBytes)).toContain("180 g/m2");
     expect(decoder.decode(output.pdfBytes)).toContain("1.25 m");
-    expect(decoder.decode(output.pdfBytes)).toContain("requiredness [bom.synthetic.required]: true");
+    expect(decoder.decode(output.pdfBytes)).toContain("Required: Yes");
     expect(decoder.decode(output.pdfBytes)).toContain("Synthetic blue");
   });
 
@@ -772,7 +772,7 @@ describe("revision-bound production pack files", () => {
     const pdfText = decoder.decode(output.pdfBytes);
     expect(pdfText).toContain(`${"A".repeat(80)}`);
     expect(pdfText).toContain("\\(synthetic\\)");
-    expect(pdfText).toContain(`${"\\\\".repeat(2)}dash-multiplyxsnowman?`);
+    expect(pdfText).toContain(`${"\\\\"}dash-multiplyxsnowman?`);
   });
 
   it("retains source conflicts and review scope in PDF and full JSON", async () => {

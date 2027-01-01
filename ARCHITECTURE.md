@@ -304,6 +304,13 @@ no candidate. Stale imports remain read-only; edited imports require caller
 semantic validation and reset any review state to DRAFT before a candidate is
 returned. This API never writes a revision, artwork or storage.
 
+The production PDF groups saved facts by material, measurement, sample and operation.
+The exchange JSON preserves full provenance and technical IDs. For a non-Tee
+saved placement, the app reconstructs eligible size geometry from the bound
+revision and uses the same placement page writer as the all-sizes Tech Pack.
+The original local asset bytes stay in the archive. Missing geometry and
+unavailable pictures are stated on the placement pages.
+
 The focused S775 suite passes 22/22 with 100% statement, branch, function and
 line coverage for the new module. TypeScript/Vite build, protected export
 identity 17/17, and actual Tee/Woven Shirt PDF/ZIP generation, parsing,

@@ -75,7 +75,7 @@ describe("artwork placement pages for every garment but the Tee", () => {
       }
     }
     const pack = (await placementPagesForPack([data], { width: 21, height: 29.7 }))!;
-    expect(pack.streams.at(-1)).toContain("size.");
+    expect(pack.streams[pack.streams.length - 1]).toContain("size.");
     expect(pack.images).toHaveLength(1);
   });
 

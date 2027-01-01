@@ -1,5 +1,7 @@
 import { Unzip, UnzipInflate, UnzipPassThrough, zipSync, type Zippable } from "fflate";
 import { assemblePdf, PAGE_A4, pt } from "../export/pdf";
+import { wrapHelvetica } from "../export/pdf-text";
+import type { PlacementPages } from "../export/surface-placement-pdf";
 import { anchoredLogoLines } from "../surface/tee-logo";
 import {
   canonicalizeJcs,
@@ -12,6 +14,7 @@ import {
 import {
   parseTechPackRecord,
   techPackRevisionContent,
+  type TechPackField,
   type TechPackRecord,
 } from "./tech-pack-records";
 
@@ -139,6 +142,7 @@ export interface CreateProductionPackInput {
   /** The user-selected final sections. Required sections are always restored. */
   readonly selectedSections?: readonly ProductionPackSection[];
   readonly attachments: readonly ProductionPackAttachmentInput[];
+  readonly placementPages?: PlacementPages | null;
   readonly crypto?: Crypto;
 }
 
@@ -198,7 +202,8 @@ const SAFE_ATTACHMENT_PATH = /^attachments\/[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_NAME_LENGTH = 180;
 const MAX_PDF_LINES_PER_PAGE = 46;
-const PDF_BODY_CHARACTERS = 84;
+const PDF_BODY_SIZE = 9;
+const PDF_BODY_WIDTH = pt(PAGE_A4.width - 3);
 const FIXED_ZIP_TIME = new Date(1980, 0, 1, 0, 0, 0);
 const encoder = new TextEncoder();
 const fatalUtf8 = new TextDecoder("utf-8", { fatal: true });
@@ -360,98 +365,139 @@ async function prepareAttachments(
   return { descriptors, bytesByPath };
 }
 
-function quoted(value: unknown): string {
-  if (value === null || value === undefined) return "not recorded";
-  if (typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return JSON.stringify(value);
+function display(value: string | number | boolean | null): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return value === null ? "Not recorded" : String(value);
 }
 
-function isFieldValue(value: Record<string, unknown>): value is Record<string, unknown> & { readonly fieldId: string } {
-  return typeof value.fieldId === "string" && Object.prototype.hasOwnProperty.call(value, "provenance");
+const fieldLabel = (key: string): string => {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+const fieldReading = (field: TechPackField): string =>
+  display(field.value) + (field.value !== null && field.unit ? " " + field.unit : "");
+
+function fieldLines(entries: readonly (readonly [string, TechPackField])[]): string[] {
+  const entered = entries.filter(([, field]) => field.value !== null);
+  const empty = entries.filter(([, field]) => field.value === null).map(([label]) => label);
+  return [
+    ...entered.flatMap(([label, field]) => [
+      label + ": " + fieldReading(field) + (field.validationStatus === "INVALID" ? " (needs correction)" : ""),
+      ...(field.sourceRef ? ["  Source: " + field.sourceRef] : []),
+      ...(field.unresolvedReason ? ["  Open: " + field.unresolvedReason] : []),
+      ...(field.nextAction ? ["  Next: " + field.nextAction] : []),
+    ]),
+    ...(empty.length ? ["Open fields: " + empty.join(", ")] : []),
+  ];
 }
 
-function appendDataLines(lines: string[], path: string, value: unknown): void {
-  if (value === null || value === undefined || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    lines.push(`${path}: ${quoted(value)}`);
-    return;
+function materialsLines(record: TechPackRecord): string[] {
+  const materials = new Map(record.materials.map((entry, index) => [entry.id, entry.name.value ?? "Material " + (index + 1)]));
+  const lines = record.materials.length === 0 ? ["No materials recorded."] : record.materials.flatMap((entry) => [
+    "", fieldLabel(entry.category) + ": " + materials.get(entry.id),
+    ...fieldLines([["Supplier", entry.supplier], ["Article", entry.articleId], ["Lot", entry.lotId],
+      ["Composition", entry.composition], ["Construction", entry.construction], ["Weight", entry.weight],
+      ["Usable width", entry.usableWidth], ["Finish", entry.finish], ["Color", entry.color],
+      ["Direction", entry.directionalBehavior], ["Unit cost", entry.unitCost], ["Currency", entry.currency], ["Cost basis", entry.costBasis]]),
+  ]);
+  lines.push("", "Bill of materials");
+  if (record.bomRows.length === 0) lines.push("No components assigned.");
+  for (const row of record.bomRows) {
+    lines.push(display(row.componentRef.value) + " - " + (materials.get(row.materialId) ?? "Material reference unavailable"));
+    lines.push(...fieldLines([["Placement", row.placement], ["Quantity", row.quantity],
+      ["Quantity basis", row.quantityBasis], ["Required", row.requiredness]]));
   }
-  if (Array.isArray(value)) {
-    if (value.length === 0) lines.push(`${path}: no entries recorded`);
-    else value.forEach((entry, index) => appendDataLines(lines, `${path}[${index + 1}]`, entry));
-    return;
-  }
-  const object = value as Record<string, unknown>;
-  if (isFieldValue(object)) {
-    const fieldName = ` [${String(object.fieldId)}]`;
-    const unit = typeof object.unit === "string" ? ` ${object.unit}` : "";
-    lines.push(`${path}${fieldName}: ${quoted(object.value)}${unit}`);
-    for (const key of ["provenance", "evidenceStatus", "validationStatus", "sourceRef", "method", "capturedBy", "capturedAt", "unresolvedReason", "nextAction"]) {
-      const item = object[key];
-      if (item !== null && item !== undefined && item !== "") lines.push(`  ${key}: ${quoted(item)}`);
+  lines.push("", "Colorways");
+  if (record.colorways.length === 0) lines.push("No colorways recorded.");
+  for (const row of record.colorways) {
+    lines.push("Colorway: " + fieldReading(row.name));
+    for (const entry of row.assignments) {
+      const component = record.bomRows.find((candidate) => candidate.id === entry.bomRowId)?.componentRef.value;
+      lines.push(...fieldLines([[(component ? component + " / " : "") + (materials.get(entry.materialId) ?? "Material"), entry.color]]));
     }
-    for (const key of ["inputRefs", "evidenceRefs", "inheritedFrom"]) {
-      const item = object[key];
-      if (item !== null && item !== undefined && (!Array.isArray(item) || item.length > 0)) {
-        lines.push(`  ${key}: ${quoted(item)}`);
-      }
-    }
-    return;
   }
-  const keys = Object.keys(object).sort();
-  for (const key of keys) appendDataLines(lines, `${path}.${key}`, object[key]);
+  return lines;
 }
 
-function attentionLines(value: unknown, path: string, lines: string[]): void {
+type SourcedReading<T> = { readonly status: string; readonly value: T | null; readonly source?: { readonly title: string; readonly locator: string };
+  readonly unresolvedReason?: string; readonly nextAction?: string; readonly rationale?: string; readonly assumptions?: string };
+
+function sourcedLine<T>(label: string, field: SourcedReading<T>, valueText: (value: T) => string = String): string {
+  const state = fieldLabel(field.status);
+  const value = field.value === null ? state : valueText(field.value) + " (" + state.toLowerCase() + ")";
+  const context = [field.source && "Source: " + field.source.title + ", " + field.source.locator,
+    field.rationale, field.assumptions, field.unresolvedReason, field.nextAction && "Next: " + field.nextAction].filter(Boolean);
+  return label + ": " + [value, ...context].map((part, index, parts) =>
+    index < parts.length - 1 && !/[.!?]$/.test(part!) ? part + "." : part).join(" ");
+}
+
+function measurementsLines(record: TechPackRecord): string[] {
+  if (!record.pomData) return ["No measurement definitions or sample checks recorded."];
+  const definitions = record.pomData.definitions.definitions;
+  const measurementLabels = new Map(definitions.map((entry) => [entry.id, entry.label]));
+  const lines: string[] = ["Points of measure"];
+  if (definitions.length === 0) lines.push("No measurement definitions recorded.");
+  for (const item of definitions) {
+    lines.push("", item.label + " (" + item.unit + ")", sourcedLine("Method", item.method, (value) => value.instructions),
+      sourcedLine("Landmarks", item.landmarks, (value) => value.map((landmark) => landmark.label).join(", ")),
+      sourcedLine("Tolerance", item.tolerance, (value) => value.lowerDelta + " to " + value.upperDelta + " " + item.unit),
+      sourcedLine("Size range", item.sizeRangeSource, (value) => value.rangeLabel + " (" + value.sizeIds.join(", ") + "; base " + value.baseSizeId + ")"),
+      sourcedLine("Grade rule", item.gradeRuleSource, (value) => value.ruleId + " " + value.version));
+  }
+  lines.push("", "Sample checks");
+  if (record.pomData.sampleQaRounds.length === 0) lines.push("No sample checks recorded.");
+  for (const round of record.pomData.sampleQaRounds) {
+    lines.push("", round.sampleLabel + " - size " + round.sampleSizeId + ", version r" + round.targetRevisionNumber,
+      "Recorded by " + round.recordedBy + " on " + round.recordedAt);
+    if (round.readings.length === 0 && round.qaObservations.length === 0) lines.push("No readings or observations recorded.");
+    for (const reading of round.readings) {
+      const label = measurementLabels.get(reading.pomDefinitionId) ?? reading.pomDefinitionId;
+      const actual = reading.actualValue === null ? "Unresolved" : reading.actualValue + " " + reading.unit + " observed";
+      lines.push(label + ": " + actual);
+      if (reading.method) lines.push("  Method: " + reading.method);
+      if (reading.unresolvedReason) lines.push("  Reason: " + reading.unresolvedReason);
+      if (reading.nextAction) lines.push("  Next: " + reading.nextAction);
+    }
+    for (const observation of round.qaObservations) {
+      lines.push("Observation (" + fieldLabel(observation.status).toLowerCase() + "): " + observation.note);
+      if (observation.nextAction) lines.push("  Next: " + observation.nextAction);
+    }
+  }
+  return lines;
+}
+
+function constructionLines(record: TechPackRecord): string[] {
+  const operations = record.operationData?.operations ?? [];
+  if (operations.length === 0) return ["No construction operations recorded."];
+  return operations.flatMap((item) => [
+    "", sourcedLine("Operation", item.name), sourcedLine("Sequence", item.sequence),
+    sourcedLine("Components", item.componentRefs, (refs) => refs.join(", ")),
+    sourcedLine("Seams", item.seamRefs, (refs) => refs.join(", ")),
+    ...item.facts.map((fact) => fact.factId === "seamAllowance"
+      ? sourcedLine("Seam allowance", fact.value, (value) => value.amount + " " + value.unit)
+      : sourcedLine(fieldLabel(fact.factId), fact.value)),
+  ]);
+}
+
+function openItems(value: unknown, path: string, lines: string[]): void {
   if (Array.isArray(value)) {
-    value.forEach((entry, index) => attentionLines(entry, `${path}[${index + 1}]`, lines));
+    value.forEach((entry, index) => openItems(entry, path + " " + (index + 1), lines));
     return;
   }
   if (!isObject(value)) return;
-  if (Object.prototype.hasOwnProperty.call(value, "approval") && path === "record") {
-    const { approval: _approval, ...content } = value;
-    attentionLines(content, path, lines);
+  const statuses = [value.status, value.provenance, value.evidenceStatus, value.validationStatus];
+  if (statuses.some((status) => status === "UNRESOLVED" || status === "CONFLICT" || status === "INVALID")) {
+    const state = value.evidenceStatus === "CONFLICT" || value.status === "CONFLICT" ? "Conflicting sources"
+      : value.provenance === "UNRESOLVED" || value.status === "UNRESOLVED" ? "UNRESOLVED" : "Needs correction";
+    lines.push(path + ": " + state);
+    if (typeof value.sourceRef === "string") lines.push("  Source: " + value.sourceRef);
+    if (typeof value.unresolvedReason === "string") lines.push("  Reason: " + value.unresolvedReason);
+    if (typeof value.nextAction === "string") lines.push("  Next: " + value.nextAction);
     return;
   }
-  if (isFieldValue(value)) {
-    const statuses = [value.provenance, value.evidenceStatus, value.validationStatus].filter((item) => typeof item === "string");
-    const unresolved = value.unresolvedReason ?? value.nextAction;
-    if (statuses.some((status) => status === "UNRESOLVED" || status === "CONFLICT" || status === "INVALID") || unresolved) {
-      lines.push(`${path} [${String(value.fieldId)}]: value=${quoted(value.value)}; ${statuses.join(" / ")}`);
-      if (value.sourceRef !== null && value.sourceRef !== undefined) lines.push(`  source: ${quoted(value.sourceRef)}`);
-      if (value.unresolvedReason) lines.push(`  reason: ${quoted(value.unresolvedReason)}`);
-      if (value.nextAction) lines.push(`  next action: ${quoted(value.nextAction)}`);
-    }
-    return;
-  }
-  const statuses = [value.state, value.status, value.provenance, value.evidenceStatus, value.validationStatus];
-  const hasAttention = statuses.some((status) => status === "UNRESOLVED" || status === "CONFLICT" || status === "INVALID" || status === "UNKNOWN");
-  if (hasAttention) {
-    lines.push(`${path}: ${statuses.filter((status) => typeof status === "string").join(" / ")}`);
-  }
-  for (const key of Object.keys(value).sort()) attentionLines(value[key], `${path}.${key}`, lines);
+  for (const [key, entry] of Object.entries(value)) openItems(entry, path + " / " + fieldLabel(key), lines);
 }
-
-function wrapLine(line: string, maximum: number): string[] {
-  const words = line.split(/\s+/).filter(Boolean);
-  const wrapped: string[] = [];
-  let current = "";
-  for (const word of words) {
-    if (word.length > maximum) {
-      if (current) wrapped.push(current);
-      current = "";
-      for (let offset = 0; offset < word.length; offset += maximum) wrapped.push(word.slice(offset, offset + maximum));
-    } else if (!current) current = word;
-    else if (current.length + 1 + word.length <= maximum) current += ` ${word}`;
-    else {
-      wrapped.push(current);
-      current = word;
-    }
-  }
-  if (current) wrapped.push(current);
-  return wrapped;
-}
-
 function pdfLiteral(value: string): string {
   let output = "";
   for (const character of value) {
@@ -481,38 +527,34 @@ function sectionLines(
   const lines: string[] = [];
   if (section === "identity") {
     lines.push(`Style ID: ${record.styleId}`);
-    lines.push(`Style code: ${quoted(record.cover.styleCode.value)}`);
-    lines.push(`Style name: ${quoted(record.cover.styleName.value)}`);
     lines.push(`Recipe: ${record.recipeId} (${record.recipeVersion})`);
     lines.push(`Saved revision: r${revision.revisionNumber} (${revision.revisionId})`);
     lines.push(`Revision content SHA-256: ${revision.revisionContentDigest}`);
     lines.push(`Selected preset: ${preset}`);
     const omitted = PRODUCTION_PACK_SECTIONS.filter((entry) => !selected.includes(entry));
     lines.push(`Sections omitted: ${omitted.length ? omitted.join(", ") : "none"}`);
-    appendDataLines(lines, "cover", record.cover);
+    lines.push("", ...fieldLines([["Style code", record.cover.styleCode], ["Style name", record.cover.styleName],
+      ["Owner", record.cover.ownerLabel], ["Intended use", record.cover.intendedUse],
+      ["Base size", record.cover.baseSizeId], ["Measurement unit", record.cover.measurementUnit]]));
   } else if (section === "materials-bom") {
-    appendDataLines(lines, "materials", record.materials);
-    appendDataLines(lines, "BOM rows", record.bomRows);
-    appendDataLines(lines, "colorways", record.colorways);
+    lines.push(...materialsLines(record));
   } else if (section === "measurements-qa") {
-    if (record.pomData === undefined) lines.push("No T02 measurement or sample-QA record is present.");
-    else appendDataLines(lines, "measurements and QA", record.pomData);
+    lines.push(...measurementsLines(record));
   } else if (section === "construction") {
-    if (record.operationData === undefined) lines.push("No T03 construction operation record is present.");
-    else appendDataLines(lines, "construction operations", record.operationData);
+    lines.push(...constructionLines(record));
   } else if (section === "artwork") {
     const surface = revision.payload.design.surface;
-    appendDataLines(lines, "saved local artwork placements", Object.keys(surface).length ? surface : null);
     lines.push(...anchoredLogoLines(surface as Parameters<typeof anchoredLogoLines>[0]));
     if (attachments.length === 0) lines.push("No local artwork attachment bytes are included.");
     for (const attachment of attachments) {
       lines.push(`Attachment: ${attachment.displayName} (${attachment.path}; ${attachment.mediaType}; ${attachment.byteLength} bytes)`);
-      lines.push(`  source label: ${quoted(attachment.sourceLabel)}`);
-      lines.push(`  attribution: ${quoted(attachment.attribution)}`);
+      lines.push(`  source label: ${display(attachment.sourceLabel)}`);
+      lines.push(`  attribution: ${display(attachment.attribution)}`);
       lines.push(`  SHA-256: ${attachment.sha256}`);
     }
   } else if (section === "sources-open-items") {
-    attentionLines(record, "record", lines);
+    const { approval: _approval, ...authored } = record;
+    for (const [key, value] of Object.entries(authored)) openItems(value, fieldLabel(key), lines);
     if (record.revisionId !== null && revision.payload.artwork.length > 0 && !selected.includes("artwork")) {
       lines.push(`Artwork is not selected for this PDF; ${revision.payload.artwork.length} saved local artwork reference(s) remain in the revision.`);
     }
@@ -520,10 +562,10 @@ function sectionLines(
     lines.push("The structured JSON retains the complete record, provenance, conflicts, unknowns and unresolved next actions.");
   } else {
     lines.push(`Review state: ${record.approval.state}`);
-    lines.push(`Approval revision: ${quoted(record.approval.revisionId)}`);
+    lines.push(`Approval revision: ${display(record.approval.revisionId)}`);
     lines.push(`Approval scope field IDs: ${record.approval.scopeFieldIds.length ? record.approval.scopeFieldIds.join(", ") : "none"}`);
-    lines.push(`Review actor: ${quoted(record.approval.changedBy)}`);
-    lines.push(`Review recorded at: ${quoted(record.approval.changedAt)}`);
+    lines.push(`Review actor: ${display(record.approval.changedBy)}`);
+    lines.push(`Review recorded at: ${display(record.approval.changedAt)}`);
     lines.push("Local digital review only. This file does not establish supplier acceptance, physical fit, factory acceptance, compliance or production release.");
   }
   return lines;
@@ -535,11 +577,12 @@ function productionPdf(
   preset: ProductionPackPreset,
   selected: readonly ProductionPackSection[],
   attachments: readonly ProductionPackArtifactDescriptor[],
+  placementPages?: PlacementPages | null,
 ): Uint8Array {
   const streams: string[] = [];
   for (const section of selected) {
     const dataLines = sectionLines(section, record, revision, preset, selected, attachments)
-      .flatMap((line) => wrapLine(line, PDF_BODY_CHARACTERS));
+      .flatMap((line) => wrapHelvetica(line, PDF_BODY_SIZE, PDF_BODY_WIDTH));
     const pageCount = Math.max(1, Math.ceil(dataLines.length / MAX_PDF_LINES_PER_PAGE));
     for (let page = 0; page < pageCount; page += 1) {
       const pageLines = dataLines.slice(page * MAX_PDF_LINES_PER_PAGE, (page + 1) * MAX_PDF_LINES_PER_PAGE);
@@ -548,13 +591,14 @@ function productionPdf(
         pdfText(1.5, 1.45, 14, "InfiniDrip production pack"),
         pdfText(1.5, 2.1, 9, `Style ${record.styleId}  |  Recipe ${record.recipeId}  |  Revision r${revision.revisionNumber}`),
         pdfText(1.5, 2.75, 11, pageLabel),
-        ...pageLines.map((line, index) => pdfText(1.5, 3.4 + index * 0.5, 8, line)),
+        ...pageLines.map((line, index) => pdfText(1.5, 3.4 + index * 0.5, PDF_BODY_SIZE, line)),
         pdfText(1.5, 28.6, 7, "Local digital review only; no supplier or production acceptance is established."),
       ];
       streams.push(operators.join("\n"));
     }
   }
-  return encoder.encode(assemblePdf(streams, PAGE_A4));
+  if (selected.includes("artwork") && placementPages) streams.push(...placementPages.streams);
+  return encoder.encode(assemblePdf(streams, PAGE_A4, selected.includes("artwork") ? placementPages?.images : undefined));
 }
 
 function sumBytes(values: readonly Uint8Array[]): number {
@@ -1016,7 +1060,7 @@ export async function createProductionPackOutputs(input: CreateProductionPackInp
     fail("limit-exceeded", "The editable tech-pack JSON exceeds the 32 MiB record limit.");
   }
   const prepared = await prepareAttachments(input.attachments, revision, sections, input.crypto);
-  const pdfBytes = productionPdf(record, revision, input.preset, sections, prepared.descriptors);
+  const pdfBytes = productionPdf(record, revision, input.preset, sections, prepared.descriptors, input.placementPages);
   const pdfDescriptor: ProductionPackArtifactDescriptor = {
     path: "documents/production-pack.pdf",
     role: "production-pdf",
