@@ -2094,7 +2094,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return true;
   };
   const guardHeldAction = (event: Event): void => {
-    if (!actionHold) return;
+    if (!actionHold || (event.target instanceof Element && event.target.closest("#workspace-confirm[open]"))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     // A press is followed by its click, which carries the message. A cancelled beforeinput has no input after it.
@@ -2359,8 +2359,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const recoveryRead = readRecoveryFromStorage();
     if (recoveryRead.ok) pendingRecovery = recoveryRead;
   }
-  let pendingLoad: Omit<SaveFile, "v"> | null = null;
-  let pendingLoadFocus: HTMLElement | null = null;
   let currentNotes: readonly Note[] = [];
   let currentBlockingNotes: ReadonlySet<Note> = new Set();
   const ignoredGuidance = new Set<string>();
@@ -10849,18 +10847,40 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     clearTimeout(statusTimer);
     statusTimer = window.setTimeout(() => { statusEl.textContent = ""; }, 2000);
   };
-  const confirmHost = root.querySelector<HTMLElement>("#workspace-confirm")!;
+  const confirmHost = root.querySelector<HTMLDialogElement>("#workspace-confirm")!;
   const confirmCancel = root.querySelector<HTMLButtonElement>("#workspace-confirm-cancel")!;
   const confirmAccept = root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!;
-  let disposeLoadFocus: (() => void) | null = null;
-  const closeLoadConfirmation = (): void => {
-    pendingLoad = null;
+  let settleConfirmation: ((accepted: boolean) => void) | null = null;
+  let disposeConfirmFocus: (() => void) | null = null;
+  const finishConfirmation = (accepted = false): void => {
+    if (!settleConfirmation) return;
+    const done = settleConfirmation;
+    settleConfirmation = null;
+    if (typeof confirmHost.close === "function") confirmHost.close();
+    else confirmHost.removeAttribute("open");
     confirmHost.hidden = true;
-    disposeLoadFocus?.();
-    disposeLoadFocus = null;
-    pendingLoadFocus = null;
+    disposeConfirmFocus?.();
+    disposeConfirmFocus = null;
+    done(accepted);
   };
-  registerMountCleanup(closeLoadConfirmation);
+  const presentConfirmation = (title: string, message: string, accept: string, cancel: string, done: (accepted: boolean) => void): void => {
+    if (!isCurrentMount() || settleConfirmation) { done(false); return; }
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    settleConfirmation = done;
+    confirmHost.querySelector("#workspace-confirm-title")!.textContent = title;
+    confirmHost.querySelector("#workspace-confirm-detail")!.textContent = message;
+    confirmAccept.textContent = accept;
+    confirmCancel.textContent = cancel;
+    confirmHost.hidden = false;
+    if (typeof confirmHost.showModal === "function") confirmHost.showModal();
+    else confirmHost.setAttribute("open", "");
+    disposeConfirmFocus = activateModalFocus({
+      panel: confirmHost, root, initialFocus: confirmCancel, returnFocus: opener, onCancel: finishConfirmation,
+    });
+  };
+  confirmCancel.addEventListener("click", () => finishConfirmation());
+  confirmAccept.addEventListener("click", () => finishConfirmation(true));
+  registerMountCleanup(finishConfirmation);
   const applyLoaded = (
     loaded: Omit<SaveFile, "v">,
     recovery: RecoveryPayload | null = null,
@@ -10927,29 +10947,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     flash("Loaded ✓", UI_INLINE.ok);
   };
   const requestLoad = (loaded: Omit<SaveFile, "v">): void => {
-    if (!isCurrentMount() || pendingLoad) return;
+    if (!isCurrentMount() || settleConfirmation) return;
     if (outputRevision === savedRevision) {
       applyLoaded(loaded);
       return;
     }
-    pendingLoad = loaded;
-    pendingLoadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    confirmHost.hidden = false;
-    disposeLoadFocus = activateModalFocus({
-      panel: confirmHost, root, initialFocus: confirmCancel,
-      returnFocus: pendingLoadFocus, onCancel: closeLoadConfirmation,
-    });
+    presentConfirmation("Replace this workspace?", "Loading the last local save replaces your current unsaved changes.",
+      "Load saved workspace", "Keep editing", (accepted) => { if (accepted) applyLoaded(loaded); });
   };
-  confirmCancel.addEventListener("click", closeLoadConfirmation);
-  confirmAccept.addEventListener("click", () => {
-    const loaded = pendingLoad;
-    if (!loaded) {
-      closeLoadConfirmation();
-      return;
-    }
-    closeLoadConfirmation();
-    applyLoaded(loaded);
-  });
   const completeExport = (): void => {
     // A save that finishes after the person went back to Style must not carry them to Export again.
     journey = { ...journey, exported: true };
@@ -11799,6 +11804,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     projectManager = new ProjectManager({
       host: projectManagerHost,
       workflow: projectWorkflow,
+      confirm: (message, accept = "Continue") => new Promise((resolve) =>
+        presentConfirmation("Confirm project action", message, accept, "Cancel", resolve)),
       initialStatusMessage: uiqOperationalClarityEnabled
         ? "Project data is stored locally on this device."
         : "Saved project is ready on this device.",
@@ -12105,7 +12112,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     registerMountCleanup(() => { notesWorkspace!.attachPhonePanel(null); phoneWorkspace!.dispose(); notesWorkspace!.dispose(); });
     const closeDesktopOverlaysOnPhone = (): void => {
       if (window.innerWidth > 760) return;
-      closeLoadConfirmation();
+      finishConfirmation();
       closeGradeRefresh();
       const techPackWasOpen = readerVersion !== null;
       closeTechPackReader();

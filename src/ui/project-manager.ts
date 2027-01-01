@@ -162,7 +162,7 @@ export interface ProjectManagerOptions {
   /** Why unresolved guided readings hold this stage right now, or null. */
   readonly getGuidedBlocker?: (stage: "review" | "share") => string | null;
   readonly saveFrozenArtifact?: (filename: string, bytes: Blob, mediaType: string) => Promise<boolean>;
-  readonly confirm?: (message: string) => boolean;
+  readonly confirm?: (message: string, accept?: string) => boolean | Promise<boolean>;
   readonly packageOptions?: Pick<ProjectPackageOptions, "idFactory" | "now">;
   readonly initialStatusMessage?: string;
   readonly techPackIdFactory?: () => string;
@@ -997,10 +997,11 @@ export class ProjectManager {
     }
     const scenario = this.scenarioDrafts.find((item) => item.id.toLowerCase() === scenarioId.toLowerCase())!;
     if (action === "delete") {
-      if (this.confirm(`Delete scenario “${scenario.name || "Untitled scenario"}” from this draft? Saved scenario data remains until you save this change.`)) {
+      this.whenConfirmed(`Delete scenario “${scenario.name || "Untitled scenario"}” from this draft? Saved scenario data remains until you save this change.`, () => {
         this.scenarioDrafts = reduceScenarioDrafts(this.scenarioDrafts, { type: "delete", scenarioId });
         this.render();
-      }
+        this.options.host.querySelector<HTMLButtonElement>("[data-scenario-action='create']")?.focus();
+      });
       return;
     }
     if (action === "add-moq" || action === "add-capacity-delivery") {
@@ -1142,14 +1143,12 @@ export class ProjectManager {
     if (action === "delete-collection" && collectionId) {
       const collection = this.collectionDrafts.find((item) => item.id === collectionId)!;
       const variants = collection.skus.reduce((count, sku) => count + sku.variants.length, 0);
-      const confirmed = this.confirm(
-        `Delete collection “${collection.name || "Unnamed collection"}”? This removes ${collection.skus.length} SKU row(s), ${variants} nested variant(s), and ${collection.sharedMaterialGroups.length} shared-material group(s) from the draft. Linked source styles remain unchanged.`,
-      );
       const next = neighbor(this.collectionDrafts.map((item) => item.id), collectionId);
-      if (confirmed) {
-        update({ type: "delete-collection", collectionId }, next
-          ? firstField("collection", (control) => control.dataset.ceCollectionId === next) : addButton("add-collection"));
-      }
+      this.whenConfirmed(
+        `Delete collection “${collection.name || "Unnamed collection"}”? This removes ${collection.skus.length} SKU row(s), ${variants} nested variant(s), and ${collection.sharedMaterialGroups.length} shared-material group(s) from the draft. Linked source styles remain unchanged.`,
+        () => update({ type: "delete-collection", collectionId }, next
+          ? firstField("collection", (control) => control.dataset.ceCollectionId === next) : addButton("add-collection")),
+      );
       return;
     }
     if (action === "add-sku" && collectionId) {
@@ -1160,14 +1159,12 @@ export class ProjectManager {
     if (action === "delete-sku" && collectionId && skuId) {
       const collection = this.collectionDrafts.find((item) => item.id === collectionId)!;
       const sku = collection.skus.find((item) => item.id === skuId)!;
-      const confirmed = this.confirm(
-        `Delete SKU “${sku.code || sku.name || sku.id.slice(0, 8)}”? This removes ${sku.variants.length} nested variant(s). Shared-material member references will remain in the draft and need deliberate repair before saving.`,
-      );
       const next = neighbor(collection.skus.map((item) => item.id), skuId);
-      if (confirmed) {
-        update({ type: "delete-sku", collectionId, skuId }, next
-          ? firstField("sku", (control) => control.dataset.ceSkuId === next) : addButton("add-sku", collectionId));
-      }
+      this.whenConfirmed(
+        `Delete SKU “${sku.code || sku.name || sku.id.slice(0, 8)}”? This removes ${sku.variants.length} nested variant(s). Shared-material member references will remain in the draft and need deliberate repair before saving.`,
+        () => update({ type: "delete-sku", collectionId, skuId }, next
+          ? firstField("sku", (control) => control.dataset.ceSkuId === next) : addButton("add-sku", collectionId)),
+      );
       return;
     }
     if (action === "add-colorway" && collectionId && skuId) {
@@ -2601,7 +2598,7 @@ export class ProjectManager {
     }
   }
 
-  private confirmTechPackDraftDiscard(): boolean {
+  private confirmTechPackDraftDiscard(): boolean | Promise<boolean> {
     if (!this.techPackDraft) return true;
     return this.confirm("Discard your unsaved technical specification changes? The saved version stays.");
   }
@@ -3341,7 +3338,8 @@ export class ProjectManager {
     }
     const mayLeaveT01Draft = action === "import-package" || action === "switch-project" || action === "create"
       || action === "duplicate" || action === "reload" || action === "switch" || action === "restore-revision";
-    if (this.techPackDraft && mayLeaveT01Draft && !this.confirmTechPackDraftDiscard()) return;
+    const combinedConfirmation = action === "switch-project" || action === "reload" || action === "restore-revision";
+    if (this.techPackDraft && mayLeaveT01Draft && !combinedConfirmation && !await this.confirmTechPackDraftDiscard()) return;
     if (action === "export-package") return this.exportPackage();
     if (action === "import-package") {
       this.options.host.querySelector<HTMLInputElement>("#project-package-file")?.click();
@@ -3368,7 +3366,9 @@ export class ProjectManager {
         this.render();
         return;
       }
-      if (this.options.hasUnsavedChanges() && !this.confirm("Restore this saved version as a new one? Your unsaved changes will be replaced.")) return;
+      if (!await this.confirmDraftReplacement("Restore this saved version as a new one?", [
+        this.options.hasUnsavedChanges() && "Design",
+      ])) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.restoreStyleRevision(revisionId);
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
@@ -3401,12 +3401,11 @@ export class ProjectManager {
         this.render();
         return;
       }
-      if (this.collectionDraftIsDirty() && !this.confirm(
-        "Switching projects will discard unsaved collection edits from this draft. The saved collection graph remains unchanged. Continue?")) return;
-      if (this.scenarioDraftIsDirty() && !this.confirm(
-        "Switching projects will discard only unsaved scenario editor edits. Saved scenario records remain unchanged. Continue?")) return;
-      if (this.options.hasUnsavedChanges() && !this.confirm(
-        "This design has unsaved edits. Switch projects and keep the current project's last saved version?")) return;
+      if (!await this.confirmDraftReplacement("Open this local project?", [
+        this.options.hasUnsavedChanges() && "Design",
+        this.collectionDraftIsDirty() && "Collections",
+        this.scenarioDraftIsDirty() && "Scenarios",
+      ])) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.switchProject(selectedId);
         this.options.onStyleLoaded(loaded, recoveryPayloadOrNull(loaded));
@@ -3452,13 +3451,13 @@ export class ProjectManager {
       });
     }
     if (action === "reload") {
-      if (this.collectionDraftIsDirty() && !this.confirm(
-        "Reloading the project will discard unsaved collection edits from this draft. The saved collection graph remains unchanged. Continue?")) return;
-      if (this.scenarioDraftIsDirty() && !this.confirm(
-        "Reloading the project will discard only unsaved scenario editor edits. Saved scenario records remain unchanged. Continue?")) return;
-      if (this.brandProfileIsDirty() && !this.confirm(
-        "Reloading the project will discard unsaved Brand Profile edits and staged artwork files. Continue?")) return;
       const hadUnsaved = this.options.hasUnsavedChanges();
+      if (!await this.confirmDraftReplacement("Reload this project?", [
+        hadUnsaved && "Design",
+        this.collectionDraftIsDirty() && "Collections",
+        this.scenarioDraftIsDirty() && "Scenarios",
+        this.brandProfileIsDirty() && "Brand profile and staged artwork",
+      ])) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.reload();
         this.syncBrandProfileProject(true);
@@ -3627,7 +3626,7 @@ export class ProjectManager {
       return;
     }
     const actor = this.options.host.querySelector<HTMLInputElement>("#tech-pack-share-actor")?.value ?? "";
-    return this.run(async () => {
+    await this.run(async () => {
       const output = await callback(revisionId);
       if (!output || output.revisionId !== revisionId) {
         throw new Error("The Tech Pack files do not match the saved version. Reload and try again.");
@@ -3638,7 +3637,7 @@ export class ProjectManager {
         `Pack sections: ${output.selectedSections.join(", ")}\n` +
         `Files: ${artifacts}\n\n` +
         `The ZIP and PDF are saved on this device.`;
-      if (!this.confirm(prompt)) {
+      if (!await this.confirm(prompt, "Keep copy")) {
         this.message = "Canceled. No copy was kept; the approval stays.";
         return;
       }
@@ -3647,6 +3646,7 @@ export class ProjectManager {
       this.options.onStyleLoaded(latest, recoveryPayloadOrNull(latest));
       this.message = `Copy kept: ${manifest.artifacts.length} files.`;
     }, "Keeping a copy to share…");
+    this.restoreProjectActionFocus("freeze-tech-pack-share");
   }
 
   private async downloadFrozenArtifact(manifestId: string, artifactId: string): Promise<void> {
@@ -3710,7 +3710,7 @@ export class ProjectManager {
       this.render();
       return;
     }
-    return this.runReplacingEditor(async () => {
+    await this.runReplacingEditor(async () => {
       const controller = new AbortController();
       this.controller = controller;
       this.progressPaintedBytes = 0;
@@ -3723,10 +3723,9 @@ export class ProjectManager {
       );
       let result: Exclude<typeof initialResult, { readonly status: "copy-required" }>;
       if (initialResult.status === "copy-required") {
-        const confirmCopy = (message: string): boolean => this.confirm(message);
         const existing = this.projectLabels(this.options.workflow.snapshot).get(archive.manifest.project.id);
         const existingContext = existing ? `\n\nAlready on this device: ${existing}.` : "";
-        if (!confirmCopy(initialResult.reason + existingContext + "\n\nImport this backup as a separate copy?")) {
+        if (!await this.confirm(initialResult.reason + existingContext + "\n\nImport this backup as a separate copy?", "Import separate copy")) {
           this.message = "Project backup import canceled; local data was unchanged.";
           return;
         }
@@ -3750,6 +3749,7 @@ export class ProjectManager {
         ? `Imported a separate copy: ${label}.`
         : `Imported project: ${label}.`;
     }, "Checking project backup…");
+    this.restoreProjectActionFocus("import-package");
   }
 
   private async downloadPackage(filename: string, blob: Blob): Promise<boolean> {
@@ -3768,7 +3768,29 @@ export class ProjectManager {
     }
   }
 
-  private confirm(message: string): boolean {
-    return this.options.confirm ? this.options.confirm(message) : window.confirm(message);
+  private confirmDraftReplacement(message: string, drafts: readonly (string | false)[]): boolean | Promise<boolean> {
+    const areas = [...drafts, this.techPackDraft !== null && "Specification"].filter(Boolean);
+    return areas.length === 0 || this.confirm(message + "\n\nUnsaved changes to discard: " + areas.join(", ")
+      + ". Cancel keeps your drafts open. Your saved versions stay available.");
+  }
+
+  private whenConfirmed(message: string, proceed: () => void): void {
+    const result = this.confirm(message);
+    if (typeof result === "boolean") { if (result) proceed(); }
+    else void result.then((accepted) => { if (accepted) proceed(); });
+  }
+
+  private restoreProjectActionFocus(action: ProjectAction): void {
+    if (document.activeElement !== document.body) return;
+    const target = this.options.host.querySelector<HTMLButtonElement>('[data-project-action="' + action + '"]:enabled');
+    if (!target) return;
+    openEnclosingDetails(target);
+    target.focus();
+
+  }
+
+  private confirm(message: string, accept?: string): boolean | Promise<boolean> {
+    if (!this.options.confirm) return false;
+    return accept ? this.options.confirm(message, accept) : this.options.confirm(message);
   }
 }

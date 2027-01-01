@@ -1508,8 +1508,10 @@ describe("accessible project and style manager", () => {
         confirmTechPackDraftDiscard(): boolean;
       }).confirmTechPackDraftDiscard.bind(manager);
       const handle = (manager as unknown as {
-        handle(action: "switch-project"): Promise<void>;
+        handle(action: "switch-project", styleId?: string, target?: HTMLElement): Promise<void>;
       }).handle.bind(manager);
+      const other = document.createElement("button");
+      other.dataset.projectId = "selected-local-project";
       const revisionHead = workflow.snapshot.activeStyle.revisionHeadId;
 
       expect(confirmDraftDiscard()).toBe(true);
@@ -1517,14 +1519,15 @@ describe("accessible project and style manager", () => {
 
       editT01Field(host, "cover.styleCode", "value", "UNSAVED-T01");
       expect(confirmDraftDiscard()).toBe(false);
-      await handle("switch-project");
+      await handle("switch-project", undefined, other);
       expect(confirm).toHaveBeenCalledTimes(2);
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Unsaved changes to discard: Specification"));
       expect(host.querySelector("#project-manager-status")?.textContent).toBe("Unsaved changes. Save the technical specification to keep them.");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revisionHead);
 
       allowDiscard = true;
       await handle("switch-project");
-      expect(confirm).toHaveBeenCalledTimes(3);
+      expect(confirm).toHaveBeenCalledTimes(2);
       expect(host.querySelector("#project-manager-status")?.textContent).toBe("That project is already open.");
       expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(revisionHead);
     } finally {
@@ -2613,7 +2616,7 @@ describe("accessible project and style manager", () => {
       confirm.mockClear();
       host.querySelector<HTMLSelectElement>("#project-select")!.value = localProjectId;
       host.querySelector<HTMLButtonElement>("[data-project-action='switch-project']:not([data-project-id])")!.click();
-      await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Switching projects will discard unsaved collection edits")));
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Unsaved changes to discard: Collections")));
       expect(workflow.snapshot.project.id).toBe(copiedProjectId);
       expect(host.querySelector<HTMLInputElement>('[data-ce-scope="collection"][data-ce-field="name"]')?.value).toBe("Switch draft only");
       permitCopy = true;
@@ -2791,7 +2794,7 @@ describe("accessible project and style manager", () => {
       await source.renameActiveStyle("Revised");
       const secondRevision = await exportSource();
       await importFile(host, firstRevision, "Imported a separate copy: Copy of My designs.");
-      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining(`Already on this device: ${importedLabel}.\n\nImport this backup as a separate copy?`));
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining(`Already on this device: ${importedLabel}.\n\nImport this backup as a separate copy?`), "Import separate copy");
       const firstCopyId = workflow.snapshot.project.id;
       expect(workflow.snapshot.project.importedFrom?.projectId).toBe(sourceProjectId);
       await importFile(host, firstRevision, "already imported");
@@ -3100,8 +3103,7 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => expect(cancelHost.querySelector("#project-manager-status")?.textContent).toContain("Backup export canceled"));
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
       expect((cancelManager as unknown as { confirm(message: string): boolean }).confirm("fallback")).toBe(false);
-      confirm.mockReturnValue(true);
-      expect((cancelManager as unknown as { confirm(message: string): boolean }).confirm("fallback")).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
       cancelHost.remove();
     } finally {
       workflow.close();
@@ -3818,7 +3820,7 @@ describe("accessible project and style manager", () => {
 
       await clickAndSettle(host, "[data-project-action='reload']");
       expect(confirm).toHaveBeenCalledWith(
-        "Reloading the project will discard unsaved Brand Profile edits and staged artwork files. Continue?",
+        expect.stringContaining("Brand profile and staged artwork"),
       );
       expect(reloadSpy).not.toHaveBeenCalled();
       expect(colorName.value).toBe("Stale local v1");

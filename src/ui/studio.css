@@ -246,11 +246,18 @@ body { margin: 0; }
 .workspace-recovery-actions button:last-child {
   border-color: var(--ui-accent); background: var(--ui-accent-tint); color: var(--ui-accent);
 }
-#workspace-confirm, .workflow-confirm {
+.workflow-confirm {
   position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
   padding: 18px; background: var(--ui-scrim);
 }
-#workspace-confirm[hidden], .workflow-confirm[hidden] { display: none; }
+.workflow-confirm[hidden] { display: none; }
+#workspace-confirm {
+  width: min(420px, calc(100% - 36px)); max-height: calc(100% - 36px);
+  padding: 0; border: 0; border-radius: 8px; background: var(--ui-paper); color: var(--ui-ink);
+}
+#workspace-confirm[hidden] { display: none; }
+#workspace-confirm::backdrop { background: var(--ui-scrim); }
+#workspace-confirm-detail { white-space: pre-line; overflow-wrap: anywhere; }
 .workspace-confirm-card {
   width: min(420px, 100%); box-sizing: border-box; padding: 18px;
   border: 1px solid var(--ui-rule-strong); border-radius: 8px; background: var(--ui-paper); color: var(--ui-ink);

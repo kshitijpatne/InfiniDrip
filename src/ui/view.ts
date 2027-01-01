@@ -1635,11 +1635,11 @@ export function appShellMarkup(
     `<button id="load-pattern" type="button" title="Replace this workspace with your last local save">Load</button>` +
     `${themeSettingsMarkup({ preference: "system", theme })}${helpMenuMarkup()}</div></header>` +
     `<div id="recovery-host"></div>` + switchConfirmMarkup() +
-    `<div id="workspace-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="workspace-confirm-title">` +
+    `<dialog id="workspace-confirm" hidden aria-labelledby="workspace-confirm-title" aria-describedby="workspace-confirm-detail">` +
     `<div class="workspace-confirm-card"><h2 id="workspace-confirm-title">Replace this workspace?</h2>` +
-    `<p>Your current unsaved changes will be replaced by the last local save.</p>` +
+    `<p id="workspace-confirm-detail"></p>` +
     `<div class="workspace-confirm-actions"><button id="workspace-confirm-cancel" type="button">Keep editing</button>` +
-    `<button id="workspace-confirm-accept" type="button">Load saved workspace</button></div></div></div>` +
+    `<button id="workspace-confirm-accept" type="button">Load saved workspace</button></div></div></dialog>` +
     `<section id="studio-route-projects" class="studio-route" data-studio-route-panel="projects" aria-labelledby="studio-projects-title">` +
     `<h2 id="studio-projects-title" class="studio-route-title">Projects</h2>` +
     `<div id="project-manager-host"></div>` +

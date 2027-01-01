@@ -304,6 +304,10 @@ no candidate. Stale imports remain read-only; edited imports require caller
 semantic validation and reset any review state to DRAFT before a candidate is
 returned. This API never writes a revision, artwork or storage.
 
+Load and Projects confirmations share one top-layer dialog. Cancellation keeps
+the editor or approval open. Project switches and reloads list the affected
+drafts once, and a conflicting backup import requires a named copy action.
+
 The production PDF groups saved facts by material, measurement, sample and operation.
 The exchange JSON preserves full provenance and technical IDs. For a non-Tee
 saved placement, the app reconstructs eligible size geometry from the bound
