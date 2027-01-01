@@ -8,7 +8,7 @@ import { seamAllowance, seamAllowancePath } from "./allowance";
 import { BLUEPRINT } from "./theme";
 import { resolveNotch, resolveGrainline, notchSvg, grainlineSvg } from "./notch";
 import { PieceNotches } from "../drafting/tshirt-notches";
-import { dartOf } from "../drafting";
+import { pieceDarts, edgeEnd } from "../drafting";
 import { patternMarksSvg } from "./pattern-mark";
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
@@ -149,11 +149,13 @@ function renderPiece(
     : "";
 
   // A dart's legs already draw as part of the outline; mark its apex so it reads.
-  const dart = dartOf(p.piece);
-  const dartMark = dart
-    ? `<circle cx="${round(dart.apex.x)}" cy="${round(dart.apex.y)}" r="0.9" fill="none" ` +
-      `stroke="${T.marker}" stroke-width="1" vector-effect="non-scaling-stroke"/>`
-    : "";
+  const dartMark = pieceDarts(p.piece).map((dart) => {
+    const [upper, lower] = dart.legs.map((name) => p.piece.edges.find((edge) => edge.name === name));
+    if (!upper || !lower) return "";
+    const apex = edgeEnd(upper);
+    return `<circle cx="${round(apex.x)}" cy="${round(apex.y)}" r="0.9" fill="none" ` +
+      `stroke="${T.marker}" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+  }).join("");
   const visibleMarks = annotationMode === "inline"
     ? p.piece.marks
     : p.piece.marks?.map((mark) => ({ ...mark, label: undefined }));

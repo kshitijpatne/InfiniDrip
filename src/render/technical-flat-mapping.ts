@@ -4,6 +4,7 @@ import type { Stitch, InterfaceRef } from "../drafting/stitch";
 import type { ArtworkPlacement } from "../surface/placement";
 import type { TechnicalFlatFeature, TechnicalFlatLayer, TechnicalFlatViewKind } from "./technical-flat";
 import { edgeEnd, edgeStart } from "../drafting/piece";
+import { pieceDarts } from "../drafting/dart";
 
 /** Resolve only the authored point name; an absent property remains undefined and fails validation. */
 function markedPoint(mark: NonNullable<Block["roles"][string]["marks"]>[number], pointName: "at" | "start" | "end") {
@@ -400,12 +401,12 @@ export function mapTechnicalFlatSources(
         kind: "component", feature: "silhouette", layer: "GARMENT_SILHOUETTE", sourceId: roleSourceId,
         viewKinds: [faceMapping.kind], treatment: role.treatment,
       });
-      if (piece.dart) {
+      for (const dart of pieceDarts(piece)) {
         sources.push({
-          id: `flat:${recipeId}:${faceMapping.kind}:dart:${role.roleId}:${piece.dart.legs.join(":")}`,
-          kind: "dart", feature: "dart", layer: "DART", sourceId: `pattern:${recipeId}:dart:${role.roleId}:${piece.dart.legs.join(":")}`,
+          id: `flat:${recipeId}:${faceMapping.kind}:dart:${role.roleId}:${dart.legs.join(":")}`,
+          kind: "dart", feature: "dart", layer: "DART", sourceId: `pattern:${recipeId}:dart:${role.roleId}:${dart.legs.join(":")}`,
           viewKinds: [faceMapping.kind], treatment: role.treatment,
-          relatedIds: piece.dart.legs.map((edge) => `edge:${role.roleId}:${edge}`),
+          relatedIds: dart.legs.map((edge) => `edge:${role.roleId}:${edge}`),
         });
       }
       for (const mark of piece.marks ?? []) {

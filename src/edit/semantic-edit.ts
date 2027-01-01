@@ -10,6 +10,8 @@ import { pomsForRecipeOptions } from "../drafting/recipe";
 import type { SizeStep } from "../drafting/grading";
 import { stitchChecks } from "../drafting/stitch";
 import { outlinePoints } from "../render/allowance";
+import { foldEdgeName } from "./fold";
+import { TOPOLOGY_VERSION, TopologyError, applyTopologyAction, type TopologyAction } from "./topology";
 import { gradeRecipeRun } from "../drafting/recipe";
 
 export const SEMANTIC_EDIT_SCHEMA_VERSION = 2 as const;
@@ -57,7 +59,27 @@ export interface MoveAnchorsOperation {
   readonly moves: readonly SemanticAnchorMove[];
 }
 
-export type SemanticEditOperation = MoveAnchorsOperation;
+/**
+ * A change to what a piece is made of (a straight edge becomes a curve, a dart is cut in or closed), not just where
+ * a point sits. It replays exactly like a move: in order, in centimetres, on every size. Documents that hold none of
+ * these are written exactly as before, so older saves keep their bytes and remain readable by older readers.
+ */
+export interface TopologyOperation {
+  readonly schemaVersion: typeof SEMANTIC_EDIT_SCHEMA_VERSION;
+  readonly id: string;
+  readonly kind: "edit-topology";
+  readonly recipeId: string;
+  readonly sourceFingerprint: string;
+  readonly topologyVersion: typeof TOPOLOGY_VERSION;
+  readonly action: TopologyAction;
+  /** What the named edge was when the edit was made, so a redrafted edge of another kind is never silently re-cut. */
+  readonly signature: string;
+}
+
+export type SemanticEditOperation = MoveAnchorsOperation | TopologyOperation;
+
+export const isTopologyOperation = (operation: SemanticEditOperation): operation is TopologyOperation =>
+  operation.kind === "edit-topology";
 
 /** Values that define the user-visible recipe source against which edits were reviewed. */
 export interface SemanticEditSourceInputs {
@@ -202,7 +224,30 @@ export function parseSemanticEditDocument(value: unknown): SemanticEditDocument 
     || !validInputValues(value.sourceInputs.options)
     || !Array.isArray(value.operations) || !Array.isArray(value.past) || !Array.isArray(value.future)
     || value.past.length > SEMANTIC_EDIT_HISTORY_LIMIT || value.future.length > SEMANTIC_EDIT_HISTORY_LIMIT) return null;
+  const validAction = (action: unknown): boolean => {
+    if (!objectRecord(action) || typeof action.roleId !== "string" || !action.roleId) return false;
+    const num = (key: string): boolean => typeof action[key] === "number" && Number.isFinite(action[key]);
+    const text = (key: string): boolean => typeof action[key] === "string" && (action[key] as string).length > 0;
+    if (action.type === "edge-kind") {
+      return exactKeys(action, ["type", "roleId", "edge", "to", "bulgeCm"]) && text("edge")
+        && (action.to === "curve" || action.to === "line") && num("bulgeCm");
+    }
+    if (action.type === "add-dart") {
+      return exactKeys(action, ["type", "roleId", "edge", "key", "at", "widthCm", "depthCm", "skewCm"]) && text("edge")
+        && typeof action.key === "string" && /^[a-z][a-z0-9]{0,11}$/.test(action.key)
+        && num("at") && num("widthCm") && num("depthCm") && num("skewCm");
+    }
+    return action.type === "remove-dart" && exactKeys(action, ["type", "roleId", "upperLeg"]) && text("upperLeg");
+  };
   const validOperation = (candidate: unknown): candidate is SemanticEditOperation => {
+    if (objectRecord(candidate) && candidate.kind === "edit-topology") {
+      return exactKeys(candidate, ["schemaVersion", "id", "kind", "recipeId", "sourceFingerprint", "topologyVersion", "action", "signature"])
+        && candidate.schemaVersion === SEMANTIC_EDIT_SCHEMA_VERSION
+        && typeof candidate.id === "string" && candidate.id.trim().length > 0
+        && candidate.recipeId === value.recipeId && candidate.sourceFingerprint === value.sourceFingerprint
+        && candidate.topologyVersion === TOPOLOGY_VERSION && typeof candidate.signature === "string" && candidate.signature.length > 0
+        && validAction(candidate.action) && (candidate.action as { roleId: string }).roleId.length > 0;
+    }
     if (!exactKeys(candidate, ["schemaVersion", "id", "kind", "recipeId", "sourceFingerprint", "moves"])
       || candidate.schemaVersion !== SEMANTIC_EDIT_SCHEMA_VERSION
       || typeof candidate.id !== "string" || candidate.id.trim().length === 0
@@ -349,7 +394,39 @@ export function createAnchorMoveOperation(
   };
 }
 
+/** What the action's named edge is now: kind and place in the piece, as the canonical text a saved edit is checked against. */
+function topologySignature(block: Block, action: TopologyAction): string {
+  const piece = block.roles[action.roleId];
+  const name = action.type === "remove-dart" ? action.upperLeg : action.edge;
+  const edge = piece?.edges.find((candidate) => candidate.name === name);
+  return signature({
+    recipeId: "topology", roleId: action.roleId, pieceName: piece?.name ?? null, onFold: piece?.onFold ?? null,
+    action: action.type, edge: edge ? { name: edge.name, kind: edge.kind } : null,
+  });
+}
+
+/** Build a topology edit from the current block. Refuses, with the reason, whatever cannot be done honestly. */
+export function createTopologyOperation(
+  recipe: GarmentRecipe,
+  sourceFingerprint: string,
+  block: Block,
+  operationId: string,
+  action: TopologyAction,
+): TopologyOperation {
+  if (!recipe.name.trim() || !validFingerprint(sourceFingerprint)) throw new Error("An edit operation needs a recipe and current source fingerprint.");
+  if (!operationId.trim()) throw new Error("An edit operation needs a stable ID.");
+  applyTopologyAction(block, action); // throws TopologyError with the reason
+  return {
+    schemaVersion: SEMANTIC_EDIT_SCHEMA_VERSION, id: operationId, kind: "edit-topology", recipeId: recipe.name, sourceFingerprint,
+    topologyVersion: TOPOLOGY_VERSION, action, signature: topologySignature(block, action),
+  };
+}
+
 function operationTarget(operation: SemanticEditOperation): string {
+  if (isTopologyOperation(operation)) {
+    const action = operation.action;
+    return `topology:${action.roleId}:${action.type === "remove-dart" ? action.upperLeg : action.edge}`;
+  }
   return operation.moves.map((move) => move.anchorId).sort().join("|");
 }
 
@@ -374,6 +451,15 @@ export function appendSemanticEditOperations(
     for (const operation of snapshot) existingIds.add(operation.id);
   }
   for (const operation of operations) {
+    if (isTopologyOperation(operation)) {
+      if (operation.schemaVersion !== SEMANTIC_EDIT_SCHEMA_VERSION || !operation.id.trim() || operation.recipeId !== document.recipeId ||
+          operation.sourceFingerprint !== document.sourceFingerprint || operation.topologyVersion !== TOPOLOGY_VERSION ||
+          !operation.signature || existingIds.has(operation.id)) {
+        throw new Error(`Edit operation "${operation.id}" is invalid or conflicts with the current source.`);
+      }
+      existingIds.add(operation.id);
+      continue;
+    }
     if (operation.schemaVersion !== SEMANTIC_EDIT_SCHEMA_VERSION || operation.kind !== "move-anchors" ||
         !operation.id.trim() || operation.recipeId !== document.recipeId ||
         operation.sourceFingerprint !== document.sourceFingerprint || operation.moves.length !== 1 ||
@@ -484,9 +570,7 @@ function hasNonAdjacentCrossing(points: readonly Point[]): boolean {
   return false;
 }
 
-export function foldEdgeName(name: string): boolean {
-  return /^center(?:Front|Back)?$/i.test(name) || /^fold$/i.test(name);
-}
+export { foldEdgeName };
 
 /** Geometry that cannot be drawn or exported as a pattern: such an edit is refused, never stored. */
 const BLOCKING_GEOMETRY = /^(?:piece-|fold-|measurement-non-finite$|invalid-operation$|anchor-|identity-conflict$|duplicate-anchor$|target-conflict$)/;
@@ -618,6 +702,26 @@ function applyOperationsToBlock(
   let block = sourceBlock;
   const issues: SemanticEditIssue[] = [];
   for (const operation of operations) {
+    if (isTopologyOperation(operation)) {
+      if (operation.schemaVersion !== SEMANTIC_EDIT_SCHEMA_VERSION || !operation.id.trim() || operation.recipeId !== recipe.name ||
+          operation.sourceFingerprint !== expectedSourceFingerprint || operation.topologyVersion !== TOPOLOGY_VERSION) {
+        issues.push({ code: "invalid-operation", recipeId: recipe.name, sizeLabel, operationId: operation.id, message: `An edit does not fit ${recipe.label}. Remove it.` });
+        continue;
+      }
+      if (topologySignature(block, operation.action) !== operation.signature) {
+        issues.push({ code: "anchor-changed", recipeId: recipe.name, sizeLabel, roleId: operation.action.roleId, operationId: operation.id,
+          message: `A shape change you made means something different in size ${sizeLabel}. Remove or redo it.` });
+        continue;
+      }
+      try {
+        block = applyTopologyAction(block, operation.action);
+      } catch (error) {
+        const detail = error instanceof TopologyError ? error.message : "A shape change could not be applied.";
+        issues.push({ code: "invalid-operation", recipeId: recipe.name, sizeLabel, roleId: operation.action.roleId, operationId: operation.id,
+          message: `Size ${sizeLabel}: ${detail}` });
+      }
+      continue;
+    }
     if (operation.schemaVersion !== SEMANTIC_EDIT_SCHEMA_VERSION || typeof operation.id !== "string" || !operation.id.trim() || operation.recipeId !== recipe.name ||
         operation.sourceFingerprint !== expectedSourceFingerprint || operation.kind !== "move-anchors" ||
         !Array.isArray(operation.moves) || operation.moves.length !== 1 ||
@@ -751,7 +855,35 @@ export function rebaseSemanticEditDocument(
     ...document.future.flat(),
   ];
   const issues: SemanticEditIssue[] = [];
-  for (const operation of allOperations) {
+  const stacks = [document.operations, ...document.past, ...document.future];
+  if (allOperations.some(isTopologyOperation)) {
+    // A shape change renames edges, so each saved sequence must still resolve step by step on the new base draft.
+    for (const stack of stacks) {
+      let replay = newBaseBlock;
+      for (const operation of stack) {
+        if (isTopologyOperation(operation)) {
+          if (topologySignature(replay, operation.action) !== operation.signature) {
+            issues.push({ code: "anchor-changed", recipeId: recipe.name, operationId: operation.id,
+              message: "A shape change you made means something different in the new pattern. Remove or redo it." });
+            break;
+          }
+          try { replay = applyTopologyAction(replay, operation.action); } catch (error) {
+            issues.push({ code: "invalid-operation", recipeId: recipe.name, operationId: operation.id,
+              message: error instanceof TopologyError ? error.message : "A shape change cannot be applied to the new pattern." });
+            break;
+          }
+          continue;
+        }
+        const move = operation.moves[0]!;
+        const found = semanticAnchorCatalog(recipe.name, replay).find((candidate) => candidate.id === move.anchorId);
+        if (!found) { issues.push({ code: "anchor-missing", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: "A point you edited is not in the new pattern. Remove or redo it." }); break; }
+        if (found.signature !== move.signature) { issues.push({ code: "anchor-changed", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: "A point you edited means something different in the new pattern. Remove or redo it." }); break; }
+        replay = translateAnchor(replay, found, move.deltaCm);
+      }
+    }
+  }
+  for (const operation of allOperations.filter((candidate): candidate is MoveAnchorsOperation => !isTopologyOperation(candidate))) {
+    if (allOperations.some(isTopologyOperation)) break;
     for (const move of operation.moves) {
       const anchor = byId.get(move.anchorId);
       if (!anchor) issues.push({ code: "anchor-missing", recipeId: recipe.name, anchorId: move.anchorId, operationId: operation.id, message: `A point you edited is not in the new pattern. Remove or redo that edit.` });
@@ -781,6 +913,12 @@ export function mergeConcurrentEditOperations(
   resolutions: Readonly<Record<string, ConflictResolution>> = {},
 ): MergeOperationsResult {
   const candidates = [...local, ...remote];
+  if (candidates.some(isTopologyOperation)) {
+    return {
+      ok: false, operations: [], conflicts: [],
+      issues: [{ code: "target-conflict", message: "Edits that change the shape of a piece cannot be combined automatically. Keep one copy of the design." }],
+    };
+  }
   const base = candidates[0];
   if (base && candidates.some((operation) => operation.schemaVersion !== base.schemaVersion ||
       operation.recipeId !== base.recipeId || operation.sourceFingerprint !== base.sourceFingerprint)) {

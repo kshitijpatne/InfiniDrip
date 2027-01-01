@@ -19,6 +19,7 @@ import {
   semanticAnchorCatalog,
   semanticEditSourceFingerprint,
   undoSemanticEdit,
+  type MoveAnchorsOperation,
   type SemanticEditOperation,
 } from "./semantic-edit";
 
@@ -50,7 +51,7 @@ function moveOperation(
   anchorId: string,
   dx: number,
   dy: number,
-): SemanticEditOperation {
+): MoveAnchorsOperation {
   return createAnchorMoveOperation(recipe.name, fingerprint, block, id, anchorId, { x: dx, y: dy });
 }
 
@@ -498,7 +499,7 @@ describe("semantic edit source and operations", () => {
     const rebased = rebaseSemanticEditDocument(edited, recipe, nextBlock, nextFingerprint);
     expect(rebased.ok).toBe(true);
     expect(rebased.document.sourceFingerprint).toBe(nextFingerprint);
-    expect(rebased.document.operations[0].moves[0].deltaCm).toEqual({ x: 0.2, y: 0.1 });
+    expect((rebased.document.operations[0] as MoveAnchorsOperation).moves[0].deltaCm).toEqual({ x: 0.2, y: 0.1 });
     expect(evaluateSemanticEditDocument(recipe, changedMeasurements, optionsFor(recipe), rebased.document, nextFingerprint).status).toBe("ready");
   });
 

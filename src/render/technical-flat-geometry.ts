@@ -11,6 +11,7 @@ import type {
 } from "./technical-flat";
 import { mapTechnicalFlatSources, type FlatMappingIssue } from "./technical-flat-mapping";
 import { edgeEnd, edgeStart } from "../drafting/piece";
+import { pieceDarts } from "../drafting/dart";
 import { resolveFlatProjectionLandmark, validateTechnicalFlatProjectionMap, edgeParameterAtArclengthFraction,
   type FlatProjectionIssue, type FlatProjectionLandmark, type FlatProjectionRole, type TechnicalFlatProjectionMap } from "./technical-flat-projection";
 
@@ -210,11 +211,12 @@ function projectionBoundaryPrimitives(
 function dartPrimitives(
   recipeId: string, revisionId: string, kind: TechnicalFlatViewKind, roleId: string, piece: Piece,
 ): { readonly primitives: FlatPathPrimitive[]; readonly issues: TechnicalFlatGeometryIssue[] } {
-  if (!piece.dart) return { primitives: [], issues: [] };
+  const darts = pieceDarts(piece);
+  if (darts.length === 0) return { primitives: [], issues: [] };
   const primitives: FlatPathPrimitive[] = [];
   const issues: TechnicalFlatGeometryIssue[] = [];
-  for (const edgeName of piece.dart.legs) {
-    const sourceId = `pattern:${recipeId}:dart:${roleId}:${piece.dart.legs.join(":")}`;
+  for (const dart of darts) for (const edgeName of dart.legs) {
+    const sourceId = `pattern:${recipeId}:dart:${roleId}:${dart.legs.join(":")}`;
     const edge = piece.edges.find((candidate) => candidate.name === edgeName);
     if (!edge) {
       issues.push({ code: "INVALID_SOURCE_EDGE", sourceId,
