@@ -2147,6 +2147,11 @@ describe("portable local project package", () => {
     });
   });
 
+  it("calls a tiny non-ZIP file an unusable backup, not an oversized one", async () => {
+    const tiny = new Blob(["this is not a zip\n"], { type: "application/zip" });
+    await expect(readProjectPackage(tiny, { crypto })).rejects.toMatchObject({ code: "invalid-package" });
+  });
+
   it("rejects truncated, ZIP64, duplicate-path, unsafe-path, and unsupported-compression archives", async () => {
     const source = await createSourcePackage();
     const original = new Uint8Array(await source.blob.arrayBuffer());

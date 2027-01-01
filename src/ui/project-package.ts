@@ -819,8 +819,12 @@ function asciiName(bytes: Uint8Array): string {
 }
 
 async function preflightZip(blob: Blob): Promise<Map<string, ProjectPackageEntry>> {
-  if (blob.size < ZIP_EOCD_BYTES || blob.size > PROJECT_PACKAGE_MAX_BYTES) {
+  if (blob.size > PROJECT_PACKAGE_MAX_BYTES) {
     throw new ProjectPackageError("limit-exceeded", "Project backup must be a ZIP archive no larger than 256 MiB.");
+  }
+  // Too short to be a ZIP at all is a wrong file, not a big one.
+  if (blob.size < ZIP_EOCD_BYTES) {
+    throw new ProjectPackageError("invalid-package", "The selected file is not a complete supported ZIP project package.");
   }
   const tailStart = Math.max(0, blob.size - ZIP_EOCD_BYTES - ZIP_EOCD_MAX_COMMENT);
   const tail = new Uint8Array(await blob.slice(tailStart).arrayBuffer());
