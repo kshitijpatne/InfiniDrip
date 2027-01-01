@@ -18,6 +18,8 @@ import type { Point } from "../geometry/point";
 import { artworkCorners, boundingBox, effectiveResolution, type BoundingBox } from "./transform";
 import { effectiveSize, type ArtworkPlacement } from "./placement";
 import { surfacePlaceable } from "./store";
+import { piecePrintArea, type PrintArea } from "./print-area";
+import { foldEdgeName } from "../edit/fold";
 
 /** One piece's true-scale cut frame at base size, in drafting-plane centimetres. */
 export interface PieceFrame {
@@ -35,6 +37,8 @@ export interface PieceFrame {
 export interface PieceFrameSet {
   readonly frames: ReadonlyMap<string, PieceFrame>;
   readonly roles: readonly string[];
+  /** The real shape of a piece for clearance from its seams and hem; null for an unknown role. */
+  readonly area?: (role: string) => PrintArea | null;
 }
 
 /** True-scale cut frames for every role in the block, at base size. Addressable
@@ -58,7 +62,15 @@ export function pieceFrames(block: Block, allowance: AllowanceSpec): PieceFrameS
     frames.set(role, frame);
     roles.push(role);
   }
-  return { frames, roles };
+  const areas = new Map<string, PrintArea>();
+  const area = (role: string): PrintArea | null => {
+    const piece = block.roles[role] ?? Object.values(block.roles).find((candidate) => candidate.name === role);
+    if (!piece) return null;
+    let found = areas.get(piece.name);
+    if (!found) { found = piecePrintArea(piece, foldEdgeName); areas.set(piece.name, found); }
+    return found;
+  };
+  return { frames, roles, area };
 }
 
 /** Resolve a placement's piece role: exact role first, then exact piece name. */

@@ -31,7 +31,7 @@ import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, expo
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, figureHem, DEFAULT_FABRIC, type FigureView } from "../render";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, figureHem, artworkLayerMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
 import { moveHandle, edgeHandles, edgeMiddle, straightenEdgeMoves, Handle } from "../edit";
@@ -115,7 +115,7 @@ import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_E
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
-import { EMPTY_TRANSFORM, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
+import { EMPTY_TRANSFORM, effectiveSize, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
 import {
   ARTWORK_CATALOG,
   artworkSourceReferenceText,
@@ -132,7 +132,9 @@ import {
   nextZOrder, surfaceAdd, surfaceKey, surfaceList, surfacePlaceable, surfaceRemoveAt, surfaceSetAt,
   type SurfaceBook,
 } from "../surface/store";
-import { pieceFrames } from "../surface/piece-frames";
+import { artworkInPiece, pieceFrames, resolvePieceFrame } from "../surface/piece-frames";
+import { checkMark } from "../surface/print-area";
+import { sheetImages } from "../surface/sheet-images";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
 import { getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
@@ -3284,6 +3286,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       artworkLibrary: artworkLibraryPanelData(),
       uiqArtworkEnabled,
       preview: surfacePreviewSvg(),
+      piecePreview: artworkPiecePreview(),
       pendingAssetMessage: pendingArtworkMessage,
     });
   };
@@ -3291,6 +3294,88 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     readonly promise: Promise<StoredArtworkAsset | null>;
     objectUrl?: string;
   }>();
+  /** The URL an artwork image can be drawn from, when it is already loaded; loading starts the first time it is asked for. */
+  const artworkUrl = (assetId: string): string | null => {
+    if (assetId.startsWith("builtin-")) return ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl ?? null;
+    let state = assetPreviewCache.get(assetId);
+    if (!state) {
+      const created = { promise: loadArtworkAsset(assetId, artworkAssetStore) } as { promise: Promise<StoredArtworkAsset | null>; objectUrl?: string };
+      assetPreviewCache.set(assetId, created);
+      state = created;
+      void created.promise.then((asset) => {
+        if (!asset || created.objectUrl || typeof URL.createObjectURL !== "function") return;
+        created.objectUrl = URL.createObjectURL(asset.blob);
+        fillArtworkImages();
+      }).catch(() => undefined);
+    }
+    return state.objectUrl ?? null;
+  };
+  /** Images drawn before their bytes were read get their address as soon as it exists. */
+  const fillArtworkImages = (): void => {
+    root.querySelectorAll<SVGImageElement>("image[data-artwork-asset]:not([href])").forEach((image) => {
+      const url = artworkUrl(image.dataset.artworkAsset!);
+      if (url) image.setAttribute("href", url);
+    });
+  };
+  /** The pictures the print sheet carries, read from the artwork store or the bundled catalog; none when no placement has one. */
+  const printSheetImages = async (): Promise<ReadonlyMap<string, import("../surface/sheet-images").SheetImage> | undefined> => {
+    const placements = surfacePlacementsNow();
+    if (!placements.some((p) => typeof p.assetId === "string")) return undefined;
+    return sheetImages(placements, {
+      local: async (id) => (await loadArtworkAsset(id, artworkAssetStore))?.blob ?? null,
+      builtinUrl: (id) => ARTWORK_CATALOG.find((item) => item.assetId === id)?.image.localImageUrl ?? null,
+      fetchBlob: async (url) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`the bundled image could not be loaded (${response.status})`);
+        return response.blob();
+      },
+    });
+  };
+  /** Artwork on one piece at the size on screen: where it is, how big, and whether the real shape has room for it. */
+  const artworkDrawItems = (block: Block, role: string): { readonly piece: Piece; readonly items: readonly ArtworkDrawItem[] } | null => {
+    const piece = block.roles[role];
+    if (!piece || recipe.name === "tee") return null;
+    const frames = pieceFrames(block, currentAllowances());
+    const frame = frames.frames.get(role)!;
+    const area = frames.area?.(role) ?? null;
+    const items: ArtworkDrawItem[] = [];
+    for (const placement of surfacePlacementsNow()) {
+      if (!surfacePlaceable(placement) || resolvePieceFrame(frames, placement.pieceRole) !== frame) continue;
+      const size = effectiveSize(placement);
+      const assetId = typeof placement.assetId === "string" ? placement.assetId : null;
+      items.push({
+        id: placement.id, assetId, zOrder: placement.zOrder, rotationDeg: placement.transform.rotationDeg,
+        cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
+        width: size.widthCm, height: size.heightCm,
+        clear: area ? checkMark(area, artworkInPiece(placement, frame)).ok : true,
+        url: assetId ? artworkUrl(assetId) : null,
+      });
+    }
+    return items.length === 0 ? null : { piece, items };
+  };
+  /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
+  const artworkPiecePreview = (): string => {
+    if (recipe.name === "tee" || surfacePlacementsNow().length === 0) return "";
+    const block = semanticSizeBlock(0);
+    if (block === null || !semanticSizeReady(0)) return "";
+    const previews = Object.keys(block.roles).flatMap((role) => {
+      const drawn = artworkDrawItems(block, role);
+      return drawn ? [{ piece: drawn.piece, role, items: drawn.items }] : [];
+    });
+    return piecePreviewSvg(previews);
+  };
+  /** Artwork images on the Pattern view, true size on the piece they are set on. */
+  const mountArtworkLayers = (svg: SVGSVGElement): void => {
+    svg.querySelectorAll(":scope > [data-artwork-layer]").forEach((layer) => layer.remove());
+    if (!drawnBlock || recipe.name === "tee" || surfacePlacementsNow().length === 0) return;
+    const groups = svg.querySelectorAll<SVGGElement>(PIECE_GROUPS);
+    const pieces = drawnPieces();
+    for (const role of Object.keys(drawnBlock.roles)) {
+      const drawn = artworkDrawItems(drawnBlock, role);
+      const transform = drawn ? groups[pieces.findIndex((candidate) => candidate.name === drawn.piece.name)]?.getAttribute("transform") : null;
+      if (drawn && transform) svg.insertAdjacentHTML("beforeend", artworkLayerMarkup(transform, drawn.items));
+    }
+  };
   const syncSurfaceAssetPreviews = (): void => {
     const referenced = new Set<string>();
     for (const surface of Object.values(surfaceBook)) {
@@ -3353,6 +3438,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           return;
         }
         if (!currentState.objectUrl) currentState.objectUrl = URL.createObjectURL(asset.blob);
+        fillArtworkImages();
         image.src = currentState.objectUrl;
         image.alt = `Artwork image preview: ${asset.name}`;
         image.hidden = false;
@@ -4878,7 +4964,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // Direct manipulation on the shared drafting surface: the selected piece's corners and curve controls are
   // handles drawn in that piece's own cm space. A finished gesture is one semantic operation (one Undo step).
   /** The drawn pieces' own groups, apart from the screen overlays that sit beside them. */
-  const PIECE_GROUPS = ":scope > g[transform]:not([data-direct-handles]):not([data-seam-marks])";
+  const PIECE_GROUPS = ":scope > g[transform]:not([data-direct-handles]):not([data-seam-marks]):not([data-artwork-layer])";
   /** The seams of one piece of the drawn block, and for each plain seam that differs the one repair (or why none). */
   const seamsOf = (roleId: string): { pairs: SeamPair[]; refusals: Map<number, string> } => {
     const pairs = drawnBlock ? seamPairsForPiece(drawnBlock, roleId) : [];
@@ -4956,6 +5042,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     svg.querySelectorAll(":scope > [data-seam-marks]").forEach((marks) => marks.remove());
     content.querySelector("#pattern-edit-panel")?.remove();
     if (view !== "pattern" || previewActive || journey.step === "start" || inputErrors().size > 0) return;
+    mountArtworkLayers(svg);
     const piece = directPieceTarget();
     const target = piece && directHandleTarget();
     const transform = svg.querySelectorAll(PIECE_GROUPS)[target?.index ?? -1]?.getAttribute("transform");
@@ -10736,7 +10823,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
       return;
     }
-    download(`${exportRecipeName()}-surface-sheet.svg`, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
+    const filename = `${exportRecipeName()}-surface-sheet.svg`;
+    if (!surfacePlacementsNow().some((p) => typeof p.assetId === "string")) {
+      download(filename, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
+      return;
+    }
+    // Pictures are read first, so the one file carries them at true size.
+    void printSheetImages().then((images) => download(filename, exportSurfaceSheet(surfacePlacementsNow(), targetStyle, images), "image/svg+xml", "export-surface-sheet"))
+      .catch((error: unknown) => exportFailure("export-surface-sheet",
+        `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
   }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null
     && (!logo.hasImageLogo() || logo.referenceProblem() === null));
   /** The picture is the person's own file: its bytes leave exactly as added. */
@@ -11389,7 +11484,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           // other design freezes the same surface sheet as before.
           logo.hasImageLogo()
             ? { artifactId: "whole-run-surface-sheet-svg", extension: "pdf", displayName: `${exportRecipeName()}-placement.pdf`, mediaType: "application/pdf", content: await frozenPlacementPdf() }
-            : { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle) },
+            : { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle, await printSheetImages()) },
         ];
         if (canFreezeVBand && frozenBandSettings) {
           const selectedBandOptions = teeVBandTechPackOptions(

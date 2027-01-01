@@ -13,6 +13,7 @@
 import type { Note } from "./note";
 import { placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
 import { surfaceList, type SurfaceBook } from "../surface/store";
+import { checkMark, pieceClearanceText } from "../surface/print-area";
 import {
   artworkBounds,
   artworkInPiece,
@@ -113,6 +114,18 @@ function surfaceFrameNotes(
       text: `Artwork "${displayId(item, index)}" runs past the edge of the ${frame.role} piece. ` +
         `Make it smaller or move it toward the middle.`,
     });
+  }
+  // The real shape, not the box: clear of every seam and the hem, on the piece the artwork is set on.
+  const area = frames.area?.(item.pieceRole);
+  if (area && notes.length === 0) {
+    const verdict = checkMark(area, corners);
+    if (!verdict.ok) {
+      notes.push({
+        level: "warn",
+        field: `surface-${index}-dx`,
+        text: pieceClearanceText(verdict, displayId(item, index), frame.role),
+      });
+    }
   }
   const resolution = artworkResolution(item);
   if (resolution) {

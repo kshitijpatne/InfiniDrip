@@ -574,6 +574,8 @@ export interface SurfacePanelData {
   readonly uiqArtworkEnabled?: boolean;
   /** Precomputed true-scale artwork-space preview SVG (empty when no artwork). */
   readonly preview: string;
+  /** The artwork images on the real pieces, true size; empty when there is nothing to draw it on. */
+  readonly piecePreview?: string;
 }
 
 const artworkUseLabel = (use: ArtworkPrintUse): string =>
@@ -835,6 +837,10 @@ export function surfaceMarkup(data: SurfacePanelData): string {
   const preview = `<div data-surface-preview-shell${data.preview === "" ? " hidden" : ""} class="surface-preview-shell"><h3>Placement preview · true scale</h3>` +
     `<div id="surface-preview">${data.preview}</div>` +
     `<p class="surface-help">This shows the artwork area, not the image itself.</p></div>`;
+  const onPieces = (data.piecePreview ?? "") === "" ? "" :
+    `<div class="surface-preview-shell" data-surface-piece-preview-shell><h3>On the pattern pieces · true size</h3>` +
+    `<div id="surface-piece-preview">${data.piecePreview}</div>` +
+    `<p class="surface-help">The image as saved, at its printed size, on the piece it is set on. A dashed frame means it is too close to a seam or the hem, or off the piece.</p></div>`;
   const newDimension = (id: "width" | "height", label: string, value: number): string =>
     `<div class="surface-field"><label for="surface-new-${id}">Placement ${label.toLowerCase()} (cm)</label>` +
     `<input id="surface-new-${id}" type="number" min="0" step="any" value="${value}" inputmode="decimal" aria-describedby="surface-new-size-help surface-form-error" aria-label="New placement ${label.toLowerCase()} in centimetres"/></div>`;
@@ -856,7 +862,7 @@ export function surfaceMarkup(data: SurfacePanelData): string {
     `<button id="surface-new-clear-file" type="button" hidden>Clear selected image</button></div>` +
     `<button id="surface-add" type="button">Add placement</button>` +
     `<p id="surface-form-error" class="surface-error" role="status" aria-live="polite"></p></section>`;
-  return panel("Surface", `<div class="surface-panel-content">${surfaceRoleOptions(roles)}<p class="surface-intro">Record where a print, patch or colour block goes. Images stay on this device and do not change the pattern.</p>${list}${library}${form}${preview}</div>`);
+  return panel("Surface", `<div class="surface-panel-content">${surfaceRoleOptions(roles)}<p class="surface-intro">Record where a print, patch or colour block goes. Images stay on this device and do not change the pattern.</p>${list}${library}${form}${preview}${onPieces}</div>`);
 }
 
 interface ExportFormat {
