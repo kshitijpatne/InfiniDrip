@@ -1359,3 +1359,25 @@ label.pattern-measurement-match {
   #studio-navigation button[aria-current="page"] { outline: 2px solid CanvasText; }
   .project-timeline-entry::before { forced-color-adjust: none; }
 }
+
+#draft-measurements {
+  margin-block: 1rem;
+}
+#draft-measurements h3 {
+  font-size: 0.9rem;
+  margin: 0 0 0.5rem;
+}
+#draft-measurements ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#draft-measurements li {
+  border-block-start: 1px solid var(--ui-rule-strong);
+  display: grid;
+  padding-block: 0.35rem;
+  font-size: 0.85rem;
+}
+#draft-measurements small {
+  color: var(--ui-ink-2);
+}

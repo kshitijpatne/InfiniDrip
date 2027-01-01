@@ -16,8 +16,8 @@ import { BLUEPRINT } from "./theme";
 
 export type FigureView = "front" | "back" | "side";
 
-/** Fixed frame, cm: x −92…92, y −34…152. */
-export const FIGURE_VIEWBOX = { x: -92, y: -34, width: 184, height: 186 } as const;
+/** Fixed frame, cm: x −92…92, y −34…174. */
+export const FIGURE_VIEWBOX = { x: -92, y: -34, width: 184, height: 208 } as const;
 
 /** Reference constants — not measurements; named so nothing is hidden. */
 export const FIGURE_REFERENCE = {
@@ -161,11 +161,17 @@ function headEllipse(rx: number, ry: number, cx: number, cy: number): string {
   return `M ${num(cx - rx)} ${num(cy)} A ${num(rx)} ${num(ry)} 0 1 0 ${num(cx + rx)} ${num(cy)} A ${num(rx)} ${num(ry)} 0 1 0 ${num(cx - rx)} ${num(cy)} Z`;
 }
 
+export interface FigureHemLandmark {
+  readonly y: number;
+  readonly label: string;
+  readonly description: string;
+}
+
 export interface FigureOptions {
   /** Measurement fields the garment uses; their landmarks are drawn strong, the rest are quiet. */
   readonly used?: readonly string[];
   /** The garment's hem as a line on the figure. */
-  readonly hem?: { readonly y: number; readonly label: string };
+  readonly hem?: (view: FigureView) => FigureHemLandmark | undefined;
   readonly palette?: CanvasPalette;
   /** Markup drawn over the body in the same frame, by view (the garment on the figure). */
   readonly overlay?: (view: FigureView) => string;
@@ -173,14 +179,6 @@ export interface FigureOptions {
 
 const FONT = 'font-family="system-ui, sans-serif"';
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/** The hem a garment draws on the figure: its length from the shoulder (tops), from the seat down (legs) or from the waist (skirts). */
-export function figureHem(m: Measurements, fields: readonly string[], region: "upper" | "lower"): { readonly y: number; readonly label: string } {
-  const L = figureLandmarks(m);
-  if (region === "upper") return { y: m.length, label: `Hem ${m.length}` };
-  if (fields.includes("inseam")) return { y: Math.min(L.seatY + m.inseam, L.floorY), label: `Hem ${round(m.inseam)} below seat` };
-  return { y: Math.min(L.waistY + m.length, L.floorY), label: `Hem ${m.length} below waist` };
-}
 
 /** One figure as a self-contained SVG. Landmarks are keyboard-focusable groups carrying `data-dim` so the existing
  *  measurement spotlight (hover and focus on a row ↔ the line on the figure) works unchanged. */
@@ -224,7 +222,10 @@ export function renderFigure(m: Measurements, view: FigureView, options: FigureO
     { field: "thigh", label: `Thigh ${round(m.thigh)} (circ)`, y: L.seatY + 8, half: (side ? 0 : legC) + L.thighDia / 2, aria: circ("Thigh", m.thigh) },
     { field: "knee", label: `Knee ${round(m.knee)} (circ)`, y: L.kneeY, half: (side ? 0 : legC) + L.kneeDia / 2, aria: circ("Knee", m.knee) },
   ];
-  if (options.hem) across.push({ field: "length", label: options.hem.label, y: options.hem.y, half: xr - 2, aria: `${options.hem.label} cm` });
+  const hemMark = options.hem?.(view);
+  if (hemMark && hemMark.y <= vb.y + vb.height - 6) {
+    across.push({ field: "length", label: hemMark.label, y: hemMark.y, half: xr - 2, aria: hemMark.description });
+  }
   const rightYs = spread(across.map((row) => row.y));
   const acrossMarks = across.map((row, i) => {
     const strong = used.has(row.field) || row.field === "length";

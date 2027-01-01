@@ -31,7 +31,7 @@ import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, expo
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, figureHem, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
 import { moveHandle, edgeHandles, edgeMiddle, straightenEdgeMoves, Handle } from "../edit";
@@ -115,6 +115,7 @@ import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY
 import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_ENTRY_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
+import { draftMeasurements } from "./draft-measurements";
 import { layoutPatternHandles } from "./pattern-handle-layout";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
 import { EMPTY_TRANSFORM, effectiveSize, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
@@ -7226,14 +7227,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && semanticEdits !== null
       ? currentSemanticState()
       : null;
-    root.querySelectorAll<HTMLElement>("[data-finished]").forEach((total) => {
-      // The Tee keeps the last valid estimate beside the held drawing.
-      if (teeEditStep() && errors.size > 0) return;
-      const field = total.dataset.finished as keyof Measurements;
-      const ease = field === "chest" ? recipeOptions().chestEase ?? measurements.ease : measurements.ease;
-      const value = measurements[field] + ease;
-      total.textContent = Number.isFinite(value) ? `${value} cm` : "Enter complete measurements";
-    });
+    const draftReading = root.querySelector<HTMLElement>("#draft-measurements")!;
+    draftReading.hidden = true;
     root.querySelectorAll<HTMLInputElement>("[data-field], [data-option]").forEach((input) => {
       const key = input.dataset.field ?? `option-${input.dataset.option}`;
       const error = errors.get(key);
@@ -7404,6 +7399,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // Piece frames for surface bounds/coverage checks, at base size. Built
     // only when artwork exists, so empty styles cost nothing extra here.
     const surfaceBaseBlock = semanticSizeBlock(0);
+    if (surfaceBaseBlock && errors.size === 0 && semanticSizeReady(0)
+      && (journey.step === "measure" || journey.step === "fit")) {
+      const active = activeMeasurementFields();
+      const rows = draftMeasurements(surfaceBaseBlock, recipeForCurrentOutputs().poms,
+        recipe.name === "shorts" ? [...active, "shortsInseam"] : active);
+      const definitions = getFieldDefinitions(recipe.name);
+      const comparison = rows.map(({ field, value, label }) => {
+        const body = definitions.find((definition) => definition.inputKey === field && definition.inputKind === "measurement")?.semanticKind === "BODY_MEASURE";
+        const entered = field === "shortsInseam" ? recipeOptions().shortsInseam! : measurements[field];
+        const ease = Math.round((value - entered) * 10) / 10;
+        return "<li><strong>" + escapeUiText(fieldScreenName(field)) + "</strong><span>"
+          + (body ? "Body " : "Entered ") + entered + " cm &middot; Draft <span data-finished=\"" + field + "\">"
+          + value + " cm</span>" + (body ? " &middot; Ease " + (ease > 0 ? "+" : "") + ease + " cm" : "")
+          + "</span><small>" + escapeUiText(label) + "</small></li>";
+      }).join("");
+      draftReading.hidden = rows.length === 0;
+      draftReading.innerHTML = "<h3>Base-size pattern measurements</h3><ul>" + comparison + "</ul>";
+    }
     const surfaceFrames = surfacePlacementsNow().length === 0 || !semanticSizeReady(0) || surfaceBaseBlock === null
       ? null
       : pieceFrames(surfaceBaseBlock, currentAllowances(), (placement) => inkOf(placement));
@@ -7593,18 +7606,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       });
     } else if (view === "body") {
       if (bodyFigureOn) {
-        const region = (recipe.region ?? (recipe.fields.includes("chest") ? "upper" : "lower")) as "upper" | "lower";
         const shown: readonly FigureView[] = bodyCroquisView === "front-back" ? ["front", "back"] : [bodyCroquisView];
         const baseBlock = bodyGarmentOn && semanticSizeReady(0) ? semanticSizeBlock(0) : null;
         const overlays = new Map<FigureView, ReturnType<typeof garmentOverlay>>();
-        if (baseBlock) for (const v of shown) overlays.set(v, garmentOverlay(baseBlock, measurements, v, region, palette));
+        if (baseBlock) for (const v of shown) overlays.set(v, garmentOverlay(baseBlock, measurements, v, recipe.name, palette));
         canvasContent = renderFigures(measurements, shown, {
-          used: recipe.fields, hem: figureHem(measurements, recipe.fields, region), palette,
+          used: recipe.fields, hem: (v) => overlays.get(v)?.hem, palette,
           ...(baseBlock ? { overlay: (v: FigureView) => overlays.get(v)?.svg ?? "" } : {}),
         });
         if (bodyGarmentOn) {
           canvasContent += `<p class="figure-garment-note" role="status" data-figure-garment-note>${escapeUiText(
-            baseBlock ? overlayNote(baseBlock, [...overlays.values()]) : "The pattern cannot be drawn at this size yet, so the garment is not placed.")}</p>`;
+            baseBlock ? overlayNote([...overlays.values()]) : "The pattern cannot be drawn at this size yet, so the garment is not placed.")}</p>`;
         }
       } else if (recipe.name === "jeans") {
         // The earlier Jeans readiness gate returns before rendering unless both
@@ -8087,21 +8099,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const bodyGarmentButton = root.querySelector<HTMLButtonElement>("#body-garment")!;
   const syncFigureButtons = (): void => {
-    syncBodyCroquisButton(bodyFigureButton, bodyFigureOn);
+    syncBodyCroquisButton(bodyFigureButton, bodyFigureOn && !bodyGarmentOn);
     syncBodyCroquisButton(bodyGarmentButton, bodyFigureOn && bodyGarmentOn);
+    root.querySelector<HTMLElement>("#body-figure-scale-note")!.hidden = !(bodyFigureOn && bodyGarmentOn);
   };
-  bodyFigureButton.addEventListener("click", () => {
-    bodyFigureOn = !bodyFigureOn;
-    if (!bodyFigureOn) bodyGarmentOn = false;
+  const chooseFigure = (garment: boolean): void => {
+    if (garment) {
+      bodyGarmentOn = !(bodyFigureOn && bodyGarmentOn);
+      bodyFigureOn = true;
+    } else {
+      bodyFigureOn = !bodyFigureOn || bodyGarmentOn;
+      bodyGarmentOn = false;
+    }
     syncFigureButtons();
     draw();
-  });
-  bodyGarmentButton.addEventListener("click", () => {
-    bodyGarmentOn = !(bodyFigureOn && bodyGarmentOn);
-    bodyFigureOn = bodyGarmentOn || bodyFigureOn;
-    syncFigureButtons();
-    draw();
-  });
+  };
+  bodyFigureButton.addEventListener("click", () => chooseFigure(false));
+  bodyGarmentButton.addEventListener("click", () => chooseFigure(true));
   const syncBodyCroquisButton = (button: HTMLButtonElement, on: boolean): void => {
     button.style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
     button.style.color = on ? UI_INLINE.onActive : UI_INLINE.line;

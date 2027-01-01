@@ -31,7 +31,7 @@ const catalog = (() => {
 })();
 
 describe("bare body figure in the Body view", () => {
-  it.each(catalog)("%s: front, back and side figures on one fixed frame, with the garment's hem and used landmarks", (id) => {
+  it.each(catalog)("%s: front, back and side figures on one fixed frame, with the body landmarks", (id) => {
     const root = document.createElement("div");
     document.body.append(root);
     mountApp(root);
@@ -48,7 +48,7 @@ describe("bare body figure in the Body view", () => {
     expect(figures.map((svg) => svg.dataset.figure)).toEqual(["front", "back"]);
     for (const svg of figures) {
       expect(svg.getAttribute("viewBox")).toBe(frame);
-      expect(svg.querySelector('[data-landmark="hem"]')).not.toBeNull();
+      expect(svg.querySelector('[data-landmark="hem"]')).toBeNull();
       expect(svg.querySelectorAll('[data-landmark][data-used="true"]').length).toBeGreaterThan(1);
       expect(svg.querySelector("title")!.textContent).toMatch(/body figure$/);
     }
@@ -94,11 +94,11 @@ describe("garment on the body figure", () => {
     q(root, "#body-front").click();
     button.click();
     expect(button.getAttribute("aria-pressed")).toBe("true");
-    expect(q(root, "#body-figure").getAttribute("aria-pressed")).toBe("true");
+    expect(q(root, "#body-figure").getAttribute("aria-pressed")).toBe("false");
     const svg = q<SVGElement>(root, "#canvas-host svg[data-figure]");
     expect(svg.getAttribute("viewBox")).toBe(frame);
     const note = q(root, "[data-figure-garment-note]").textContent!;
-    if (svg.querySelector("[data-figure-garment]")) expect(note).toMatch(/does not drape/);
+    if (svg.querySelector("[data-figure-garment]")) expect(note).toMatch(/Drape is not simulated/);
     else expect(note.length).toBeGreaterThan(10);
     button.click();
     expect(button.getAttribute("aria-pressed")).toBe("false");

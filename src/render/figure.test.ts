@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { STANDARD_M } from "../drafting";
-import { FIGURE_VIEWBOX, figureHem, figureLandmarks, renderFigure, renderFigures, widthFromCircumference, type FigureView } from "./figure";
+import { FIGURE_VIEWBOX, figureLandmarks, renderFigure, renderFigures, widthFromCircumference, type FigureView } from "./figure";
 
 const VIEWS: readonly FigureView[] = ["front", "back", "side"];
 const viewBox = (svg: string): string => svg.match(/viewBox="([^"]+)"/)![1]!;
@@ -75,13 +75,11 @@ describe("body figure", () => {
     expect(dom.querySelector("desc")!.textContent).toContain("inseam measures the garment");
   });
 
-  it("draws the garment hem where its own measurement puts it", () => {
-    const L = figureLandmarks(STANDARD_M);
-    expect(figureHem(STANDARD_M, ["chest", "length"], "upper").y).toBe(STANDARD_M.length);
-    expect(figureHem(STANDARD_M, ["waist", "inseam"], "lower").y).toBe(L.seatY + STANDARD_M.inseam > L.floorY ? L.floorY : L.seatY + STANDARD_M.inseam);
-    expect(figureHem(STANDARD_M, ["waist", "length"], "lower").y).toBe(L.waistY + STANDARD_M.length);
-    const svg = renderFigure(STANDARD_M, "side", { hem: figureHem(STANDARD_M, ["chest"], "upper") });
-    expect(svg).toContain("Hem 70");
+  it("renders the given hem above or below the reference floor without moving it", () => {
+    const svg = renderFigure(STANDARD_M, "side", { hem: () => ({ y: 152, label: "Hem 111", description: "Leg hem, 111 cm below waist" }) });
+    expect(svg).toContain("Hem 111");
+    expect(svg).toMatch(/data-landmark="hem"[^>]*><line [^>]*y1="152"[^>]*y2="152"/);
+    expect(renderFigure(STANDARD_M, "front")).not.toContain('data-landmark="hem"');
   });
 
   it("the side view shows the chest, waist and hip depth, not width", () => {

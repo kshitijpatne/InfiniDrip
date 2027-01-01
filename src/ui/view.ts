@@ -239,15 +239,6 @@ export function controlsMarkup(
   const measurementFields = fields
     .map((id) => FIELDS.find((f) => f.id === id))
     .filter((f): f is Field => f !== undefined);
-  const chestSummaryLabel = recipeId === "tee" ? "Modeled chest circumference" : "Finished chest";
-  const modeledChestEase = recipeId === "tee" ? values.chestEase ?? m.ease : m.ease;
-  const finished = fields.includes("crotchDepth")
-    ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished waist: <span data-finished="waist" style="color:${T.line};font-family:ui-monospace,monospace">${m.waist + m.ease} cm</span> · Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
-    : fields.includes("chest")
-    ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">${chestSummaryLabel}: <span data-finished="chest" style="color:${T.line};font-family:ui-monospace,monospace">${m.chest + modeledChestEase} cm</span></div>`
-    : fields.includes("hip")
-      ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
-      : "";
   // The Tee shows every field of a step at once; other garments keep paged groups.
   const tee = recipeId === "tee";
   const optionRows = (option: GarmentOption): string => {
@@ -317,8 +308,7 @@ export function controlsMarkup(
       return f.id !== "ease" ? row
         : row.replace('aria-describedby="error-ease', 'aria-describedby="ease-slot error-ease') +
           `<div id="ease-slot" class="ease-slot" data-message-slot="ease"></div>`;
-    }).join("") +
-      (label === "Fit allowance" ? finished : ""),
+    }).join(""),
   }));
   const optionPages = [...groups].map(([label, groupOptions]) => ({
     label, option: true, stage: "fit", legend: tee && label === "Fit allowance" ? "Chest ease" : label,
@@ -350,7 +340,7 @@ export function controlsMarkup(
     `<button type="button" data-control-page-step="-1" aria-label="Previous measurement group" disabled>←</button>` +
     `<select id="control-page-select" aria-label="Measurement group">${selector}</select>` +
     `<button type="button" data-control-page-step="1" aria-label="Next measurement group"${pages.length < 2 ? " disabled" : ""}>→</button>` +
-    `</nav>${pageMarkup}${tee ? impact : ""}</section>`;
+    `</nav>${pageMarkup}${tee ? impact : ""}<div id="draft-measurements" hidden></div></section>`;
 }
 
 const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(FIELDS.map((field) => [field.id, field.label]));
@@ -1019,7 +1009,7 @@ export function bodyCroquisToggleMarkup(active: BodyCroquisView): string {
     `<button id="body-figure" type="button" aria-label="Bare figure: show the body figure, drawn from your measurements" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;margin-left:8px;` +
     `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Bare figure</button>` +
     `<button id="body-garment" type="button" aria-label="Garment on figure: lay the pattern pieces over the body figure, at the same scale" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;` +
-    `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Garment on figure</button></div>`;
+    `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Garment on figure</button><span id="body-figure-scale-note" hidden>Flat pattern reference</span></div>`;
 }
 
 const INSPECTION_TITLES: Record<string, string> = {
