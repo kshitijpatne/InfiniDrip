@@ -6,7 +6,7 @@
 // ordinary anchor moves, so the app commits it through the same single history step as any other edit.
 
 import { Point, distance } from "../geometry";
-import { Block, Edge, Interface, InterfaceRef, Piece, Stitch, edgeEnd, edgeLength, edgeStart, interfaceLength } from "../drafting";
+import { Block, Edge, Interface, InterfaceRef, Piece, Stitch, edgeEnd, edgeLength, edgeStart, interfaceLength, stitchChecks } from "../drafting";
 import { Handle, moveHandle } from "./edit";
 import { handleAxisLock } from "./semantic-edit";
 
@@ -155,6 +155,15 @@ export function planSeamMatch(
     if (found === null) { blocked = `The ${plain(candidate.ref.edge)} edge cannot reach that length by moving one corner.`; continue; }
     const delta = { x: direction.x * found, y: direction.y * found };
     if (Math.hypot(delta.x, delta.y) < 1e-9) continue;
+    // The corner is shared with the next edge, which may sit in other seams: never trade one broken seam for another.
+    const moved: Block = { ...block, roles: { ...block.roles, [roleId]: moveHandle(piece, handle, { x: moving.x + delta.x, y: moving.y + delta.y }) } };
+    const before = stitchChecks(block, block.stitches);
+    const after = stitchChecks(moved, moved.stitches);
+    const broken = after.flatMap((check, index) => before[index]!.ok && !check.ok ? [`seam ${index + 1} (${plain(check.name)})`] : []);
+    if (broken.length > 0) {
+      blocked = `Moving the ${plain(candidate.ref.edge)} corner would also break ${broken.join(" and ")}. Adjust that seam first or move the corner by hand.`;
+      continue;
+    }
     return {
       ok: true, roleId, anchorId: handle.id, delta,
       summary: `Moved the ${plain(candidate.ref.edge)} corner ${Math.abs(found).toFixed(2)} cm so seam ${pair.number} matches.`,

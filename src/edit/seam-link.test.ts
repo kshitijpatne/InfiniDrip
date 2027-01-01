@@ -52,6 +52,9 @@ describe("seam pairs from the stitch graph", () => {
         const fixed: Block = { ...bent, roles: { ...bent.roles, [plan.roleId]: moveHandle(target, handle, { x: handle.pos.x + plan.delta.x, y: handle.pos.y + plan.delta.y }) } };
         const after = seamPairsForPiece(fixed, roleId).find((candidate) => candidate.number === pair.number)!;
         expect(Math.abs(after.difference)).toBeLessThanOrEqual(SEAM_MATCH_TOLERANCE_CM / 4);
+        // The shared corner never trades one broken seam for another.
+        const was = stitchChecks(bent, bent.stitches);
+        stitchChecks(fixed, fixed.stitches).forEach((check, index) => { if (was[index]!.ok) expect(check.ok).toBe(true); });
         repaired++;
       }
     }
