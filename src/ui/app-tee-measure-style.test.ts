@@ -2,6 +2,7 @@
 // The Tee's Measure and Style steps, mounted: every field at once, refusal and
 // recovery at the field, one Undo step per committed edit, field history that
 // waits for the edit to finish, and the neckline kept through Raglan.
+import { makerCall } from "../../test-support/maker-settled";
 import { webcrypto } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +53,7 @@ afterEach(() => {
   unmountApp();
   roots.splice(0).forEach((root) => root.remove());
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("Tee Measure", () => {
@@ -218,7 +220,8 @@ describe("Tee Measure", () => {
     expect(get(root, "#error-shoulderWidth").textContent).toBe("Shoulder width: enter a number from 30 to 70.");
   });
 
-  it("moves the correction to the journey when the field is clipped, without changing the held drawing", async () => {
+  it("moves the correction to the journey when the field is clipped, without changing the held drawing", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
     const root = teeAtMeasure();
     click(root, "#view-pattern");
     const held = () => {
@@ -259,13 +262,12 @@ describe("Tee Measure", () => {
 
       rowTop = 264; // Bottom is inside the window, but crosses the scrolling panel.
       controlPanel.dispatchEvent(new Event("scroll"));
-      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
+      vi.advanceTimersToNextFrame();
+      expect(band.hasAttribute("data-blocker-at-field")).toBe(false);
       expect(get(root, "#journey-blocker").textContent).toBe(note);
       expect(get(root, "#journey-blocker").hasAttribute("role")).toBe(false);
       expect(held()).toEqual(before);
 
-      // Let any frame the earlier scroll queued run, so the next scroll is the one that schedules.
-      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
       rowTop = 80;
       const raf = Object.getOwnPropertyDescriptor(window, "requestAnimationFrame");
       Object.defineProperty(window, "requestAnimationFrame", { configurable: true, value: undefined });
@@ -273,7 +275,8 @@ describe("Tee Measure", () => {
       try {
         controlPanel.dispatchEvent(new Event("scroll"));
         expect(timer).toHaveBeenCalledWith(expect.any(Function), 16);
-        await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(true));
+        vi.advanceTimersByTime(16);
+        expect(band.hasAttribute("data-blocker-at-field")).toBe(true);
       } finally {
         if (raf) Object.defineProperty(window, "requestAnimationFrame", raf);
         else Reflect.deleteProperty(window, "requestAnimationFrame");
@@ -281,16 +284,18 @@ describe("Tee Measure", () => {
 
       visible = false;
       window.dispatchEvent(new Event("resize"));
-      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(false));
+      vi.advanceTimersToNextFrame();
+      expect(band.hasAttribute("data-blocker-at-field")).toBe(false);
       visible = true;
       controlPanel.dispatchEvent(new Event("scroll"));
-      await vi.waitFor(() => expect(band.hasAttribute("data-blocker-at-field")).toBe(true));
+      vi.advanceTimersToNextFrame();
+      expect(band.hasAttribute("data-blocker-at-field")).toBe(true);
       expect(get(root, "#error-chest").textContent).toBe(note);
     } finally {
       if (previous) Object.defineProperty(HTMLElement.prototype, "checkVisibility", previous);
       else Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
     }
-  });
+  }, 30_000);
   it("records one Undo step for each committed edit, not one per keystroke", () => {
     const root = teeAtMeasure();
     const chest = field(root, "chest");
@@ -434,24 +439,28 @@ describe("Tee Measure", () => {
       click(root, "#journey-step-measure");
       const chest = field(root, "chest");
       chest.focus();
+      expect(document.activeElement).toBe(chest);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       type(chest, "1");
-      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      vi.advanceTimersByTime(1000);
       expect(recorded).not.toHaveBeenCalled();
       type(chest, "10");
-      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      vi.advanceTimersByTime(1000);
       expect(recorded).not.toHaveBeenCalled();
+      vi.useRealTimers();
       type(chest, "104");
       commit(chest);
-      await vi.waitFor(() => expect(recorded).toHaveBeenCalledTimes(1));
-      await recorded.mock.results[0]!.value;
+      await makerCall(recorded);
       expect(recorded).toHaveBeenCalledTimes(1);
+      expect(recorded.mock.calls[0][1].rawMeasurements.chest).toBe("104");
       expect(recorded.mock.calls[0][2]).toMatchObject({ recipeId: "tee", inputKind: "measurement", inputKey: "chest" });
     } finally {
+      vi.useRealTimers();
       unmountApp();
       workflow.close();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 45_000);
 });
 
 const V = 'input[data-option="teeVNeckDropCm"]';

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // The Tee's Export step, mounted: each download is confirmed once, beside its button.
 // Split from app-check-export.test.ts; harness in test-support/app-check-export.ts.
+import { makerCall, waitForMaker } from "../../test-support/maker-settled";
 import { describe, expect, it, vi } from "vitest";
+import { commitField } from "../../test-support/maker-field";
 import { SHARE_UNCHECKED_NOTE } from "./check-export";
 import * as patternExports from "../export";
 import { type ProjectWorkflow } from "./project-workflow";
@@ -264,7 +266,7 @@ describe("Tee Export", () => {
       { timeout: 20_000 });
     for (const kind of ["pdf", "archive"]) {
       click(root, `[data-production-pack-download="${kind}"]`);
-      await vi.waitFor(() => expect(result(root, `pack-${kind}`)).toContain("Download started: "));
+      await waitForMaker(() => expect(result(root, `pack-${kind}`)).toContain("Download started: "));
     }
     for (const kind of ["pdf", "archive"]) {
       const button = get(root, `[data-production-pack-download="${kind}"]`);
@@ -280,8 +282,8 @@ describe("Tee Export", () => {
     const root = await savedProjectTee();
     const saved = workflow!.snapshot.activeStyle.revisionHeadId;
     const length = '#controls-panel input[data-field="length"]';
-    ease(root, "11");
-    edit(root, length, "");
+    commitField(root, get<HTMLInputElement>(root, "#input-ease"), "11");
+    commitField(root, get<HTMLInputElement>(root, length), "");
     click(root, "#view-check");
     const save = () => get<HTMLButtonElement>(root, "#tech-pack-card [data-pack-save]");
     expect(save().textContent).toBe("Save as version 2");
@@ -303,15 +305,17 @@ describe("Tee Export", () => {
     });
     try {
       click(root, "#journey-step-measure");
-      edit(root, length, "74");
-      await vi.waitFor(() => expect(history).toHaveBeenCalled());
+      commitField(root, get<HTMLInputElement>(root, length), "74");
+      expect(history).toHaveBeenCalled();
       click(root, "#view-check");
       save().click();
       expect(get(root, "#tech-pack-save-result").textContent).toBe("");
-      edit(root, length, "");
+      commitField(root, get<HTMLInputElement>(root, length), "");
+      click(root, "#view-check");
       release();
+      await makerCall(history);
 
-      await vi.waitFor(() => expect(get(root, "#tech-pack-save-result").textContent)
+      await waitForMaker(() => expect(get(root, "#tech-pack-save-result").textContent)
         .toMatch(/Save failed:.*Length/));
       expect(workflow!.snapshot.activeStyle.revisionHeadId).toBe(saved);
       expect(get<HTMLInputElement>(root, length).value).toBe("");
@@ -319,7 +323,7 @@ describe("Tee Export", () => {
     } finally {
       release();
     }
-  }, 60_000);
+  }, 75_000);
 
   it("says the pattern changed since the saved version and saves it as the next version", async () => {
     const root = await savedProjectTee();

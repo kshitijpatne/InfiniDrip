@@ -8,7 +8,7 @@ import { webcrypto } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 
 import { mountApp, unmountApp, selectedSizeLabel, semanticSizeStepFor } from "./app";
-import { openPatternEdit } from "./pattern-edit.test-support";
+import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 
 import { openProjectWorkflow } from "./project-workflow";
 
@@ -415,7 +415,7 @@ describe("semantic Edit view", () => {
     localStorage.clear();
     const root = mount();
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     expect(root.querySelector("#dart-shoulder")).toBeNull();
     expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent)
       .toContain("type exact positions");
@@ -436,7 +436,7 @@ describe("semantic Edit view", () => {
     try {
       const root = mount();
       openPatternEdit(root);
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+      await waitForPatternEdit(root, "valid");
       expect(root.querySelector("#nest-selected-size")?.textContent).toBe("Selected size");
     } finally {
       Object.defineProperty(tee, "sizes", descriptor);
@@ -449,11 +449,11 @@ describe("semantic Edit view", () => {
     try {
       const root = mount();
       openPatternEdit(root);
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+      await waitForPatternEdit(root, "valid");
       const coordinate = firstCurveXCoordinate(root);
       coordinate.value = String(Number(coordinate.value) + 0.05);
       coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+      await waitForPatternEdit(root, "valid");
       clickId(root, "save-pattern");
       const saved = JSON.parse(localStorage.getItem("patternworks_save_v1")!) as {
         semanticEdits?: { operations?: readonly { id: string }[] };
@@ -472,7 +472,7 @@ describe("semantic Edit view", () => {
       } as unknown as Crypto);
       const root = mount();
       openPatternEdit(root);
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="failed"]')).not.toBeNull());
+      await waitForPatternEdit(root, "failed");
       expect(root.querySelector('[data-editor-validation="failed"]')?.textContent).toContain(expected);
       expect(root.querySelector("#canvas-host")?.textContent).toContain("Pattern unavailable");
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")?.disabled).toBe(true);
@@ -519,7 +519,7 @@ describe("semantic Edit view", () => {
         ? Buffer.from(payload.buffer as ArrayBuffer, payload.byteOffset, payload.byteLength)
         : Buffer.from(payload as ArrayBuffer);
       requests[1]!.resolve(await webcrypto.subtle.digest(requests[1]!.algorithm, digestBytes));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+      await waitForPatternEdit(root, "valid");
     } finally {
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
@@ -530,7 +530,7 @@ describe("semantic Edit view", () => {
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     vi.stubGlobal("crypto", {
       subtle: { digest: async () => { throw new Error("rebase hash unavailable"); } },
     } as unknown as Crypto);
@@ -538,7 +538,7 @@ describe("semantic Edit view", () => {
       const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
       chest.value = String(Number(chest.value) + 1);
       chest.dispatchEvent(new Event("input", { bubbles: true }));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="failed"]')).not.toBeNull());
+      await waitForPatternEdit(root, "failed");
       const rebase = root.querySelector<HTMLButtonElement>("#editor-rebase")!;
       expect(rebase.hidden).toBe(true);
       rebase.click(); // stale or scripted activation must not clear the conflict
@@ -554,7 +554,7 @@ describe("semantic Edit view", () => {
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     clickId(root, "save-pattern");
     const record = () => JSON.parse(localStorage.getItem("patternworks_save_v1")!);
     const operations = record().semanticEdits?.operations;
@@ -574,7 +574,7 @@ describe("semantic Edit view", () => {
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     vi.stubGlobal("crypto", {
       subtle: { digest: async () => { throw new Error("rebase hash unavailable"); } },
     } as unknown as Crypto);
@@ -582,7 +582,7 @@ describe("semantic Edit view", () => {
       const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
       chest.value = String(Number(chest.value) + 1);
       chest.dispatchEvent(new Event("input", { bubbles: true }));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="failed"]')).not.toBeNull());
+      await waitForPatternEdit(root, "failed");
       clickId(root, "view-check");
       const paused = root.querySelector<HTMLElement>("#analysis-host [data-semantic-output-paused]");
       expect(paused?.getAttribute("role")).toBe("status");
@@ -599,7 +599,7 @@ describe("semantic Edit view", () => {
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     let resolveDigest!: (digest: ArrayBuffer) => void;
     vi.stubGlobal("crypto", {
       subtle: { digest: () => new Promise<ArrayBuffer>((resolve) => { resolveDigest = resolve; }) },
@@ -639,17 +639,17 @@ describe("semantic Edit view", () => {
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
 
     clickId(root, "garment-fitted");
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
 
     clickId(root, "garment-tee");
     // Saved pattern edits are cleared only after an explicit choice.
     clickId(root, "switch-confirm-save");
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     expect(root.querySelector<HTMLButtonElement>("#editor-reset")!.disabled).toBe(true);
   }, 15_000);
 
@@ -678,7 +678,7 @@ describe("semantic Edit view", () => {
     const initialY = Number(y.value);
     y.value = String(initialY + 0.05);
     y.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     expect(Number(y.value)).toBeCloseTo(initialY + 0.05, 5);
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
   });
@@ -766,12 +766,12 @@ describe("semantic Edit view", () => {
     localStorage.clear();
     const first = mount();
     openPatternEdit(first);
-    await vi.waitFor(() => expect(first.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(first, "valid");
     const coordinate = firstCurveXCoordinate(first);
     const anchorId = coordinate.dataset.editorHandleId!;
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(first.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(first, "valid");
     const changedCoordinate = [...first.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
       .find((input) => input.dataset.editorHandleId === anchorId && input.dataset.editorAxis === "x")!;
     const savedX = Number(changedCoordinate.value);
@@ -784,7 +784,7 @@ describe("semantic Edit view", () => {
     const reloaded = mount();
     openPatternEdit(reloaded);
     expect(reloaded.querySelector<HTMLButtonElement>("#editor-reset")?.disabled).toBe(false);
-    await vi.waitFor(() => expect(reloaded.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(reloaded, "valid");
     const restoredCoordinate = [...reloaded.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
       .find((input) => input.dataset.editorHandleId === anchorId && input.dataset.editorAxis === "x")!;
     expect(Number(restoredCoordinate.value)).toBeCloseTo(savedX, 5);
@@ -792,7 +792,7 @@ describe("semantic Edit view", () => {
     const chest = reloaded.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = String(Number(chest.value) + 2);
     chest.dispatchEvent(new Event("input", { bubbles: true }));
-    await vi.waitFor(() => expect(reloaded.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
+    await waitForPatternEdit(reloaded, "rebase-required");
     expect(reloaded.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
     // While the edits wait for review nothing can be typed or dragged: only Update or Clear are offered.
     expect(reloaded.querySelector("input[data-editor-coordinate], [data-direct-handle]")).toBeNull();
@@ -809,16 +809,16 @@ describe("semantic Edit view", () => {
     const root = mount();
     document.body.append(root);
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     const handle = firstCurveXCoordinate(root);
     handle.value = String(Number(handle.value) + 0.05);
     handle.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
 
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "102";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
+    await waitForPatternEdit(root, "rebase-required");
     clickId(root, "view-check");
     const correction = [...root.querySelectorAll<HTMLButtonElement>("[data-output-blocker]")]
       .find((button) => button.textContent === "Fix pattern edit")!;
@@ -835,7 +835,7 @@ describe("semantic Edit view", () => {
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
 
     const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
     const originalDraft = recipe.draft;
@@ -851,7 +851,7 @@ describe("semantic Edit view", () => {
       const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
       chest.value = String(Number(chest.value) + 2);
       chest.dispatchEvent(new Event("input", { bubbles: true }));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
+      await waitForPatternEdit(root, "rebase-required");
       root.querySelector<HTMLButtonElement>("#editor-rebase")!.click();
       expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull();
       expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("means something different");
@@ -866,17 +866,17 @@ describe("semantic Edit view", () => {
     const root = mount();
     clickId(root, "garment-tank");
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
 
     const coordinate = firstCurveXCoordinate(root);
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
 
     const shoulderWidth = root.querySelector<HTMLInputElement>('input[data-field="shoulderWidth"]')!;
     shoulderWidth.value = String(Number(shoulderWidth.value) + 1);
     shoulderWidth.dispatchEvent(new Event("input", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
+    await waitForPatternEdit(root, "rebase-required");
     expect(root.querySelector('[data-editor-validation="rebase-required"]')?.textContent)
       .toContain("measurements.shoulderWidth");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
@@ -889,12 +889,12 @@ describe("semantic Edit view", () => {
     localStorage.clear();
     const first = mount();
     openPatternEdit(first);
-    await vi.waitFor(() => expect(first.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(first, "valid");
     const coordinate = firstCurveXCoordinate(first);
     const anchorId = coordinate.dataset.editorHandleId!;
     coordinate.value = String(Number(coordinate.value) + 0.05);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => expect(first.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(first, "valid");
     const changedCoordinate = [...first.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
       .find((input) => input.dataset.editorHandleId === anchorId && input.dataset.editorAxis === "x")!;
     const recoveredX = Number(changedCoordinate.value);
@@ -909,7 +909,7 @@ describe("semantic Edit view", () => {
     expect(recovered.querySelector("#recovery-accept")).not.toBeNull();
     recovered.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
     openPatternEdit(recovered);
-    await vi.waitFor(() => expect(recovered.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(recovered, "valid");
     const restoredCoordinate = [...recovered.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
       .find((input) => input.dataset.editorHandleId === anchorId && input.dataset.editorAxis === "x")!;
     expect(Number(restoredCoordinate.value)).toBeCloseTo(recoveredX, 5);
@@ -933,11 +933,11 @@ describe("semantic Edit view", () => {
       const baseline = new Map(files);
 
       openPatternEdit(root);
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+      await waitForPatternEdit(root, "valid");
       const coordinate = firstCurveXCoordinate(root);
       coordinate.value = String(Number(coordinate.value) + 0.05);
       coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+      await waitForPatternEdit(root, "valid");
 
       reachExportStage(root);
       for (const id of ["#export-svg", "#export-techpack", "#export-projector"]) {

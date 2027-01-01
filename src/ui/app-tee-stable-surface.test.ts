@@ -2,10 +2,12 @@
 // The Tee's Measure and Style steps, mounted: the drawing keeps its camera while it is
 // edited, a refused entry leaves the last drawing up without opening any output, the
 // header says only whether the style is saved, and the Style panel says things once.
+import { makerCall, waitForMaker } from "../../test-support/maker-settled";
 import { webcrypto } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { mountApp, unmountApp } from "./app";
+import { ProjectManager } from "./project-manager";
 import { openProjectWorkflow, type ProjectWorkflow } from "./project-workflow";
 
 const roots: HTMLElement[] = [];
@@ -492,14 +494,21 @@ async function projectAt(step: "measure" | "fit"): Promise<{ root: HTMLElement; 
   const root = teeAt(step, { projectWorkflow: workflow });
   const status = get(root, "#project-persistence-state");
   // The starter reads Unsaved until it is saved; these tests follow a saved style being edited.
+  const save = vi.spyOn(workflow, "saveActiveDesign");
+  const syncSaveState = vi.spyOn(ProjectManager.prototype, "syncDesignSaveState");
   click(root, "#save-pattern");
-  await vi.waitFor(() => expect(status.textContent).toBe("Saved in this style"), { timeout: 15_000 });
+  await makerCall(save);
+  // The header is written before requestSave clears its pending guard.
+  await waitForMaker(() => expect(syncSaveState).toHaveBeenCalledTimes(2));
+  expect(status.textContent).toBe("Saved in this style");
+  syncSaveState.mockRestore();
+  save.mockRestore();
   const said: string[] = [];
-  new MutationObserver(() => { said.push(status.textContent!); })
-    .observe(status, { childList: true, characterData: true, subtree: true });
+  const observer = new MutationObserver(() => { said.push(status.textContent!); });
+  observer.observe(status, { childList: true, characterData: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
   return { root, status, said };
 }
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 const failure = (code?: string): Error => Object.assign(new Error("synthetic storage failure"), code ? { code } : {});
 
 describe("Tee quiet save status", () => {
@@ -510,10 +519,12 @@ describe("Tee quiet save status", () => {
       .mockImplementation(() => new Promise<void>((resolve) => { finishRecovery = resolve; }) as never);
     const history = vi.spyOn(workflow!, "recordFieldHistory");
     edit(field(root, "chest"), "1", "10", "104");
-    await vi.waitFor(() => expect(history).toHaveBeenCalled());
-    finishRecovery();
-    await settle();
-    expect(recovery).toHaveBeenCalled();
+    try {
+      await waitForMaker(() => expect(history).toHaveBeenCalled());
+    } finally {
+      finishRecovery();
+    }
+    await Promise.all([makerCall(recovery), makerCall(history)]);
     expect(status.textContent).toBe("Unsaved changes");
     expect(status.dataset.state).toBe("unsaved");
     expect([...new Set(said)]).toEqual(["Unsaved changes"]);
@@ -524,11 +535,17 @@ describe("Tee quiet save status", () => {
   it("holds one recovery failure through further typing and withdraws it when recovery works again", async () => {
     const { root, status, said } = await projectAt("measure");
     const recovery = vi.spyOn(workflow!, "saveRecovery").mockRejectedValue(failure());
-    vi.spyOn(workflow!, "recordFieldHistory").mockRejectedValue(failure());
+    const history = vi.spyOn(workflow!, "recordFieldHistory").mockRejectedValue(failure());
     edit(field(root, "chest"), "1", "10", "104");
-    await settle();
+    await Promise.all([
+      expect(makerCall(recovery)).rejects.toThrow("synthetic storage failure"),
+      expect(makerCall(history)).rejects.toThrow("synthetic storage failure"),
+    ]);
     edit(field(root, "chest"), "1", "10", "106");
-    await settle();
+    await Promise.all([
+      expect(makerCall(recovery, 1)).rejects.toThrow("synthetic storage failure"),
+      expect(makerCall(history, 1)).rejects.toThrow("synthetic storage failure"),
+    ]);
     const shown = "Recovery save failed · the latest unsaved edits may be lost if the app closes.";
     expect(status.textContent).toBe(shown);
     expect(status.dataset.state).toBe("failed");
@@ -536,51 +553,77 @@ describe("Tee quiet save status", () => {
     expect(said).toEqual(["Unsaved changes", shown]);
 
     recovery.mockResolvedValue(undefined as never);
-    vi.spyOn(workflow!, "recordFieldHistory").mockResolvedValue(undefined as never);
+    history.mockResolvedValue(undefined as never);
     edit(field(root, "chest"), "108");
-    await vi.waitFor(() => expect(status.textContent).toBe("Unsaved changes"));
+    await Promise.all([makerCall(recovery, 2), makerCall(history, 2)]);
+    await waitForMaker(() => expect(status.textContent).toBe("Unsaved changes"));
   }, 60_000);
 
   it("withdraws a field history failure only when history is written, and reports a stale project over it", async () => {
     const { root, status } = await projectAt("measure");
+    const recovery = vi.spyOn(workflow!, "saveRecovery");
+    const record = workflow!.recordFieldHistory.bind(workflow!);
     const history = vi.spyOn(workflow!, "recordFieldHistory").mockRejectedValue(failure());
     edit(field(root, "chest"), "104");
-    await vi.waitFor(() => expect(status.textContent).toContain("Field history save failed"));
-    history.mockRestore();
-    edit(field(root, "chest"), "106");
-    await vi.waitFor(() => expect(status.textContent).toBe("Unsaved changes"));
+    await expect(makerCall(history)).rejects.toThrow("synthetic storage failure");
+    await waitForMaker(() => expect(status.textContent).toContain("Field history save failed"));
 
-    vi.spyOn(workflow!, "recordFieldHistory").mockRejectedValue(failure());
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    history.mockImplementationOnce(async (...args) => {
+      await pending;
+      return record(...args);
+    });
+    try {
+      edit(field(root, "chest"), "106");
+      await makerCall(recovery, 1);
+      expect(status.textContent).toContain("Field history save failed");
+    } finally {
+      release();
+    }
+    await makerCall(history, 1);
+    await waitForMaker(() => expect(status.textContent).toBe("Unsaved changes"));
+    expect(workflow!.snapshot.fieldObservations.flatMap((record) => record.observations))
+      .toContainEqual(expect.objectContaining({ fieldId: "body.chest-girth", rawValue: "106" }));
+
     edit(field(root, "chest"), "108");
-    await vi.waitFor(() => expect(status.textContent).toContain("Field history save failed"));
-    vi.spyOn(workflow!, "saveRecovery").mockRejectedValue(failure("conflict"));
+    await expect(makerCall(history, 2)).rejects.toThrow("synthetic storage failure");
+    await waitForMaker(() => expect(status.textContent).toContain("Field history save failed"));
+    recovery.mockRejectedValueOnce(failure("conflict"));
     edit(field(root, "chest"), "110");
-    await vi.waitFor(() => expect(status.textContent).toBe("Stale project · reload before continuing to save."));
+    await expect(makerCall(recovery, 3)).rejects.toMatchObject({ code: "conflict" });
+    await expect(makerCall(history, 3)).rejects.toThrow("synthetic storage failure");
+    await waitForMaker(() => expect(status.textContent).toBe("Stale project · reload before continuing to save."));
     expect(status.dataset.state).toBe("stale");
-  }, 60_000);
+  }, 90_000);
 
   it("keeps a failed Save shown, with Save now, until a save succeeds", async () => {
     const { root, status } = await projectAt("measure");
-    const save = vi.spyOn(workflow!, "saveActiveDesign").mockRejectedValue(failure());
+    const save = vi.spyOn(workflow!, "saveActiveDesign").mockRejectedValueOnce(failure());
+    const history = vi.spyOn(workflow!, "recordFieldHistory");
     edit(field(root, "chest"), "104");
     click(root, "#save-pattern");
-    await vi.waitFor(() => expect(status.textContent).toBe("Save failed: synthetic storage failure"));
+    await expect(makerCall(save)).rejects.toThrow("synthetic storage failure");
+    await waitForMaker(() => expect(status.textContent).toBe("Save failed: synthetic storage failure"));
     edit(field(root, "chest"), "106");
-    await settle();
+    await makerCall(history, 1);
     expect(status.textContent).toBe("Save failed: synthetic storage failure");
-    save.mockRestore();
+    expect(get<HTMLButtonElement>(root, "#save-retry").hidden).toBe(false);
     click(root, "#save-retry");
-    await vi.waitFor(() => expect(status.textContent).toBe("Saved in this style"));
+    await makerCall(save, 1);
+    await waitForMaker(() => expect(status.textContent).toBe("Saved in this style"));
+    expect(workflow!.snapshot.activeStyle.design.measurements.chest).toBe(106);
     expect(status.dataset.state).toBe("saved");
-  }, 60_000);
+  }, 75_000);
 
   it("settles wording left by a narrating step and leaves other steps as they were", async () => {
     const { root, status } = await projectAt("measure");
+    const recovery = vi.spyOn(workflow!, "saveRecovery");
     click(root, "#journey-step-start");
     type(get<HTMLInputElement>(root, "#hem-length"), "75");
     commit(get<HTMLInputElement>(root, "#hem-length"));
-    await vi.waitFor(() => expect(workflow!.snapshot.activeRecovery).not.toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await makerCall(recovery);
+    expect(workflow!.snapshot.activeRecovery?.payload.rawMeasurements.length).toBe("75");
     click(root, "#journey-step-measure");
     expect(status.textContent).toMatch(/^(Unsaved changes|Saved in this style)$/);
   }, 60_000);

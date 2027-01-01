@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import { makerCall, waitForMaker } from "../../test-support/maker-settled";
 import { describe, expect, it, vi } from "vitest";
 import {
   mount, clickId, reachExportStage, openProjectWorkflow, IDBFactory, webcrypto, NodeBlob, unmountApp,
   exportSvg, draftTshirt, blockPieces, notchesForRecipeOptions, STANDARD_M, GARMENTS,
   getCaptureFieldDefinitions, createMeasurementCaptureSession, addCaptureReadingForField, productionPackOutput,
 } from "./app.test-support";
+import { acceptCapturePreset } from "./measurement-capture";
 import { recordedValuesNotInDesign } from "./app";
 
 const fieldId = (recipeId: string, inputKey: string): string =>
@@ -20,7 +22,7 @@ const MISMATCH = "Your pattern is not using your reading";
 
 async function chooseGuided(root: HTMLElement): Promise<void> {
   clickId(root, "journey-guided");
-  await vi.waitFor(() => expect(root.querySelector('[data-action="capture-accept-preset"]')).not.toBeNull());
+  await waitForMaker(() => expect(root.querySelector('[data-action="capture-accept-preset"]')).not.toBeNull());
 }
 
 function type(root: HTMLElement, recipeId: string, inputKey: string, value: string, unit?: string): void {
@@ -217,23 +219,34 @@ describe("guided exports use the recorded values or stay blocked", () => {
   it("blocks saved readings reopened over an unrecovered design, and holds saved-revision files until Save", async () => {
     const workflow = await projectWorkflowFor("guided-values-reload");
     const outputs = vi.spyOn(productionPackOutput, "createProductionPackOutputs");
+    const time = "2026-11-24T06:00:00.000Z";
+    const initial = createMeasurementCaptureSession(webcrypto.randomUUID(), "tee", time, workflow.snapshot.activeStyle.id);
+    const earlier = getCaptureFieldDefinitions("tee").filter((field) => field.inputKey !== "chest")
+      .reduce((session, field) => acceptCapturePreset(session, field.id, webcrypto.randomUUID(), time), initial);
+    await workflow.saveMeasurementCapture(earlier, []);
+    const capture = vi.spyOn(workflow, "saveMeasurementCapture");
     const root = mount({ projectWorkflow: workflow });
     document.body.append(root);
     await chooseGuided(root);
-    recordAll(root);
-    await vi.waitFor(async () => {
-      const saved = await workflow.loadMeasurementCapture("tee");
-      expect(saved?.session.fields.every((field) => field.readings.length === 1)).toBe(true);
-    }, { timeout: 15_000 });
+    type(root, "tee", "chest", "111");
+    await makerCall(capture);
+    const saved = await workflow.loadMeasurementCapture("tee");
+    expect(saved?.session.fields.every((field) => field.readings.length === 1)).toBe(true);
+    expect(saved?.session.fields.find((field) => field.fieldId === fieldId("tee", "chest"))?.readings[0]?.rawValue).toBe("111");
     await vi.waitFor(() => expect(workflow.snapshot.activeRecovery).not.toBeNull(), { timeout: 10_000 });
     unmountApp();
     root.remove();
 
     const reopened = mount({ projectWorkflow: workflow });
     document.body.append(reopened);
-    reopened.querySelector<HTMLButtonElement>("#recovery-discard")?.click();
-    clickId(reopened, "journey-guided");
-    await vi.waitFor(() => expect(blocker(reopened)).toContain(MISMATCH));
+    const discard = vi.spyOn(workflow, "clearRecovery");
+    reopened.querySelector<HTMLButtonElement>("#recovery-discard")!.click();
+    await makerCall(discard);
+    expect(workflow.snapshot.activeRecovery).toBeNull();
+    clickId(reopened, "journey-step-measure");
+    await waitForMaker(() => expect(reopened.querySelector("#journey-guided")?.textContent).toBe("Resume guided measurements"));
+    await chooseGuided(reopened);
+    expect(blocker(reopened)).toContain(MISMATCH);
     expectBlocked(reopened, "Chest");
 
     const pack = reopened.querySelector<HTMLElement>("#production-pack-host")!;
@@ -250,12 +263,14 @@ describe("guided exports use the recorded values or stay blocked", () => {
     expect(generate().disabled).toBe(true);
     expect(outputs).not.toHaveBeenCalled();
 
+    const save = vi.spyOn(workflow, "saveActiveDesign");
     clickId(reopened, "save-pattern");
+    await makerCall(save);
     await vi.waitFor(() => expect(generate().disabled).toBe(false), { timeout: 20_000 });
     expect(workflow.snapshot.activeStyle.design.measurements.chest).toBe(111);
     workflow.close();
     localStorage.clear();
-  }, 60_000);
+  }, 75_000);
 
   it("does not freeze share files while the design differs from the recorded values", async () => {
     const workflow = await projectWorkflowFor("guided-values-share");

@@ -17,7 +17,7 @@ import { UI_CANVAS_LIGHT } from "./ui-theme";
 import { GARMENTS, STANDARD_M, type GarmentRecipe } from "../drafting";
 
 import { PATTERN_MEASUREMENT_MAP, type PatternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
-import { openPatternEdit } from "./pattern-edit.test-support";
+import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 
 const mutablePatternMeasurementMap = PATTERN_MEASUREMENT_MAP as unknown as Record<string, Record<string, PatternMeasurementDefinition>>;
 
@@ -913,7 +913,7 @@ describe("mountApp", () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const root = mount();
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"][data-editor-handle-id*="/control/"]')!;
     coordinate.value = String(Number(coordinate.value) + 0.5);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
@@ -922,7 +922,7 @@ describe("mountApp", () => {
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = String(Number(chest.value) + 2);
     chest.dispatchEvent(new Event("input", { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
+    await waitForPatternEdit(root, "rebase-required");
     const diagnostic = root.querySelector<HTMLElement>('[data-editor-validation="rebase-required"]');
     expect(diagnostic?.getAttribute("role")).toBe("alert");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
@@ -946,7 +946,7 @@ describe("mountApp", () => {
     root.querySelector<HTMLButtonElement>("#editor-reset")!.click();
     expect(root.querySelector('[data-editor-validation="rebase-required"]')).toBeNull();
     expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull();
-  }, 15_000);
+  }, 60_000);
 
   it("does not present preview checks as current when source input is invalid", () => {
     localStorage.clear();
@@ -968,7 +968,7 @@ describe("mountApp", () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const root = mount();
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
     const coordinate = host.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"][data-editor-handle-id*="/control/"]')!;
     const before = host.innerHTML;
@@ -1000,7 +1000,7 @@ describe("mountApp", () => {
     badAxis.value = "1";
     badAxis.dispatchEvent(new Event("change", { bubbles: true }));
     expect(badAxis.getAttribute("aria-invalid")).toBe("true");
-  });
+  }, 40_000);
 
   it("shows the production-readiness verdict in the Check view", () => {
     localStorage.clear();

@@ -44,7 +44,7 @@ import { parseTechPackPomRecordSet } from "./tech-pack-sample-qa-records";
 import type { TechPackRecord } from "./tech-pack-records";
 
 import * as productionPackOutput from "./tech-pack-output";
-import { openPatternEdit } from "./pattern-edit.test-support";
+import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -2207,7 +2207,7 @@ describe("mountApp", () => {
     expect(modeledChest()).toBe("108 cm");
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
   });
 
   it("validates semantic editing with an explicit Classic Tee chest allowance", async () => {
@@ -2225,7 +2225,7 @@ describe("mountApp", () => {
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
     expect(chestEase.getAttribute("aria-invalid")).toBe("false");
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     const lastFingerprintCall = fingerprintSpy.mock.calls[fingerprintSpy.mock.calls.length - 1];
     expect(lastFingerprintCall?.[3]?.options).toEqual({ chestEase: 8 });
   });
@@ -2700,7 +2700,7 @@ describe("mountApp", () => {
       .toContain("30–300 cm");
 
     openPatternEdit(root);
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    await waitForPatternEdit(root, "valid");
     const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-handle-id*="/control/"][data-editor-axis="x"]')!;
     const before = Number(coordinate.value);
     coordinate.closest<HTMLElement>("[data-range-control]")!
