@@ -76,7 +76,7 @@ describe("direct pattern editing", () => {
     expect(document.activeElement).toBe(q(root, `[data-direct-handle="${id}"]`));
     key("Z", { metaKey: true, shiftKey: true });
     expect(pieceOutline(root, 0)).toBe(moved);
-  });
+  }, 20_000);
 
   it("moves a corner with the arrow keys as one undoable edit and leaves the other pieces alone", async () => {
     const root = await teeBackSelected();

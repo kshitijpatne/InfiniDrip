@@ -115,6 +115,7 @@ import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY
 import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_ENTRY_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
+import { layoutPatternHandles } from "./pattern-handle-layout";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
 import { EMPTY_TRANSFORM, effectiveSize, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
 import {
@@ -5204,15 +5205,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const tips = dartTips(piece);
     return new Set(handles.filter((handle) => handle.kind === "vertex" && tips.some((tip) => tip.edgeIndex === handle.edge)).map((handle) => handle.id));
   };
+  const patternEdgeName = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_~]+/g, " ").toLowerCase();
   const directHandleLabel = (piece: Piece, handle: Handle): string => {
-    const plain = (name: string): string => name.replace(/[-_]+/g, " ");
+    const plain = patternEdgeName;
     const count = piece.edges.length;
-    const nudge = " Arrow keys move it 0.1 cm; Shift moves 1 cm.";
+    const lock = handleAxisLock(piece, handle);
+    const nudge = lock.x ? " Move along the fold with Up and Down. Each step is 0.1 cm; Shift makes it 1 cm."
+      : " Arrow keys move it 0.1 cm; Shift moves 1 cm.";
     const tip = handle.kind === "vertex" ? dartTips(piece).find((candidate) => candidate.edgeIndex === handle.edge) : undefined;
     if (tip) return `Move the dart's tip: now ${dartWords(tip)}. The mouth stays where it is.${nudge}`;
+    const edge = piece.edges[handle.edge]!;
+    const position = ` Position ${handle.pos.x.toFixed(2)}, ${handle.pos.y.toFixed(2)} cm on the piece.`;
     return handle.kind === "vertex"
-      ? `Move the corner where ${plain(piece.edges[(handle.edge - 1 + count) % count]!.name)} meets ${plain(piece.edges[handle.edge]!.name)}.${nudge}`
-      : `Shape the ${plain(piece.edges[handle.edge]!.name)} curve.${nudge}`;
+      ? `Move the corner where ${plain(piece.edges[(handle.edge - 1 + count) % count]!.name)} meets ${plain(edge.name)}.${position}${nudge}`
+      : `Shape the ${handle.id.endsWith("/1") ? "start" : "end"} of the ${plain(edge.name)} curve.${position}${nudge}`;
   };
   const directHandlesFor = (target: { readonly roleId: string; readonly piece: Piece }): Handle[] =>
     semanticEditorHandles(recipe.name, block({ [target.roleId]: target.piece }, []), target.roleId);
@@ -5221,7 +5227,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     target.piece.edges.flatMap((edge, index) => {
       const { at, normal } = edgeMiddle(target.piece, index);
       if (!normal || (target.piece.onFold && foldEdgeName(edge.name))) return [];
-      return [{ index, at, label: `Move the ${edge.name.replace(/[-_]+/g, " ")} edge in or out. Arrow keys move it 0.1 cm; Shift moves 1 cm.` }];
+      return [{ index, at, label: `Move the ${patternEdgeName(edge.name)} edge in or out. Arrow keys move it 0.1 cm; Shift moves 1 cm.` }];
     });
   /** The one edit panel under the drawing: status, the reasons an edit or its files are paused, Undo, Redo, Clear,
    * Update, and every handle's exact position for keyboard and assistive-technology use. */
@@ -5412,6 +5418,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       readingKey.style.overflowY = compact ? "visible" : "auto";
       holdDraftingCamera(viewport, content, [{ svg, width,
         columnWidth: compact ? viewportWidth : Math.max(Math.ceil(graphicColumnWidth), Math.ceil(width)) }]);
+      layoutPatternHandles(svg);
       showZoom(zoomOutput);
       return;
     }
@@ -5428,6 +5435,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     content.style.alignItems = "center";
     content.style.width = `${Math.max(viewportWidth, Math.ceil(width))}px`;
     holdDraftingCamera(viewport, content, [{ svg, width, columnWidth: Math.max(viewportWidth, Math.ceil(width)) }]);
+    layoutPatternHandles(svg);
     logo.sizeCanvasLabels(svg);
     showZoom(zoomOutput);
   };
@@ -8926,10 +8934,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       moved, directHandlesFor(shown), drag.gesture.selected, activeCanvasPalette(screenTheme),
       (handle) => directHandleLabel(moved, handle), drag.transform, directEdgesFor(shown), dartTipIds(moved, directHandlesFor(shown))));
     overlay?.remove();
+    layoutPatternHandles(drag.svg);
   };
   const commitDirectGesture = (target: DirectTarget, gesture: DirectGesture, raw: Point): void => {
     const moves = directMoves(target, gesture, raw).map(({ handle, delta }) => ({ anchorId: handle.id, delta }));
-    if (commitSemanticMoves(moves)) canvasHost.querySelector<SVGElement>(gesture.selector)?.focus();
+    commitSemanticMoves(moves);
+    canvasHost.querySelector<SVGElement>(gesture.selector)?.focus({ preventScroll: true });
   };
   const shiftSemanticHistory = (direction: "undo" | "redo"): void => {
     if (!semanticEdits || !semanticEditCanMutate()) return;
@@ -8966,6 +8976,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const origin = svg && transform ? directPoint(svg, transform, event as MouseEvent) : null;
     if (!target || !svg || !transform || !gesture || !origin) return;
     event.preventDefault();
+    (grabbed as SVGElement).focus({ preventScroll: true });
     selectedId = gesture.selected;
     directDrag = { gesture, target, svg, transform, origin, delta: { x: 0, y: 0 } };
   });

@@ -70,18 +70,21 @@ export function renderDirectHandles(
   tips: ReadonlySet<string> = new Set(),
 ): string {
   const controlColor = palette === BLUEPRINT ? CONTROL : palette.marker;
+  const label = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   const targets = handles.map((h) =>
-    `<g data-direct-handle="${h.id}"${tips.has(h.id) ? " data-dart-tip" : ""} tabindex="0" role="button" aria-label="${describe(h).replace(/"/g, "&quot;")}" ` +
-    `style="cursor:grab">${handleMark(h, h.id === selectedId, palette, tips.has(h.id))}` +
-    `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.6" fill="transparent" stroke="none"/></g>`).join("");
+    `<g data-direct-handle="${h.id}"${tips.has(h.id) ? " data-dart-tip" : ""} tabindex="0" role="button" aria-label="${label(describe(h))}" ` +
+    `style="cursor:grab"><title>${label(describe(h))}</title>${handleMark(h, h.id === selectedId, palette, tips.has(h.id))}` +
+    `<circle data-direct-hit cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.6" fill="transparent" stroke="none"/></g>`).join("");
   const bars = edges.map((edge) => {
     const { x, y } = edge.at;
-    return `<g data-direct-edge="${edge.index}" tabindex="0" role="button" aria-label="${edge.label.replace(/"/g, "&quot;")}" style="cursor:grab">` +
+    return `<g data-direct-edge="${edge.index}" tabindex="0" role="button" aria-label="${label(edge.label)}" style="cursor:grab"><title>${label(edge.label)}</title>` +
       `<path d="M ${round(x - 0.8)} ${round(y)} L ${round(x)} ${round(y - 0.8)} L ${round(x + 0.8)} ${round(y)} L ${round(x)} ${round(y + 0.8)} Z" ` +
       `fill="${palette.fill}" stroke="${palette.lineActive}" stroke-width="0.25"/>` +
-      `<circle cx="${round(x)}" cy="${round(y)}" r="1.6" fill="transparent" stroke="none"/></g>`;
+      `<circle data-direct-hit cx="${round(x)}" cy="${round(y)}" r="1.6" fill="transparent" stroke="none"/></g>`;
   }).join("");
-  return `<g data-direct-handles transform="${transform}" style="touch-action:none">${tieMarks(piece, handles, controlColor)}${bars}${targets}</g>`;
+  const leaders = Array.from({ length: edges.length + handles.length }, () =>
+    `<line data-direct-leader stroke="${controlColor}" stroke-width="1" stroke-opacity="0.65" vector-effect="non-scaling-stroke" pointer-events="none"/>`).join("");
+  return `<g data-direct-handles transform="${transform}" style="touch-action:none">${tieMarks(piece, handles, controlColor)}${leaders}${bars}${targets}</g>`;
 }
 
 /** One seam's mark on one piece: the edge it lies along and where its number sits, in that piece's own cm space. */
