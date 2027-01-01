@@ -302,6 +302,12 @@ function captureKey(styleId: string, recipeId: string): string {
   return JSON.stringify([styleId, recipeId]);
 }
 
+export class CommittedCustomStyleReloadError extends Error {
+  constructor(readonly cause: unknown) {
+    super("The custom style was saved. Reload before editing or saving.");
+  }
+}
+
 export class ProjectWorkflow {
   private tail: Promise<void> = Promise.resolve();
   /** Last capture record read or written here, per style and recipe; the CAS base for the next save. */
@@ -1213,7 +1219,11 @@ export class ProjectWorkflow {
         expectedProjectRevision: current.project.revision,
       });
       this.captureRecords.set(captureKey(id, recipeId), capture);
-      return this.reloadLoaded();
+      try {
+        return await this.reloadLoaded();
+      } catch (error) {
+        throw new CommittedCustomStyleReloadError(error);
+      }
   }
 
   async renameActiveStyle(nameInput: string): Promise<LoadedProject> {

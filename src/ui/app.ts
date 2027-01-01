@@ -163,7 +163,7 @@ import {
   journeyBarMarkup, checklistMarkup, tutorialMarkup, tutorialAnnouncement,
   tutorialStepForJourneyStep, loadJourneyWithStatus, saveJourney,
 } from "./journey";
-import { ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
+import { CommittedCustomStyleReloadError, ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
 import {
   createProductionPackOutputs,
   validatedExportInputs,
@@ -2078,11 +2078,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const routeKey = (styleId: string | null | undefined, garment: string): string => `${styleId ?? ""}:${garment}`;
   // Waits that a change of style, garment, route or reading must not cut into. While one is
   // pending, actions are refused rather than queued; its operation releases it however it ends.
-  type ActionHold = { readonly activity: string; readonly values: ReadonlyMap<EventTarget, string> };
+  type ActionHold = { readonly activity: string; readonly values: ReadonlyMap<EventTarget, string>; readonly recoveryMessage?: string };
   let actionHold: ActionHold | null = null;
-  const holdActions = (activity: string): (() => void) => {
+  const holdActions = (activity: string, recoveryMessage?: string): (() => void) => {
     const hold: ActionHold = {
-      activity,
+      activity, recoveryMessage,
       values: new Map([...root.querySelectorAll<HTMLInputElement>("input, select, textarea")]
         .map((control) => [control, control.value])),
     };
@@ -2091,7 +2091,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const refuseWhileHeld = (): boolean => {
     if (!actionHold) return false;
-    flash(`Please wait while ${actionHold.activity}. Nothing was changed.`, UI_INLINE.lineActive);
+    flash(actionHold.recoveryMessage ?? `Please wait while ${actionHold.activity}. Nothing was changed.`, UI_INLINE.lineActive);
     return true;
   };
   const guardHeldAction = (event: Event): void => {
@@ -2116,6 +2116,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const began = current();
     return () => isCurrentMount() && current() === began;
   };
+  /** Only the transition times out. Its storage write keeps its original owner and may still finish. */
+  const waitForWorkspaceWrites = async (flush: () => Promise<void>): Promise<void> => {
+    let timer = 0;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error(
+        "The save is still pending. This action stopped. Try again when it finishes, or reload to open the last saved version.",
+      )), 15_000);
+    });
+    try {
+      await Promise.race([flush(), deadline]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
   /** Applies a change only after pending writes finish, holding other actions meanwhile. */
   const afterPendingWrites = (
     flush: () => Promise<void>, apply: () => void, fail: (error: unknown) => void,
@@ -2123,7 +2138,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const unchanged = unchangedSince();
     // With nothing in flight the flush settles before another action can arrive.
     const release = writesPending() ? holdActions("pending changes are saved") : null;
-    void flush().then(() => {
+    const writing = release ? waitForWorkspaceWrites(flush) : flush();
+    void writing.then(() => {
       release?.();
       if (unchanged()) apply();
     }).catch(fail).finally(() => release?.());
@@ -8397,13 +8413,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (journey.step === "measure" && measurementRoute === "guided" && projectWorkflow) {
         const unchanged = unchangedSince();
         const release = holdActions("the custom style is created");
+        let committed = false;
         const nextButton = root.querySelector<HTMLButtonElement>("#journey-next");
         if (nextButton) {
           nextButton.disabled = true;
           nextButton.setAttribute("aria-busy", "true");
         }
         void (async () => {
-          await flushCaptureSave();
+          await waitForWorkspaceWrites(flushCaptureSave);
           if (!unchanged()) return;
           measurementCapture = requireMatchingCaptureSession(measurementCapture, recipe.name);
           const seed = blankSavedDesignForGarment(recipe);
@@ -8413,6 +8430,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           let name = `Custom ${label}`;
           for (let suffix = 2; existingNames.has(name.toLocaleLowerCase()); suffix++) name = `Custom ${label} ${suffix}`;
           const loaded = await projectWorkflow.createCustomSizeStyle(name, design);
+          committed = true;
           const savedCapture = requireSavedCaptureCopy(await projectWorkflow.loadMeasurementCapture(recipe.name));
           // The new style is now active, so only a replaced mount can make this result stale.
           if (!isCurrentMount()) return;
@@ -8431,7 +8449,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           projectPersistenceState.dataset.state = "saved";
           advance();
         })().catch((error: unknown) => {
-          const message = customStyleCreationErrorMessage(error);
+          if (!isCurrentMount()) return;
+          const reload = committed || error instanceof CommittedCustomStyleReloadError;
+          const message = reload ? "The custom style was saved. Reload before editing or saving."
+            : customStyleCreationErrorMessage(error);
+          // A committed new style cannot receive any writes from the old editor session.
+          if (reload) holdActions("the saved style reloads", message);
           projectPersistenceState.textContent = message;
           projectPersistenceState.dataset.state = "failed";
           flash(message, UI_INLINE.lineActive);
@@ -8439,7 +8462,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           release();
           const currentNext = root.querySelector<HTMLButtonElement>("#journey-next");
           if (currentNext) {
-            currentNext.disabled = false;
+            currentNext.disabled = actionHold?.recoveryMessage !== undefined;
             currentNext.removeAttribute("aria-busy");
           }
         });
@@ -11688,7 +11711,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   addMountWindowListener("beforeunload", (event) => {
     if (activeMountRoot !== root) return;
-    if (outputRevision === savedRevision) return;
+    const unsavedCapture = captureSaveTimer !== null || captureWritesPending > 0 || captureSaveError !== null
+      || [...heldRoutes.values()].some((route) => route.saveError !== null);
+    if (outputRevision === savedRevision && !unsavedCapture) return;
     event.preventDefault();
     event.returnValue = "";
   });

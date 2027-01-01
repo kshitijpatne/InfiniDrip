@@ -14,6 +14,9 @@ import {
   type ReviewNoteTargetChoice, type ReviewNoteImportRow,
 } from "./review-notes-panel";
 
+const MAX_RETURNED_FILES = 32;
+const MAX_RETURNED_BYTES = 16 * REVIEW_NOTES_MAX_BYTES;
+
 export type ReviewNotesTargetChoice = ReviewNoteTargetChoice & (
   | { readonly pieceRole: string; readonly detailId?: never }
   | { readonly detailId: string; readonly pieceRole?: never }
@@ -417,6 +420,9 @@ export function createReviewNotesController(options: ReviewNotesControllerOption
     const ticket = ++fileEpoch;
     importState = { kind: "reading" }; render();
     try {
+      if (files.length > MAX_RETURNED_FILES || files.reduce((size, file) => size + file.size, 0) > MAX_RETURNED_BYTES) {
+        throw new ReviewNotesError("Choose up to 32 notes files and 16 MiB total at a time. Import additional files in another batch.");
+      }
       const results = await Promise.allSettled(files.map(async file => {
         if (file.size > REVIEW_NOTES_MAX_BYTES) throw new ReviewNotesError("Choose notes files smaller than 1 MiB each.");
         const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());

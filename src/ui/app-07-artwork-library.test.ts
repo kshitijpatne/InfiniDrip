@@ -988,7 +988,8 @@ describe("bundled local artwork library (Slice 203)", () => {
     }
   }, 20_000);
 
-  it("turns a ready guided capture into one saved custom style and withholds whole-run controls", async () => {
+  it.each(["normal reopen", "failed post-save capture read"] as const)
+    ("handles a ready custom style after %s without editing the wrong saved design", async (scenario) => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const workflow = await openProjectWorkflow({
@@ -1024,6 +1025,9 @@ describe("bundled local artwork library (Slice 203)", () => {
       )!;
       unfinishedRaw.value = "103";
       unfinishedRaw.dispatchEvent(new Event("input", { bubbles: true }));
+      const pendingUnload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(pendingUnload);
+      expect(pendingUnload.defaultPrevented).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(false);
       let releaseCreation!: () => void;
       let signalCreation!: () => void;
@@ -1036,7 +1040,11 @@ describe("bundled local artwork library (Slice 203)", () => {
         signalCreation();
         await creationBlocked;
         try {
-          return await createCustomStyle(...args);
+          const created = await createCustomStyle(...args);
+          if (scenario === "failed post-save capture read") {
+            vi.spyOn(workflow, "loadMeasurementCapture").mockRejectedValueOnce(new Error("Capture read failed after commit"));
+          }
+          return created;
         } finally {
           signalCreationFinished();
         }
@@ -1048,6 +1056,26 @@ describe("bundled local artwork library (Slice 203)", () => {
       releaseCreation();
       await creationFinished;
       const persistenceStatus = root.querySelector<HTMLElement>("#project-persistence-state")!;
+      if (scenario === "failed post-save capture read") {
+        await vi.waitFor(() => expect(persistenceStatus).toHaveProperty("textContent", "The custom style was saved. Reload before editing or saving."));
+        const stored = workflow.snapshot.activeStyle;
+        expect(isCustomOneSizeStyle(stored)).toBe(true);
+        const save = vi.spyOn(workflow, "saveActiveDesign");
+        const heldInput = root.querySelector<HTMLInputElement>('[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]')!;
+        const heldValue = heldInput.value;
+        heldInput.value = "130";
+        heldInput.dispatchEvent(new Event("input", { bubbles: true }));
+        clickId(root, "save-pattern");
+        expect(heldInput.value).toBe(heldValue);
+        expect(save).not.toHaveBeenCalled();
+        expect(workflow.snapshot.activeStyle).toBe(stored);
+        expect((await workflow.loadMeasurementCapture("woven-shirt"))?.styleId).toBe(stored.id);
+        return;
+      }
+      const persistedUnload = new Event("beforeunload", { cancelable: true });
+      await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("fit"));
+      window.dispatchEvent(persistedUnload);
+      expect(persistedUnload.defaultPrevented).toBe(false);
       if (persistenceStatus.dataset.state === "failed") throw new Error(persistenceStatus.textContent ?? "Custom style save failed.");
       expect(isCustomOneSizeStyle(workflow.snapshot.activeStyle)).toBe(true);
       await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("fit"));
