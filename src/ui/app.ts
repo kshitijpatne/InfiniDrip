@@ -145,7 +145,7 @@ import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwor
 import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
 import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
 import { PAGE_A4 } from "../export/pdf";
-import { techPackReading } from "../export/techpack";
+import { techPackReading, techPackReadingForGradePlan } from "../export/techpack";
 import { exportReaderMarkup } from "./export-reader";
 import { LogoController } from "./logo-controller";
 import { frontRecordKind } from "../surface/tee-logo";
@@ -1179,6 +1179,28 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   /** With a logo, the Tee's artwork file is the placement PDF, beside the original image. */
   /** Every garment but the Tee reads its Tech Pack on the Export screen, from what the file will print. */
+  /** Which design the file is made from: the style, the latest saved version, the kept copies, and whether the screen has moved on. */
+  const exportReaderFacts = (): string[] => {
+    const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const unsaved = persistentOutputRevision !== savedPersistentOutputRevision;
+    const facts: string[] = [];
+    if (projectWorkflow) {
+      const snapshot = projectWorkflow.snapshot;
+      const style = snapshot.activeStyle;
+      facts.push(`Style: ${style.name}.`);
+      const head = style.revisionHeadId === null ? undefined : snapshot.styleRevisions.find((revision) => revision.revisionId === style.revisionHeadId);
+      facts.push(head ? `Latest saved version: Version ${head.revisionNumber}, ${when(head.createdAt)}.` : "No saved version of this style yet.");
+      const kept = snapshot.exportManifests.filter((manifest) => manifest.styleId === style.id);
+      if (kept.length > 0) {
+        const latest = kept.reduce((a, b) => (a.capturedAt >= b.capturedAt ? a : b));
+        facts.push(`Kept copies of the files: ${kept.length}, the latest ${when(latest.capturedAt)}.`);
+      }
+    } else {
+      facts.push(`Style: ${targetStyle}.`);
+    }
+    facts.push(unsaved ? "The files are made from the design on screen, which has changes that are not saved yet." : "The files are made from the design on screen, which is saved.");
+    return facts;
+  };
   const syncExportReader = (): void => {
     const details = root.querySelector<HTMLDetailsElement>("#export-reader");
     if (!details) return;
@@ -1190,7 +1212,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     try {
       const techPackRecipe = recipeForTechPackOutputs();
       const own = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
-      const reading = techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
+      // A style with its own size plan reads the declared sizes, exactly as its file prints them.
+      const reading = own
+        ? techPackReadingForGradePlan(techPackRecipe, own.map((size) => ({ label: size.label, options: size.options!, block: size.block! })),
+          stretchFabric, gradePlanState!.plan!.baseSizeLabel!, pomExceptionRows(own))
+        : techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
       const placements = surfacePlacementsNow();
       const base = recipe.sizes.find((size) => size.step === 0) ?? recipe.sizes[0]!;
       // Each picture's visible ink is measured once from its file; the reader judges what prints, as the file does.
@@ -1205,7 +1231,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         showTolerance: reading.outputTechPack.measurementSpecToleranceColumn !== false,
         bom: reading.outputTechPack.bom, construction: reading.outputTechPack.construction,
         ...(reading.outputTechPack.constructionNotice === undefined ? {} : { constructionNotice: reading.outputTechPack.constructionNotice }),
-        artwork, ...(own ? { ownSizes: own.map((size) => size.label) } : {}),
+        artwork, ...(own ? { ownSizes: own.map((size) => size.label) } : {}), facts: exportReaderFacts(),
       });
     } catch {
       markup = `<p>The tech pack cannot be read until the pattern passes Check. Fix the values that fail, then come back.</p>`;

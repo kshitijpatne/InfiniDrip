@@ -52,6 +52,15 @@ describe("Tech Pack reader on Export", () => {
     expect(body.querySelector('[data-export-reader-section="artwork"]')).toBeNull();
   });
 
+  it("says which design the files are made from, and that the screen has changes that are not saved", () => {
+    const root = open("woven-shirt");
+    toExport(root);
+    const facts = [...root.querySelectorAll('#export-reader-body [data-export-reader-section="design"] li')].map((li) => li.textContent);
+    expect(facts.length).toBeGreaterThanOrEqual(2);
+    expect(facts[0]).toMatch(/^Style: /);
+    expect(facts.join(" ")).toMatch(/not saved yet|which is saved/);
+  });
+
   it("gives every size its own value for each measurement, in the order the file prints them", () => {
     const root = open("woven-shirt");
     toExport(root);

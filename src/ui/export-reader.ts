@@ -9,15 +9,17 @@ import type { SurfacePlacementReference } from "../export/surface-placement-pdf"
 export interface ExportReaderInput {
   readonly garment: string;
   readonly sizes: readonly string[];
-  readonly rows: readonly { readonly label: string; readonly values: readonly number[]; readonly tolerance?: number }[];
+  readonly rows: readonly { readonly label: string; readonly values: readonly (number | null)[]; readonly tolerance?: number }[];
   readonly measurementNote?: string;
   readonly showTolerance: boolean;
   readonly bom: readonly { readonly material: string; readonly placement: string; readonly qty: string }[];
   readonly construction: readonly string[];
   readonly constructionNotice?: string;
   readonly artwork: SurfacePlacementReference | null;
-  /** Set when the style has its own size plan: the sizes the file will print, named only. */
+  /** Set when the style has its own size plan: the sizes the file prints, which are the table's columns. */
   readonly ownSizes?: readonly string[];
+  /** Facts about which design the file is made from: the style, its saved version, whether the screen has moved on. */
+  readonly facts?: readonly string[];
 }
 
 const esc = (value: string): string =>
@@ -45,15 +47,19 @@ function artworkSection(ref: SurfacePlacementReference): string {
 }
 
 export function exportReaderMarkup(input: ExportReaderInput): string {
-  const measurements = input.ownSizes
+  const plan = input.ownSizes
     ? `<p>This style has its own size plan. The file prints ${input.ownSizes.length} size${input.ownSizes.length === 1 ? "" : "s"}: ` +
       `${input.ownSizes.map(esc).join(", ")}.</p>`
-    : `<table class="export-reader__table export-reader__table--sizes"><thead><tr><th scope="col">Measurement (cm)</th>` +
-      (input.showTolerance ? `<th scope="col">Tol +/-</th>` : "") +
-      input.sizes.map((size) => `<th scope="col">${esc(size)}</th>`).join("") + `</tr></thead><tbody>` +
-      input.rows.map((row) => `<tr><th scope="row">${esc(row.label)}</th>` +
-        (input.showTolerance ? `<td>${row.tolerance === undefined ? "-" : cm(row.tolerance)}</td>` : "") +
-        row.values.map((value) => `<td>${cm(value)}</td>`).join("") + `</tr>`).join("") + `</tbody></table>`;
+    : "";
+  const measurements = plan +
+    `<table class="export-reader__table export-reader__table--sizes"><thead><tr><th scope="col">Measurement (cm)</th>` +
+    (input.showTolerance ? `<th scope="col">Tol +/-</th>` : "") +
+    input.sizes.map((size) => `<th scope="col">${esc(size)}</th>`).join("") + `</tr></thead><tbody>` +
+    input.rows.map((row) => `<tr><th scope="row">${esc(row.label)}</th>` +
+      (input.showTolerance ? `<td>${row.tolerance === undefined ? "-" : cm(row.tolerance)}</td>` : "") +
+      row.values.map((value) => value === null ? `<td title="Approved as not applicable to this size">N/A</td>` : `<td>${cm(value)}</td>`).join("") + `</tr>`).join("") + `</tbody></table>`;
+  const facts = input.facts && input.facts.length > 0
+    ? `<section data-export-reader-section="design"><h4>Which design this is</h4><ul>${input.facts.map((fact) => `<li>${esc(fact)}</li>`).join("")}</ul></section>` : "";
   const bom = input.bom.length === 0 ? "" :
     `<section data-export-reader-section="materials"><h4>Materials</h4>` +
     `<table class="export-reader__table"><thead><tr><th scope="col">Material</th><th scope="col">Placement</th>` +
@@ -64,7 +70,7 @@ export function exportReaderMarkup(input: ExportReaderInput): string {
     `<section data-export-reader-section="construction"><h4>Construction</h4>` +
     (input.constructionNotice ? `<p class="export-reader__note">${esc(input.constructionNotice)}</p>` : "") +
     `<ol>${input.construction.map((step) => `<li>${esc(step)}</li>`).join("")}</ol></section>`;
-  return `<section data-export-reader-section="measurements"><h4>Measurements</h4>` +
+  return facts + `<section data-export-reader-section="measurements"><h4>Measurements</h4>` +
     (input.measurementNote ? `<p class="export-reader__note">${esc(input.measurementNote)}</p>` : "") + `${measurements}</section>` +
     bom + construction + (input.artwork ? artworkSection(input.artwork) : "");
 }

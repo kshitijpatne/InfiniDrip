@@ -782,6 +782,41 @@ export function exportTechPackV2(
  * V2 writer remains the only path for recipe-owned XS–XL runs. Every value —
  * spec table and Fit Record alike — is measured raw off the supplied blocks;
  * an approved not-applicable POM prints N/A and its reason, never a number. */
+/** What the all-sizes Tech Pack of a style with its own size plan says about the pattern: the approved base, the
+ *  declared measurements for each size (an approved not-applicable cell is null) and the materials. The PDF and the
+ *  on-screen reader both read it here. */
+export function techPackReadingForGradePlan(
+  recipe: GarmentRecipe,
+  run: readonly { readonly label: string; readonly options: GarmentOptions; readonly block: Block }[],
+  fabric: StretchFabric | undefined,
+  baseSizeLabel: string,
+  pomExceptions: readonly { readonly sizeLabel: string; readonly pomLabel: string; readonly reason: string }[] = [],
+) {
+  if (run.length === 0) throw new Error("A Tech Pack requires a validated non-empty grade-plan run.");
+  const baseIndex = run.findIndex((size) => size.label.toLocaleLowerCase("en-US") === baseSizeLabel.toLocaleLowerCase("en-US"));
+  if (baseIndex < 0) throw new Error("The approved base size is missing from the Tech Pack run.");
+  const base = run[baseIndex]!;
+  const outputTechPack = fabric && recipe.techPackForFabric
+    ? recipe.techPackForFabric(fabric)
+    : recipe.techPackForOptions ? recipe.techPackForOptions(base.options) : recipe.techPack;
+  const poms = pomsForRecipeOptions(recipe, base.options);
+  for (const exception of pomExceptions) {
+    if (!run.some((size) => size.label === exception.sizeLabel) || !poms.some((pom) => pom.label === exception.pomLabel)) {
+      throw new Error(`The not-applicable exception for ${exception.pomLabel} at ${exception.sizeLabel} does not match a declared size and POM.`);
+    }
+  }
+  const notApplicable = (sizeLabel: string, pomLabel: string): boolean =>
+    pomExceptions.some((exception) => exception.sizeLabel === sizeLabel && exception.pomLabel === pomLabel);
+  // Raw, unrounded cm read off each supplied (approved, possibly semantically edited) block. An approved
+  // not-applicable cell is null and its measure callback is never invoked: the POM may not exist on that size.
+  const rows: GradePlanSpecRow[] = poms.map((pom) => ({
+    label: modeledPomLabel(pom, recipe.name === "tee"),
+    values: run.map((size) => notApplicable(size.label, pom.label) ? null : pom.measure(size.block)),
+    tolerance: pom.tolerance,
+  }));
+  return { base, baseIndex, outputTechPack, poms, rows, sizes: run.map((size) => size.label) };
+}
+
 export function exportTechPackV2ForGradePlan(
   recipe: GarmentRecipe,
   run: readonly {
@@ -801,29 +836,7 @@ export function exportTechPackV2ForGradePlan(
   artworkText?: ArtworkText,
   placementPages?: PlacementPages,
 ): string {
-  if (run.length === 0) throw new Error("A Tech Pack requires a validated non-empty grade-plan run.");
-  const baseIndex = run.findIndex((size) => size.label.toLocaleLowerCase("en-US") === baseSizeLabel.toLocaleLowerCase("en-US"));
-  if (baseIndex < 0) throw new Error("The approved base size is missing from the Tech Pack run.");
-  const base = run[baseIndex];
-  const outputTechPack = fabric && recipe.techPackForFabric
-    ? recipe.techPackForFabric(fabric)
-    : recipe.techPackForOptions ? recipe.techPackForOptions(base.options) : recipe.techPack;
-  const poms = pomsForRecipeOptions(recipe, base.options);
-  for (const exception of pomExceptions) {
-    if (!run.some((size) => size.label === exception.sizeLabel) || !poms.some((pom) => pom.label === exception.pomLabel)) {
-      throw new Error(`The not-applicable exception for ${exception.pomLabel} at ${exception.sizeLabel} does not match a declared size and POM.`);
-    }
-  }
-  const notApplicable = (sizeLabel: string, pomLabel: string): boolean =>
-    pomExceptions.some((exception) => exception.sizeLabel === sizeLabel && exception.pomLabel === pomLabel);
-  // Raw, unrounded cm read off each supplied (approved, possibly semantically
-  // edited) block. An approved not-applicable cell is null and its measure
-  // callback is never invoked: the POM may not exist on that size's geometry.
-  const rows: GradePlanSpecRow[] = poms.map((pom) => ({
-    label: modeledPomLabel(pom, recipe.name === "tee"),
-    values: run.map((size) => notApplicable(size.label, pom.label) ? null : pom.measure(size.block)),
-    tolerance: pom.tolerance,
-  }));
+  const { base, baseIndex, outputTechPack, poms, rows } = techPackReadingForGradePlan(recipe, run, fabric, baseSizeLabel, pomExceptions);
   // The Fit Record reuses the base column rather than calling sampleSpec():
   // that would redraft an unedited recipe block and round to 0.1 cm.
   const fitRecord: FitRecordRow[] = poms.map((pom, index) => ({
