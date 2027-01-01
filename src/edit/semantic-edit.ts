@@ -783,6 +783,25 @@ export function replaySemanticEditsForDrafts(
 }
 
 /** Re-draft every registered size, replaying the same operation sequence in exact centimetres. */
+type GradedSourceRun = ReturnType<typeof gradeRecipeRun>;
+const gradedSourceRuns = new WeakMap<GarmentRecipe, { readonly key: string; readonly graded: GradedSourceRun }>();
+
+/**
+ * Every size's source draft is a pure function of the recipe, measurements, options and size steps, and an edit
+ * replays on top of it without changing it. Re-drafting all sizes for each edit is the dominant cost on dense
+ * garments, so the last run for a recipe is reused while its inputs are unchanged. Non-finite measurements are
+ * never held: they take the same path as before and are reported by validation.
+ */
+function gradedSourceRun(recipe: GarmentRecipe, measurements: Measurements, sizeSteps: readonly SizeStep[], options: GarmentOptions): GradedSourceRun {
+  if (!Object.values(measurements).every(Number.isFinite)) return gradeRecipeRun(recipe, measurements, sizeSteps, options);
+  const key = JSON.stringify([measurements, sizeSteps, options]);
+  const held = gradedSourceRuns.get(recipe);
+  if (held?.key === key) return held.graded;
+  const graded = gradeRecipeRun(recipe, measurements, sizeSteps, options);
+  gradedSourceRuns.set(recipe, { key, graded });
+  return graded;
+}
+
 export function evaluateSemanticEditDocument(
   recipe: GarmentRecipe,
   measurements: Measurements,
@@ -815,7 +834,7 @@ export function evaluateSemanticEditDocument(
     const issue: SemanticEditIssue = { code: "rebase-required", recipeId: recipe.name, message: `The pattern changed after you edited it.${detail} Review your edits before making files.` };
     return { status: "rebase-required", sourceFingerprint: currentSourceFingerprint, sizes: [], issues: [issue], canExportSize: () => false, canExportRun: false };
   }
-  const graded = gradeRecipeRun(recipe, measurements, sizeSteps, options);
+  const graded = gradedSourceRun(recipe, measurements, sizeSteps, options);
   const sizes = graded.map((size) => {
     const replay = applyOperationsToBlock(recipe, size.measurements, size.block, document.operations, size.label,
       document.sourceFingerprint, options);

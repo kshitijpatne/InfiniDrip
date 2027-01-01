@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GARMENTS, STANDARD_M, TEE, gradeRun, type GarmentRecipe, type Measurements } from "../drafting";
 import { point } from "../geometry";
 import type { Block } from "../drafting/block";
+import type { Piece } from "../drafting/piece";
 import {
   appendSemanticEditOperations,
   createAnchorMoveOperation,
@@ -623,5 +624,44 @@ describe("semantic edit conflict resolution", () => {
     expect(mergeConcurrentEditOperations([local], [{ ...distinctRemote, recipeId: "other-recipe" }]).issues[0].code).toBe("source-conflict");
     expect(mergeConcurrentEditOperations([local], [{ ...distinctRemote, schemaVersion: 1 as never }]).issues[0].code).toBe("source-conflict");
     expect(mergeConcurrentEditOperations([], []).ok).toBe(true);
+  });
+});
+
+describe("reusing the drafted size run between edits", () => {
+  const roleOf = (block: Block): Piece => Object.values(block.roles)[0]!;
+
+  it("drafts each size once while the design is unchanged, and never shows a stale draft", async () => {
+    const { fingerprint, document } = await emptyDocument(TEE);
+    const run = (measurements: Measurements) => evaluateSemanticEditDocument(TEE, measurements, optionsFor(TEE), document, fingerprint);
+    const first = run(STANDARD_M);
+    const again = run(STANDARD_M);
+    // Same inputs: the drafted pieces are the very same objects, so nothing was drafted twice.
+    expect(roleOf(again.sizes[0]!.block)).toBe(roleOf(first.sizes[0]!.block));
+    // A changed measurement drafts again, and the new pieces are exactly what a fresh draft gives.
+    const wider = { ...STANDARD_M, chest: STANDARD_M.chest + 6 };
+    const changed = run(wider);
+    expect(roleOf(changed.sizes[0]!.block)).not.toBe(roleOf(first.sizes[0]!.block));
+    expect(JSON.stringify(changed.sizes.map((size) => size.block)))
+      .toBe(JSON.stringify(gradeRun(wider, TEE.grade, TEE.sizes, TEE.draft, optionsFor(TEE), TEE.resolveOptionsForSize).map((size) => size.block)));
+  });
+
+  it("keeps edits independent of the held run: an edit never changes the source draft it replays on", async () => {
+    const { fingerprint, document } = await emptyDocument(TEE);
+    const base = sourceBlock(TEE);
+    const anchor = semanticAnchorCatalog(TEE.name, base)[0]!;
+    const edited = appendSemanticEditOperations(document, [moveOperation(TEE, base, fingerprint, "reuse-1", anchor.id, 0.5, 0.5)]);
+    const before = JSON.stringify(evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), document, fingerprint).sizes.map((size) => size.block));
+    const withEdit = evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), edited, fingerprint);
+    expect(JSON.stringify(withEdit.sizes.map((size) => size.block))).not.toBe(before);
+    expect(JSON.stringify(evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), document, fingerprint).sizes.map((size) => size.block))).toBe(before);
+  });
+
+  it("does not hold a design with a non-finite measurement", async () => {
+    const { fingerprint, document } = await emptyDocument(TEE);
+    const broken = { ...STANDARD_M, chest: Number.NaN };
+    const result = evaluateSemanticEditDocument(TEE, broken, optionsFor(TEE), document, fingerprint);
+    expect(result.issues.some((issue) => issue.code === "measurement-non-finite")).toBe(true);
+    const fine = evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), document, fingerprint);
+    expect(fine.issues).toEqual([]);
   });
 });

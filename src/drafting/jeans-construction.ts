@@ -22,8 +22,19 @@ function edgeSamples(edge: Edge): Point[] {
     cubicPoint(edge.curve, index / CURVE_SECTIONS));
 }
 
+// A piece is immutable, and every inside test below walks the same sampled outline, so it is sampled once per piece.
+const outlines = new WeakMap<Piece, readonly Point[]>();
+function pieceOutline(piece: Piece): readonly Point[] {
+  let outline = outlines.get(piece);
+  if (!outline) {
+    outline = piece.edges.flatMap((edge) => edgeSamples(edge).slice(0, -1));
+    outlines.set(piece, outline);
+  }
+  return outline;
+}
+
 function pieceWinding(piece: Piece): number {
-  const outline = piece.edges.flatMap((edge) => edgeSamples(edge).slice(0, -1));
+  const outline = pieceOutline(piece);
   const doubleArea = outline.reduce((area, current, index) => {
     const next = outline[(index + 1) % outline.length]!;
     return area + current.x * next.y - next.x * current.y;
@@ -32,13 +43,16 @@ function pieceWinding(piece: Piece): number {
 }
 
 function pointInsidePiece(piece: Piece, query: Point): boolean {
-  const outline = piece.edges.flatMap((edge) => edgeSamples(edge).slice(0, -1));
-  return outline.reduce((inside, current, index) => {
-    const previous = outline[(index + outline.length - 1) % outline.length]!;
+  const outline = pieceOutline(piece);
+  let inside = false;
+  let previous = outline[outline.length - 1]!;
+  for (const current of outline) {
     const crosses = (current.y > query.y) !== (previous.y > query.y)
       && query.x < (previous.x - current.x) * (query.y - current.y) / (previous.y - current.y) + current.x;
-    return crosses ? !inside : inside;
-  }, false);
+    if (crosses) inside = !inside;
+    previous = current;
+  }
+  return inside;
 }
 
 function clipSegmentToPiece(piece: Piece, start: Point, end: Point): readonly (readonly [Point, Point])[] {

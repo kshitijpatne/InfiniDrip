@@ -2430,6 +2430,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let bodyGarmentOn = false;
   let selectedId: string | null = null; // handle highlighted in the editor
   let semanticSourceCache: SemanticSourceRuntime | null = null;
+  /** The drafting inputs that produced semanticSourceCache, so an unchanged design is not drafted again on every draw. */
+  let semanticSourceInputMemo: { readonly recipe: GarmentRecipe; readonly key: string; readonly runtime: SemanticSourceRuntime } | null = null;
   let semanticEvaluationCache: {
     readonly sourceKey: string;
     readonly document: SemanticEditDocument;
@@ -3061,7 +3063,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const currentSemanticSourceInputs = (): SemanticEditSourceInputs =>
     semanticSourceInputsFor(recipe, measurements, recipeOptions(), starterOrigin);
+  // The base block is a pure function of the recipe, measurements and options, so the same inputs keep the same source.
   const resolveSemanticSource = (): SemanticSourceRuntime => {
+    const inputKey = JSON.stringify({ measurements, options: recipeOptions(), sourceInputs: currentSemanticSourceInputs() });
+    const memo = semanticSourceInputMemo;
+    if (memo && memo.recipe === recipe && memo.key === inputKey && semanticSourceCache === memo.runtime) return memo.runtime;
+    const runtime = draftSemanticSource();
+    semanticSourceInputMemo = { recipe, key: inputKey, runtime };
+    return runtime;
+  };
+  const draftSemanticSource = (): SemanticSourceRuntime => {
     const sourceInputs = currentSemanticSourceInputs();
     let baseBlock: Block;
     try {
@@ -7727,7 +7738,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const overlays = new Map<FigureView, ReturnType<typeof garmentOverlay>>();
         if (baseBlock) for (const v of shown) overlays.set(v, garmentOverlay(baseBlock, measurements, v, recipe.name, palette));
         canvasContent = renderFigures(measurements, shown, {
-          used: recipe.fields, hem: (v) => overlays.get(v)?.hem, palette,
+          used: recipe.fields, hems: (v) => overlays.get(v)?.hems ?? [], palette,
           ...(baseBlock ? { overlay: (v: FigureView) => overlays.get(v)?.svg ?? "" } : {}),
         });
         if (bodyGarmentOn) {
@@ -8994,15 +9005,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const candidate = appendSemanticEditOperations(document, build(source));
       // A dangerous edit is refused before it exists, so the sheet never holds one. Restored or rebased edits that
       // turn out unsound still pause the files and wait for Undo, Clear or Update.
-      const refused = blockingGeometryIssue(evaluateSemanticDocument(
-        candidate, source.fingerprint!, source.sourceInputs).sizes.flatMap((size) => size.issues));
+      const evaluation = evaluateSemanticDocument(candidate, source.fingerprint!, source.sourceInputs);
+      const refused = blockingGeometryIssue(evaluation.sizes.flatMap((size) => size.issues));
       if (refused) {
         semanticEditFeedback = `Not applied. ${refused.message.replace(/\s*Undo[^.]*\.$/, "").replace(/\.?$/, ".")}`;
         draw();
         return false;
       }
       semanticEdits = candidate;
-      semanticEvaluationCache = null;
+      // The same evaluation the next draw would compute: same document, source fingerprint and inputs.
+      semanticEvaluationCache = { sourceKey: source.key, document: candidate, result: evaluation };
       selectedId = selection;
       semanticEditFeedback = saved;
       markOutputDirty();
