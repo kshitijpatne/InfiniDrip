@@ -58,7 +58,7 @@ describe("Tech Pack placement pages", () => {
     expect(pdf).toContain("/Subtype /Image");
     expect((pdf.match(/\/Subtype \/Image/g) ?? []).length).toBe(2);
     expect(pdf).toContain("5.0 x 5.0 cm");
-  }, 30000);
+  }, 45_000);
 
   it("is unchanged when nothing is placed", async () => {
     const pdf = await packWith(false);

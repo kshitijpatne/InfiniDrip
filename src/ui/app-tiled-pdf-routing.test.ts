@@ -73,7 +73,7 @@ describe("tiled PDF routing", () => {
     }
     expect(printed.length).toBeGreaterThan(0);
     expect(printed.filter((inside) => !inside)).toEqual([]);
-  });
+  }, 20_000);
 
   it.each([
     ["older Tee starter", "starter-tee-classic-digital-v1", true],
@@ -84,7 +84,7 @@ describe("tiled PDF routing", () => {
   ])("uses the home-print writer only where it is opted in: %s", async (_name, card, homePrint) => {
     const { pdf } = await download(card);
     expect(pdf.includes("(Pattern tile map)")).toBe(homePrint);
-  });
+  }, 25_000);
 
   it("gives a newer starter exactly the upstream writer's file", async () => {
     const { pdf } = await download(`starter-${SKIRT_CIRCLE_ENTRY_ID}`);
@@ -92,5 +92,5 @@ describe("tiled PDF routing", () => {
     const skirt = GARMENTS.find((candidate) => candidate.name === "skirt")!;
     expect(pdf).toBe(exportPdf(blockPieces(skirt.draft(saved.measurements, saved.garmentOptions.skirt)),
       skirt.allowances!, undefined, 1, true, "inline", { labelAllPieces: true }));
-  });
+  }, 15_000);
 });

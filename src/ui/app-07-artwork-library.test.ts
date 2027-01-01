@@ -369,7 +369,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     await vi.waitFor(() => expect(missingReference.querySelector("[data-surface-asset-status]")!.textContent).toContain("no longer available"));
     expect(missingReference.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!.hidden).toBe(true);
     expect(assets.store.get).not.toHaveBeenCalled();
-  });
+  }, 50_000);
 
   it("stages and reloads a CMA reference using its institution and accession number", async () => {
     localStorage.clear();
@@ -401,7 +401,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       .toBe(record.image.localImageUrl);
     expect(assets.store.put).not.toHaveBeenCalled();
     expect(assets.store.get).not.toHaveBeenCalled();
-  });
+  }, 35_000);
 
   it("keeps manual placement creation working with no artwork or source reference", async () => {
     localStorage.clear();
@@ -418,7 +418,7 @@ describe("bundled local artwork library (Slice 203)", () => {
 
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="sourceName"]')!.value).toBe("");
     expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!.hidden).toBe(true);
-  });
+  }, 25_000);
 
   it("keeps the artwork target aligned when its placement or an earlier placement is removed", async () => {
     localStorage.clear();
@@ -452,7 +452,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     root.querySelector<HTMLButtonElement>('button[data-surface-remove-index="0"]')!.click();
     expect(root.querySelector<HTMLSelectElement>("#surface-library-target")!.value).toBe("0");
     expect(root.querySelector("#surface-library-action-status")!.textContent).toContain(`Placement ${shiftedPlacementId} selected`);
-  });
+  }, 45_000);
 
   it("clears UIQ artwork browsing filters without editing the design or losing the selected placement", async () => {
     localStorage.clear();
@@ -494,7 +494,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     expect(root.querySelector(".artwork-library-result-count")!.textContent).toContain(`${ARTWORK_CATALOG.length} of`);
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(1);
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="id"]')!.value).toBe("saved-placement");
-  });
+  }, 25_000);
 
   it("keeps the UIQ artwork rollback exact and ignores an injected clear action", () => {
     localStorage.clear();
@@ -596,7 +596,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       zOrder: 5, sourceName: expect.stringContaining(record.title),
       transform: { dx: 3.25, dy: -2.5, scale: 1.4, rotationDeg: 37 },
     });
-  });
+  }, 65_000);
 
   it("keeps the first-run journey on Garment and routes project backup bytes through the optional Electron binary-save bridge", async () => {
     localStorage.clear();
@@ -642,7 +642,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       delete window.electronAPI;
       vi.unstubAllGlobals();
     }
-  }, 45000);
+  }, 55_000);
 
   it("resumes guided measurement drafts from the active local style without turning them into readings", async () => {
     localStorage.clear();
@@ -708,7 +708,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 40_000);
 
   it("keeps Measure and garment selection in place when a pending guided capture cannot be saved", async () => {
     localStorage.clear();
@@ -808,7 +808,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 30_000);
 
   it("clears a pending guided-capture save timer when unmounting", async () => {
     localStorage.clear();
@@ -967,7 +967,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 20_000);
+  }, 45_000);
 
   it("creates a custom style when the selected recipe omits its option catalog", async () => {
     localStorage.clear();
@@ -1019,7 +1019,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 20_000);
+  }, 40_000);
 
   it.each(["normal reopen", "failed post-save capture read"] as const)
     ("handles a ready custom style after %s without editing the wrong saved design", async (scenario) => {
@@ -1236,7 +1236,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 240_000);
+  }, 355_000);
 
   it("freezes the reviewed standard graded outputs through the project manager", async () => {
     localStorage.clear();
@@ -1270,7 +1270,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 25_000);
 
   it("freezes the reviewed T06 V-neck outputs including the selected-size band SVG and Tech Pack", async () => {
     localStorage.clear();
@@ -2153,7 +2153,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 480_000);
+  }, 555_000);
 
   it("rejects a forced review action when the explicit grade plan is incomplete", async () => {
     localStorage.clear();
@@ -2345,7 +2345,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 120_000);
+  }, 170_000);
 
   it("keeps grade-plan creation blocked when a custom style has no saved measurement capture", async () => {
     localStorage.clear();

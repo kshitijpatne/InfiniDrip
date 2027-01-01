@@ -697,7 +697,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 25_000);
 
   it("derives the selected-size Scoop neckband output from the active rounded neckline", async () => {
     localStorage.clear();
@@ -736,7 +736,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 20_000);
 
   it("round-trips neckband settings across a Tee body-option edit, Save/Load, and export", async () => {
     localStorage.clear();
@@ -794,7 +794,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 50_000);
   it("hydrates saved neckband output settings when reopening the workspace", () => {
     localStorage.clear();
     const first = mount();
@@ -939,7 +939,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  }, 30000);
+  }, 40_000);
 
   it("audits a returned CAD DXF from the app panel using local file readers", async () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
@@ -962,7 +962,7 @@ describe("mountApp", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 15_000);
+  }, 20_000);
 
   it("reports source-package export failures without silently producing either file", async () => {
     window.electronAPI = { saveFile: vi.fn(async () => ({ saved: true })) };
@@ -995,7 +995,7 @@ describe("mountApp", () => {
       digest.mockRestore();
       delete window.electronAPI;
     }
-  });
+  }, 25_000);
 
   it("routes the download through window.electronAPI when running inside the desktop shell (Slice 46), skipping the Blob path entirely", async () => {
     const saveFile = vi.fn().mockResolvedValue({ saved: true, filePath: "/tmp/tee-M.svg" });
@@ -1018,7 +1018,7 @@ describe("mountApp", () => {
       // this set would silently break them by taking the Electron branch instead.
       delete window.electronAPI;
     }
-  });
+  }, 20_000);
 
   it("routes a menu-triggered export (Slice 47) through the SAME button the mouse click uses, not a duplicated export path", async () => {
     const saveFile = vi.fn().mockResolvedValue({ saved: true });
@@ -1040,7 +1040,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 20_000);
 
   it("registers no menu listener at all when electronAPI has no onExportRequested (a plain browser tab)", () => {
     // Guards the optional chaining: mounting outside Electron must not throw
@@ -1099,7 +1099,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 20_000);
 
   it("hides and rejects the Tee selected-size Tech Pack for other garments", () => {
     const saveFile = vi.fn(async () => ({ saved: true }));

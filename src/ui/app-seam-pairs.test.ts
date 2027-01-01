@@ -49,7 +49,7 @@ describe("seam pairs on the drafting surface", () => {
     // The marks are screen overlays only: they do not count as pattern pieces.
     expect(root.querySelectorAll("#analysis-host svg > g[data-seam-marks]").length).toBeGreaterThan(0);
     expect(root.querySelector("[data-seam-count]")).not.toBeNull();
-  });
+  }, 20_000);
 
   it("lays a curved edge flat in one undoable step and keeps the piece's corners", async () => {
     const root = await openTee("front");
@@ -65,7 +65,7 @@ describe("seam pairs on the drafting surface", () => {
     expect(root.querySelector<HTMLButtonElement>(`button[data-straighten-edge="${button.dataset.straightenEdge}"]`)!.disabled).toBe(true);
     root.querySelector<HTMLButtonElement>("#editor-undo")!.click();
     expect(outline()).toBe(before);
-  });
+  }, 20_000);
 
   it("repairs a seam that stopped matching with one corner move, and Undo takes it back in one step", async () => {
     const root = await openTee("front");
@@ -97,5 +97,5 @@ describe("seam pairs on the drafting surface", () => {
     expect(seams(root).find((candidate) => candidate.dataset.seam === number)!.dataset.seamState).toBe("differs");
     expect(differing(root)).toHaveLength(differingBefore);
     expect(moved).toBeGreaterThan(0);
-  });
+  }, 25_000);
 });

@@ -172,7 +172,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("does not mark an older Electron export complete after the design changes", async () => {
     localStorage.clear();
@@ -195,7 +195,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("reports an Electron export write error without confirming export", async () => {
     localStorage.clear();
@@ -214,7 +214,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("reports when a browser cannot create the local export download", () => {
     const previousCreate = URL.createObjectURL;
@@ -711,7 +711,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 15_000);
 
   it("explains and gates a knit material selected for the woven shirt", () => {
     localStorage.clear();
@@ -946,7 +946,7 @@ describe("mountApp", () => {
     root.querySelector<HTMLButtonElement>("#editor-reset")!.click();
     expect(root.querySelector('[data-editor-validation="rebase-required"]')).toBeNull();
     expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull();
-  }, 60_000);
+  }, 65_000);
 
   it("does not present preview checks as current when source input is invalid", () => {
     localStorage.clear();

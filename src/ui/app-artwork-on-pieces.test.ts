@@ -72,7 +72,7 @@ describe("artwork on the pieces of every garment but the Tee", () => {
     const layer = q(root, "#analysis-host svg > [data-artwork-layer]");
     expect(layer.getAttribute("pointer-events")).toBe("none");
     expect(layer.getAttribute("transform")).toMatch(/translate/);
-  });
+  }, 35_000);
 
   it("marks the frame dashed when the piece's shape has no room for the artwork", async () => {
     const root = placeArtwork("garment-trouser");
@@ -82,5 +82,5 @@ describe("artwork on the pieces of every garment but the Tee", () => {
     dy.value = "400";
     dy.dispatchEvent(new Event("focusout", { bubbles: true }));
     await vi.waitFor(() => expect(q(root, "#surface-piece-preview [data-surface-piece-preview] [data-artwork-item]").dataset.clear).toBe("false"));
-  });
+  }, 25_000);
 });

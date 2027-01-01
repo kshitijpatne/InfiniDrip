@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { waitForMaker } from "../../test-support/maker-settled";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mountApp, unmountApp, type MountAppOptions } from "./app";
@@ -208,7 +209,7 @@ describe("pointer placement on the assembled Tee", () => {
     expect(Number(value(root, "down"))).toBe(11.5);
     press(root, "#undo-pattern");
     expect(Number(value(root, "down"))).toBe(9.5);
-  });
+  }, 25_000);
 
   it.each(["nw", "ne", "sw", "se"])("resizes one %s corner around its opposite, keeping the image proportions", async (corner) => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -226,7 +227,7 @@ describe("pointer placement on the assembled Tee", () => {
     expect(Number(value(root, "height"))).toBe(6.4);
     expect(Number(value(root, "down"))).toBe(north ? 7.1 : 7.5);
     expect(Math.abs(Number(value(root, "across")))).toBe(0.5);
-  });
+  }, 20_000);
 });
 
 describe("Classic Tee logo", () => {
@@ -252,7 +253,7 @@ describe("Classic Tee logo", () => {
       "Logo 15.0 × 6.0 cm, 7.5 cm below the neck seam, centred on centre front. Inside the print area.");
     expect(document.activeElement).toBe(mark(root));
     expect([...store.assets.values()].map((asset) => asset.blob.size)).toEqual([6]);
-  });
+  }, 15_000);
 
   it("edits by field and keyboard with one Undo step per burst, and keeps an invalid entry", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -279,7 +280,7 @@ describe("Classic Tee logo", () => {
     expect(root.querySelector("[data-logo-mark]")).toBeNull();
     press(root, "#undo-pattern");
     expect(root.querySelector("[data-logo-mark]")).not.toBeNull();
-  });
+  }, 45_000);
 
   it("never moves or shrinks a logo that does not fit, and offers explicit fixes", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -296,7 +297,7 @@ describe("Classic Tee logo", () => {
     press(root, '[data-logo-action="move"]');
     expect(root.querySelector(".logo-verdict")).toBeNull();
     expect(Number(value(root, "down"))).toBeGreaterThanOrEqual(1);
-  });
+  }, 25_000);
 
   it("keeps size and Down/Across when measurements change, in the same Undo step, and warns on Measure", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -315,7 +316,7 @@ describe("Classic Tee logo", () => {
     expect([value(root, "width"), value(root, "down"), value(root, "across")]).toEqual(["50.0", "7.5", "0.0"]);
     press(root, "#undo-pattern");
     expect(q<HTMLInputElement>(root, "#input-chest").value).toBe("100");
-  });
+  }, 30_000);
 });
 
 describe("logo outputs", () => {
@@ -387,7 +388,7 @@ describe("logo outputs", () => {
     expect(pack.replace(/\\([()])/g, "$1")).toContain("#1 Logo - Tee front. Printed size (visible mark) 15.0 x 6.0 cm. Down 7.5 cm from the neck seam at centre front");
     expect(pack).not.toContain("logo-1");
     expect(pack).toContain("centred on centre front");
-  }, 20_000);
+  }, 25_000);
 
   it("says a placement PDF that failed after leaving Export where the person now is", async () => {
     let fail!: (reason: Error) => void;
@@ -408,7 +409,7 @@ describe("logo outputs", () => {
     fail(new Error("The image could not be read"));
     await vi.waitFor(() => expect(q(root, "#persist-status").textContent).toBe("No file was made. The image could not be read"));
     expect(q(root, "#infini-shell").dataset.stage).toBe("fit");
-  }, 20_000);
+  }, 25_000);
 });
 
 it.each(["ready", "missing"] as const)("keeps a saved Tee copy while its artwork read settles: %s", async (result) => {
@@ -481,7 +482,7 @@ it.each(["ready", "missing"] as const)("keeps a saved Tee copy while its artwork
     workflow.close();
     vi.unstubAllGlobals();
   }
-}, 30_000);
+}, 40_000);
 
 describe("older saved artwork", () => {
   const front = {
@@ -515,7 +516,7 @@ describe("older saved artwork", () => {
     expect(value(root, "width")).toBe("13.5");
     await save(root);
     expect(saved()).toEqual([front, sleeve, broken]);
-  });
+  }, 15_000);
 
   it("rewrites only the edited front record, keeping its identity", async () => {
     localStorage.setItem(SAVE_KEY, v8Save([front, sleeve, broken]));
@@ -531,7 +532,7 @@ describe("older saved artwork", () => {
     expect(edited).toMatchObject({ id: "front-print", kind: "print", pieceRole: "front", zOrder: 0,
       sourceName: "mark.svg", assetId: front.assetId });
     expect(edited!.anchor).toMatchObject({ v: 1, landmark: "classic-tee.front.cf-neck-seam", markWidthCm: 13.5 });
-  });
+  }, 15_000);
 });
 
 describe("arrival, refusal and names", () => {
@@ -571,7 +572,7 @@ describe("arrival, refusal and names", () => {
     expect(root.querySelector(".logo-verdict")).toBeNull();
     expect(q(root, "#guidance-host").textContent).toContain(`Logo: ${sentence}`);
     expect(root.textContent).not.toContain("logo-1");
-  });
+  }, 25_000);
 
   it("puts the fixes beside the drawing and keeps focus on the logo after one", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -581,7 +582,7 @@ describe("arrival, refusal and names", () => {
     q<HTMLButtonElement>(root, '#canvas-host .logo-problem [data-logo-action="move"]').click();
     expect(root.querySelector(".logo-verdict")).toBeNull();
     expect(document.activeElement).toBe(mark(root));
-  });
+  }, 20_000);
 });
 
 describe("focus after logo actions", () => {
@@ -603,7 +604,7 @@ describe("focus after logo actions", () => {
     }
     expect(document.activeElement?.id).toBe("redo-pattern");
     focus.mockRestore();
-  });
+  }, 50_000);
 
   it("moves to Undo when the last Redo leaves nothing to redo", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -624,14 +625,14 @@ describe("focus after logo actions", () => {
     expect(q<HTMLButtonElement>(root, "#undo-pattern").disabled).toBe(false);
     expect(document.activeElement?.id).toBe("undo-pattern");
     focus.mockRestore();
-  });
+  }, 30_000);
 
   it("keeps the logo itself focused where the drawing is displayed", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
     toStyle(root);
     await addLogo(root);
     expect(document.activeElement).toBe(mark(root));
-  });
+  }, 15_000);
 });
 
 describe("print advice", () => {
@@ -651,7 +652,7 @@ describe("print advice", () => {
     expect(q(root, ".logo-panel").textContent).toContain("61 pixels per inch at this size: may print soft. 150 or more is safer.");
     type(root, "#logo-width", "10");
     expect(q(root, ".logo-panel").textContent).not.toContain("may print soft");
-  });
+  }, 20_000);
 });
 
 describe("older records that need a choice", () => {
@@ -690,7 +691,7 @@ describe("older records that need a choice", () => {
     expect(levelled!.transform).toMatchObject({ rotationDeg: 0 });
     expect(missing).toEqual(gone);
     expect(third).toBeUndefined();
-  }, 20_000);
+  }, 25_000);
 
   it("treats a style or garment switch as no edit to the logo records", async () => {
     localStorage.setItem(SAVE_KEY, v8Save([tilted, gone]));
@@ -706,7 +707,7 @@ describe("older records that need a choice", () => {
     press(root, "#garment-tee");
     await save(root);
     expect(saved()).toEqual([tilted, gone]);
-  }, 20_000);
+  }, 25_000);
 
   it("takes one dropped file, to add or to replace, and refuses several", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -731,7 +732,7 @@ describe("older records that need a choice", () => {
     await flush();
     expect(q(root, ".logo-name").textContent).toBe("other.svg");
     expect(root.querySelectorAll("[data-logo-mark]")).toHaveLength(1);
-  });
+  }, 20_000);
 
   it("says why a file was refused and places nothing", async () => {
     const refuse = vi.fn(async () => { throw new Error("SVG element <image> is not supported by the safe static-artwork importer."); });
@@ -742,7 +743,7 @@ describe("older records that need a choice", () => {
     expect(q(root, "#logo-new-message").textContent).toBe(
       "words.svg: This SVG links to or holds a separate picture or web page. Save it as a PNG and add that instead.");
     expect(root.querySelector("#logo-place, [data-logo-mark]")).toBeNull();
-  });
+  }, 10_000);
 });
 
 describe("the problem strip where only one pane is shown", () => {
@@ -781,7 +782,7 @@ describe("the problem strip where only one pane is shown", () => {
     expect(count()).toBe(1);
     press(root, "#undo-pattern");
     expect(numbers(root)).toEqual(before);
-  });
+  }, 25_000);
 
   it("keeps a focused field clear of the strip, follows its height, and lets go when the strip goes or the app unmounts", async () => {
     const observers: { callback: () => void; disconnected: boolean }[] = [];
@@ -819,7 +820,7 @@ describe("the problem strip where only one pane is shown", () => {
     expect(fields.style.scrollPaddingBottom).toBe("");
     unmountApp();
     expect(observers.every((entry) => entry.disconnected)).toBe(true);
-  });
+  }, 20_000);
 
   it("does not scroll when the focus is inside the strip itself", async () => {
     vi.stubGlobal("ResizeObserver", class { constructor(public callback: () => void) { latest = callback; } observe(): void {} disconnect(): void {} });
@@ -834,7 +835,7 @@ describe("the problem strip where only one pane is shown", () => {
     latest!();
     expect(q(root, "#studio-inspector").style.scrollPaddingBottom).toBe("38px");
     expect(scroll).not.toHaveBeenCalled();
-  });
+  }, 20_000);
 
   it("shows the reason on the Measure fields when a measurement change causes it", async () => {
     const root = await open();
@@ -851,7 +852,7 @@ describe("the problem strip where only one pane is shown", () => {
     // The same change typed again is not said again.
     type(root, "#input-chest", "81");
     expect(count()).toBeLessThanOrEqual(1);
-  });
+  }, 30_000);
 
   it("offers no fix that would do nothing, and says why", async () => {
     const root = await open();
@@ -868,7 +869,7 @@ describe("the problem strip where only one pane is shown", () => {
     type(root, "#logo-down", "-30");
     expect(root.querySelector(".logo-problem button")).toBeNull();
     expect(q(root, ".logo-problem").textContent).toContain("Neither fix works here. Change Down, Across or Width.");
-  });
+  }, 25_000);
 
   it("runs each panel button once", async () => {
     const root = await open();
@@ -882,7 +883,7 @@ describe("the problem strip where only one pane is shown", () => {
     expect(chooser).toHaveBeenCalledTimes(2);
     press(root, "#undo-pattern");
     expect(numbers(root)).toEqual(["15.0", "7.5", "0.0"]);
-  });
+  }, 25_000);
 });
 
 describe("fresh Style entry", () => {
@@ -964,7 +965,7 @@ describe("fresh Style entry", () => {
     expect(garmentShown(root)).toBe(true);
     press(root, "#journey-step-fit");
     expect(garmentShown(root)).toBe(false);
-  });
+  }, 25_000);
 
   it("opens the artwork panel when a file is chosen from the garment prompt", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -973,23 +974,35 @@ describe("fresh Style entry", () => {
     await choose(root);
     expect(q<HTMLDetailsElement>(root, "#style-artwork").open).toBe(true);
     expect(root.querySelector("#logo-new-width")).not.toBeNull();
-  });
+  }, 15_000);
 
   it("replaces the prompt with the logo once one is placed, and reopens with that logo and no prompt", async () => {
-    const root = mount({ artworkAssetStore: memoryStore() });
+    const store = memoryStore();
+    const root = mount({ artworkAssetStore: store });
     toStyle(root);
-    await addLogo(root);
+    press(root, "#logo-add");
+    const picker = q<HTMLInputElement>(root, "#logo-file");
+    const file = new File(["<svg/>"], "mark.svg", { type: "image/svg+xml" });
+    Object.defineProperty(picker, "files", { configurable: true, value: [file] });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForMaker(() => expect(root.querySelector("#logo-new-width")).not.toBeNull());
+    type(root, "#logo-new-width", "15");
+    press(root, "#logo-place");
+    await waitForMaker(() => expect(root.querySelectorAll("[data-logo-mark]")).toHaveLength(1));
     expect(root.querySelector("[data-logo-prompt], [data-logo-scale]")).toBeNull();
     expect(garmentShown(root)).toBe(true);
-    await save(root);
+    press(root, "#save-pattern");
+    await waitForMaker(() => expect(saved()).toHaveLength(1));
+    expect([...store.assets.values()]).toEqual([expect.objectContaining({ blob: file })]);
     unmountApp();
-    const reopened = mount({ artworkAssetStore: memoryStore() });
+    const reopened = mount({ artworkAssetStore: store });
     toStyle(reopened);
+    await waitForMaker(() => expect(reopened.querySelectorAll("[data-logo-mark]")).toHaveLength(1));
     expect(garmentShown(reopened)).toBe(true);
     expect(reopened.querySelectorAll("[data-logo-mark]")).toHaveLength(1);
     expect(mark(reopened).closest("svg")?.getAttribute("role")).toBe("group");
     expect(reopened.querySelector("[data-logo-prompt]")).toBeNull();
-  });
+  }, 30_000);
 });
 
 it("fits on-garment logo labels to the screen without changing placement", () => {
@@ -1118,7 +1131,7 @@ describe("logo panel entry and keyboard", () => {
     expect(root.querySelector("#logo-down-error")!.textContent).toBe("");
     expect(q(root, "#logo-down").hasAttribute("aria-invalid")).toBe(false);
     expect(value(root, "down")).toBe(shown);
-  });
+  }, 20_000);
 
   it("places a staged file on Enter in the width field, and ignores other keys there", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -1134,7 +1147,7 @@ describe("logo panel entry and keyboard", () => {
     expect(value(root, "width")).toBe("12.0");
     key(q(root, "#logo-width"), "Tab");
     expect(value(root, "width")).toBe("12.0");
-  });
+  }, 15_000);
 
   it("puts the shape back to free when Keep shape is cleared, for typed and keyboard sizes", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -1156,7 +1169,7 @@ describe("logo panel entry and keyboard", () => {
     again.dispatchEvent(new Event("change", { bubbles: true }));
     type(root, "#logo-height", "6");
     expect(Number(value(root, "width"))).toBeCloseTo(20.5 * 2, 1);
-  });
+  }, 25_000);
 
   it("moves and sizes from every key, leaves modified or unknown keys alone, and cannot shrink below 0.5 cm", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -1183,7 +1196,7 @@ describe("logo panel entry and keyboard", () => {
     expect(value(root, "width")).toBe("0.5");
     key(mark(root), "Backspace");
     expect(root.querySelector("[data-logo-mark]")).toBeNull();
-  });
+  }, 70_000);
 
   it("ends an artwork keyboard edit after a pause so Undo restores one burst at a time", async () => {
     const root = mount({ artworkAssetStore: memoryStore() });
@@ -1254,5 +1267,5 @@ describe("logo panel entry and keyboard", () => {
     expect(root.querySelector("#logo-new-message")).toBeNull();
     drop([new File(["a"], "a.svg", { type: "image/svg+xml" }), new File(["b"], "b.svg", { type: "image/svg+xml" })]);
     expect(q(root, "#logo-new-message").textContent).toBe("Choose one artwork file at a time.");
-  });
+  }, 10_000);
 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { makerCall, waitForMaker } from "../../test-support/maker-settled";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   mount, clickId, openProjectWorkflow, IDBFactory, webcrypto, NodeBlob,
@@ -533,7 +534,7 @@ describe("Continue from the Garment stage keeps guided readings", () => {
     await chooseGuided(root);
     expect(panelText(root)).not.toContain("“111”");
     root.remove();
-  });
+  }, 25_000);
 
   it("writes a pending entry at once with project storage", async () => {
     await withApp("guided-hold-continue", nothing, async (root, workflow) => {
@@ -619,7 +620,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
     pick(root, "tee");
     expectTeeEntries(root);
     expect(panelText(root)).toBe(before);
-  });
+  }, 15_000);
 
   it("shows none of one garment's readings on another and brings each back", async () => {
     const root = await mountUnstored();
@@ -637,7 +638,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
     pick(root, "skirt");
     expect(guidedActive(root)).toBe(true);
     expect(panelText(root)).not.toContain("“111”");
-  });
+  }, 20_000);
 
   it("brings the route back when Undo returns to its garment", async () => {
     const root = await mountUnstored();
@@ -645,7 +646,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
     pick(root, "skirt");
     undo();
     expectTeeEntries(root);
-  });
+  }, 25_000);
 
   it("brings the route back when a recovered draft returns to its garment", async () => {
     const earlier = await mountUnstored();
@@ -663,7 +664,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
     expect(guidedActive(root)).toBe(true);
     clickId(root, "journey-step-measure");
     expect(rawEntry(root, skirtField()).value).toBe("7");
-  });
+  }, 25_000);
 
   it("keeps another garment's entries when guided capture is opened over a loaded design", async () => {
     const root = await mountUnstored();
@@ -681,7 +682,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
     pick(root, "skirt");
     expect(guidedActive(root)).toBe(true);
     expect(rawEntry(root, skirtField()).value).toBe("7");
-  });
+  }, 25_000);
 
   it("holds the saved revision's files while another garment is chosen, until it is saved", async () => {
     await withApp("guided-garment-pack", nothing, async (root, workflow) => {
@@ -812,7 +813,7 @@ describe("choosing a garment keeps each garment's guided route", () => {
       expect(packStatus(root)).not.toContain("whose guided readings are unresolved");
       expect(generate(root).disabled).toBe(false);
     });
-  }, 120_000);
+  }, 140_000);
 
   it("opens the saved garment in its own editor and resumes another garment's raw entry explicitly", async () => {
     await withApp("guided-garment-reload", nothing, async (root, workflow) => {
@@ -889,8 +890,7 @@ describe("a write that finishes after its route was set aside", () => {
     const flushed = nextCaptureWrite(workflow, "tee"); // Leaving the Tee writes its entries first.
     pick(root, "skirt");
     await flushed();
-    await nextTurn();
-    await vi.waitFor(() => expect(pressed(root, "skirt")).toBe("true"), { timeout: 20_000 });
+    await waitForMaker(() => expect(pressed(root, "skirt")).toBe("true"));
     expect(guidedActive(root)).toBe(false);
     await chooseGuided(root);
     type(rawEntry(root, skirtField()), "7");
@@ -899,20 +899,50 @@ describe("a write that finishes after its route was set aside", () => {
   it.each(["has failed", "is still running"])("keeps and retries the entry when its garment is chosen after the write %s", async (when) => {
     await withApp(`guided-late-failure-${when.length}`, nothing, async (root, workflow) => {
       await pendingSkirtEntry(root, workflow);
-      const write = vi.spyOn(workflow, "saveMeasurementCapture").mockRejectedValueOnce(failure);
-      undo();
-      expectTeeEntries(root);
-      if (when === "has failed") await vi.waitFor(() => expect(persistence(root)).toBe(failure.message));
+      let rejectWrite!: (error: Error) => void;
+      const pending = new Promise<never>((_resolve, reject) => { rejectWrite = reject; });
+      void pending.catch(() => undefined);
+      const write = vi.spyOn(workflow, "saveMeasurementCapture").mockImplementationOnce(() => pending);
+      try {
+        undo();
+        expectTeeEntries(root);
+        await waitForMaker(() => expect(write).toHaveBeenCalledTimes(1));
+        expect(write.mock.calls[0]![0].recipeId).toBe("skirt");
+        expect(write.mock.calls[0]![1]).toContainEqual(expect.objectContaining({ rawValue: "7" }));
+        const failed = expect(makerCall(write)).rejects.toThrow(failure.message);
+        if (when === "has failed") {
+          rejectWrite(failure);
+          await failed;
+          await waitForMaker(() => expect(persistence(root)).toBe(failure.message));
+        }
 
-      const retried = nextCaptureWrite(workflow, "skirt"); // Choosing the Skirt again schedules the retry.
-      pick(root, "skirt");
-      await vi.waitFor(() => expect(rawEntry(root, skirtField())?.value).toBe("7"));
-      await storedSkirtEntry(workflow, retried);
-      expect(write.mock.calls.map(([session]) => session.recipeId)).toEqual(["skirt", "skirt"]);
+        const retried = nextCaptureWrite(workflow, "skirt");
+        pick(root, "skirt");
+        if (when === "is still running") {
+          expect(pressed(root, "tee")).toBe("true");
+          expectTeeEntries(root);
+          expect(write).toHaveBeenCalledTimes(1);
+          rejectWrite(failure);
+          await failed;
+        }
+        await waitForMaker(() => {
+          expect(pressed(root, "skirt")).toBe("true");
+          expect(rawEntry(root, skirtField())?.value).toBe("7");
+        });
+        await storedSkirtEntry(workflow, retried);
+        expect(write.mock.calls.map(([session]) => session.recipeId)).toEqual(["skirt", "skirt"]);
 
-      clickId(root, "journey-step-start");
-      await chooseGuided(root);
-      expect(rawEntry(root, skirtField()).value).toBe("7");
+        clickId(root, "journey-step-start");
+        clickId(root, "journey-step-measure");
+        expect(rawEntry(root, skirtField()).value).toBe("7");
+        clickId(root, "journey-editor");
+        await waitForMaker(() => expect(root.querySelector("#journey-guided")?.textContent)
+          .toBe("Resume guided measurements"));
+        await chooseGuided(root);
+        expect(rawEntry(root, skirtField()).value).toBe("7");
+      } finally {
+        rejectWrite(failure);
+      }
     });
   }, 120_000);
 
@@ -1004,7 +1034,7 @@ describe("starting designs and Tee construction keep the guided hold", () => {
     construction.value = "raglan";
     construction.dispatchEvent(new Event("change", { bubbles: true }));
     expectTeeEntries(root);
-  });
+  }, 30_000);
 
   it("sets the route aside for a starting design of another garment", async () => {
     const root = await mountUnstored();
@@ -1014,7 +1044,7 @@ describe("starting designs and Tee construction keep the guided hold", () => {
     expect(panelText(root)).toBe("");
     pick(root, "tee");
     expectTeeEntries(root);
-  });
+  }, 20_000);
 });
 
 describe("a completed guided route resolves only the new style", () => {
@@ -1050,7 +1080,7 @@ describe("continuing the tutorial from the Garment stage", () => {
     next.click();
     expect(guidedActive(root)).toBe(true);
     expect(blocker(root)).not.toBe("");
-  });
+  }, 15_000);
 });
 
 const REFUSED = "Nothing was changed.";

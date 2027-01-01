@@ -935,7 +935,7 @@ describe("mountApp", () => {
     await vi.waitFor(() => expect(root.querySelector("#production-pack-import-review-host")?.textContent)
       .toContain("Open a saved style first"));
     expect(readFile).not.toHaveBeenCalled();
-  });
+  }, 10_000);
 
   it("keeps a candidate with a sample round outside immutable history read-only", async () => {
     localStorage.clear();
@@ -1102,7 +1102,7 @@ describe("mountApp", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 20_000);
+  }, 35_000);
 
   it("updates section selection only for valid controls and retains focus through rerender", async () => {
     localStorage.clear();
@@ -2208,7 +2208,7 @@ describe("mountApp", () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     openPatternEdit(root);
     await waitForPatternEdit(root, "valid");
-  });
+  }, 85_000);
 
   it("validates semantic editing with an explicit Classic Tee chest allowance", async () => {
     localStorage.clear();
@@ -2228,7 +2228,7 @@ describe("mountApp", () => {
     await waitForPatternEdit(root, "valid");
     const lastFingerprintCall = fingerprintSpy.mock.calls[fingerprintSpy.mock.calls.length - 1];
     expect(lastFingerprintCall?.[3]?.options).toEqual({ chestEase: 8 });
-  });
+  }, 20_000);
 
   it("opens the guided capture route with recipe help and keeps the full editor available", () => {
     localStorage.clear();

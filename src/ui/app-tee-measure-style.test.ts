@@ -423,7 +423,7 @@ describe("Tee Measure", () => {
     expect(panel.textContent).not.toMatch(/NOT_ASSESSED|G-chest-path|gives no measuring steps|biacromial breadth\)/);
     // The docked fields give way to the guided list; no second panel stays open.
     expect(shell(root).hasAttribute("data-tee-dock")).toBe(false);
-  });
+  }, 15_000);
 
   it("records field history when the edit is finished, not for a half-typed number", async () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);

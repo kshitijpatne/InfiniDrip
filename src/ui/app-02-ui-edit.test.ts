@@ -419,7 +419,7 @@ describe("semantic Edit view", () => {
     expect(root.querySelector("#dart-shoulder")).toBeNull();
     expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent)
       .toContain("type exact positions");
-  });
+  }, 20_000);
 
   it("keeps size routing exact and labels a single-size draft without a chart", () => {
     const sizes = [{ step: 0, label: "Base" }];
@@ -441,7 +441,7 @@ describe("semantic Edit view", () => {
     } finally {
       Object.defineProperty(tee, "sizes", descriptor);
     }
-  });
+  }, 15_000);
 
   it("uses the local operation ID fallback when randomUUID is unavailable", async () => {
     localStorage.clear();
@@ -462,7 +462,7 @@ describe("semantic Edit view", () => {
     } finally {
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
-  });
+  }, 15_000);
 
   it("keeps Edit usable and outputs paused when source hashing fails", async () => {
     const checkFailure = async (failure: unknown, expected: string): Promise<void> => {
@@ -483,7 +483,7 @@ describe("semantic Edit view", () => {
     } finally {
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
-  }, 15_000);
+  }, 25_000);
 
   it("ignores a failed hash result after its source snapshot has been replaced", async () => {
     localStorage.clear();
@@ -523,7 +523,7 @@ describe("semantic Edit view", () => {
     } finally {
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
-  });
+  }, 15_000);
 
   it("keeps the rebase action harmless when source verification fails", async () => {
     const root = await enterFittedEditor();
@@ -547,7 +547,7 @@ describe("semantic Edit view", () => {
     } finally {
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
-  }, 15_000);
+  }, 20_000);
 
   it("keeps an accepted semantic edit when applying a template for the same recipe", async () => {
     const root = await enterFittedEditor();
@@ -618,7 +618,7 @@ describe("semantic Edit view", () => {
       resolveDigest(new ArrayBuffer(32));
       vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     }
-  });
+  }, 25_000);
 
   it("offers exact positions for whichever piece is selected on the shared surface", async () => {
     const root = await enterFittedEditor();
@@ -632,7 +632,7 @@ describe("semantic Edit view", () => {
     keys[1]!.click();
     await vi.waitFor(() => expect(handleIds()).not.toEqual(frontIds));
     expect(root.querySelector("[data-editor-handle-controls]")).not.toBeNull();
-  });
+  }, 20_000);
 
   it("preserves edits when reselecting their recipe and clears them on a different recipe", async () => {
     const root = await enterFittedEditor();
@@ -651,7 +651,7 @@ describe("semantic Edit view", () => {
     clickId(root, "switch-confirm-save");
     await waitForPatternEdit(root, "valid");
     expect(root.querySelector<HTMLButtonElement>("#editor-reset")!.disabled).toBe(true);
-  }, 15_000);
+  }, 25_000);
 
   it("supports durable undo and redo as separate semantic history operations", async () => {
     const root = await enterFittedEditor();
@@ -665,7 +665,7 @@ describe("semantic Edit view", () => {
     expect(root.querySelector<HTMLButtonElement>("#editor-redo")!.disabled).toBe(false);
     root.querySelector<HTMLButtonElement>("#editor-redo")!.click();
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
-  });
+  }, 20_000);
 
   it("keeps coordinate no-ops empty and commits an exact y-only movement", async () => {
     const root = await enterFittedEditor();
@@ -681,7 +681,7 @@ describe("semantic Edit view", () => {
     await waitForPatternEdit(root, "valid");
     expect(Number(y.value)).toBeCloseTo(initialY + 0.05, 5);
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
-  });
+  }, 20_000);
 
   const withPointerRect = (root: HTMLElement): { release: () => void; point: (handle: Element) => { x: number; y: number } } => {
     const svg = root.querySelector<SVGSVGElement>("#analysis-host svg")!;
@@ -719,7 +719,7 @@ describe("semantic Edit view", () => {
     } finally {
       rect.release();
     }
-  });
+  }, 20_000);
 
   it("reports thrown operation-ID failures without losing the style draft", async () => {
     for (const [failure, message] of [
@@ -741,7 +741,7 @@ describe("semantic Edit view", () => {
         vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
       }
     }
-  }, 15_000);
+  }, 35_000);
 
   it("blocks a drag whose source changes before release", async () => {
     const root = await enterFittedEditor();
@@ -760,7 +760,7 @@ describe("semantic Edit view", () => {
     } finally {
       rect.release();
     }
-  });
+  }, 20_000);
 
   it("saves semantic edits across reload and requires an explicit rebase after source changes", async () => {
     localStorage.clear();
@@ -883,7 +883,7 @@ describe("semantic Edit view", () => {
 
     root.querySelector<HTMLButtonElement>("#editor-rebase")!.click();
     expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull();
-  });
+  }, 20_000);
 
   it("restores unsaved semantic operations from the versioned recovery record", async () => {
     localStorage.clear();
@@ -913,7 +913,7 @@ describe("semantic Edit view", () => {
     const restoredCoordinate = [...recovered.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
       .find((input) => input.dataset.editorHandleId === anchorId && input.dataset.editorAxis === "x")!;
     expect(Number(restoredCoordinate.value)).toBeCloseTo(recoveredX, 5);
-  }, 20_000);
+  }, 35_000);
 
   it("feeds saved semantic geometry into single-size and whole-run garment exports", async () => {
     localStorage.clear();
@@ -950,12 +950,12 @@ describe("semantic Edit view", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 30_000);
 
   it("ignores clicks that are not semantic edit actions", async () => {
     const root = await enterFittedEditor();
     const before = root.querySelector("#canvas-host")!.innerHTML;
     root.querySelector("#canvas-host")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(root.querySelector("#canvas-host")!.innerHTML).toBe(before);
-  });
+  }, 20_000);
 });

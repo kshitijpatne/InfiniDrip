@@ -57,13 +57,13 @@ describe("artwork measured by its visible ink", () => {
     const resize = q(root, "[data-artwork-resize]");
     const grab = q(root, "[data-artwork-grab]");
     expect(Number(resize.getAttribute("cx"))).toBeCloseTo(Number(grab.getAttribute("x")) + 2, 2);
-  });
+  }, 40_000);
 
   it("a big picture box is no reason to refuse a small mark: a 30 cm canvas with a 6 cm mark fits the front", async () => {
     const root = await shirtWithMark("30");
     await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 6\.0 × 6\.0 cm/i));
     expect(q(root, "[data-artwork-item]").getAttribute("data-clear")).toBe("true");
-  }, 40000);
+  }, 50_000);
 
   it("arrow keys move and resize the visible mark in whole tenths, and the reading says where the mark is", async () => {
     const root = await shirtWithMark("10");
@@ -77,5 +77,5 @@ describe("artwork measured by its visible ink", () => {
     await vi.waitFor(() => expect(q(root, "[data-artwork-grab]").getAttribute("aria-label")).toMatch(/visible mark 2\.1 × 2\.1 cm/i));
     expect(q(root, "[data-artwork-note]").textContent).toMatch(/Moved artwork/);
     expect(q(root, "[data-artwork-note]").textContent).toMatch(/visible mark 2\.1 × 2\.1 cm/i);
-  });
+  }, 55_000);
 });

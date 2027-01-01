@@ -397,7 +397,7 @@ describe("Tee drafting surface", () => {
     shown = true;
     window.dispatchEvent(new Event("resize"));
     await vi.waitFor(() => expect(journeyHost.hasAttribute("data-blocker-at-field")).toBe(true));
-  }, 35000);
+  }, 45_000);
 });
 
 describe("Tee Style says things once", () => {

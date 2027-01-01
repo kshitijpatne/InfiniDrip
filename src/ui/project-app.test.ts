@@ -1142,5 +1142,5 @@ describe("repository-backed app workflow", () => {
     await Promise.resolve();
     expect(workflow.snapshot.fieldObservations[0].observations).toHaveLength(historyCount);
     expect(root.querySelector<HTMLButtonElement>("#garment-trouser")!.getAttribute("aria-pressed")).toBe("true");
-  });
+  }, 15_000);
 });

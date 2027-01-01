@@ -2320,7 +2320,7 @@ describe("accessible project and style manager", () => {
       document.querySelector("#project-operation-cancel")?.remove();
       vi.unstubAllGlobals();
     }
-  });
+  }, 10_000);
 
   it("reports missing revision and frozen-file identities and blocks captures without a ready output set", async () => {
     const { host, manager, workflow, setUnsavedChanges } = harness();

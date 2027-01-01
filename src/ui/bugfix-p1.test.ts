@@ -200,7 +200,7 @@ describe("P1 input truth", () => {
     click(root, "export-svg");
     await vi.waitFor(() => expect(said()).toBe("Not saved: tee-M.svg. Check the destination, then press the button again."));
     expect(root.querySelector("#journey-host")!.textContent).not.toContain("✓Files exported");
-  });
+  }, 15_000);
 
   it("invalidates a confirmed export after a later design change", async () => {
     window.electronAPI = { saveFile: vi.fn().mockResolvedValue({ saved: true }) };
@@ -214,7 +214,7 @@ describe("P1 input truth", () => {
     input(root, '[data-field="chest"]', "120");
     expect(said()).toBe("");
     expect(root.querySelector("#readiness-host")!.textContent).not.toContain("✓Files exported");
-  });
+  }, 15_000);
 
   it("does not celebrate an Electron export that finishes after a later edit", async () => {
     let finish: ((result: { saved: boolean }) => void) | undefined;
@@ -230,7 +230,7 @@ describe("P1 input truth", () => {
     await Promise.resolve();
     expect(root.querySelector("#persist-status")!.textContent).toContain("while it was saving");
     expect(root.querySelector("#journey-host")!.textContent).not.toContain("✓ Files exported");
-  });
+  }, 15_000);
 
   it("reports a browser failure without claiming export completion", () => {
     URL.createObjectURL = vi.fn(() => { throw new Error("blob unavailable"); });

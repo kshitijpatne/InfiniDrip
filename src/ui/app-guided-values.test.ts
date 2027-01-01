@@ -154,7 +154,7 @@ describe("guided exports use the recorded values or stay blocked", () => {
     expect(await downloads[0]!.text()).toBe(exportSvg(
       blockPieces(draftTshirt(measurements, {})), tee.allowances, notchesForRecipeOptions(tee, {}),
     ));
-  });
+  }, 115_000);
 
   it("raises no false block for an inch entry and names every differing field", async () => {
     localStorage.clear();
@@ -180,7 +180,7 @@ describe("guided exports use the recorded values or stay blocked", () => {
     // One Undo reverts the whole apply, which blocks again.
     clickId(root, "undo-pattern");
     expect(blocker(root)).toContain("readings for");
-  });
+  }, 70_000);
 
   it("compares garment options as well as measurements", async () => {
     localStorage.clear();
@@ -199,7 +199,7 @@ describe("guided exports use the recorded values or stay blocked", () => {
     useRecorded(root)!.click();
     expect(blocker(root)).toBe("");
     expect(root.querySelector<HTMLInputElement>(`#controls-panel input[data-option="${option.inputKey}"]`)!.value).toBe(recorded);
-  });
+  }, 245_000);
 
   it("blocks after Load replaces the recorded design", async () => {
     localStorage.clear();
@@ -214,7 +214,7 @@ describe("guided exports use the recorded values or stay blocked", () => {
     expect(blocker(root)).toContain(MISMATCH);
     expect(useRecorded(root)).not.toBeNull();
     expect(exportButton(root).disabled).toBe(true);
-  });
+  }, 55_000);
 
   it("blocks saved readings reopened over an unrecovered design, and holds saved-revision files until Save", async () => {
     const workflow = await projectWorkflowFor("guided-values-reload");

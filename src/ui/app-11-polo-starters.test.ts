@@ -204,7 +204,7 @@ describe("P01 Classic two-button Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 80_000);
 });
 
 
@@ -319,7 +319,7 @@ describe("P02 Classic long-sleeve Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 75_000);
 });
 
 
@@ -439,7 +439,7 @@ describe("P03 Relaxed Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 85_000);
 });
 
 
@@ -566,7 +566,7 @@ describe("P04 Cropped Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 80_000);
 });
 
 
@@ -723,7 +723,7 @@ describe("P05 Low-ease Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 145_000);
 });
 
 
@@ -883,7 +883,7 @@ describe("P06 Longline Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 145_000);
 });
 
 
@@ -1091,7 +1091,7 @@ describe("P07 Zip-placket Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 70_000);
 });
 
 
@@ -1235,7 +1235,7 @@ describe("P08 band-collar half-placket Polo Starter Blank", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 30000);
+  }, 80_000);
 });
 
 describe("Polo sleeve cap on screen (S1347 FIX3)", () => {

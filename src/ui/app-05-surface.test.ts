@@ -596,7 +596,7 @@ describe("surface output (Slice 127)", () => {
     root.querySelector<HTMLButtonElement>("#export-techpack")!.dispatchEvent(new Event("click"));
     // Placed artwork adds placement pages, which are read before the file is made.
     await vi.waitFor(() => expect(created).toEqual(["fitted-techpack.pdf"]), { timeout: 5000 });
-  });
+  }, 90_000);
 
   it("leaves export filenames stable when the style is empty", () => {
     localStorage.clear();

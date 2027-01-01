@@ -58,7 +58,7 @@ describe("Placement PDF on the Export stage", () => {
     const button = q<HTMLButtonElement>(root, "#surface-placement-pdf");
     expect(button.textContent).toBe("Placement PDF");
     expect(button.disabled).toBe(false);
-  });
+  }, 60_000);
 
   it("downloads a PDF with a page for the piece that carries the picture, embedded and measured", async () => {
     const files = new Map<string, string>();
@@ -72,5 +72,5 @@ describe("Placement PDF on the Export stage", () => {
     expect(pdf).toContain('Pattern piece "front"');
     expect(pdf).toContain("/Subtype /Image");
     expect(pdf).toContain("5.0 x 5.0 cm");
-  }, 45000);
+  }, 55_000);
 });

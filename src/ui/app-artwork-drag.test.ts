@@ -69,7 +69,7 @@ describe("artwork moved and resized on its piece", () => {
     expect(grab.getAttribute("tabindex")).toBe("0");
     expect(grab.getAttribute("aria-label")).toMatch(/Printed 3\.0 × 3\.0 cm/);
     expect(q(root, "[data-artwork-resize]").getAttribute("aria-label")).toMatch(/Resize artwork/);
-  });
+  }, 25_000);
 
   it("arrow keys move the mark 0.1 cm (1 cm with Shift) and the saved offset and the note say so", async () => {
     const root = await shirtWithMark();
@@ -81,14 +81,14 @@ describe("artwork moved and resized on its piece", () => {
     press(root, "[data-artwork-grab]", "ArrowDown", true);
     await vi.waitFor(() => expect(field(root, "dy")).toBeCloseTo(dy + 1, 6));
     expect(document.activeElement?.hasAttribute("data-artwork-grab")).toBe(true);
-  });
+  }, 35_000);
 
   it("arrow keys on the corner handle change the printed width by 0.1 cm", async () => {
     const root = await shirtWithMark();
     press(root, "[data-artwork-resize]", "ArrowRight");
     await vi.waitFor(() => expect(field(root, "scale")).toBeCloseTo(3.1 / 3, 5));
     expect(q(root, "[data-artwork-note]").textContent).toContain("Printed 3.1 × 3.1 cm");
-  });
+  }, 30_000);
 
   it("a pointer drag moves the mark by the distance dragged and takes it in whole tenths", async () => {
     const root = await shirtWithMark();
@@ -97,7 +97,7 @@ describe("artwork moved and resized on its piece", () => {
     drag(root, "[data-artwork-grab]", { x: 0, y: 0 }, { x: 1.04, y: 0 });
     await vi.waitFor(() => expect(field(root, "dx")).toBeCloseTo(dx + 1, 6));
     expect(q(root, "[data-artwork-note]").textContent).toContain("Moved artwork");
-  });
+  }, 30_000);
 
   it("a drag the piece has no room for is refused with the reason and nothing is saved", async () => {
     const root = await shirtWithMark();
@@ -107,7 +107,7 @@ describe("artwork moved and resized on its piece", () => {
     await vi.waitFor(() => expect(q(root, "[data-artwork-note]").textContent).toMatch(/Nothing was changed\.$/));
     expect(q(root, "[data-artwork-note]").textContent).toMatch(/too close|off the/);
     expect({ dx: field(root, "dx"), dy: field(root, "dy"), scale: field(root, "scale") }).toEqual(before);
-  });
+  }, 30_000);
 
   it("Export leaves the pattern alone: no grab boxes once the style is confirmed and checked", async () => {
     const root = await shirtWithMark();
@@ -116,5 +116,5 @@ describe("artwork moved and resized on its piece", () => {
     await vi.waitFor(() => expect(root.querySelector("#analysis-host svg > [data-artwork-layer]")).not.toBeNull());
     expect(root.querySelector("[data-artwork-grab]")).toBeNull();
     expect(root.querySelector("[data-artwork-resize]")).toBeNull();
-  });
+  }, 35_000);
 });

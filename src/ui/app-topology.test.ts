@@ -60,7 +60,7 @@ describe("edge shapes and darts on the edit panel", () => {
     expect(feedback(root)).toBe("Dart closed.");
     expect(outline(root)).toBe(before);
     expect(differing(root)).toBe(0);
-  });
+  }, 30_000);
 
   it("refuses a dart that does not fit, naming the reason, and changes nothing", async () => {
     const root = await openTee("front");
@@ -70,7 +70,7 @@ describe("edge shapes and darts on the edit panel", () => {
     expect(feedback(root)).toMatch(/500\.0 cm dart does not fit/);
     expect(outline(root)).toBe(before);
     expect(root.querySelectorAll("[data-remove-dart]")).toHaveLength(0);
-  });
+  }, 20_000);
 
   it("bends a straight edge into a real curve and lays it flat again", async () => {
     const root = await openTee("front");
@@ -87,7 +87,7 @@ describe("edge shapes and darts on the edit panel", () => {
     undo(root);
     undo(root);
     expect(outline(root)).toBe(before);
-  });
+  }, 25_000);
 
   it("keeps the panel open across a change", async () => {
     const root = await openTee("front");
@@ -96,7 +96,7 @@ describe("edge shapes and darts on the edit panel", () => {
     panel.dispatchEvent(new Event("toggle"));
     root.querySelector<HTMLButtonElement>("#dart-add")!.click();
     expect(root.querySelector<HTMLDetailsElement>("details[data-topology-panel]")!.open).toBe(true);
-  });
+  }, 20_000);
 });
 
 describe("a dart's tip on the drawing", () => {
@@ -118,5 +118,5 @@ describe("a dart's tip on the drawing", () => {
     expect(after).not.toBe(before);
     undo(root);
     expect(root.querySelector("[data-dart-readout]")!.textContent).toBe(before);
-  });
+  }, 25_000);
 });

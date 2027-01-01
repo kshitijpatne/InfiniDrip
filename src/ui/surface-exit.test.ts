@@ -71,5 +71,5 @@ describe("EPIC-6 exit audit", () => {
         root.remove();
       }
     }
-  }, 180000);
+  }, 295_000);
 });

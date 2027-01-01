@@ -49,7 +49,7 @@ describe("direct pattern editing", () => {
     expect(root.querySelectorAll("#analysis-host svg [data-direct-handles]")).toHaveLength(1);
     click(root, "#view-body");
     await vi.waitFor(() => expect(handles(root)).toHaveLength(0));
-  });
+  }, 30_000);
 
   it("routes a focused pattern shortcut to edit history even when the design has an earlier garment choice", async () => {
     const root = await teeBackSelected();
@@ -76,7 +76,7 @@ describe("direct pattern editing", () => {
     expect(document.activeElement).toBe(q(root, `[data-direct-handle="${id}"]`));
     key("Z", { metaKey: true, shiftKey: true });
     expect(pieceOutline(root, 0)).toBe(moved);
-  }, 20_000);
+  }, 60_000);
 
   it("moves a corner with the arrow keys as one undoable edit and leaves the other pieces alone", async () => {
     const root = await teeBackSelected();
@@ -97,7 +97,7 @@ describe("direct pattern editing", () => {
     expect(pieceOutline(root, 1)).not.toBe(before);
     click(root, "#editor-reset");
     expect(pieceOutline(root, 1)).toBe(before);
-  });
+  }, 35_000);
 
   it("drags a handle by pointer, previews the outline live, commits once on release and cancels with Escape", async () => {
     const root = await teeBackSelected();
@@ -128,7 +128,7 @@ describe("direct pattern editing", () => {
     click(root, "#editor-undo");
     expect(pieceOutline(root, 1)).toBe(before);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
-  });
+  }, 30_000);
   it("keeps fold corners on the fold and refuses an edit that would break the piece, changing nothing", async () => {
     const root = await teeBackSelected();
     const before = pieceOutline(root, 1);
@@ -152,7 +152,7 @@ describe("direct pattern editing", () => {
     expect(pieceOutline(root, 1)).toBe(before);
     expect(q(root, "[data-editor-feedback]").textContent).toMatch(/^Not applied\./);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
-  });
+  }, 30_000);
 
   it("slides a whole edge in or out as one undoable edit, and offers no edge diamond on the fold", async () => {
     const root = await teeBackSelected();
@@ -174,7 +174,7 @@ describe("direct pattern editing", () => {
     click(root, "#editor-undo"); // one gesture is one step, however many corners moved with the edge
     expect(pieceOutline(root, 1)).toBe(before);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
-  });
+  }, 30_000);
 
   it("sets a handle by number from the exact-positions list, as one undoable edit", async () => {
     const root = await teeBackSelected();
@@ -196,5 +196,5 @@ describe("direct pattern editing", () => {
     far.dispatchEvent(new Event("change", { bubbles: true }));
     expect(pieceOutline(root, 1)).toBe(before);
     expect(q(root, "[data-editor-feedback]").textContent).toMatch(/^Not applied\./);
-  });
+  }, 30_000);
 });

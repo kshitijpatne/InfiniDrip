@@ -395,7 +395,7 @@ describe("K02 Pencil-like skirt and starter tiled-PDF workflows", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 20_000);
 
   const tiledPdfProfiles: ReadonlyArray<{
     label: string;

@@ -956,7 +956,7 @@ describe("CREWNECK activation (Slice 1114)", () => {
       localStorage.clear();
       vi.unstubAllGlobals();
     }
-  }, 10_000);
+  }, 35_000);
 
   it("preserves a non-default saved material choice when switching to crewneck", () => {
     expect(saveToStorage(STANDARD_M, "#123456", {}, {

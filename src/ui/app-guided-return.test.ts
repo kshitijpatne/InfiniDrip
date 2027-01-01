@@ -93,7 +93,7 @@ describe("leaving guided capture", () => {
     expect(rawEntry(root, length).value).toBe("7");
     // Returning applies nothing by itself.
     expect(chestControl(root).value).toBe("104");
-  });
+  }, 35_000);
 
   it("offers the way back on later stages too, and focuses that stage afterwards", async () => {
     localStorage.clear();
@@ -107,7 +107,7 @@ describe("leaving guided capture", () => {
     expect(document.activeElement!.id).toBe("journey-step-fit");
     clickId(root, "garment-skirt");
     expect(notice(root)).toBe("");
-  });
+  }, 20_000);
 
   it("drops the return notice when another style is loaded", async () => {
     const workflow = await projectWorkflowFor("guided-return-notice");

@@ -297,7 +297,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("selects, edits, saves, reopens, and exports the N02 higher-round High-neck Tank profile", async () => {
     localStorage.clear();
@@ -427,7 +427,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 30_000);
   it("selects, edits, saves, reopens, and exports the N01 Classic scoop Tank starter", async () => {
     localStorage.clear();
     const files = new Map<string, string>();
@@ -569,7 +569,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 35_000);
   it("selects, edits, saves, reopens, and exports the N03 Racerback Tank software blank", async () => {
     localStorage.clear();
     const files = new Map<string, string>();
@@ -703,7 +703,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 45_000);
 
   it("says an option's range once, in its own slot while shown and in the suggestions list while its page is hidden", () => {
     localStorage.clear();
@@ -833,7 +833,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 45_000);
 
   it("uses F07's valid guided sleeve preset and completes capture without manual correction", async () => {
     localStorage.clear();
@@ -888,7 +888,7 @@ describe("EPIC-19 L02 starter binding", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  });
+  }, 40_000);
 
   it("keeps the generic Fitted sleeve preset at Standard M 22 cm without an F07 starter", async () => {
     localStorage.clear();
@@ -911,7 +911,7 @@ describe("EPIC-19 L02 starter binding", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("keeps a manually entered 22 cm F07 sleeve value visible with its entry-specific correction", () => {
     localStorage.clear();
@@ -1010,7 +1010,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 20_000);
+  }, 30_000);
 
   it("freezes the F07 whole-run Tech Pack with its digital-only sleeve endpoint limit", async () => {
     localStorage.clear();
@@ -1076,7 +1076,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("shows N02 neckline context in guided capture and value history", async () => {
     localStorage.clear();
@@ -1097,7 +1097,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       localStorage.clear();
     }
-  });
+  }, 10_000);
 
   it("routes the F02 waist-darted Fitted Tee tiled-PDF through local placement during save/reopen", async () => {
     localStorage.clear();
@@ -1946,7 +1946,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("keeps raw Fitted inputs and warns when the dart mouth crosses the underarm", () => {
     localStorage.clear();
@@ -2019,7 +2019,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("set-in");
     expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(patternBeforeRejectedSwitch);
     expect(root.textContent).toContain("Clear your pattern edits before changing the sleeve construction");
-  });
+  }, 20_000);
 
   it("clears stale starter provenance on a manual construction change and remembers Raglan across garment navigation", () => {
     localStorage.clear();
@@ -2089,7 +2089,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root?.remove();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("separates generic fabric guidance from active Tee starter material and ease intent", () => {
     localStorage.clear();

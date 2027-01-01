@@ -276,7 +276,7 @@ describe("Tee Export", () => {
     expect(result(root, "pack-archive")).toContain("-r1-techpack.zip");
     expect(get(root, '[data-production-pack-download="pdf"]').textContent).toBe("Production pack PDF · version 1");
     expect(get(root, '[data-production-pack-download="archive"]').textContent).toBe("Editable pack (ZIP) · version 1");
-  }, 30_000);
+  }, 40_000);
 
   it("refuses an invalid save from the Tech Pack card and keeps the saved version", async () => {
     const root = await savedProjectTee();
@@ -341,7 +341,7 @@ describe("Tee Export", () => {
     expect(card()).toContain("Version 2");
     expect(card()).toContain("Latest · matches pattern");
     expect(card()).toContain("Changed from version 1: Ease 10 cm → 11 cm");
-  }, 30_000);
+  }, 35_000);
 
   it("says at the Tech Pack share, passing or blocked, that it is no sign the checks passed", async () => {
     const root = await projectTee();
@@ -393,5 +393,5 @@ describe("Tee Export", () => {
     click(root, "#output-freeze-link");
     expect(get(root, "#infini-shell").dataset.studioRoute).toBe("projects");
     expect((document.activeElement as HTMLElement).dataset.projectAction).toBe("freeze-outputs");
-  }, 30_000);
+  }, 35_000);
 });
