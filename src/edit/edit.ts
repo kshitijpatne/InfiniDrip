@@ -91,6 +91,27 @@ export function edgeHandles(piece: Piece, handles: readonly Handle[], index: num
   return handles.filter((h) => (h.kind === "vertex" ? h.edge === index || h.edge === next : h.edge === index));
 }
 
+/**
+ * The control moves that lay a curve edge flat along its own chord (its controls at the third points). The edge stays
+ * a curve with the same corners, so no topology changes; an edge that is already flat, or a line, needs no move.
+ */
+export function straightenEdgeMoves(
+  piece: Piece,
+  handles: readonly Handle[],
+  index: number,
+): { readonly anchorId: string; readonly delta: Point }[] {
+  const edge = piece.edges[index];
+  if (!edge || edge.kind !== "curve") return [];
+  const { start, end } = edge.curve;
+  const third = (fraction: number): Point => ({ x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction });
+  return handles.flatMap((handle) => {
+    if (handle.kind !== "control" || handle.edge !== index) return [];
+    const to = third(handle.which === 1 ? 1 / 3 : 2 / 3);
+    const delta = { x: to.x - handle.pos.x, y: to.y - handle.pos.y };
+    return Math.hypot(delta.x, delta.y) < 1e-6 ? [] : [{ anchorId: handle.id, delta }];
+  });
+}
+
 /** The middle of an edge, and the unit direction perpendicular to its chord (null for a zero-length edge). */
 export function edgeMiddle(piece: Piece, index: number): { readonly at: Point; readonly normal: Point | null } {
   const e = piece.edges[index]!;

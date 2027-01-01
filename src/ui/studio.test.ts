@@ -245,7 +245,7 @@ describe("reversible assembled lens", () => {
     const chest = () => root.querySelector<HTMLInputElement>("#input-chest")!;
     const shownPattern = (): SVGSVGElement => root.querySelector("#canvas-host svg")!;
     const geometry = () => ({ frame: shownPattern().getAttribute("viewBox"),
-      paths: [...shownPattern().querySelectorAll("path[d]")].filter((path) => !path.closest("[data-direct-handles]")).map((path) => path.getAttribute("d")) });
+      paths: [...shownPattern().querySelectorAll("path[d]")].filter((path) => !path.closest("[data-direct-handles], [data-seam-marks]")).map((path) => path.getAttribute("d")) });
     const held = geometry();
     const originalChest = chest().value;
     expect(held.paths.length).toBe(12);

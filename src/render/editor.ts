@@ -6,7 +6,7 @@
 // Pure string out, like the rest of render. The viewBox is handed in (the editor
 // and the pointer maths share one box, so a click lands where you'd expect).
 
-import { Piece } from "../drafting";
+import { Edge, Piece } from "../drafting";
 import type { Point } from "../geometry";
 import { Handle, ViewBox } from "../edit";
 import { pieceToPath } from "./shape";
@@ -78,6 +78,37 @@ export function renderDirectHandles(
       `<circle cx="${round(x)}" cy="${round(y)}" r="1.6" fill="transparent" stroke="none"/></g>`;
   }).join("");
   return `<g data-direct-handles transform="${transform}" style="touch-action:none">${tieMarks(piece, handles, controlColor)}${bars}${targets}</g>`;
+}
+
+/** One seam's mark on one piece: the edge it lies along and where its number sits, in that piece's own cm space. */
+export interface SeamMark {
+  readonly number: number;
+  /** 1–6: which of the --seam-N colours this seam wears, on both of its sides. */
+  readonly slot: number;
+  readonly d: string;
+  readonly at: Point;
+}
+
+/** The path of one drafted edge. */
+export function edgePath(edge: Edge): string {
+  return edge.kind === "line"
+    ? `M ${round(edge.start.x)} ${round(edge.start.y)} L ${round(edge.end.x)} ${round(edge.end.y)}`
+    : `M ${round(edge.curve.start.x)} ${round(edge.curve.start.y)} C ${round(edge.curve.control1.x)} ${round(edge.curve.control1.y)} ` +
+      `${round(edge.curve.control2.x)} ${round(edge.curve.control2.y)} ${round(edge.curve.end.x)} ${round(edge.curve.end.y)}`;
+}
+
+/**
+ * The numbered, colour-matched seam marks of the selected piece's seams, one group per piece they lie on. A screen
+ * overlay only: it is never part of the drawing that exports read, and carries no pointer events.
+ */
+export function renderSeamMarks(groups: readonly { readonly transform: string; readonly marks: readonly SeamMark[] }[]): string {
+  return groups.map(({ transform, marks }) =>
+    `<g data-seam-marks transform="${transform}" pointer-events="none">` + marks.map((mark) =>
+      `<path d="${mark.d}" fill="none" data-seam-edge="${mark.number}" style="stroke:var(--seam-${mark.slot})" stroke-width="3.2" ` +
+      `stroke-linecap="round" vector-effect="non-scaling-stroke"/>` +
+      `<circle cx="${round(mark.at.x)}" cy="${round(mark.at.y)}" r="1.5" data-seam-badge="${mark.number}" style="fill:var(--seam-${mark.slot})"/>` +
+      `<text x="${round(mark.at.x)}" y="${round(mark.at.y + 0.6)}" text-anchor="middle" font-size="1.9" font-weight="700" ` +
+      `font-family="Arial, sans-serif" style="fill:var(--ui-raised)">${mark.number}</text>`).join("") + "</g>").join("");
 }
 
 export function renderEditor(

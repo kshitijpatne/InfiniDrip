@@ -53,7 +53,7 @@ describe("direct pattern editing across the garment catalog", () => {
       .find((handle) => !/center/i.test(handle.getAttribute("aria-label")!))!;
     const before = outline(root, 0);
     free.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true, cancelable: true }));
-    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
+    expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
     expect(outline(root, 0)).not.toBe(before);
     q(root, "#editor-undo").click();
     expect(outline(root, 0)).toBe(before);

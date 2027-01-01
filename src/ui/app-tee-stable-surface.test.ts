@@ -285,7 +285,7 @@ describe("Tee drafting surface", () => {
     // The edit handles are controls laid on the drawing; they are withdrawn while an entry is refused.
     const picture = (): string => {
       const copy = drawing(root).cloneNode(true) as SVGSVGElement;
-      copy.querySelector("[data-direct-handles]")?.remove();
+      copy.querySelectorAll("[data-direct-handles], [data-seam-marks]").forEach((overlay) => overlay.remove());
       return copy.innerHTML;
     };
     const valid = picture();

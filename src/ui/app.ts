@@ -28,10 +28,13 @@ import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/word
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
 import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { renderSeamMarks, edgePath } from "../render/editor";
+import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
+import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
-import { moveHandle, edgeHandles, edgeMiddle, Handle } from "../edit";
+import { moveHandle, edgeHandles, edgeMiddle, straightenEdgeMoves, Handle } from "../edit";
 import {
   appendSemanticEditOperations,
   blockingGeometryIssue,
@@ -4867,6 +4870,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   // Direct manipulation on the shared drafting surface: the selected piece's corners and curve controls are
   // handles drawn in that piece's own cm space. A finished gesture is one semantic operation (one Undo step).
+  /** The drawn pieces' own groups, apart from the screen overlays that sit beside them. */
+  const PIECE_GROUPS = ":scope > g[transform]:not([data-direct-handles]):not([data-seam-marks])";
+  /** The seams of one piece of the drawn block, and for each plain seam that differs the one repair (or why none). */
+  const seamsOf = (roleId: string): { pairs: SeamPair[]; refusals: Map<number, string> } => {
+    const pairs = drawnBlock ? seamPairsForPiece(drawnBlock, roleId) : [];
+    const refusals = new Map<number, string>();
+    for (const pair of pairs) {
+      if (pair.kind !== "plain" || pair.status !== "differs") continue;
+      const plan = planSeamMatch(drawnBlock!, pair, (id) => seamHandlesOf(id));
+      if (!plan.ok) refusals.set(pair.number, plan.reason);
+    }
+    return { pairs, refusals };
+  };
+  const seamHandlesOf = (roleId: string): Handle[] =>
+    drawnBlock?.roles[roleId] ? directHandlesFor({ roleId, piece: drawnBlock.roles[roleId]! }) : [];
   /** The selected piece of the drawing on Pattern, whether or not it can be edited right now. */
   const directPieceTarget = (): { readonly roleId: string; readonly piece: Piece; readonly index: number } | null => {
     if (view !== "pattern" || previewActive || journey.step === "start" || !drawnBlock || inputErrors().size > 0) return null;
@@ -4915,17 +4933,43 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       hasEdits: semanticEdits !== null,
       feedback: semanticEditFeedback,
     });
+    const seamSet = target ? seamsOf(target.roleId) : null;
+    const seams = seamSet ? seamLegendMarkup(seamSet.pairs, { canEdit: mutable, refusals: seamSet.refusals }) : "";
+    const curved = target ? target.piece.edges.flatMap((edge, index) => edge.kind === "curve"
+      ? [{ index, name: edge.name, flat: straightenEdgeMoves(target.piece, directHandlesFor(target), index).length === 0 }] : []) : [];
+    const shapes = edgeShapesMarkup(curved, mutable);
     const positions = target
       ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target))}</details>` : "";
-    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${positions}</section>`;
+    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${seams}${shapes}${positions}</section>`;
   };
   const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
     svg.querySelector(":scope > [data-direct-handles]")?.remove();
+    svg.querySelectorAll(":scope > [data-seam-marks]").forEach((marks) => marks.remove());
     content.querySelector("#pattern-edit-panel")?.remove();
     if (view !== "pattern" || previewActive || journey.step === "start" || inputErrors().size > 0) return;
     const piece = directPieceTarget();
     const target = piece && directHandleTarget();
-    const transform = svg.querySelectorAll(":scope > g[transform]:not([data-direct-handles])")[target?.index ?? -1]?.getAttribute("transform");
+    const transform = svg.querySelectorAll(PIECE_GROUPS)[target?.index ?? -1]?.getAttribute("transform");
+    if (piece && drawnBlock) {
+      // The numbered, colour-matched seam marks of the selected piece, on both of each seam's sides.
+      const groups = svg.querySelectorAll<SVGGElement>(PIECE_GROUPS);
+      const byRole = new Map<string, { transform: string; marks: { number: number; slot: number; d: string; at: Point }[] }>();
+      for (const pair of seamsOf(piece.roleId).pairs) {
+        for (const side of [pair.mine, pair.partner]) {
+          for (const { roleId, edge } of seamSideEdges(drawnBlock, side)) {
+            const pieceOfEdge = drawnBlock.roles[roleId]!;
+            const group = groups[drawnPieces().findIndex((candidate) => candidate.name === pieceOfEdge.name)];
+            const placed = group?.getAttribute("transform");
+            if (!placed) continue;
+            const at = edgeMiddle(pieceOfEdge, pieceOfEdge.edges.indexOf(edge)).at;
+            const entry = byRole.get(roleId) ?? { transform: placed, marks: [] };
+            entry.marks.push({ number: pair.number, slot: seamColourSlot(pair.number), d: edgePath(edge), at });
+            byRole.set(roleId, entry);
+          }
+        }
+      }
+      if (byRole.size > 0) svg.insertAdjacentHTML("beforeend", renderSeamMarks([...byRole.values()]));
+    }
     if (target && transform) {
       svg.insertAdjacentHTML("beforeend", renderDirectHandles(
         target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
@@ -4965,7 +5009,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? "Pattern pieces. Activate a piece to select it."
         : "Pattern pieces. Activate a piece to open its related measurements.");
       const keyButtons = [...patternKey.querySelectorAll<HTMLButtonElement>(".pattern-piece-key-select")];
-      [...svg.querySelectorAll<SVGGElement>(":scope > g[transform]:not([data-direct-handles])")].forEach((group, index) => {
+      [...svg.querySelectorAll<SVGGElement>(PIECE_GROUPS)].forEach((group, index) => {
         const keyButton = keyButtons[index]!;
         const pieceName = keyButton.dataset.patternPieceName!;
         group.dataset.patternPieceIndex = String(index);
@@ -8376,6 +8420,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // One gesture, one history step: every moved anchor is appended together or not at all.
   const commitSemanticMoves = (
     moves: readonly { readonly anchorId: string; readonly delta: { readonly x: number; readonly y: number } }[],
+    saved = "Edit saved.",
   ): boolean => {
     if (moves.some(({ delta }) => !Number.isFinite(delta.x) || !Number.isFinite(delta.y))) {
       semanticEditFeedback = "The edit could not be saved.";
@@ -8412,7 +8457,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       semanticEdits = candidate;
       semanticEvaluationCache = null;
       selectedId = real.length === 1 ? real[0]!.anchorId : null;
-      semanticEditFeedback = "Edit saved.";
+      semanticEditFeedback = saved;
       markOutputDirty();
       draw();
       return true;
@@ -8470,9 +8515,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const previewDirectDrag = (drag: NonNullable<typeof directDrag>): void => {
     const moved = directMoves(drag.target, drag.gesture, drag.delta).reduce((piece, { handle, delta }) =>
       moveHandle(piece, handle, { x: handle.pos.x + delta.x, y: handle.pos.y + delta.y }), drag.target.piece);
-    const group = drag.svg.querySelectorAll(":scope > g[transform]:not([data-direct-handles])")[drag.target.index];
+    const group = drag.svg.querySelectorAll(PIECE_GROUPS)[drag.target.index];
     group?.querySelector("path:not([stroke-dasharray])")?.setAttribute("d", pieceToPath(moved));
     group?.querySelector("path[stroke-dasharray]")?.setAttribute("visibility", "hidden");
+    drag.svg.querySelectorAll(":scope > [data-seam-marks]").forEach((marks) => marks.setAttribute("visibility", "hidden"));
     const overlay = drag.svg.querySelector(":scope > [data-direct-handles]");
     const shown = { roleId: drag.target.roleId, piece: moved };
     overlay?.insertAdjacentHTML("afterend", renderDirectHandles(
@@ -8566,6 +8612,31 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!handle) return;
     commitSemanticMove(handle.id, { x: axis === "x" ? value - handle.pos.x : 0, y: axis === "y" ? value - handle.pos.y : 0 });
     canvasHost.querySelector<HTMLElement>(`input[data-editor-handle-id="${handle.id}"][data-editor-axis="${axis}"]`)?.focus();
+  });
+  // A plain seam that no longer matches is repaired by one compensating corner move on its other side: one history step.
+  canvasHost.addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-seam-match]");
+    const shown = button ? directPieceTarget() : null;
+    if (!button || !shown || !drawnBlock) return;
+    const pair = seamsOf(shown.roleId).pairs.find((candidate) => String(candidate.number) === button.dataset.seamMatch);
+    if (!pair) return;
+    const plan = planSeamMatch(drawnBlock, pair, seamHandlesOf);
+    if (!plan.ok) {
+      semanticEditFeedback = `Not applied. ${plan.reason}`;
+      draw();
+      return;
+    }
+    commitSemanticMoves([{ anchorId: plan.anchorId, delta: plan.delta }], plan.summary);
+  });
+  // Lay a curved edge flat: its two control anchors move onto the chord as one history step; the corners stay.
+  canvasHost.addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-straighten-edge]");
+    const shown = button ? directPieceTarget() : null;
+    if (!button || !shown) return;
+    const index = Number(button.dataset.straightenEdge);
+    const moves = straightenEdgeMoves(shown.piece, directHandlesFor(shown), index);
+    if (moves.length === 0) return;
+    commitSemanticMoves(moves, `Straightened the ${shown.piece.edges[index]!.name.replace(/[-_]+/g, " ")} edge.`);
   });
   const clearSemanticEdits = (): void => {
     semanticEdits = null;
