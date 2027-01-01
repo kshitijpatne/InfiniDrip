@@ -7,7 +7,7 @@
 //   side (start → mouth), dart-d1-a (mouth → apex), dart-d1-b (apex → mouth), side~d1 (mouth → end)
 // and the seams that sewed "side" now name both of its remaining parts, so the stitch graph stays true.
 
-import { Point, distance } from "../geometry";
+import { Point, CubicBezier, cubicLength, cubicPoint, distance } from "../geometry";
 import { Block, Dart, Edge, Piece, Stitch, InterfaceRef, Interface, edgeEnd, edgeStart, pieceDarts } from "../drafting";
 import { outlinePoints } from "../render/allowance";
 import { foldEdgeName } from "./fold";
@@ -36,6 +36,59 @@ const finite = (value: number): boolean => Number.isFinite(value);
 
 function line(name: string, start: Point, end: Point): Edge {
   return { kind: "line", name, start, end };
+}
+
+/** The two halves of a cubic cut at parameter t (de Casteljau): together they are exactly the same curve. */
+function splitCubic(c: CubicBezier, t: number): readonly [CubicBezier, CubicBezier] {
+  const mix = (a: Point, b: Point): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const ab = mix(c.start, c.control1), bc = mix(c.control1, c.control2), cd = mix(c.control2, c.end);
+  const abc = mix(ab, bc), bcd = mix(bc, cd);
+  const mid = mix(abc, bcd);
+  return [
+    { start: c.start, control1: ab, control2: abc, end: mid },
+    { start: mid, control1: bcd, control2: cd, end: c.end },
+  ];
+}
+
+const CURVE_STEPS = 256;
+
+/** The parameter at which a walk of `along` cm from the start of the curve has been made. */
+function parameterAtLength(c: CubicBezier, along: number): number {
+  let travelled = 0;
+  let previous = c.start;
+  for (let i = 1; i <= CURVE_STEPS; i++) {
+    const next = cubicPoint(c, i / CURVE_STEPS);
+    const step = distance(previous, next);
+    if (travelled + step >= along) return (i - 1 + (step === 0 ? 0 : (along - travelled) / step)) / CURVE_STEPS;
+    travelled += step;
+    previous = next;
+  }
+  return 1;
+}
+
+function unit(from: Point, to: Point): Point | null {
+  const length = distance(from, to);
+  return length < 1e-9 ? null : { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+}
+
+/** The edge that closes a dart's mouth again: a line, or a curve that meets both neighbours smoothly when both are curves. */
+function mouthBridge(name: string, before: Edge, after: Edge, from: Point, to: Point): Edge {
+  if (before.kind === "curve" && after.kind === "curve") {
+    const leaving = unit(before.curve.control2, from);
+    const arriving = unit(to, after.curve.control1);
+    const reach = distance(from, to) / 3;
+    if (leaving && arriving && reach > 1e-9) {
+      return {
+        kind: "curve", name,
+        curve: {
+          start: from, end: to,
+          control1: { x: from.x + leaving.x * reach, y: from.y + leaving.y * reach },
+          control2: { x: to.x - arriving.x * reach, y: to.y - arriving.y * reach },
+        },
+      };
+    }
+  }
+  return line(name, from, to);
 }
 
 function pieceOf(block: Block, roleId: string): Piece {
@@ -126,29 +179,47 @@ function addDart(block: Block, action: Extract<TopologyAction, { type: "add-dart
   const refusal = topologyRefusal(block, action.roleId, action.edge);
   if (refusal) throw new TopologyError(refusal);
   if (!DART_KEY.test(action.key)) throw new TopologyError("A dart needs a short lower-case key.");
-  if (host.kind !== "line") throw new TopologyError("A dart is cut into a straight edge. Make the edge straight first.");
   if (![action.at, action.widthCm, action.depthCm, action.skewCm].every(finite)) throw new TopologyError("The dart measurements are not numbers.");
   if (!(action.widthCm > 0) || !(action.depthCm >= MIN_DEPTH_CM)) throw new TopologyError(`A dart needs a width above 0 and a depth of at least ${MIN_DEPTH_CM} cm.`);
   const names = new Set(piece.edges.map((edge) => edge.name));
   const [legA, legB] = legNames(action.key);
   const rest = restName(host.name, action.key);
   if ([legA, legB, rest].some((name) => names.has(name))) throw new TopologyError("That dart key is already used on this piece.");
-  const length = distance(host.start, host.end);
+  const curved = host.kind === "curve" ? host.curve : null;
+  const hostStart = edgeStart(host);
+  const hostEnd = edgeEnd(host);
+  // On a curve the position and width are walked along the edge itself, so they mean the same as on a straight one.
+  const length = curved ? cubicLength(curved, CURVE_STEPS) : distance(hostStart, hostEnd);
   const centre = action.at * length;
   const half = action.widthCm / 2;
   if (!(action.at > 0 && action.at < 1) || centre - half < MIN_CLEAR_CM || centre + half > length - MIN_CLEAR_CM) {
     throw new TopologyError(`The ${plain(host.name)} edge is ${length.toFixed(1)} cm: a ${action.widthCm.toFixed(1)} cm dart does not fit there with ${MIN_CLEAR_CM} cm clear each side.`);
   }
-  const dir = { x: (host.end.x - host.start.x) / length, y: (host.end.y - host.start.y) / length };
-  const at = (distanceAlong: number): Point => ({ x: host.start.x + dir.x * distanceAlong, y: host.start.y + dir.y * distanceAlong });
+  const t1 = curved ? parameterAtLength(curved, centre - half) : 0;
+  const t2 = curved ? parameterAtLength(curved, centre + half) : 0;
+  const tc = curved ? parameterAtLength(curved, centre) : 0;
+  const straight = { x: (hostEnd.x - hostStart.x) / length, y: (hostEnd.y - hostStart.y) / length };
+  const at = (distanceAlong: number): Point => curved
+    ? cubicPoint(curved, parameterAtLength(curved, distanceAlong))
+    : { x: hostStart.x + straight.x * distanceAlong, y: hostStart.y + straight.y * distanceAlong };
+  const probe = at(centre);
+  // Along a curve the dart leans with the edge where it is cut: the direction is the curve's own, there.
+  const dir = curved
+    ? (unit(cubicPoint(curved, Math.max(0, tc - 0.01)), cubicPoint(curved, Math.min(1, tc + 0.01))) ?? straight)
+    : straight;
   const left = { x: -dir.y, y: dir.x };
   const outline = outlinePoints(piece);
-  const probe = at(centre);
   const inward = inside(outline, { x: probe.x + left.x * 0.05, y: probe.y + left.y * 0.05 }) ? left : { x: -left.x, y: -left.y };
   const apex = { x: probe.x + inward.x * action.depthCm + dir.x * action.skewCm, y: probe.y + inward.y * action.depthCm + dir.y * action.skewCm };
   const m1 = at(centre - half);
   const m2 = at(centre + half);
-  const parts: Edge[] = [line(host.name, host.start, m1), line(legA, m1, apex), line(legB, apex, m2), line(rest, m2, host.end)];
+  const toMouth: Edge = curved
+    ? { kind: "curve", name: host.name, curve: splitCubic(curved, t1)[0] }
+    : line(host.name, hostStart, m1);
+  const fromMouth: Edge = curved
+    ? { kind: "curve", name: rest, curve: splitCubic(curved, t2)[1] }
+    : line(rest, m2, hostEnd);
+  const parts: Edge[] = [toMouth, line(legA, m1, apex), line(legB, apex, m2), fromMouth];
   const edges = [...piece.edges.slice(0, index), ...parts, ...piece.edges.slice(index + 1)];
   const dart: Dart = { legs: [legA, legB] };
   const next: Piece = piece.dart ? { ...piece, edges, extraDarts: [...(piece.extraDarts ?? []), dart] } : { ...piece, edges, dart };
@@ -189,7 +260,7 @@ function removeDart(block: Block, action: Extract<TopologyAction, { type: "remov
     });
     stitches = withStitches(block, action.roleId, (ref) => "edge" in ref && ref.edge === after.name ? [] : [ref]);
   } else {
-    const filler = line(`closed-${dart.legs[0]}`, mouth1, mouth2);
+    const filler = mouthBridge(`closed-${dart.legs[0]}`, before, after, mouth1, mouth2);
     edges = piece.edges.flatMap((edge, index) => index === upper ? [filler] : drop.has(index) ? [] : [edge]);
   }
   const remaining = darts.filter((candidate) => candidate !== dart);

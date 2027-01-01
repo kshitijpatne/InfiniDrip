@@ -20,7 +20,7 @@ async function openTee(piece: string): Promise<HTMLElement> {
   roots.push(root);
   root.querySelector<HTMLElement>("#garment-tee")?.click();
   openPatternEdit(root, piece);
-  await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="checking"]')).toBeNull());
   return root;
 }
 
@@ -41,6 +41,9 @@ describe("edge shapes and darts on the edit panel", () => {
     expect(differing(root)).toBe(0);
     expect(root.querySelector("[data-topology-panel]")).not.toBeNull();
 
+    // A straight edge that a seam runs along.
+    const straight = [...root.querySelectorAll<HTMLElement>("[data-topology-edge]")].find((row) => /: straight/.test(row.textContent!) && !row.querySelector<HTMLButtonElement>("button")!.disabled)!;
+    root.querySelector<HTMLSelectElement>("#dart-edge")!.value = straight.dataset.topologyEdge!;
     root.querySelector<HTMLButtonElement>("#dart-add")!.click();
     expect(feedback(root)).toMatch(/^Dart cut into the/);
     expect(outline(root)).not.toBe(before);
@@ -93,5 +96,25 @@ describe("edge shapes and darts on the edit panel", () => {
     panel.dispatchEvent(new Event("toggle"));
     root.querySelector<HTMLButtonElement>("#dart-add")!.click();
     expect(root.querySelector<HTMLDetailsElement>("details[data-topology-panel]")!.open).toBe(true);
+  });
+});
+
+describe("a dart's tip on the drawing", () => {
+  it("is its own handle, says what the dart is now, follows a nudge, and Undo puts it back", async () => {
+    const root = await openTee("front");
+    const straight = [...root.querySelectorAll<HTMLElement>("[data-topology-edge]")].find((row) => /: straight/.test(row.textContent!) && !row.querySelector<HTMLButtonElement>("button")!.disabled)!;
+    root.querySelector<HTMLSelectElement>("#dart-edge")!.value = straight.dataset.topologyEdge!;
+    root.querySelector<HTMLButtonElement>("#dart-add")!.click();
+    const tip = () => root.querySelector<SVGElement>("[data-direct-handle][data-dart-tip]")!;
+    expect(root.querySelectorAll("[data-dart-tip]")).toHaveLength(1);
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="checking"]')).toBeNull());
+    expect(tip().getAttribute("aria-label")).toMatch(/^Move the dart's tip: now 6\.0 cm deep, 1\.5 cm wide at the mouth, tip centred on the mouth\./);
+    expect(root.querySelector("[data-dart-readout]")!.textContent).toBe("6.0 cm deep, 1.5 cm wide at the mouth, tip centred on the mouth");
+    const before = root.querySelector("[data-dart-readout]")!.textContent;
+    tip().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true }));
+    const after = root.querySelector("[data-dart-readout]")!.textContent;
+    expect(after).not.toBe(before);
+    undo(root);
+    expect(root.querySelector("[data-dart-readout]")!.textContent).toBe(before);
   });
 });

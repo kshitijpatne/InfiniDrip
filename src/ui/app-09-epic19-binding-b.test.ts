@@ -1312,7 +1312,9 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(reopened.querySelector<HTMLInputElement>('input[data-option="princessSeamShaping"]')?.value).toBe("3");
       clickId(reopened, "view-pattern");
       // Which piece is picked is a view choice, not saved design: compare the drawing itself.
+      // The seam marks are a screen overlay on the selected piece; the drawing is what must match.
       const unpicked = (markup: string): string => markup
+        .replace(/<g data-seam-marks=[\s\S]*?<\/g>/g, "")
         .replace(/aria-pressed="(?:true|false)"/g, "")
         .replace(/stroke="#006c72" stroke-width="2"/g, 'stroke="#18222b" stroke-width="1.4"');
       expect(unpicked(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML)).toBe(unpicked(editedPattern));

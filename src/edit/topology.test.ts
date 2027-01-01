@@ -1,6 +1,7 @@
 import { webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { GARMENTS, STANDARD_M, edgeLength, interfaceLength, pieceDarts, stitchChecks, type GarmentRecipe } from "../drafting";
+import { GARMENTS, STANDARD_M, edgeEnd, edgeLength, edgeStart, interfaceLength, pieceDarts, stitchChecks, type Edge, type GarmentRecipe } from "../drafting";
+import { cubicPoint } from "../geometry";
 import type { Block } from "../drafting/block";
 import {
   appendSemanticEditOperations, blockingGeometryIssue, createAnchorMoveOperation, createTopologyOperation, emptySemanticEditDocument,
@@ -65,7 +66,7 @@ describe("topology actions", () => {
     const block = draft(recipe);
     const front = block.roles.front!;
     expect(topologyRefusal(block, "front", "centerFront")).toMatch(/fold/i);
-    expect(() => applyTopologyAction(block, { type: "add-dart", roleId: "front", edge: "neckline", key: "d1", at: 0.5, widthCm: 1, depthCm: 3, skewCm: 0 })).toThrow(/straight/i);
+    expect(() => applyTopologyAction(block, { type: "add-dart", roleId: "front", edge: "centerFront", key: "d1", at: 0.5, widthCm: 1, depthCm: 3, skewCm: 0 })).toThrow(/fold/i);
     const [roleId, edge] = hosts(block)[0]!;
     expect(() => applyTopologyAction(block, { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 500, depthCm: 3, skewCm: 0 })).toThrow(/does not fit/);
     const once = applyTopologyAction(block, { type: "add-dart", roleId, edge, key: "d1", at: 0.3, widthCm: 1, depthCm: 3, skewCm: 0 });
@@ -169,5 +170,98 @@ describe("topology edits in a saved document", () => {
     expect(parseSemanticEditDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
     expect(stitchChecks(block, block.stitches).every((check) => check.ok)).toBe(true);
     expect(inspectSemanticEditCandidate(recipe, STANDARD_M, block, "x", options).length).toBe(0);
+  });
+});
+
+/** Every curved, fold-free edge long enough to take a dart, as [role, edge] pairs. */
+function curvedHosts(block: Block): [string, string][] {
+  return Object.entries(block.roles).flatMap(([roleId, piece]) => piece.edges
+    .filter((edge) => edge.kind === "curve" && edgeLength(edge) >= 8 && topologyRefusal(block, roleId, edge.name) === null)
+    .map((edge): [string, string] => [roleId, edge.name]));
+}
+
+describe("darts cut into a curved edge", () => {
+  const sample = (edge: Edge, steps = 200): { x: number; y: number }[] => edge.kind === "curve"
+    ? Array.from({ length: steps + 1 }, (_, i) => cubicPoint(edge.curve, i / steps))
+    : [edge.start, edge.end];
+  const nearest = (points: readonly { x: number; y: number }[], p: { x: number; y: number }): number =>
+    Math.min(...points.map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
+
+  it.each(GARMENTS)("$name: cuts the curve exactly where it is, keeps the seams measurable and closes with a smooth bridge", (recipe) => {
+    const block = draft(recipe);
+    const candidates = curvedHosts(block);
+    let cut = 0;
+    for (const [roleId, edgeName] of candidates.slice(0, 6)) {
+      const piece = block.roles[roleId]!;
+      const original = piece.edges.find((edge) => edge.name === edgeName)!;
+      const action = { type: "add-dart" as const, roleId, edge: edgeName, key: "d1", at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 };
+      let darted: Block;
+      try { darted = applyTopologyAction(block, action); } catch (error) { expect(error).toBeInstanceOf(TopologyError); continue; }
+      cut++;
+      const after = darted.roles[roleId]!;
+      const names = after.edges.map((edge) => edge.name);
+      expect(names.slice(names.indexOf(edgeName), names.indexOf(edgeName) + 4)).toEqual([edgeName, "dart-d1-a", "dart-d1-b", `${edgeName}~d1`]);
+      const [head, , , tail] = after.edges.slice(names.indexOf(edgeName), names.indexOf(edgeName) + 4);
+      expect(head!.kind).toBe("curve");
+      expect(tail!.kind).toBe("curve");
+      // Both remaining parts lie on the curve that was there: the edge keeps its shape either side of the mouth.
+      const cloud = sample(original, 4000);
+      for (const part of [head!, tail!]) for (const p of sample(part, 40)) expect(nearest(cloud, p)).toBeLessThan(0.02);
+      // The closed loop is still closed and the legs meet at the apex.
+      after.edges.forEach((edge, i) => {
+        const next = after.edges[(i + 1) % after.edges.length]!;
+        expect(Math.hypot(edgeEnd(edge).x - edgeStart(next).x, edgeEnd(edge).y - edgeStart(next).y)).toBeLessThan(1e-9);
+      });
+      darted.stitches.forEach((stitch) => { expect(() => interfaceLength(darted, stitch.a)).not.toThrow(); expect(() => interfaceLength(darted, stitch.b)).not.toThrow(); });
+      semanticAnchorCatalog(recipe.name, darted);
+      // Closing it again bridges the mouth with a curve that meets both sides smoothly and stays within a fraction of a mm.
+      const closed = applyTopologyAction(darted, { type: "remove-dart", roleId, upperLeg: "dart-d1-a" });
+      const bridge = closed.roles[roleId]!.edges.find((edge) => edge.name === "closed-dart-d1-a")!;
+      expect(bridge.kind).toBe("curve");
+      for (const p of sample(bridge, 40)) expect(nearest(cloud, p)).toBeLessThan(0.05);
+      expect(pieceDarts(closed.roles[roleId]!)).toHaveLength(pieceDarts(piece).length);
+    }
+    if (candidates.length === 0) return;
+    expect(cut).toBeGreaterThan(0);
+  });
+
+  it("refuses a dart wider than the curve has room for, naming the edge, and changes nothing", () => {
+    const recipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
+    const block = draft(recipe);
+    const [roleId, edgeName] = curvedHosts(block)[0]!;
+    expect(() => applyTopologyAction(block, { type: "add-dart", roleId, edge: edgeName, key: "d1", at: 0.5, widthCm: 500, depthCm: 3, skewCm: 0 }))
+      .toThrow(/does not fit/);
+    expect(block.roles[roleId]!.edges.every((edge) => !edge.name.startsWith("dart-"))).toBe(true);
+  });
+});
+
+describe("a dart's tip in a saved document", () => {
+  const recipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
+  const options = optionsFor(recipe);
+
+  it.each(["straight", "curved"] as const)("moves the tip of a dart cut into a %s edge, in every size, by exactly what was asked", async (kind) => {
+    const block = draft(recipe);
+    const fingerprint = await semanticEditSourceFingerprint(recipe.name, block, webcrypto as unknown as Crypto);
+    const [roleId, edge] = (kind === "straight" ? hosts(block) : curvedHosts(block))[0]!;
+    const dart = createTopologyOperation(recipe, fingerprint, block, "t-dart", { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 });
+    const darted = applyTopologyAction(block, dart.action);
+    const tip = semanticAnchorCatalog(recipe.name, darted).find((anchor) => anchor.kind === "junction" && anchor.roleId === roleId
+      && anchor.id.endsWith("/dart-d1-a/dart-d1-b"))!;
+    const move = createAnchorMoveOperation(recipe.name, fingerprint, darted, "t-tip", tip.id, { x: 0.4, y: 1 });
+    const document = appendSemanticEditOperations(appendSemanticEditOperations(emptySemanticEditDocument(recipe.name, fingerprint), [dart]), [move]);
+    const plain = evaluateSemanticEditDocument(recipe, STANDARD_M, options, appendSemanticEditOperations(emptySemanticEditDocument(recipe.name, fingerprint), [dart]), fingerprint);
+    const moved = evaluateSemanticEditDocument(recipe, STANDARD_M, options, document, fingerprint);
+    expect(moved.sizes.length).toBeGreaterThan(1);
+    moved.sizes.forEach((size, i) => {
+      expect(size.issues.filter((issue) => issue.code !== "stitch-invalid")).toEqual([]);
+      const apexOf = (piece: NonNullable<typeof size.block.roles[string]>): { x: number; y: number } => edgeEnd(piece.edges.find((e) => e.name === "dart-d1-a")!);
+      const before = apexOf(plain.sizes[i]!.block.roles[roleId]!);
+      const after = apexOf(size.block.roles[roleId]!);
+      expect(after.x - before.x).toBeCloseTo(0.4, 9);
+      expect(after.y - before.y).toBeCloseTo(1, 9);
+      // The mouth did not move, and the legs still meet at the tip.
+      const legB = size.block.roles[roleId]!.edges.find((e) => e.name === "dart-d1-b")!;
+      expect(edgeStart(legB)).toEqual(after);
+    });
   });
 });

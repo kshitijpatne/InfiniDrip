@@ -2157,7 +2157,13 @@ describe("EPIC-19 L02 starter binding", () => {
       root.querySelector<HTMLInputElement>('[data-tee-neckband-option="teeNeckbandLengthPercent"]')!.value,
       root.querySelector<HTMLInputElement>('[data-tee-neckband-option="teeNeckbandFinishedWidthCm"]')!.value,
     ];
-    const rendered = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
+    // The drawing itself: the seam marks and handles are screen overlays that come and go with the step.
+    const drawingOf = (svg: SVGSVGElement): string => {
+      const copy = svg.cloneNode(true) as SVGSVGElement;
+      copy.querySelectorAll("[data-seam-marks], [data-direct-handles]").forEach((node) => node.remove());
+      return copy.innerHTML;
+    };
+    const rendered = drawingOf(root.querySelector<SVGSVGElement>("#canvas-host svg")!);
     clickId(root, "save-pattern");
     const stored = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
     expect(stored.garmentOptions.tee.teeVNeckDropCm).toBe(7.5);
@@ -2178,7 +2184,7 @@ describe("EPIC-19 L02 starter binding", () => {
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
       .toContain("Started from Tee V-neck");
-    expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(rendered);
+    expect(drawingOf(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!)).toBe(rendered);
     reachExportStage(reopened);
     expect(reopened.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!.disabled).toBe(false);
     expect(reopened.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.hidden).toBe(true);

@@ -60,6 +60,7 @@ import {
 } from "../edit/semantic-edit";
 import type { TopologyAction } from "../edit/topology";
 import { DEFAULT_DART, nextDartKey, topologyPanelMarkup } from "./topology-panel";
+import { dartTips, dartWords } from "../edit/dart-tip";
 import type { Block } from "../drafting/block";
 import { activeCanvasPalette, UI_INLINE } from "./ui-theme";
 import { createThemeController, mountThemeSettings, type ThemeController } from "./theme-controller";
@@ -5163,10 +5164,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   /** The same piece, only while its edits can be taken (the source is checked and nothing is waiting on review). */
   const directHandleTarget = (): ReturnType<typeof directPieceTarget> => semanticEditCanMutate() ? directPieceTarget() : null;
+  const dartTipIds = (piece: Piece, handles: readonly Handle[]): ReadonlySet<string> => {
+    const tips = dartTips(piece);
+    return new Set(handles.filter((handle) => handle.kind === "vertex" && tips.some((tip) => tip.edgeIndex === handle.edge)).map((handle) => handle.id));
+  };
   const directHandleLabel = (piece: Piece, handle: Handle): string => {
     const plain = (name: string): string => name.replace(/[-_]+/g, " ");
     const count = piece.edges.length;
     const nudge = " Arrow keys move it 0.1 cm; Shift moves 1 cm.";
+    const tip = handle.kind === "vertex" ? dartTips(piece).find((candidate) => candidate.edgeIndex === handle.edge) : undefined;
+    if (tip) return `Move the dart's tip: now ${dartWords(tip)}. The mouth stays where it is.${nudge}`;
     return handle.kind === "vertex"
       ? `Move the corner where ${plain(piece.edges[(handle.edge - 1 + count) % count]!.name)} meets ${plain(piece.edges[handle.edge]!.name)}.${nudge}`
       : `Shape the ${plain(piece.edges[handle.edge]!.name)} curve.${nudge}`;
@@ -5252,7 +5259,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (target && transform) {
       svg.insertAdjacentHTML("beforeend", renderDirectHandles(
         target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
-        (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target)));
+        (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target), dartTipIds(target.piece, directHandlesFor(target))));
     }
     content.insertAdjacentHTML("afterbegin", editPanelHtml(piece));
     syncRangeIndicators();
@@ -8771,8 +8778,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     const real = moves.filter(({ delta }) => Math.hypot(delta.x, delta.y) >= 1e-9);
     if (real.length === 0) return false;
+    // A point is named on the pattern as it stands now: a corner a dart made (its tip, its mouth) exists only after
+    // the dart's own edit, and the replay reaches it in that order. Every size resolves the same name.
+    const drawn = drawnBlock;
     return commitSemanticOperations((source) => real.map(({ anchorId, delta }) => createAnchorMoveOperation(
-      recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
+      recipe.name, source.fingerprint!, drawn ?? source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
     )), saved, real.length === 1 ? real[0]!.anchorId : null);
   };
   // One change of shape (a line bent, a dart cut or closed): one operation, one history step, refused with its reason.
@@ -8877,7 +8887,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const shown = { roleId: drag.target.roleId, piece: moved };
     overlay?.insertAdjacentHTML("afterend", renderDirectHandles(
       moved, directHandlesFor(shown), drag.gesture.selected, activeCanvasPalette(screenTheme),
-      (handle) => directHandleLabel(moved, handle), drag.transform, directEdgesFor(shown)));
+      (handle) => directHandleLabel(moved, handle), drag.transform, directEdgesFor(shown), dartTipIds(moved, directHandlesFor(shown))));
     overlay?.remove();
   };
   const commitDirectGesture = (target: DirectTarget, gesture: DirectGesture, raw: Point): void => {

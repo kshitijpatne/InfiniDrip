@@ -36,15 +36,18 @@ function tieMarks(piece: Piece, handles: readonly Handle[], controlColor: string
 }
 
 /** One handle's mark: a filled square for a corner, a hollow circle for a curve control, a ring when selected. */
-function handleMark(h: Handle, selected: boolean, T: CanvasPalette): string {
+function handleMark(h: Handle, selected: boolean, T: CanvasPalette, tip = false): string {
   const controlColor = T === BLUEPRINT ? CONTROL : T.marker;
   const selectColor = T === BLUEPRINT ? SELECT : T.line;
   const ring = selected
     ? `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.4" fill="none" ` +
       `stroke="${selectColor}" stroke-width="0.25"/>`
     : "";
-  const dot =
-    h.kind === "vertex"
+  // A dart's tip is drawn as a point, so it is not taken for an ordinary corner.
+  const dot = tip
+    ? `<path d="M ${round(h.pos.x)} ${round(h.pos.y - 1)} L ${round(h.pos.x + 0.9)} ${round(h.pos.y + 0.7)} L ${round(h.pos.x - 0.9)} ${round(h.pos.y + 0.7)} Z" ` +
+      `fill="${T.background}" stroke="${T.lineActive}" stroke-width="0.3"/>`
+    : h.kind === "vertex"
       ? `<rect x="${round(h.pos.x - 0.7)}" y="${round(h.pos.y - 0.7)}" width="1.4" height="1.4" ` +
         `fill="${T.lineActive}"/>`
       : `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="0.7" fill="none" ` +
@@ -64,11 +67,12 @@ export function renderDirectHandles(
   describe: (handle: Handle) => string,
   transform: string,
   edges: readonly { readonly index: number; readonly at: Point; readonly label: string }[] = [],
+  tips: ReadonlySet<string> = new Set(),
 ): string {
   const controlColor = palette === BLUEPRINT ? CONTROL : palette.marker;
   const targets = handles.map((h) =>
-    `<g data-direct-handle="${h.id}" tabindex="0" role="button" aria-label="${describe(h).replace(/"/g, "&quot;")}" ` +
-    `style="cursor:grab">${handleMark(h, h.id === selectedId, palette)}` +
+    `<g data-direct-handle="${h.id}"${tips.has(h.id) ? " data-dart-tip" : ""} tabindex="0" role="button" aria-label="${describe(h).replace(/"/g, "&quot;")}" ` +
+    `style="cursor:grab">${handleMark(h, h.id === selectedId, palette, tips.has(h.id))}` +
     `<circle cx="${round(h.pos.x)}" cy="${round(h.pos.y)}" r="1.6" fill="transparent" stroke="none"/></g>`).join("");
   const bars = edges.map((edge) => {
     const { x, y } = edge.at;

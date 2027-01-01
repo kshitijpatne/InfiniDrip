@@ -1016,9 +1016,9 @@ export function bodyCroquisToggleMarkup(active: BodyCroquisView): string {
     `${btn("body-front", "Front", active === "front")}` +
     `${btn("body-back", "Back", active === "back")}` +
     `${btn("body-side", "Side", active === "side")}` +
-    `<button id="body-figure" type="button" aria-label="Show the bare body figure, drawn from your measurements" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;margin-left:8px;` +
+    `<button id="body-figure" type="button" aria-label="Bare figure: show the body figure, drawn from your measurements" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;margin-left:8px;` +
     `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Bare figure</button>` +
-    `<button id="body-garment" type="button" aria-label="Lay the garment's pattern pieces over the body figure, at the same scale" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;` +
+    `<button id="body-garment" type="button" aria-label="Garment on figure: lay the pattern pieces over the body figure, at the same scale" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;` +
     `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Garment on figure</button></div>`;
 }
 
@@ -1348,8 +1348,8 @@ export function fabricWidthMarkup(width: number): string {
     `margin-right:4px">Fabric width</span>` +
     `${widthInput}<span id="error-fabric-width" role="status"></span>` +
     `<span style="width:8px"></span>` +
-    `${scopeBtn("nest-single", "Single size", "Nest the selected size only", true)}` +
-    `${scopeBtn("nest-marker", "Graded marker", "Nest every graded size", false)}` +
+    `${scopeBtn("nest-single", "Single size", "Single size: nest the selected size only", true)}` +
+    `${scopeBtn("nest-marker", "Graded marker", "Graded marker: nest every graded size", false)}` +
     `<span id="nest-scope-help" style="font-size:14px;color:${T.label};flex-basis:100%">` +
     `Single size uses <strong id="nest-selected-size">M</strong>; Graded marker includes every graded size.</span></div>`;
 }

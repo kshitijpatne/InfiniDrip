@@ -1152,8 +1152,8 @@ describe("fabricWidthMarkup — nest scope toggle", () => {
     expect(html).toContain('id="nest-marker"');
     expect(html).toContain(">Single size<");
     expect(html).toContain(">Graded marker<");
-    expect(html).toContain('aria-label="Nest the selected size only"');
-    expect(html).toContain('aria-label="Nest every graded size"');
+    expect(html).toContain('aria-label="Single size: nest the selected size only"');
+    expect(html).toContain('aria-label="Graded marker: nest every graded size"');
     expect(html).toContain("Single size uses");
     expect(html).toContain("Graded marker includes every graded size");
   });
