@@ -383,8 +383,9 @@ describe("selection contract", () => {
     const firstId = ARTWORK_CATALOG[0]!.assetId;
     const button = host.querySelector(`button[data-asset-id="${firstId}"]`) as HTMLButtonElement;
     expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(button.title).toContain(firstId);
-    expect(button.getAttribute("aria-label")).toContain(firstId);
+    // The accessible name is the visible words; the identifier is shown on the card, not read into the name.
+    expect(button.hasAttribute("aria-label")).toBe(false);
+    expect(button.textContent).toBe(`Choose ${ARTWORK_CATALOG[0]!.title}`);
     expect(button.type).toBe("button");
     expect(button.disabled).toBe(false);
     button.click();
