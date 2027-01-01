@@ -260,7 +260,9 @@
 .t02-validation { min-width: 0; }
 .t02-callout-list,
 .t02-findings { margin: 0; padding-left: 22px; }
-.t02-findings li { margin: 6px 0; padding: 8px; border-radius: 6px; background: var(--t02-unknown-bg); color: var(--t02-unknown-text); overflow-wrap: anywhere; }
+/* A source not yet recorded, or two that disagree, asks for attention (amber); only a value that is wrong is an error. */
+.t02-findings li { margin: 6px 0; padding: 8px; border-radius: 6px; background: var(--ui-warn-tint, #f5e8cf); color: var(--ui-warn, #6e4300); overflow-wrap: anywhere; }
+.t02-findings li[data-t02-finding-status="INVALID"] { background: var(--t02-unknown-bg); color: var(--t02-unknown-text); }
 .t02-findings li p { margin: 3px 0; }
 .t02-callout-list li[data-t02-callout-ready="true"] { color: var(--ui-ok, #2d5a39); }
 .t02-predictions { display: grid; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--t02-border); }
@@ -280,7 +282,8 @@
 .t02-editor select:disabled,
 .t02-editor textarea:disabled { opacity: .65; cursor: not-allowed; }
 .t02-editor [data-t02-reading-status="UNRESOLVED"],
-.t02-editor [data-t02-empty] { padding: 6px 8px; border-radius: 6px; background: var(--t02-unknown-bg); color: var(--t02-unknown-text); }
+/* Nothing entered yet is an empty list, not a fault: neutral, never the error colours. */
+.t02-editor [data-t02-empty] { padding: 6px 8px; border-radius: 6px; background: var(--ui-sunk, #e9edf0); color: var(--ui-ink-2, #4d5c66); }
 .t02-editor [data-t02-target-revision] { overflow-wrap: anywhere; color: var(--t02-muted); }
 
 .t03-editor {

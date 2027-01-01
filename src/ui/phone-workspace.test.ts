@@ -216,6 +216,32 @@ describe("phone workspace saved model", () => {
     expect(all(".phone-review__download")).toEqual([]);
   });
 
+  it("says a refused backup where it happened and not on the other tabs", () => {
+    const { handle, q, all, onImport } = setup();
+    const refused = "This file is not a usable InfiniDrip backup. Nothing was changed.";
+    status = refused;
+    handle.refresh();
+    expect(q(".phone-review__status").textContent).toBe(refused);
+
+    all("[role=tab]")[1].click();
+    expect(q(".phone-review__status").textContent).toBe("");
+    all("[role=tab]")[0].click();
+    expect(q(".phone-review__status").textContent).toBe("");
+
+    // Choosing a file again is a new operation; its answer shows in full, even in the same words.
+    q<HTMLButtonElement>(".phone-review__import").click();
+    expect(onImport).toHaveBeenCalledTimes(1);
+    handle.refresh();
+    expect(q(".phone-review__status").textContent).toBe(refused);
+  });
+
+  it("keeps the line shown when the phone review opened on every tab", () => {
+    status = "Unsaved changes. Save the technical specification to keep them.";
+    const { q, all } = setup();
+    all("[role=tab]")[1].click();
+    expect(q(".phone-review__status").textContent).toContain("Unsaved edits on desktop");
+  });
+
   it("formats KB and MB sizes from the recorded byte length", () => {
     const big = { ...pdf, byteLength: 1536 };
     const huge = { ...pdf, artifactId: "huge", byteLength: 3 * 1024 * 1024 };

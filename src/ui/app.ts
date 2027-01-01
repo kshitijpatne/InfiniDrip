@@ -5297,7 +5297,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
         (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target), dartTipIds(target.piece, directHandlesFor(target))));
     }
-    content.insertAdjacentHTML("afterbegin", editPanelHtml(piece));
+    // Under the drawing, so its status, seam list and refusals never push the drawing down or out of the viewport.
+    content.insertAdjacentHTML("beforeend", editPanelHtml(piece));
     syncRangeIndicators();
   };
   const applyInspectionPresentation = (): void => {
