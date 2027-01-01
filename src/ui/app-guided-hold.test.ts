@@ -93,9 +93,21 @@ async function projectAction(root: HTMLElement, action: string, styleId?: string
   await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>(selector)?.disabled).toBe(false), { timeout: 20_000 });
   return root.querySelector<HTMLButtonElement>(selector)!;
 }
+/** What the in-app confirmation asked while a project action ran, in order. It replaces the old window.confirm. */
+const confirmationsAsked: string[] = [];
+/** Presses Continue on the in-app confirmation when it is showing, as a maker would, and remembers what it said. */
+const acceptConfirmation = (root: HTMLElement): void => {
+  const dialog = root.querySelector<HTMLElement>("#workspace-confirm[open]");
+  if (!dialog) return;
+  confirmationsAsked.push(dialog.querySelector("#workspace-confirm-detail")?.textContent ?? "");
+  clickId(root, "workspace-confirm-accept");
+};
 const runProjectAction = async (root: HTMLElement, action: string, message: string, styleId?: string): Promise<void> => {
   (await projectAction(root, action, styleId)).click();
-  await vi.waitFor(() => expect(managerStatus(root)).toContain(message), { timeout: 30_000 });
+  await vi.waitFor(() => {
+    acceptConfirmation(root);
+    expect(managerStatus(root)).toContain(message);
+  }, { timeout: 30_000 });
 };
 
 /** Fills the reviewer label and first scope group so Start review is enabled. */
@@ -395,7 +407,7 @@ describe("share freeze rechecks guided readings after generating", () => {
   it("publishes nothing when the design changes while the files are generating", async () => {
     await withApp("guided-hold-share-generating", nothing, async (root, workflow) => {
       await approvedWithUndoStep(root, workflow);
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      confirmationsAsked.length = 0;
       const original = productionPackOutput.createProductionPackOutputs;
       const outputs = vi.spyOn(productionPackOutput, "createProductionPackOutputs").mockImplementationOnce((input) => {
         undo();
@@ -403,7 +415,7 @@ describe("share freeze rechecks guided readings after generating", () => {
       });
       await runProjectAction(root, "freeze-tech-pack-share", `No copy was kept. ${MISMATCH}`);
       expect(outputs).toHaveBeenCalledTimes(1);
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmationsAsked).toEqual([]);
       unfrozen(workflow);
     });
   }, 180_000);
@@ -411,7 +423,7 @@ describe("share freeze rechecks guided readings after generating", () => {
   it("stores nothing when the design changes between confirmation and the write", async () => {
     await withApp("guided-hold-share-writing", nothing, async (root, workflow) => {
       await approvedWithUndoStep(root, workflow, false);
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      confirmationsAsked.length = 0;
       const pending = stall(workflow, "saveActiveDesign");
       onTestFinished(pending.restore);
       const original = workflow.freezeTechPackShare.bind(workflow);
@@ -427,7 +439,8 @@ describe("share freeze rechecks guided readings after generating", () => {
         expect(action.disabled).toBe(true);
         action.click();
         action.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-        expect(confirm).not.toHaveBeenCalled();
+        expect(root.querySelector("#workspace-confirm[open]")).toBeNull();
+        expect(confirmationsAsked).toEqual([]);
         expect(freeze).not.toHaveBeenCalled();
       } finally {
         pending.finish();
@@ -441,7 +454,8 @@ describe("share freeze rechecks guided readings after generating", () => {
         return original(...args);
       });
       await runProjectAction(root, "freeze-tech-pack-share", `No copy was kept. ${MISMATCH}`);
-      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirmationsAsked).toHaveLength(1);
+      expect(confirmationsAsked[0]).toContain("Keep a copy of");
       expect(freeze).toHaveBeenCalledTimes(1);
       expect(write.mock.calls.some(([bundle]) => bundle.exportManifests?.length)).toBe(false);
       unfrozen(workflow);
