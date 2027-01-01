@@ -15,6 +15,11 @@ export const UNVERSIONED_RECIPE_MARKER = "unversioned";
 /** The one field whose value may be saved while it is still not sourced (DZ-Q1 = A). */
 export const STYLE_NAME_FIELD_ID = "cover.styleName";
 
+/** Cover labels and choices the maker can author in this editor. */
+export function isMakerCoverField(fieldId: string): boolean {
+  return ["cover.styleCode", "cover.ownerLabel", "cover.intendedUse"].includes(fieldId);
+}
+
 export const TECH_PACK_SEMANTIC_KINDS = Object.freeze([
   "BODY_MEASURE",
   "GARMENT_MEASURE",

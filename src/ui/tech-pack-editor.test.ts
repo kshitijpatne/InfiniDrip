@@ -397,8 +397,8 @@ describe("tech-pack editor renderer", () => {
     const cover = html.slice(start, end);
 
     expect(cover.match(/data-t01-cover-empty-note="true"/g)).toHaveLength(1);
-    expect(cover).toContain("No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.");
-    expect(cover.match(/data-t01-cover-value-status="not-set"/g)).toHaveLength(6);
+    expect(cover).toContain("No cover values are recorded for this style yet. Enter your cover details. Source and evidence controls are available with each field.");
+    expect(cover.match(/data-t01-cover-value-status="not-set"/g)).toHaveLength(3);
     expect(cover.match(/data-t01-unknown="true"/g)).toBeNull();
     for (const field of Object.values(record.cover)) {
       expect(cover).toContain(
@@ -432,7 +432,7 @@ describe("tech-pack editor renderer", () => {
     const cover = html.slice(start, end);
 
     expect(cover).not.toContain('data-t01-cover-empty-note="true"');
-    expect(cover.match(/data-t01-cover-value-status="not-set"/g)).toHaveLength(3);
+    expect(cover.match(/data-t01-cover-value-status="not-set"/g)).toHaveLength(2);
     expect(cover).toContain("Choose a base size available for this style.");
     expect(cover).toContain("Select a supported base size.");
     expect(cover).toContain("Two sources disagree on intended use.");

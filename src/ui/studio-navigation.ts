@@ -17,6 +17,7 @@ export interface StudioNavigationOptions {
   /** Open the existing garment step before presenting its catalog. */
   onCatalog?: () => void;
   onDesign?: () => void;
+  onProjects?: () => void;
   /** Projects was left for another area: what it said about the last operation is no longer news. */
   onLeaveProjects?: () => void;
 }
@@ -67,6 +68,7 @@ export function mountStudioNavigation(root: HTMLElement, options: StudioNavigati
       const details = projectsPanel.querySelector<HTMLDetailsElement>(".project-manager-details");
       if (details) details.open = true;
       projectsTitle.tabIndex = -1;
+      options.onProjects?.();
       projectsTitle.focus();
     } else if (route === "design") {
       options.onDesign?.();

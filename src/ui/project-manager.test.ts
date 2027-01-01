@@ -6359,14 +6359,15 @@ describe("accessible project and style manager", () => {
       const notes = cover.querySelectorAll<HTMLElement>("[data-t01-cover-empty-note='true']");
       expect(notes).toHaveLength(1);
       expect(notes[0]!.textContent)
-        .toBe("No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.");
+        .toBe("No cover values are recorded for this style yet. Enter your cover details. Source and evidence controls are available with each field.");
       expect(cover.querySelectorAll("[data-t01-unknown='true']")).toHaveLength(0);
       expect(cover.textContent).not.toContain("No sourced T01 cover value exists");
       const fields = [...cover.querySelectorAll<HTMLElement>("[data-t01-field]")];
       expect(fields.map((field) => field.querySelector(".t01-entry .t01-label")!.textContent))
         .toEqual(["Style code", "Style name", "Owner label", "Intended use", "Base size", "Measurement unit"]);
       for (const field of fields) {
-        expect(field.querySelectorAll("[data-t01-cover-value-status='not-set']"), field.dataset.t01Field).toHaveLength(1);
+        const maker = ["cover.styleCode", "cover.ownerLabel", "cover.intendedUse"].includes(field.dataset.t01Field!);
+        expect(field.querySelectorAll("[data-t01-cover-value-status='not-set']"), field.dataset.t01Field).toHaveLength(maker ? 0 : 1);
         expect(field.querySelector<HTMLInputElement>("input[data-t01-field-property='value']")!.value).toBe("");
       }
     } finally { state.close(); }
@@ -7140,32 +7141,38 @@ describe("tech-pack user origins, save errors and keyboard focus", () => {
   const save = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("[data-project-action='save-tech-pack']")!;
   const FIELD = "cover.styleCode";
 
-  it("fills only the empty actor and time when a user origin is chosen, with Method beside the value", async () => {
+  it("records a maker-entered style code and preserves explicit attribution for another source", async () => {
     const state = await techPackHarness();
     try {
       const { host, workflow } = state;
-      editT01Field(host, FIELD, "value", "TS-1");
-      row(host, FIELD).querySelector("details")!.open = true;
-      control(host, FIELD, "provenance").focus();
       const before = Date.now();
-      origin(host, FIELD, "USER_SELECTED");
+      const input = control(host, FIELD, "value");
+      input.focus();
+      editT01Field(host, FIELD, "value", "TS-1");
+      expect(document.activeElement).toBe(input);
+      expect(control(host, FIELD, "provenance").value).toBe("USER_SELECTED");
+      expect(row(host, FIELD).querySelector("details")!.open).toBe(false);
       const capturedAt = control(host, FIELD, "capturedAt").value;
       expect(control(host, FIELD, "capturedBy").value).toBe("Local user");
       expect(new Date(capturedAt).toISOString()).toBe(capturedAt);
       expect(Date.parse(capturedAt)).toBeGreaterThanOrEqual(before);
-      expect(control(host, FIELD, "method").value).toBe("");
-      expect(control(host, FIELD, "method").closest(".t01-entry")).not.toBeNull();
-      // A cover field with the stored default text gets one guided note naming the same missing
-      // Method and the rest of the path; the separate requirement line is not drawn beside it.
+      expect(control(host, FIELD, "method").value).toBe("Entered in Cover and materials");
+      expect(control(host, FIELD, "method").closest(".t01-entry")).toBeNull();
       expect(row(host, FIELD).querySelector(".t01-needs")).toBeNull();
-      expect(row(host, FIELD).querySelector(":scope > .t01-unknown")!.textContent)
-        .toBe("This style code still needs its Method. Say how you got it in Method, then set Validation status to Valid in its source, evidence and validation details.");
-      expect(row(host, FIELD).querySelector("details")!.open).toBe(true);
-      expect(document.activeElement).toBe(control(host, FIELD, "provenance"));
+      expect(row(host, FIELD).querySelector(":scope > .t01-unknown")).toBeNull();
+      const initialRevision = workflow.snapshot.activeStyle.revisionHeadId;
+      save(host).click();
+      await vi.waitFor(() => expect(workflow.snapshot.activeStyle.revisionHeadId).not.toBe(initialRevision), { timeout: 10_000 });
+      expect(workflow.snapshot.activeStyle.techPack.cover.styleCode).toMatchObject({
+        value: "TS-1", provenance: "USER_SELECTED", method: "Entered in Cover and materials", evidenceStatus: "UNCONFIRMED",
+      });
 
-      // Moving between the two user origins keeps the same automatic attribution.
+      await vi.waitFor(() => expect(control(host, FIELD, "provenance").disabled).toBe(false));
+      row(host, FIELD).querySelector("details")!.open = true;
+      control(host, FIELD, "provenance").focus();
       origin(host, FIELD, "USER_CAPTURED");
       expect(control(host, FIELD, "capturedAt").value).toBe(capturedAt);
+      expect(document.activeElement).toBe(control(host, FIELD, "provenance"));
       editT01Field(host, FIELD, "method", "Typed from the order sheet");
       const revision = workflow.snapshot.activeStyle.revisionHeadId;
       save(host).click();

@@ -24,7 +24,7 @@ import {
 } from "./style-revisions";
 import type { GradePlanRecord } from "./grade-plan";
 import type { FieldEvidenceStatus, FieldProvenance, FieldValidationStatus } from "./field-provenance";
-import { TECH_PACK_T02_RECORD_VERSION, TECH_PACK_T03_RECORD_VERSION, locateTechPackRecordProblem, parseTechPackRecord } from "./tech-pack-records";
+import { TECH_PACK_T02_RECORD_VERSION, TECH_PACK_T03_RECORD_VERSION, isMakerCoverField, locateTechPackRecordProblem, parseTechPackRecord } from "./tech-pack-records";
 import type {
   TechPackBomRow,
   TechPackColorway,
@@ -36,6 +36,7 @@ import type {
   TechPackRecordProblem,
   TechPackSemanticKind,
 } from "./tech-pack-records";
+import { EMPTY_COVER_ACTION, EMPTY_COVER_REASON } from "./tech-pack-screen-text";
 import { isUserOrigin, missingSourceDetails, renderTechPackEditor, techPackLinkLabels } from "./tech-pack-editor";
 import { renderTechPackT02Editor, type TechPackT02EditorModel } from "./tech-pack-t02-editor";
 import { evaluateTechPackT02 } from "./tech-pack-t02-validation";
@@ -567,7 +568,7 @@ export class ProjectManager {
   private compareRightId = "";
   private techPackDraft: TechPackRecord | null = null;
   /** Actor and time this editor filled in for a user origin and may still withdraw, by field ID. */
-  private readonly automaticAttribution = new Map<string, Partial<Record<"capturedBy" | "capturedAt", string>>>();
+  private readonly automaticAttribution = new Map<string, Partial<Record<"capturedBy" | "capturedAt" | "method", string>>>();
   private techPackDefinitionsJsonDraft: string | null = null;
   private techPackOperationsJsonDraft: string | null = null;
   private readonly professionalOrigins: ProfessionalOriginMemory = new Map();
@@ -858,6 +859,8 @@ export class ProjectManager {
 
   syncDesignSaveState(): void {
     this.updateTechPackStatus(this.message);
+    const scope = this.options.host.querySelector("[data-project-specification-scope]");
+    if (scope) scope.textContent = this.specificationScope(this.options.workflow.snapshot);
   }
 
   private currentTechPackRecord(): TechPackRecord | null {
@@ -1632,8 +1635,9 @@ export class ProjectManager {
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
+      if (property === "value" && isMakerCoverField(fieldId)) updated = this.recordMakerCoverValue(updated, fieldId);
       if (property === "provenance") updated = this.attributeUserOrigin(updated, fieldId);
-      else if (property === "capturedBy" || property === "capturedAt") delete this.automaticAttribution.get(fieldId)?.[property];
+      else if (property === "capturedBy" || property === "capturedAt" || property === "method") delete this.automaticAttribution.get(fieldId)?.[property];
     } else if (target.dataset.t01MaterialField === "category" && target.dataset.t01MaterialId) {
       if (target.value !== "fabric" && target.value !== "trim") {
         this.techPackInputError = "Choose Fabric or Trim for this material.";
@@ -1773,6 +1777,13 @@ export class ProjectManager {
     });
     sync(":scope > .t01-unknown", (node) => live.append(node));
     sync(".t01-controls-fields > .t01-meta:first-child", () => undefined);
+    if (isMakerCoverField(fieldId)) {
+      for (const property of ["provenance", "validationStatus", "capturedBy", "capturedAt", "method", "unresolvedReason", "nextAction"]) {
+        const selector = `[data-t01-field-property="${property}"]`;
+        const control = live.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+        if (control !== document.activeElement) control.value = fresh.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!.value;
+      }
+    }
   }
 
   /** Says a field's new note once, through one quiet live region, only when it changed. */
@@ -1784,7 +1795,23 @@ export class ProjectManager {
     announcer.textContent = after ? `${label}: ${after}` : `${label}: nothing more is needed here.`;
   }
 
-  /** Fills empty actor and time for a user origin; withdraws only what it filled when the origin leaves. */
+  private recordMakerCoverValue(record: TechPackRecord, fieldId: string): TechPackRecord {
+    const field = techPackFields(record).find((candidate) => candidate.fieldId === fieldId)!;
+    if (field.provenance === "UNRESOLVED" && typeof field.value === "string" && field.value.trim() !== "") {
+      const entered = updateTechPackField(record, fieldId, "provenance", "USER_SELECTED")!;
+      return this.attributeUserOrigin(updateTechPackField(entered, fieldId, "validationStatus", "VALID")!, fieldId);
+    }
+    if (field.provenance === "USER_SELECTED" && field.value === null && field.evidenceStatus === "UNCONFIRMED") {
+      let cleared = updateTechPackField(record, fieldId, "provenance", "UNRESOLVED")!;
+      cleared = updateTechPackField(cleared, fieldId, "validationStatus", "INVALID")!;
+      cleared = updateTechPackField(cleared, fieldId, "unresolvedReason", field.unresolvedReason ?? EMPTY_COVER_REASON)!;
+      cleared = updateTechPackField(cleared, fieldId, "nextAction", field.nextAction ?? EMPTY_COVER_ACTION)!;
+      return this.attributeUserOrigin(cleared, fieldId);
+    }
+    return field.provenance === "USER_SELECTED" ? this.attributeUserOrigin(record, fieldId) : record;
+  }
+
+  /** Records the local editor attribution and withdraws automatic values when the source changes. */
   private attributeUserOrigin(record: TechPackRecord, fieldId: string): TechPackRecord {
     const field = techPackFields(record).find((candidate) => candidate.fieldId === fieldId)!;
     const userOrigin = isUserOrigin(field.provenance);
@@ -1798,6 +1825,16 @@ export class ProjectManager {
         next = updateTechPackField(next, fieldId, property, null)!;
         delete filled[property];
       }
+    }
+    const authoredInCover = field.provenance === "USER_SELECTED" && isMakerCoverField(fieldId) && field.value !== null;
+    if (authoredInCover && field.method === null) {
+      // This is the action that actually supplied the value. It carries no supplier or sample evidence.
+      const method = "Entered in Cover and materials";
+      next = updateTechPackField(next, fieldId, "method", method)!;
+      filled.method = method;
+    } else if (!authoredInCover && filled.method !== undefined) {
+      next = updateTechPackField(next, fieldId, "method", null)!;
+      delete filled.method;
     }
     this.automaticAttribution.set(fieldId, filled);
     return next;
@@ -3077,6 +3114,15 @@ export class ProjectManager {
     }
   }
 
+  private specificationScope(loaded: LoadedProject): string {
+    const garment = garmentNameFor(loaded.activeStyle.recipeId);
+    const saved = `Specification for ${garment}, version ${loaded.activeStyle.techPack.revisionNumber}.`;
+    if (!this.options.hasUnsavedChanges()) return saved;
+    const workingGarment = this.options.getCurrentDesign()?.workspace.garment;
+    const name = workingGarment ? garmentNameFor(workingGarment) : garment;
+    return `${saved} Design has unsaved changes to ${name}. Save the design to bring those changes into a new version.`;
+  }
+
   private render(): void {
     const loaded = this.options.workflow.snapshot;
     const open = this.options.host.querySelector<HTMLDetailsElement>(".project-manager-details")?.open ?? false;
@@ -3090,7 +3136,8 @@ export class ProjectManager {
     const techPackEditor = techPackModels
       ? `<section class="project-tech-pack" aria-labelledby="project-tech-pack-title">` +
         `<h3 id="project-tech-pack-title">Technical specification</h3>` +
-        `<p>Details for your maker. Changes stay here until you save or discard them.</p>` +
+        `<p data-project-specification-scope>${escapeHtml(this.specificationScope(loaded))}</p>` +
+`<p>Save your specification here. Use Review and share to select the details for your maker.</p>` +
         `<p id="t01-note-announcer" class="studio-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>` +
         `<div class="project-tech-pack-actions">` +
         `<button type="button" data-project-action="save-tech-pack"${this.busy || !this.techPackDraft || this.techPackInputError ? " disabled" : ""}>Save specification</button>` +
@@ -3104,8 +3151,11 @@ export class ProjectManager {
       : "";
     const labels = this.projectLabels(loaded);
     // A field's source details opened by the person stay open when the panel is redrawn.
-    const openFieldDetails = new Set([...this.options.host.querySelectorAll<HTMLDetailsElement>("details[data-t01-controls][open]")]
-      .map((details) => details.dataset.t01Controls));
+    const sourceDisclosures = "details[data-t01-controls], details[data-t01-material-specs]";
+    const disclosureKey = (details: HTMLDetailsElement): string => details.dataset.t01Controls
+      ?? "material:" + details.dataset.t01MaterialSpecs;
+    const openSourceDetails = new Set([...this.options.host.querySelectorAll<HTMLDetailsElement>(sourceDisclosures)]
+      .filter((details) => details.open).map(disclosureKey));
     this.rememberCheckDisclosures();
     this.options.host.innerHTML = `<details class="project-manager-details"${open ? " open" : ""}>` +
       `<summary>Project & styles · ${escapeHtml(loaded.activeStyle.name)}</summary>` +
@@ -3140,8 +3190,8 @@ export class ProjectManager {
         : "") +
       this.renderTaskPanel("specification", techPackEditor) + `</div></details>`;
     this.restoreCheckDisclosures();
-    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>("details[data-t01-controls]")) {
-      if (openFieldDetails.has(details.dataset.t01Controls)) details.open = true;
+    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>(sourceDisclosures)) {
+      if (openSourceDetails.has(disclosureKey(details))) details.open = true;
     }
     this.cancelPortal.hidden = !(this.busy && this.controller);
     if (this.busy && this.controller) {

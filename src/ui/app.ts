@@ -1058,6 +1058,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     onCatalog: () => { setStep("start"); showGarmentSurface("chooser"); },
     onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); refreshPackRecord(); },
     onLeaveProjects: () => projectManager?.forgetOutcome(),
+    onProjects: () => projectManager?.syncDesignSaveState(),
   });
   registerMountCleanup(() => studioNavigation.dispose());
   const flatReading = mountFlatReading(root);
