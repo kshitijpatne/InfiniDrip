@@ -435,6 +435,9 @@ body { margin: 0; }
 }
 .direct-edit-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 8px; padding: 6px 8px;
   background: var(--ui-sunk); border: 1px solid var(--ui-rule); border-radius: 8px; font-size: 14px; }
+.direct-edit-bar { max-height: 38vh; overflow: auto; }
+.direct-edit-bar .edit-more { flex: 1 1 100%; border-top: 1px solid var(--ui-rule); padding-top: 4px; }
+.direct-edit-bar .edit-more > summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
 .direct-edit-bar > span { flex: 1 1 260px; color: var(--ui-ink-2); }
 .direct-edit-bar button { min-height: 32px; }
 .journey-stage-count { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px;

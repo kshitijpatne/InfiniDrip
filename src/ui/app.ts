@@ -5018,6 +5018,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   /** The one edit panel under the drawing: status, the reasons an edit or its files are paused, Undo, Redo, Clear,
    * Update, and every handle's exact position for keyboard and assistive-technology use. */
+  let topologyPanelOpen = false;
+  let editMoreOpen = false;
   const editPanelHtml = (target: { readonly roleId: string; readonly piece: Piece } | null): string => {
     const state = currentSemanticState(true);
     const evaluation = state?.evaluation ?? null;
@@ -5046,7 +5048,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ? topologyPanelMarkup({ block: drawnBlock, roleId: target.roleId, canEdit: mutable }).replace("<details ", topologyPanelOpen ? "<details open " : "<details ") : "";
     const positions = target
       ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target))}</details>` : "";
-    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${seams}${shapes}${topology}${positions}</section>`;
+    // The seams stay in view; the rest of the ways to shape the piece wait behind one quiet control.
+    const more = shapes + topology + positions === "" ? "" :
+      `<details class="edit-more" data-edit-more${editMoreOpen ? " open" : ""}><summary>More ways to shape this piece</summary>${shapes}${topology}${positions}</details>`;
+    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${seams}${more}</section>`;
   };
   const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
     svg.querySelector(":scope > [data-direct-handles]")?.remove();
@@ -5054,6 +5059,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     content.querySelector("#pattern-edit-panel")?.remove();
     if (view !== "pattern" || previewActive || journey.step === "start" || inputErrors().size > 0) return;
     mountArtworkLayers(svg);
+    // Export reads the pattern; it does not edit it, and the drawing keeps the room.
+    if (journey.step === "output") return;
     const piece = directPieceTarget();
     const target = piece && directHandleTarget();
     const transform = svg.querySelectorAll(PIECE_GROUPS)[target?.index ?? -1]?.getAttribute("transform");
@@ -8787,10 +8794,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     commitSemanticMoves([{ anchorId: plan.anchorId, delta: plan.delta }], plan.summary);
   });
-  let topologyPanelOpen = false;
   canvasHost.addEventListener("toggle", (e) => {
-    const details = (e.target as HTMLElement).closest<HTMLDetailsElement>("details[data-topology-panel]");
+    const target = e.target as HTMLElement;
+    const details = target.closest<HTMLDetailsElement>("details[data-topology-panel]");
     if (details) topologyPanelOpen = details.open;
+    else if (target.matches("details[data-edit-more]")) editMoreOpen = (target as HTMLDetailsElement).open;
   }, true);
   // Shape changes: bend or straighten an edge, cut a dart, close a dart.
   canvasHost.addEventListener("click", (e) => {
@@ -10521,7 +10529,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     applyLoaded(loaded);
   });
   const completeExport = (): void => {
-    journey = { ...journey, step: "output", exported: true };
+    // A save that finishes after the person went back to Style must not carry them to Export again.
+    journey = { ...journey, exported: true };
     if (journey.tutorial.status === "in_progress") {
       journey = { ...journey, tutorial: { ...journey.tutorial, step: "export" } };
     }
