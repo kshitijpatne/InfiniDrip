@@ -148,7 +148,6 @@ describe("P1 input truth", () => {
     expect(root.querySelector("#error-chest")!.textContent).toBe("Chest: enter a number from 60 to 160.");
     expect(root.querySelector("#canvas-host svg")).toBeNull();
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-    click(root, "view-edit");
     root.querySelector("#canvas-host")!.dispatchEvent(new MouseEvent("mousedown"));
     input(root, '[data-field="chest"]', "100");
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
@@ -159,7 +158,7 @@ describe("P1 input truth", () => {
     const root = mount();
     click(root, "garment-woven-shirt");
     showField(root, root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!);
-    click(root, "view-edit");
+    click(root, "view-pattern");
     input(root, '[data-option="buttonCount"]', "");
     expect(root.querySelector("#error-option-buttonCount")!.textContent).toContain("enter a number");
     input(root, '[data-option="buttonCount"]', "8");

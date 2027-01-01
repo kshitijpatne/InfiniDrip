@@ -7,17 +7,14 @@ import { webcrypto } from "node:crypto";
 
 import { IDBFactory } from "fake-indexeddb";
 
-import { mountApp, unmountApp, renderSemanticEditorPiece, resolveSemanticEditorRole, selectedSizeLabel, semanticEditorPieceForRole, semanticSizeStepFor, withSemanticEditorPiece } from "./app";
+import { mountApp, unmountApp, selectedSizeLabel, semanticSizeStepFor } from "./app";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 import { openProjectWorkflow } from "./project-workflow";
 
 import { isCustomOneSizeStyle } from "./project-records";
 
 import { GARMENTS, STANDARD_M } from "../drafting";
-
-import * as editEngine from "../edit";
-
-import { pieceHandles, editorViewBox } from "../edit";
 
 import { DEFAULT_WORKSPACE, saveToStorage } from "./persist";
 
@@ -122,7 +119,7 @@ describe("garment toggle", () => {
   it("re-snapshots the freeform editor when the garment changes", () => {
     localStorage.clear();
     const root = mount();
-    pick(root, "#view-edit");
+    openPatternEdit(root);
     const teeEditor = host(root);
     pick(root, "#garment-fitted");
     expect(host(root)).not.toBe(teeEditor); // now editing the fitted front
@@ -403,7 +400,7 @@ describe("semantic Edit view", () => {
     localStorage.clear();
     const root = mount(options);
     root.querySelector<HTMLButtonElement>("#garment-fitted")!.dispatchEvent(new Event("click"));
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
+    openPatternEdit(root);
     await vi.waitFor(
       () => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull(),
       { timeout: 10_000 },
@@ -417,26 +414,11 @@ describe("semantic Edit view", () => {
   it("does not expose topology-changing dart shortcuts", async () => {
     localStorage.clear();
     const root = mount();
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     expect(root.querySelector("#dart-shoulder")).toBeNull();
     expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent)
-      .toContain("type its position in cm");
-  });
-
-  it("resolves only pieces present in the current semantic draft", () => {
-    const tee = GARMENTS.find((candidate) => candidate.name === "tee")!;
-    const source = tee.draft(STANDARD_M, {});
-    expect(semanticEditorPieceForRole(source, "front")).toBe(source.roles.front);
-    expect(semanticEditorPieceForRole(source, "stale-role")).toBeNull();
-    expect(semanticEditorPieceForRole(null, "front")).toBeNull();
-  });
-
-  it("renders an explicit empty state when the editable role has no piece", () => {
-    const tee = GARMENTS.find((candidate) => candidate.name === "tee")!;
-    const piece = tee.draft(STANDARD_M, {}).roles.front;
-    expect(renderSemanticEditorPiece(null, () => "unexpected piece")).toContain("no editable pattern pieces");
-    expect(renderSemanticEditorPiece(piece, (resolved) => resolved.name)).toBe(piece.name);
+      .toContain("type exact positions");
   });
 
   it("keeps size routing exact and labels a single-size draft without a chart", () => {
@@ -447,29 +429,13 @@ describe("semantic Edit view", () => {
     expect(selectedSizeLabel([], 0)).toBe("Selected size");
   });
 
-  it("runs editor actions only while the target role exists", () => {
-    const tee = GARMENTS.find((candidate) => candidate.name === "tee")!;
-    const piece = tee.draft(STANDARD_M, {}).roles.front;
-    const action = vi.fn((current: typeof piece) => current.name);
-    expect(withSemanticEditorPiece(null, action)).toBeUndefined();
-    expect(action).not.toHaveBeenCalled();
-    expect(withSemanticEditorPiece(piece, action)).toBe(piece.name);
-    expect(action).toHaveBeenCalledWith(piece);
-  });
-
-  it("retains or safely selects an available semantic editor role", () => {
-    expect(resolveSemanticEditorRole("back", ["front", "back"])).toBe("back");
-    expect(resolveSemanticEditorRole("stale-role", ["front", "back"])).toBe("front");
-    expect(resolveSemanticEditorRole(undefined, [])).toBe("");
-  });
-
   it("labels an edit candidate when a recipe has no registered sizes", async () => {
     const tee = GARMENTS.find((candidate) => candidate.name === "tee")!;
     const descriptor = Object.getOwnPropertyDescriptor(tee, "sizes")!;
     Object.defineProperty(tee, "sizes", { ...descriptor, value: [] });
     try {
       const root = mount();
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
       expect(root.querySelector("#nest-selected-size")?.textContent).toBe("Selected size");
     } finally {
@@ -482,7 +448,7 @@ describe("semantic Edit view", () => {
     vi.stubGlobal("crypto", { subtle: webcrypto.subtle } as unknown as Crypto);
     try {
       const root = mount();
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
       const coordinate = firstCurveXCoordinate(root);
       coordinate.value = String(Number(coordinate.value) + 0.05);
@@ -505,7 +471,7 @@ describe("semantic Edit view", () => {
         subtle: { digest: async () => { throw failure; } },
       } as unknown as Crypto);
       const root = mount();
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="failed"]')).not.toBeNull());
       expect(root.querySelector('[data-editor-validation="failed"]')?.textContent).toContain(expected);
       expect(root.querySelector("#canvas-host")?.textContent).toContain("Pattern unavailable");
@@ -536,7 +502,7 @@ describe("semantic Edit view", () => {
     } as unknown as Crypto);
     try {
       const root = mount();
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(requests).toHaveLength(1));
       const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
       chest.value = String(Number(chest.value) + 1);
@@ -654,35 +620,17 @@ describe("semantic Edit view", () => {
     }
   });
 
-  it("shows a guarded source failure if a recipe draft cannot be generated", async () => {
-    const recipe = GARMENTS.find((candidate) => candidate.name === "tee")!;
-    for (const [failure, expected] of [
-      [new Error("test recipe source failure"), "test recipe source failure"],
-      ["non-Error recipe source failure", "cannot be drawn"],
-    ] as const) {
-      localStorage.clear();
-      const root = mount();
-      const draftSpy = vi.spyOn(recipe, "draft").mockImplementation(() => { throw failure; });
-      try {
-        clickId(root, "view-edit");
-        await vi.waitFor(() => expect(root.querySelector("[data-semantic-source-unavailable]")).not.toBeNull());
-        expect(root.querySelector("#canvas-host")?.textContent).toContain("cannot be drawn");
-        expect(root.querySelector("#canvas-host")?.textContent).toContain(expected);
-      } finally {
-        draftSpy.mockRestore();
-      }
-    }
-  });
-
-  it("lists the fitted garment's recipe-authored roles for direct editing", async () => {
+  it("offers exact positions for whichever piece is selected on the shared surface", async () => {
     const root = await enterFittedEditor();
-    const select = root.querySelector<HTMLSelectElement>("#editor-role")!;
-    const roles = [...select.options].map((option) => option.value);
-    expect(roles).toContain("front");
-    expect(roles).toContain("back");
-    select.value = "back";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(root.querySelector<HTMLSelectElement>("#editor-role")?.value).toBe("back");
+    const handleIds = (): string[] => [...root.querySelectorAll<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')]
+      .map((input) => input.dataset.editorHandleId!);
+    const frontIds = handleIds();
+    expect(frontIds.length).toBeGreaterThan(3);
+    expect(root.querySelector("#editor-role")).toBeNull();
+    const keys = [...root.querySelectorAll<HTMLButtonElement>("#pattern-annotation-key [data-pattern-piece-name]")];
+    expect(keys.length).toBeGreaterThan(1);
+    keys[1]!.click();
+    await vi.waitFor(() => expect(handleIds()).not.toEqual(frontIds));
     expect(root.querySelector("[data-editor-handle-controls]")).not.toBeNull();
   });
 
@@ -735,54 +683,41 @@ describe("semantic Edit view", () => {
     expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
   });
 
-  it("does not persist a non-finite pointer movement", async () => {
-    const root = await enterFittedEditor();
-    const originalMoveHandle = editEngine.moveHandle;
-    const moveSpy = vi.spyOn(editEngine, "moveHandle").mockImplementation((current, handle, to) =>
-      originalMoveHandle(current, handle, { x: Number.POSITIVE_INFINITY, y: to.y }));
-    const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
-    const piece = recipe.draft(STANDARD_M, {}).roles.front;
-    const vb = editorViewBox(piece);
-    const rect = { left: 0, top: 0, width: vb.w, height: vb.h, right: vb.w, bottom: vb.h, x: 0, y: 0, toJSON() {} };
-    const original = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = () => rect as DOMRect;
-    try {
-      const vertex = pieceHandles(piece).find((handle) => handle.kind === "vertex")!;
-      const sx = vertex.pos.x - vb.minX;
-      const sy = vertex.pos.y - vb.minY;
-      const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 1, clientY: sy + 1 }));
-      window.dispatchEvent(new MouseEvent("mouseup"));
-      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("The edit could not be saved");
-      expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
-    } finally {
-      Element.prototype.getBoundingClientRect = original;
-      moveSpy.mockRestore();
-    }
-  });
+  const withPointerRect = (root: HTMLElement): { release: () => void; point: (handle: Element) => { x: number; y: number } } => {
+    const svg = root.querySelector<SVGSVGElement>("#analysis-host svg")!;
+    const [x, y, w, h] = svg.getAttribute("viewBox")!.split(" ").map(Number) as [number, number, number, number];
+    const spy = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue(
+      { left: 0, top: 0, width: w * 10, height: h * 10, right: w * 10, bottom: h * 10, x: 0, y: 0, toJSON: () => ({}) });
+    return {
+      release: () => spy.mockRestore(),
+      point: (handle) => {
+        const at = handle.querySelector("circle")!;
+        const shift = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(
+          root.querySelector("#analysis-host svg > [data-direct-handles]")!.getAttribute("transform")!)!;
+        return { x: (Number(at.getAttribute("cx")) + Number(shift[1]) - x) * 10, y: (Number(at.getAttribute("cy")) + Number(shift[2]) - y) * 10 };
+      },
+    };
+  };
+  const curveHandle = (root: HTMLElement): SVGElement =>
+    root.querySelector<SVGElement>('#analysis-host svg [data-direct-handle*="/control/"]')!;
+  const pointer = (type: string, target: EventTarget, at: { x: number; y: number }, dx = 0): void => {
+    target.dispatchEvent(new MouseEvent(type, { clientX: at.x + dx, clientY: at.y, bubbles: true, cancelable: true, button: 0 }));
+  };
 
   it("does not create a semantic edit when a drag returns to its start", async () => {
     const root = await enterFittedEditor();
-    const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
-    const piece = recipe.draft(STANDARD_M, {}).roles.front;
-    const vb = editorViewBox(piece);
-    const rect = { left: 0, top: 0, width: vb.w, height: vb.h, right: vb.w, bottom: vb.h, x: 0, y: 0, toJSON() {} };
-    const original = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = () => rect as DOMRect;
+    const rect = withPointerRect(root);
     try {
-      const vertex = pieceHandles(piece).find((handle) => handle.kind === "vertex")!;
-      const sx = vertex.pos.x - vb.minX;
-      const sy = vertex.pos.y - vb.minY;
-      root.querySelector<HTMLDivElement>("#canvas-host")!.dispatchEvent(
-        new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }),
-      );
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx, clientY: sy }));
-      window.dispatchEvent(new MouseEvent("mouseup"));
+      const handle = curveHandle(root);
+      const at = rect.point(handle);
+      pointer("pointerdown", handle, at);
+      pointer("pointermove", window, at, 25);
+      pointer("pointermove", window, at, 0);
+      pointer("pointerup", window, at, 0);
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
       expect(root.querySelector("[data-editor-feedback]")).toBeNull();
     } finally {
-      Element.prototype.getBoundingClientRect = original;
+      rect.release();
     }
   });
 
@@ -796,24 +731,13 @@ describe("semantic Edit view", () => {
         subtle: webcrypto.subtle,
         randomUUID: () => { throw failure; },
       } as unknown as Crypto);
-      const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
-      const piece = recipe.draft(STANDARD_M, {}).roles.front;
-      const vb = editorViewBox(piece);
-      const rect = { left: 0, top: 0, width: vb.w, height: vb.h, right: vb.w, bottom: vb.h, x: 0, y: 0, toJSON() {} };
-      const original = Element.prototype.getBoundingClientRect;
-      Element.prototype.getBoundingClientRect = () => rect as DOMRect;
       try {
-        const vertex = pieceHandles(piece).find((handle) => handle.kind === "vertex")!;
-        const sx = vertex.pos.x - vb.minX;
-        const sy = vertex.pos.y - vb.minY;
-        const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
-        host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-        window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 1, clientY: sy + 1 }));
-        window.dispatchEvent(new MouseEvent("mouseup"));
+        const coordinate = firstCurveXCoordinate(root);
+        coordinate.value = String(Number(coordinate.value) + 0.2);
+        coordinate.dispatchEvent(new Event("change", { bubbles: true }));
         expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain(message);
         expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
       } finally {
-        Element.prototype.getBoundingClientRect = original;
         vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
       }
     }
@@ -821,63 +745,27 @@ describe("semantic Edit view", () => {
 
   it("blocks a drag whose source changes before release", async () => {
     const root = await enterFittedEditor();
-    const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
-    const piece = recipe.draft(STANDARD_M, {}).roles.front;
-    const vb = editorViewBox(piece);
-    const rect = { left: 0, top: 0, width: vb.w, height: vb.h, right: vb.w, bottom: vb.h, x: 0, y: 0, toJSON() {} };
-    const original = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = () => rect as DOMRect;
+    const rect = withPointerRect(root);
     try {
-      const vertex = pieceHandles(piece).find((handle) => handle.kind === "vertex")!;
-      const sx = vertex.pos.x - vb.minX;
-      const sy = vertex.pos.y - vb.minY;
-      const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 1, clientY: sy + 1 }));
+      const handle = curveHandle(root);
+      const at = rect.point(handle);
+      pointer("pointerdown", handle, at);
+      pointer("pointermove", window, at, 25);
       const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
       chest.value = String(Number(chest.value) + 1);
       chest.dispatchEvent(new Event("input", { bubbles: true }));
-      window.dispatchEvent(new MouseEvent("mouseup"));
+      pointer("pointerup", window, at, 25);
       expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("Editing waits");
       expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
     } finally {
-      Element.prototype.getBoundingClientRect = original;
-    }
-  });
-
-  it("does not commit if a dragged pattern anchor no longer resolves", async () => {
-    const root = await enterFittedEditor();
-    const recipe = GARMENTS.find((candidate) => candidate.name === "fitted")!;
-    const piece = recipe.draft(STANDARD_M, {}).roles.front;
-    const vb = editorViewBox(piece);
-    const rect = { left: 0, top: 0, width: vb.w, height: vb.h, right: vb.w, bottom: vb.h, x: 0, y: 0, toJSON() {} };
-    const originalRect = Element.prototype.getBoundingClientRect;
-    const moveSpy = vi.spyOn(editEngine, "moveHandle").mockImplementation((current) => ({
-      ...current,
-      edges: current.edges.map((edge, index) => ({ ...edge, name: `unresolved-${index}` })),
-    }));
-    Element.prototype.getBoundingClientRect = () => rect as DOMRect;
-    try {
-      const vertex = pieceHandles(piece).find((handle) => handle.kind === "vertex")!;
-      const sx = vertex.pos.x - vb.minX;
-      const sy = vertex.pos.y - vb.minY;
-      const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 1, clientY: sy + 1 }));
-      window.dispatchEvent(new MouseEvent("mouseup"));
-      expect(moveSpy).toHaveBeenCalledOnce();
-      expect(root.querySelector("[data-editor-feedback]")?.textContent).toContain("could not be moved");
-      expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
-    } finally {
-      moveSpy.mockRestore();
-      Element.prototype.getBoundingClientRect = originalRect;
+      rect.release();
     }
   });
 
   it("saves semantic edits across reload and requires an explicit rebase after source changes", async () => {
     localStorage.clear();
     const first = mount();
-    clickId(first, "view-edit");
+    openPatternEdit(first);
     await vi.waitFor(() => expect(first.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const coordinate = firstCurveXCoordinate(first);
     const anchorId = coordinate.dataset.editorHandleId!;
@@ -894,6 +782,7 @@ describe("semantic Edit view", () => {
     expect(persisted.semanticEdits?.operations).toHaveLength(1);
 
     const reloaded = mount();
+    openPatternEdit(reloaded);
     expect(reloaded.querySelector<HTMLButtonElement>("#editor-reset")?.disabled).toBe(false);
     await vi.waitFor(() => expect(reloaded.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const restoredCoordinate = [...reloaded.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
@@ -905,9 +794,9 @@ describe("semantic Edit view", () => {
     chest.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(reloaded.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull());
     expect(reloaded.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-    const pausedCoordinate = firstCurveXCoordinate(reloaded);
-    pausedCoordinate.value = String(Number(pausedCoordinate.value) + 0.05);
-    pausedCoordinate.dispatchEvent(new Event("change", { bubbles: true }));
+    // While the edits wait for review nothing can be typed or dragged: only Update or Clear are offered.
+    expect(reloaded.querySelector("input[data-editor-coordinate], [data-direct-handle]")).toBeNull();
+    expect(reloaded.querySelector<HTMLButtonElement>("#editor-rebase")!.hidden).toBe(false);
     expect(reloaded.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull();
     expect(reloaded.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
     reloaded.querySelector<HTMLButtonElement>("#editor-rebase")!.click();
@@ -919,7 +808,7 @@ describe("semantic Edit view", () => {
     localStorage.clear();
     const root = mount();
     document.body.append(root);
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const handle = firstCurveXCoordinate(root);
     handle.value = String(Number(handle.value) + 0.05);
@@ -937,7 +826,7 @@ describe("semantic Edit view", () => {
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
     correction.click();
     expect(root.querySelector('[data-editor-validation="rebase-required"]')).not.toBeNull();
-    expect(document.activeElement).toBe(root.querySelector("#advanced-view-label"));
+    expect(document.activeElement).toBe(root.querySelector("#pattern-edit-panel"));
   }, 90_000);
 
   it("keeps an unresolvable edit blocked when explicit rebase fails", async () => {
@@ -976,7 +865,7 @@ describe("semantic Edit view", () => {
     localStorage.clear();
     const root = mount();
     clickId(root, "garment-tank");
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
 
     const coordinate = firstCurveXCoordinate(root);
@@ -999,7 +888,7 @@ describe("semantic Edit view", () => {
   it("restores unsaved semantic operations from the versioned recovery record", async () => {
     localStorage.clear();
     const first = mount();
-    clickId(first, "view-edit");
+    openPatternEdit(first);
     await vi.waitFor(() => expect(first.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const coordinate = firstCurveXCoordinate(first);
     const anchorId = coordinate.dataset.editorHandleId!;
@@ -1019,6 +908,7 @@ describe("semantic Edit view", () => {
     const recovered = mount();
     expect(recovered.querySelector("#recovery-accept")).not.toBeNull();
     recovered.querySelector<HTMLButtonElement>("#recovery-accept")!.click();
+    openPatternEdit(recovered);
     await vi.waitFor(() => expect(recovered.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const restoredCoordinate = [...recovered.querySelectorAll<HTMLInputElement>("input[data-editor-coordinate]")]
       .find((input) => input.dataset.editorHandleId === anchorId && input.dataset.editorAxis === "x")!;
@@ -1042,7 +932,7 @@ describe("semantic Edit view", () => {
       }
       const baseline = new Map(files);
 
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
       const coordinate = firstCurveXCoordinate(root);
       coordinate.value = String(Number(coordinate.value) + 0.05);

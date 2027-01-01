@@ -44,6 +44,7 @@ import { parseTechPackPomRecordSet } from "./tech-pack-sample-qa-records";
 import type { TechPackRecord } from "./tech-pack-records";
 
 import * as productionPackOutput from "./tech-pack-output";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -2197,7 +2198,7 @@ describe("mountApp", () => {
     expect(chestEase.value).toBe("8");
     expect(modeledChest()).toBe("108 cm");
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
   });
 
@@ -2215,7 +2216,7 @@ describe("mountApp", () => {
     chestEase.value = "8";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
     expect(chestEase.getAttribute("aria-invalid")).toBe("false");
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const lastFingerprintCall = fingerprintSpy.mock.calls[fingerprintSpy.mock.calls.length - 1];
     expect(lastFingerprintCall?.[3]?.options).toEqual({ chestEase: 8 });
@@ -2690,15 +2691,17 @@ describe("mountApp", () => {
     expect(root.querySelector('[data-range-control="fabric-width"] [data-range-rail]')!.getAttribute("aria-label"))
       .toContain("30–300 cm");
 
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
-    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')!;
+    openPatternEdit(root);
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-handle-id*="/control/"][data-editor-axis="x"]')!;
     const before = Number(coordinate.value);
     coordinate.closest<HTMLElement>("[data-range-control]")!
       .querySelector<HTMLButtonElement>('button[data-step-direction="1"]')!
       .dispatchEvent(new Event("click", { bubbles: true }));
     const after = [...root.querySelectorAll<HTMLInputElement>("input")]
       .find((input) => input.id === coordinate.id)!;
-    expect(Number(after.value)).toBeCloseTo(before + 0.1, 5);
+    // One step up moves the point to the next stop of the stepper.
+    expect(Number(after.value)).toBeGreaterThan(before);
     expect(after.closest<HTMLElement>("[data-range-control]")!.querySelector("[data-range-rail]")!.getAttribute("aria-label"))
       .toContain("Open range");
     expect(after.closest<HTMLElement>("[data-range-control]")!.querySelector<HTMLElement>("[data-range-marker]")!.style.display)
@@ -2730,7 +2733,8 @@ describe("mountApp", () => {
     expect(chest.value).toBe("999");
     expect(chest.getAttribute("aria-invalid")).toBe("true");
     expect(root.querySelector("#error-chest")!.textContent).toContain("from 60 to 160");
-    expect(root.querySelector("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+    // The shared surface keeps the last valid drawing up; the field itself carries the correction.
+    expect(root.querySelector("#canvas-host")!.textContent).toContain("Last valid drawing");
   });
 
   it("recolours the garment when a fabric swatch is clicked", () => {

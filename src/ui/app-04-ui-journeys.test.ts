@@ -18,6 +18,7 @@ import { loadJourney, tutorialMarkup } from "./journey";
 import { applyTutorialFoundation } from "./enhancements/foundation/tutorial-foundation";
 
 import { DEFAULT_WORKSPACE, saveToStorage } from "./persist";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 // This file specifies the text-card tour, now the fallback of uiq_canvas_tour.
 // The spotlight tour that replaced it is covered in app-canvas-first.test.ts.
@@ -867,7 +868,7 @@ describe("switching to the trouser recipe (Slice 100)", () => {
 
     root.querySelector<HTMLButtonElement>("#view-pattern")!.dispatchEvent(new Event("click"));
     expect(root.querySelector("#canvas-host")!.textContent).toContain("TROUSER FRONT LEFT");
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
+    openPatternEdit(root);
     expect(root.querySelector('[data-editor-contract="semantic"]')).not.toBeNull();
     root.querySelector<HTMLButtonElement>("#garment-tee")!.dispatchEvent(new Event("click"));
   });

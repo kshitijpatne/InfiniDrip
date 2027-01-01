@@ -225,7 +225,7 @@ describe("Tee Measure", () => {
       const svg = get<SVGElement>(root, "#analysis-host > svg");
       return {
         frame: svg.getAttribute("viewBox"),
-        outline: [...svg.querySelectorAll("path[d]")].filter((path) => !path.closest("[data-hem-handle]"))
+        outline: [...svg.querySelectorAll("path[d]")].filter((path) => !path.closest("[data-direct-handles]"))
           .map((path) => path.getAttribute("d")),
       };
     };

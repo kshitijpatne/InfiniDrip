@@ -282,10 +282,10 @@ describe("Tee drafting surface", () => {
     const root = teeAt("measure");
     click(root, "#save-pattern");
     edit(field(root, "chest"), "104");
-    // The drag handle is a control laid on the drawing; it is withdrawn while an entry is refused.
+    // The edit handles are controls laid on the drawing; they are withdrawn while an entry is refused.
     const picture = (): string => {
       const copy = drawing(root).cloneNode(true) as SVGSVGElement;
-      copy.querySelector(".hem-handle")?.remove();
+      copy.querySelector("[data-direct-handles]")?.remove();
       return copy.innerHTML;
     };
     const valid = picture();
@@ -309,7 +309,7 @@ describe("Tee drafting surface", () => {
     expect(enabledExports(root)).toEqual([]);
     expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(true);
     expect(get<HTMLButtonElement>(root, "#journey-step-output").disabled).toBe(true);
-    expect(root.querySelector(".hem-handle")).toBeNull();
+    expect(root.querySelector("[data-direct-handles]")).toBeNull();
     expect(root.querySelector("#spatial-guidance-host")!.children).toHaveLength(0);
 
     type(chest, "106");

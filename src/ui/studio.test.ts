@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { GARMENTS } from "../drafting";
 import { mountApp } from "./app";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 let root: HTMLDivElement;
 const click = (selector: string): void => {
@@ -201,7 +202,7 @@ describe("bounded measurement groups", () => {
 });
 
 describe("reversible assembled lens", () => {
-  it.each(["pattern", "body", "nest", "spec", "fabric", "check", "edit"])("returns to %s without losing the analysis or zoom context", (view) => {
+  it.each(["pattern", "body", "nest", "spec", "fabric", "check"])("returns to %s without losing the analysis or zoom context", (view) => {
     click(`#view-${view}`);
     click('[data-inspection-zoom="in"]');
     const analysis = root.querySelector("#analysis-host")!.innerHTML;
@@ -223,9 +224,9 @@ describe("reversible assembled lens", () => {
   });
 
   it("preserves transient Edit coordinates and blocks dragging the assembled picture", () => {
-    click("#view-edit");
-    const coordinate = root.querySelector<HTMLInputElement>("[data-editor-coordinate]")!;
-    coordinate.value = "7";
+    openPatternEdit(root);
+    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-handle-id*="/control/"][data-editor-axis="x"]')!;
+    coordinate.value = String(Number(coordinate.value) + 0.5);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
     const edited = root.querySelector("#analysis-host")!.innerHTML;
     click("#assembled-preview-toggle");
@@ -244,7 +245,7 @@ describe("reversible assembled lens", () => {
     const chest = () => root.querySelector<HTMLInputElement>("#input-chest")!;
     const shownPattern = (): SVGSVGElement => root.querySelector("#canvas-host svg")!;
     const geometry = () => ({ frame: shownPattern().getAttribute("viewBox"),
-      paths: [...shownPattern().querySelectorAll("path[d]")].filter((path) => !path.closest("[data-hem-handle]")).map((path) => path.getAttribute("d")) });
+      paths: [...shownPattern().querySelectorAll("path[d]")].filter((path) => !path.closest("[data-direct-handles]")).map((path) => path.getAttribute("d")) });
     const held = geometry();
     const originalChest = chest().value;
     expect(held.paths.length).toBe(12);

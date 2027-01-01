@@ -128,24 +128,6 @@
   background: var(--ui-raised); color: var(--ui-ink); cursor: pointer; font-size: 14px;
 }
 #infini-shell #pattern-key-toggle[aria-expanded="true"] { border-color: var(--ui-accent); color: var(--ui-accent); }
-.hem-handle { cursor: ns-resize; touch-action: none; outline: none; }
-.hem-handle-edge { stroke: var(--ui-accent); stroke-width: 4; }
-.hem-handle-hit { fill: transparent; }
-.hem-handle-grip { fill: var(--ui-accent); stroke: var(--ui-raised); stroke-width: 2; }
-.hem-handle-arrows { fill: none; stroke: var(--ui-on-accent); stroke-width: 2; }
-.hem-handle-ghost, .hem-handle-ghost-side { stroke: var(--ui-accent); stroke-width: 2; stroke-dasharray: 6 4; }
-.hem-handle-ghost-cap { stroke: var(--ui-accent); stroke-width: 3; visibility: hidden; }
-.hem-handle:focus-visible .hem-handle-grip { stroke: var(--ui-ink); stroke-width: 4; }
-/* At a limit the preview stops, solid, with a cap at each end. */
-.hem-handle[data-hem-limit] .hem-handle-ghost { stroke-dasharray: none; stroke-width: 3; }
-.hem-handle[data-hem-limit] .hem-handle-ghost-cap { visibility: inherit; }
-/* The live length, beside the moving edge; only while a drag is held. */
-#infini-shell .hem-drag-label {
-  position: absolute; z-index: 4; margin: 0; padding: 2px 6px; border: 1px solid var(--ui-accent); border-radius: 6px;
-  background: var(--ui-raised); color: var(--ui-ink); font: 700 14px/20px var(--ui-sans); white-space: nowrap;
-  pointer-events: none;
-}
-
 /* --- the one contextual panel ------------------------------------------- */
 #garment-panel { display: none; }
 #infini-shell[data-garment-view="garment"] #garment-panel { display: block; }
@@ -641,26 +623,9 @@
 #infini-shell .ease-slot[data-level="validation"] { border-left-color: var(--ui-error); color: var(--ui-error); }
 #infini-shell .ease-slot[data-level="warn"] { border-left-color: var(--ui-warn); }
 #infini-shell .ease-slot[data-level="info"] { border-left-color: var(--ui-rule-strong); }
-#band-field-note[hidden] { display: none; }
-@media (min-width: 761px) {
-  /* A hem message whose own field is not on screen takes the band's message place. */
-  #infini-shell[data-tee-quiet] #band-field-note:not([hidden]) {
-    display: flex; flex-direction: column; justify-content: safe center; position: fixed; z-index: 30;
-    box-sizing: border-box; left: var(--band-blocker-left); bottom: var(--band-foot); width: var(--band-blocker-width);
-    height: var(--band-height); margin: 0; padding: 0 8px; overflow: auto; line-height: 16px;
-    border-left: 3px solid var(--ui-warn); background: var(--ui-raised); color: var(--ui-ink); font-size: 14px;
-  }
-}
 /* The row the active message is about: marked apart from rows merely linked to the selected
    piece, without moving anything (shadow and tint, no border or padding change). */
 #infini-shell .tee-field[data-message-source] {
   border-radius: 6px; background: var(--ui-warn-tint);
   box-shadow: inset 4px 0 0 var(--ui-warn), 0 0 0 2px var(--ui-warn);
-}
-@media (min-width: 761px) {
-  /* A refused hem press takes the band's message place from the Length note it outranks;
-     the band's "Go to Length" stays beside it. */
-  #infini-shell[data-tee-quiet] #journey-host[data-band-note] .journey-blocker {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: 0; padding: 0; border: 0;
-  }
 }

@@ -848,7 +848,7 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       expect(root.querySelector<HTMLElement>('#garment-host [data-part="box-pleat-preview-paused"]')!.textContent)
         .toContain("These pleat guides cannot be drawn yet.");
       expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-      for (const view of ["pattern", "edit", "flat", "nest", "spec", "fabric"]) {
+      for (const view of ["pattern", "flat", "nest", "spec", "fabric"]) {
         clickId(root, `view-${view}`);
         expect(root.querySelector<HTMLButtonElement>(`#view-${view}`)!.getAttribute("aria-pressed")).toBe("true");
         expect(root.querySelector<HTMLElement>("#canvas-host [data-box-pleat-output-paused]")?.textContent)
@@ -920,9 +920,6 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       expect(root.querySelector<HTMLButtonElement>("#view-pattern")!.getAttribute("aria-pressed")).toBe("true");
       expect(root.querySelector("#canvas-host [data-box-pleat-output-paused]")).toBeNull();
       expect(root.querySelector("#canvas-host svg")).not.toBeNull();
-      clickId(root, "view-edit");
-      expect(root.querySelector<HTMLButtonElement>("#view-edit")!.getAttribute("aria-pressed")).toBe("true");
-      expect(root.querySelector("#canvas-host [data-box-pleat-output-paused]")).toBeNull();
       clickId(root, "view-flat");
       expect(root.querySelector<HTMLButtonElement>("#view-flat")!.getAttribute("aria-pressed")).toBe("true");
       expect(root.querySelector("#canvas-host [data-box-pleat-output-paused]")).toBeNull();
@@ -978,15 +975,6 @@ describe("K04 box-pleat guide skirt starter workflows", () => {
       expect(visiblePdfText(files.get("skirt-techpack.pdf")!)).toContain("Skirt");
       expect(files.get("skirt-techpack.pdf")).not.toContain("Tiered skirt - gathered panels");
       expect(files.get("skirt-projector.svg")).not.toContain("box-pleat");
-
-      const skirt = GARMENTS.find((candidate) => candidate.name === "skirt")!;
-      const draftSpy = vi.spyOn(skirt, "draft").mockImplementation(() => { throw new Error("generic skirt draft failure"); });
-      try {
-        clickId(root, "view-edit");
-        await vi.waitFor(() => expect(root?.querySelector("[data-semantic-source-unavailable]")).not.toBeNull());
-      } finally {
-        draftSpy.mockRestore();
-      }
     } finally {
       unmountApp();
       root?.remove();

@@ -20,7 +20,7 @@ import { surfaceKey, type SurfaceBook } from "../surface/store";
 
 // Mirrors persist.ts's private VIEWS list; ViewName's own union type keeps this
 // from silently drifting out of sync with a removed view.
-const VIEWS: readonly Workspace["view"][] = ["pattern", "body", "nest", "spec", "fabric", "check", "edit"];
+const VIEWS: readonly Workspace["view"][] = ["pattern", "body", "nest", "spec", "fabric", "check", "flat"];
 
 // Builds on top of `{ ...STANDARD_M }`, exactly as `deserialize` itself does,
 // so the resulting object's key insertion order always matches production's —

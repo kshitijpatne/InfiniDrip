@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The canvas-first Garment entry, mounted: chooser, explicit steps, the Tee hem
-// edit, template apply, the switch guard, review marks and the tour.
+// The canvas-first Garment entry, mounted: chooser, explicit steps, the Tee Length
+// field, template apply, the switch guard, review marks and the tour.
 import { webcrypto } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +27,6 @@ const measureField = (root: HTMLElement): HTMLInputElement => get(root, '#contro
 const panelField = (root: HTMLElement): HTMLInputElement => get(root, "#hem-length");
 const undo = (root: HTMLElement): HTMLButtonElement => get(root, "#undo-pattern");
 const redo = (root: HTMLElement): HTMLButtonElement => get(root, "#redo-pattern");
-const hem = (root: HTMLElement): SVGGElement => get(root, "[data-hem-handle]");
 const drawing = (root: HTMLElement): string => get(root, "#analysis-host > svg").innerHTML;
 const confirm = (root: HTMLElement): HTMLElement => get(root, "#switch-confirm");
 const key = (target: Element, name: string): void => {
@@ -37,17 +36,6 @@ const enter = (input: HTMLInputElement, value: string, events: readonly string[]
   input.value = value;
   events.forEach((type) => input.dispatchEvent(new Event(type, { bubbles: true })));
 };
-function drag(root: HTMLElement, pixels: number): void {
-  const svg = get<SVGSVGElement>(root, "#analysis-host > svg");
-  const box = svg.getAttribute("viewBox")!.split(" ").map(Number);
-  svg.getBoundingClientRect = () => {
-    const now = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    return new DOMRect(0, 0, box[2] * 5, now[3] * 5);
-  };
-  hem(root).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 300 }));
-  window.dispatchEvent(new MouseEvent("pointermove", { clientY: 300 + pixels }));
-  window.dispatchEvent(new MouseEvent("pointerup", { clientY: 300 + pixels }));
-}
 function chooseTee(): HTMLElement {
   const root = mount();
   click(root, "#garment-tee");
@@ -99,7 +87,6 @@ describe("canvas-first entry", () => {
     click(root, "#garment-skirt");
     expect(stage(root)).toBe("start");
     expect(chips().join()).not.toContain("sleeve");
-    expect(root.querySelector("[data-hem-handle]")).toBeNull();
     expect(get(root, "#hem-panel").hidden).toBe(true);
     click(root, "#studio-nav-catalog");
     expect(view(root)).toBe("chooser");
@@ -115,10 +102,9 @@ describe("canvas-first entry", () => {
       .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(stage(root)).toBe("start");
     expect(get(root, '[data-garment-piece="sleeve"]').getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("[data-hem-handle]")).toBeNull();
     key(get(root, 'g.pattern-block-control[data-pattern-piece-index="1"]'), "Enter");
     expect(stage(root)).toBe("start");
-    expect(hem(root).dataset.hemHandle).toBe("back");
+    expect(get(root, '[data-garment-piece="back"]').getAttribute("aria-pressed")).toBe("true");
     click(root, '[data-garment-piece="front"]');
     click(root, "#garment-panel-measure");
     expect(stage(root)).toBe("measure");
@@ -131,7 +117,7 @@ describe("canvas-first entry", () => {
     expect(get(root, "#pattern-annotation-key").dataset.collapsed).toBe("false");
     expect(get(root, "#pattern-annotation-key").textContent).toContain("Cut on fold");
     expect(get(root, "#view-fabric").textContent).toBe("Marker");
-    for (const id of ["view-pattern", "view-body", "view-nest", "view-spec", "view-fabric", "view-check", "view-edit",
+    for (const id of ["view-pattern", "view-body", "view-nest", "view-spec", "view-fabric", "view-check",
       "view-flat", "assembled-preview-toggle", "load-pattern", "dxf-interchange-title", "export-svg", "export-dxf",
       "export-pdf", "export-a0", "export-techpack", "export-projector", "export-cad-dxf"]) {
       expect(root.querySelector(`#${id}`), id).not.toBeNull();
@@ -148,14 +134,14 @@ describe("canvas-first entry", () => {
   });
 });
 
-describe("Tee hem edit", () => {
-  it("applies arrow keys through the Length field with one Undo each and keeps focus", () => {
+describe("Tee length field", () => {
+  it("applies a typed length through the Length field with one Undo and keeps focus out of the drawing's way", () => {
     const root = chooseTee();
     const original = drawing(root);
-    key(hem(root), "ArrowDown");
+    enter(panelField(root), "70.5", ["input", "change"]);
     expect(measureField(root).value).toBe("70.5");
-    expect(panelField(root).value).toBe("70.5");
-    expect(document.activeElement).toBe(hem(root));
+    expect(get(root, "#garment-panel-piece-size").textContent).toContain("× 70.5 cm");
+    expect(drawing(root)).not.toBe(original);
     undo(root).click();
     expect(panelField(root).value).toBe("70");
     expect(drawing(root)).toBe(original);
@@ -163,129 +149,13 @@ describe("Tee hem edit", () => {
     expect(panelField(root).value).toBe("70.5");
   });
 
-  it("applies a drag once, with one Undo restoring value and geometry", () => {
+  it("has no hem arrow on the drawing: the hem edge is reshaped from Pattern like any other edge", () => {
     const root = chooseTee();
-    const original = drawing(root);
-    drag(root, 20);
-    expect(measureField(root).value).toBe("74");
-    expect(get(root, "#garment-panel-piece-size").textContent).toContain("× 74.0 cm");
-    expect(drawing(root)).not.toBe(original);
-    undo(root).click();
-    expect(drawing(root)).toBe(original);
-    expect(redo(root).disabled).toBe(false);
+    expect(root.querySelector("[data-hem-handle], .hem-handle")).toBeNull();
+    expect(get(root, "#hem-panel").textContent).toContain("move its edge");
   });
 
-  it("keeps the last measurable hem position when the drawing collapses mid-drag", async () => {
-    const root = chooseTee();
-    const svg = get<SVGSVGElement>(root, "#analysis-host > svg");
-    let measured = true;
-    svg.getBoundingClientRect = () => {
-      if (!measured) return new DOMRect();
-      const [, , width, height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
-      return new DOMRect(0, 0, width * 5, height * 5);
-    };
-    hem(root).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 300 }));
-    window.dispatchEvent(new MouseEvent("pointermove", { clientY: 320 }));
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    expect(get(root, ".hem-drag-label").textContent).toContain("74 cm");
-    measured = false;
-    window.dispatchEvent(new MouseEvent("pointermove", { clientY: 700 }));
-    window.dispatchEvent(new MouseEvent("pointerup", { clientY: 700 }));
-    expect(measureField(root).value).toBe("74");
-    expect(panelField(root).value).toBe("74");
-    undo(root).click();
-    expect(measureField(root).value).toBe("70");
-    expect(undo(root).disabled).toBe(true);
-  });
-
-  it("keeps the panned canvas extent and scale when a hem key shortens the pattern", () => {
-    const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!.get!;
-    const height = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!.get!;
-    const viewportWidth = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
-      return this.id === "inspection-viewport" ? 600 : width.call(this);
-    });
-    const viewportHeight = vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
-      return this.id === "inspection-viewport" ? 400 : height.call(this);
-    });
-    const nativeRect = SVGElement.prototype.getBoundingClientRect;
-    const gripRect = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
-      return this.classList.contains("hem-handle-grip") ? new DOMRect(250, 240, 28, 20) : nativeRect.call(this);
-    });
-    try {
-      const root = chooseTee();
-      const viewport = () => get<HTMLElement>(root, "#inspection-viewport");
-      const pattern = () => get<SVGSVGElement>(root, "#analysis-host > svg");
-      viewport().scrollLeft = 140;
-      viewport().scrollTop = 120;
-      const scaleWidth = pattern().style.width;
-      expect(Number.parseFloat(scaleWidth)).toBeGreaterThan(0);
-      key(hem(root), "ArrowUp");
-      expect(panelField(root).value).toBe("69.5");
-      expect(pattern().style.width).toBe(scaleWidth);
-      expect(viewport().scrollLeft).toBe(140);
-      expect(viewport().scrollTop).toBe(120);
-      expect(get<HTMLElement>(root, "#analysis-host").style.minHeight).toBe("520px");
-    } finally {
-      gripRect.mockRestore();
-      viewportWidth.mockRestore();
-      viewportHeight.mockRestore();
-    }
-  });
-
-  it("puts the hem limit beside navigation while neither Length slot is on screen", () => {
-    const root = chooseTee();
-    enter(panelField(root), "100", ["change"]);
-    click(root, "#journey-step-fit");
-    click(root, "#view-pattern");
-    // The narrow drawing pane can leave both controls outside the visible area.
-    const slots = [panelField(root).closest("#hem-panel"), measureField(root).closest(".tee-field") ?? measureField(root)];
-    for (const slot of slots) Object.defineProperty(slot, "checkVisibility", { value: () => false });
-    const band = get<HTMLElement>(root, "#band-field-note");
-    expect(band.hidden).toBe(true);
-    hem(root).focus();
-    key(hem(root), "ArrowDown");
-    expect(band.hidden).toBe(false);
-    expect(band.textContent).toBe("100 cm is the longest length.");
-    expect(measureField(root).value).toBe("100");
-    hem(root).blur();
-    expect(band.hidden).toBe(true);
-    expect(band.textContent).toBe("");
-  });
-
-  it("lets the band say the hem limit over its Length blocker while both Length slots are out of view", () => {
-    const root = chooseTee();
-    enter(panelField(root), "100", ["change"]);
-    click(root, "#journey-next");
-    expect(get(root, "#infini-shell").dataset.stage).toBe("measure");
-    const journeyHost = get(root, "#journey-host");
-    const correction = get<HTMLElement>(root, "#journey-correction");
-    expect(correction.dataset.correctionField).toBe("length");
-    const goTo = correction.textContent;
-    // A band that is on screen, and both Length slots pushed out of view.
-    const blocker = get<HTMLElement>(root, ".journey-blocker");
-    vi.spyOn(blocker, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 40));
-    let visible = false;
-    const slots = [panelField(root).closest("#hem-panel"), measureField(root).closest(".tee-field") ?? measureField(root)];
-    for (const slot of slots) Object.defineProperty(slot, "checkVisibility", { configurable: true, value: () => visible });
-    const band = get<HTMLElement>(root, "#band-field-note");
-    hem(root).focus();
-    key(hem(root), "ArrowDown");
-    expect(journeyHost.hasAttribute("data-band-note")).toBe(true);
-    expect(band.hidden).toBe(false);
-    expect(band.textContent).toBe("100 cm is the longest length.");
-    expect(get(root, "#journey-correction").textContent).toBe(goTo);
-    expect(get<HTMLElement>(root, "#journey-correction").dataset.correctionField).toBe("length");
-    expect(measureField(root).value).toBe("100");
-    // The slot comes back into view and the focus leaves the grip: the band gives the sentence back.
-    visible = true;
-    hem(root).blur();
-    expect(journeyHost.hasAttribute("data-band-note")).toBe(false);
-    expect(band.hidden).toBe(true);
-    expect(band.textContent).toBe("");
-    expect(get(root, "#journey-correction").textContent).toBe(goTo);
-  });
-
-  it("refuses a hem key that would put the armhole as deep as the tee, and changes nothing", () => {
+  it("refuses a typed length that would put the armhole as deep as the tee, and changes nothing", () => {
     const root = chooseTee();
     click(root, "#journey-next");
     const armhole = get<HTMLInputElement>(root, '#controls-panel input[data-field="armholeDepth"]');
@@ -294,13 +164,12 @@ describe("Tee hem edit", () => {
     expect(measureField(root).value).toBe("41");
     click(root, "#journey-step-fit");
     click(root, "#view-pattern");
-    hem(root).focus();
-    key(hem(root), "ArrowUp");
+    enter(panelField(root), "40.5", ["input", "change"]);
     expect(measureField(root).value).toBe("40.5");
     const drawn = drawing(root);
     const stored = localStorage.getItem("patternworks_save_v1");
-    // 40 cm would make the armhole as deep as the whole top: the key is refused, whoever tipped it.
-    key(hem(root), "ArrowUp");
+    // 40 cm would make the armhole as deep as the whole top: the length is refused, whoever tipped it.
+    enter(panelField(root), "40", ["change"]);
     expect(measureField(root).value).toBe("40.5");
     expect(get(root, "#hem-length-error").textContent).toBe(
       "The armhole is as deep as the whole top. Reduce Target underarm drop below 40 cm or lengthen the tee; it is 40 cm now. The pattern stays at 40.5 cm.");
@@ -314,17 +183,6 @@ describe("Tee hem edit", () => {
     enter(panelField(root), "42", ["change"]);
     expect(measureField(root).value).toBe("42");
     expect(get(root, "#hem-length-error").textContent).toBe("");
-  });
-
-  it("clears the hem key limit when focus leaves the grip", () => {
-    const root = chooseTee();
-    enter(panelField(root), "100", ["change"]);
-    hem(root).focus();
-    key(hem(root), "ArrowDown");
-    expect(get(root, "#hem-length-error").textContent).toBe("100 cm is the longest length.");
-    panelField(root).focus();
-    expect(get(root, "#hem-length-error").textContent).toBe("");
-    expect(panelField(root).value).toBe("100");
   });
 
   it("applies a typed panel length once", () => {
@@ -364,31 +222,6 @@ describe("Tee hem edit", () => {
     expect(get(root, "#hem-length-error").textContent).toBe("");
   });
 
-  it("holds a drag past the limit at the limit and applies it once, with nothing over the drawing", () => {
-    const root = chooseTee();
-    drag(root, 400);
-    expect(measureField(root).value).toBe("100");
-    expect(root.querySelector("#hem-notice")).toBeNull();
-    // Let go past the end: the limit is applied and said in the Length slot.
-    expect(get(root, "#hem-length-error").textContent).toBe("100 cm is the longest length.");
-    undo(root).click();
-    expect(measureField(root).value).toBe("70");
-    expect(undo(root).disabled).toBe(true);
-  });
-
-  it("gives drag, keys and typing the same limit at the boundary, in the Length slot", () => {
-    const root = chooseTee();
-    enter(panelField(root), "100", ["change"]);
-    key(hem(root), "ArrowDown");
-    expect(get(root, "#hem-length-error").textContent).toBe("100 cm is the longest length.");
-    expect(get(root, "#hem-length-error").getAttribute("role")).toBeNull();
-    expect(root.querySelector("#hem-notice")).toBeNull();
-    drag(root, 50);
-    expect(measureField(root).value).toBe("100");
-    enter(panelField(root), "100.5", ["change"]);
-    expect(get(root, "#hem-length-error").textContent).toBe("Length must be 40–100 cm. The pattern stays at 100 cm.");
-    expect(measureField(root).value).toBe("100");
-  });
 });
 
 describe("templates and switching", () => {
@@ -435,7 +268,7 @@ describe("templates and switching", () => {
 
   it("keeps everything when an unsaved switch is cancelled", () => {
     const root = chooseTee();
-    drag(root, 20);
+    enter(panelField(root), "74", ["input", "change"]);
     const edited = drawing(root);
     click(root, "#garment-skirt");
     expect(confirm(root).hidden).toBe(false);
@@ -454,7 +287,7 @@ describe("templates and switching", () => {
   it("discards back to the saved design before switching, and Undo can recover the edit", () => {
     const root = chooseTee();
     click(root, "#save-pattern");
-    drag(root, 20);
+    enter(panelField(root), "74", ["input", "change"]);
     click(root, "#garment-skirt");
     click(root, "#switch-confirm-discard");
     expect(get(root, "#garment-panel-title").textContent).toBe("Skirt");
@@ -467,7 +300,7 @@ describe("templates and switching", () => {
 
   it("saves before switching when asked, through the normal Save", () => {
     const root = chooseTee();
-    drag(root, 20);
+    enter(panelField(root), "74", ["input", "change"]);
     click(root, "#garment-skirt");
     click(root, "#switch-confirm-save");
     expect(get(root, "#garment-panel-title").textContent).toBe("Skirt");
@@ -476,7 +309,7 @@ describe("templates and switching", () => {
 
   it("asks before a template would replace unsaved work", () => {
     const root = chooseTee();
-    drag(root, 20);
+    enter(panelField(root), "74", ["input", "change"]);
     click(root, "#open-templates");
     click(root, `[data-starter-entry-id="${teeTemplate.entryId}"]`);
     click(root, "#template-apply");
@@ -583,7 +416,7 @@ describe("truthful step marks and help", () => {
     help.open = true;
     click(root, "#tour-start");
     expect(help.open).toBe(false);
-    const titles = ["Steps", "Your pattern", "Tee hem", "Undo and Redo"];
+    const titles = ["Steps", "Your pattern", "Undo and Redo"];
     titles.forEach((title, index) => {
       expect(get(root, "#spotlight-title").textContent).toBe(title);
       expect(get(root, ".spotlight-progress").textContent).toBe(`${index + 1} of ${titles.length}`);
@@ -609,7 +442,7 @@ describe("truthful step marks and help", () => {
   });
 });
 
-describe("Tee hem edit on a template", () => {
+describe("Tee Length on a template", () => {
   const templates = STARTER_REGISTRY.entries.filter((entry) => entry.recipeId === "tee");
   const length = (root: HTMLElement): number => Number(measureField(root).value);
   function applyTemplate(entryId: string): HTMLElement {
@@ -619,66 +452,33 @@ describe("Tee hem edit on a template", () => {
     click(root, "#template-apply");
     return root;
   }
-  const press = (root: HTMLElement, name: string, shiftKey = false): void => {
-    hem(root).dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
-  };
 
   it("covers all nine Tee templates", () => {
     expect(templates).toHaveLength(9);
   });
 
   it.each(templates.map((entry) => [entry.entryId, entry] as const))(
-    "steps %s by its own Length rule through the typed field's path", (entryId, entry) => {
+    "types %s's Length on its own rule, one Undo each, and refuses off-grid values", (entryId, entry) => {
       const rule = entry.supportedControls.find((control) => control.fieldId === "length")!;
       const root = applyTemplate(entryId);
       const start = length(root);
-
-      press(root, "ArrowDown");
+      enter(panelField(root), String(start + rule.step), ["input", "change"]);
       expect(length(root)).toBe(start + rule.step);
       expect(panelField(root).value).toBe(String(start + rule.step));
-      expect(root.querySelector("#hem-notice")).toBeNull();
-      expect(hem(root).getAttribute("aria-label")).toContain(`Steps of ${rule.step} cm.`);
       undo(root).click();
       expect(length(root)).toBe(start);
-      press(root, "ArrowUp");
-      expect(length(root)).toBe(start - rule.step);
-      undo(root).click();
-      press(root, "ArrowDown", true);
-      expect(length(root)).toBe(start + 2);
-      undo(root).click();
-
-      // 1.6 cm of pointer travel lands on the rule's grid, plain or with Shift.
-      drag(root, 8);
-      expect(length(root)).toBe(start + 2);
-      undo(root).click();
-      expect(length(root)).toBe(start);
-      const svg = get<SVGSVGElement>(root, "#analysis-host > svg");
-      const box = svg.getAttribute("viewBox")!.split(" ").map(Number);
-      svg.getBoundingClientRect = () => {
-        const now = svg.getAttribute("viewBox")!.split(" ").map(Number);
-        return new DOMRect(0, 0, box[2] * 5, now[3] * 5);
-      };
-      hem(root).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 300 }));
-      window.dispatchEvent(new MouseEvent("pointermove", { clientY: 308, shiftKey: true }));
-      window.dispatchEvent(new MouseEvent("pointerup", { clientY: 308 }));
-      expect(length(root)).toBe(start + 2);
-      undo(root).click();
-
-      // The typed field keeps refusing what the rule refuses.
       enter(panelField(root), String(start + 0.5), ["change"]);
       expect(get(root, "#hem-length-error").textContent).toContain(`in steps of ${rule.step}`);
       expect(length(root)).toBe(start);
     });
 
-  it("stops a step at the template's limit with a tip, and holds a drag there", () => {
+  it("refuses a length past the template's limit and keeps the pattern where it was", () => {
     const root = applyTemplate("tee-classic-custom-v1");
     enter(panelField(root), "74", ["change"]);
-    press(root, "ArrowDown");
     expect(length(root)).toBe(74);
-    expect(get(root, "#hem-length-error").textContent).toBe("74 cm is the longest length.");
-    expect(root.querySelector("#hem-notice")).toBeNull();
-    drag(root, 400);
+    enter(panelField(root), "76", ["change"]);
     expect(length(root)).toBe(74);
+    expect(get(root, "#hem-length-error").textContent).toContain("The pattern stays at 74 cm.");
     undo(root).click();
     expect(length(root)).toBe(70);
   });

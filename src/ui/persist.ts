@@ -182,7 +182,8 @@ function validWorkspace(value: unknown): value is Workspace {
 }
 
 function normalizeWorkspace(value: Workspace): Workspace {
-  return { ...value, starterOrigin: value.starterOrigin ?? null, teeConstruction: value.teeConstruction ?? "set-in" };
+  const view = (value.view as string) === "edit" ? "pattern" : value.view;
+  return { ...value, view, starterOrigin: value.starterOrigin ?? null, teeConstruction: value.teeConstruction ?? "set-in" };
 }
 
 export function serialize(m: Measurements, fabric: string, garmentOptions: GarmentOptionsByRecipe = {}, workspace: Workspace = DEFAULT_WORKSPACE, appearance: Appearance = DEFAULT_APPEARANCE, surface: SurfaceBook = {}, nestingIntelligence: NestingIntelligence = { ...DEFAULT_NESTING_INTELLIGENCE }, semanticEdits: SemanticEditDocument | null = null): string {
@@ -191,6 +192,7 @@ export function serialize(m: Measurements, fabric: string, garmentOptions: Garme
 }
 
 const LEGACY_REQUIRED = ["chest", "shoulderWidth", "bicep", "length", "armholeDepth", "sleeveLength", "ease"];
+// "edit" is read from older saves, whose separate Edit view now lives on Pattern.
 const VIEWS = ["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"];
 
 export function deserialize(json: string): LoadResult {

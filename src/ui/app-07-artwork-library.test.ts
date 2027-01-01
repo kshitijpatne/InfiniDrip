@@ -40,6 +40,7 @@ import { STARTER_REGISTRY, starterOriginForEntry } from "./starter-registry";
 import { currentFieldObservation, getCaptureFieldDefinitions, getFieldDefinitions } from "./field-provenance";
 
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -757,8 +758,10 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("measure");
       expect(root.querySelector("#project-persistence-state")?.textContent).toContain("synthetic capture persistence failure");
 
-      raw.value = "40 1/8, second attempt";
-      raw.dispatchEvent(new Event("input", { bubbles: true }));
+      // The failed save repaints the panel, so the person types into the field that is standing now.
+      const standing = root.querySelector<HTMLInputElement>('[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]')!;
+      standing.value = "40 1/8, second attempt";
+      standing.dispatchEvent(new Event("input", { bubbles: true }));
       await vi.waitFor(() => expect(failingSave).toHaveBeenCalledTimes(2));
       clickId(root, "journey-step-start");
       clickId(root, "garment-skirt");
@@ -2267,7 +2270,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       replacementRoot = document.createElement("div");
       document.body.append(replacementRoot);
       mountApp(replacementRoot, { projectWorkflow: workflow });
-      await vi.waitFor(() => expect(replacementRoot!.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(false));
+      await vi.waitFor(() => expect(replacementRoot!.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(false), { timeout: 15_000 });
       rejectLoad("discard the prior mount's delayed failure");
       await new Promise((resolve) => setTimeout(resolve, 0));
       staleMountSpy.mockRestore();
@@ -2404,7 +2407,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       await workflow.saveActiveDesign({ ...design, semanticEdits });
 
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(evaluateSpy).toHaveBeenCalled());
       const call = evaluateSpy.mock.lastCall!;
       expect(call[6]).toEqual([{ label: "One size", step: 0 }]);

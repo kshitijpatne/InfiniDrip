@@ -28,10 +28,10 @@ import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/word
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
 import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
-import { moveHandle, nearestHandle, editorViewBox, viewboxPointToCm, edgeHandles, edgeMiddle, Handle } from "../edit";
+import { moveHandle, edgeHandles, edgeMiddle, Handle } from "../edit";
 import {
   appendSemanticEditOperations,
   blockingGeometryIssue,
@@ -40,7 +40,6 @@ import {
   foldEdgeName,
   handleAxisLock,
   evaluateSemanticEditDocument,
-  inspectSemanticEditCandidate,
   requireSemanticEditEvaluation,
   requireSemanticEditSize,
   rebaseSemanticEditDocument,
@@ -80,15 +79,13 @@ import {
   printAtHomeFacts, type OutputItem, type OutputPanelModel,
 } from "./check-export";
 import type { CheckResult } from "../guidance/check";
-import { mountHemHandle, type HemHandle } from "./hem-edit";
-import { fieldSlotMessage, topMessage } from "./message-slots";
+import { fieldSlotMessage } from "./message-slots";
 import {
   frameAt, frameDrawing, placeDrawing, reachableShift, viewBoxOf, zoomAbout,
   type DrawingAnchor, type DrawingFrame, type Point,
 } from "./drafting-surface";
 import { openSpotlightTour, type SpotlightTour, type TourStop } from "./spotlight-tour";
 import { templateDifferences, templateOverlayMarkup } from "./template-preview";
-import { blueprintFrames } from "../render/canvas";
 import { pieceBounds } from "../render/shape";
 import "./tech-pack-reader.css";
 import { mountStudioNavigation } from "./studio-navigation";
@@ -913,42 +910,6 @@ export function semanticEditorHandles(recipeId: string, source: Block, roleId: s
         pos: anchor.pointCm,
       };
     });
-}
-
-/** Resolve an editable pattern piece without assuming a stale role still exists. */
-export function semanticEditorPieceForRole(
-  source: Block | null | undefined,
-  roleId: string,
-): Piece | null {
-  return source?.roles[roleId] ?? null;
-}
-
-/** Render the safe empty state or delegate the current editable piece. */
-export function renderSemanticEditorPiece(
-  piece: Piece | null | undefined,
-  render: (piece: Piece) => string,
-): string {
-  if (piece === null || piece === undefined) {
-    return '<p role="status">This recipe has no editable pattern pieces.</p>';
-  }
-  return render(piece);
-}
-
-/** Run an edit action only while the requested piece exists in this draft. */
-export function withSemanticEditorPiece<T>(
-  piece: Piece | null | undefined,
-  action: (piece: Piece) => T,
-): T | undefined {
-  return piece === null || piece === undefined ? undefined : action(piece);
-}
-
-/** Retain a valid role, otherwise select the first current piece without inventing one. */
-export function resolveSemanticEditorRole(
-  current: string | undefined,
-  roles: readonly string[],
-): string {
-  const preferred = current ?? "";
-  return roles.includes(preferred) ? preferred : roles[0] ?? "";
 }
 
 interface SemanticSourceRuntime {
@@ -1925,13 +1886,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let selectedPieceName: string | null = null;
   let drawnBlock: Block | null = null;
   let patternKeyOpen = false;
-  let hemHandle: HemHandle | null = null;
-  /** The one hem message: a length not applied (validation), or a step or drag refused past
-   * the end of the range (limit), which is said as plainly as a refusal. */
-  let hemRefusal: {
-    readonly message: string; readonly length: number; readonly typed: string | null;
-    readonly level: "validation" | "limit";
-  } | null = null;
+  /** The one Length message: a typed length that was not applied, and why. */
+  let hemRefusal: { readonly message: string; readonly length: number; readonly typed: string } | null = null;
   /** The one polite announcer for every message slot. Slots are not live regions;
    * each new message is said here once, and again only after it has cleared. */
   /** True when the element is shown and wholly inside the window and every scrolling or
@@ -1994,7 +1950,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     window.setTimeout(() => { if (said.textContent === text) said.textContent = ""; }, 3000);
   };
   let spotlightTour: SpotlightTour | null = null;
-  registerMountCleanup(() => { hemHandle?.dispose(); spotlightTour?.close(); });
+  registerMountCleanup(() => { spotlightTour?.close(); });
   // A real measurement edit on Measure, never navigation, earns that stage's mark.
   let measurementsReviewed = false;
   // True only for changes a person made; choosing a garment or template is not work to lose.
@@ -2318,9 +2274,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let view: ViewName = saved ? initialWorkspace.view : stepView(journey.step);
   let technicalFlatFace: TechnicalFlatViewKind = "FRONT_FLAT";
   let bodyCroquisView: BodyCroquisView = initialWorkspace.bodyCroquisView;
-  let editRoleId = recipe.editRole ?? "front";
-  let editedFront: Piece | null = null; // transient pointer preview; committed moves live in semanticEdits
-  let dragStart: { readonly handle: Handle; readonly piece: Piece; readonly roleId: string } | null = null;
   let selectedId: string | null = null; // handle highlighted in the editor
   let semanticSourceCache: SemanticSourceRuntime | null = null;
   let semanticEvaluationCache: {
@@ -2994,7 +2947,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     readonly source: SemanticSourceRuntime;
     readonly evaluation: SemanticEditEvaluation | null;
   } | null => {
-    if (!semanticEdits && view !== "edit" && !direct) return null;
+    if (!semanticEdits && !direct) return null;
     const source = resolveSemanticSource();
     if (!semanticEdits || source.status !== "ready" || !source.fingerprint || !source.baseBlock) {
       return { source, evaluation: null };
@@ -3038,8 +2991,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const semanticSizeBlock = (step: number): Block | null => {
     if (!semanticEdits) {
-      const source = view === "edit" ? currentSemanticState()?.source : null;
-      if (source?.status === "failed" && source.baseBlock === null) return null;
       return draftRecipeReviewAtSize(recipe, measurements, step, recipeOptions()).block;
     }
     return currentSemanticState()?.evaluation?.sizes.find((size) => size.step === step)?.block ?? null;
@@ -4307,8 +4258,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const teeBandRefusal = (field: string, message: string): string => {
     if (field !== "length" || !Number.isFinite(measurements.length)) return message;
     const { min, max } = lengthRange();
-    if (measurements.length > max) return `Length can't go past ${max} cm. Drag the hem up or type a shorter length.`;
-    if (measurements.length < min) return `Length can't go below ${min} cm. Drag the hem down or type a longer length.`;
+    if (measurements.length > max) return `Length can't go past ${max} cm. Type a shorter length.`;
+    if (measurements.length < min) return `Length can't go below ${min} cm. Type a longer length.`;
     return message;
   };
   /** An unusual Tee value, named with its number and the usual adult range it is outside. */
@@ -4318,7 +4269,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (field !== "length" || !bound) return note.text;
     const longer = measurements.length > bound.max;
     return `Length is ${measurements.length} cm, ${longer ? "longer" : "shorter"} than the usual ${bound.min}–${bound.max} cm. ` +
-      `Check the number, or drag the hem ${longer ? "up" : "down"}.`;
+      `Check the number.`;
   };
   /** The field's own name, as its row shows it. */
   const fieldScreenName = (field: string): string =>
@@ -4916,14 +4867,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   // Direct manipulation on the shared drafting surface: the selected piece's corners and curve controls are
   // handles drawn in that piece's own cm space. A finished gesture is one semantic operation (one Undo step).
-  const directHandleTarget = (): { readonly roleId: string; readonly piece: Piece; readonly index: number } | null => {
-    if (view !== "pattern" || previewActive || journey.step === "start" || !drawnBlock
-      || inputErrors().size > 0 || !semanticEditCanMutate()) return null;
+  /** The selected piece of the drawing on Pattern, whether or not it can be edited right now. */
+  const directPieceTarget = (): { readonly roleId: string; readonly piece: Piece; readonly index: number } | null => {
+    if (view !== "pattern" || previewActive || journey.step === "start" || !drawnBlock || inputErrors().size > 0) return null;
     const roles = drawnBlock.roles;
     const roleId = Object.keys(roles).find((id) => roles[id]!.name === selectedPieceName);
     const index = drawnPieces().findIndex((piece) => piece.name === selectedPieceName);
     return roleId && index >= 0 ? { roleId, piece: roles[roleId]!, index } : null;
   };
+  /** The same piece, only while its edits can be taken (the source is checked and nothing is waiting on review). */
+  const directHandleTarget = (): ReturnType<typeof directPieceTarget> => semanticEditCanMutate() ? directPieceTarget() : null;
   const directHandleLabel = (piece: Piece, handle: Handle): string => {
     const plain = (name: string): string => name.replace(/[-_]+/g, " ");
     const count = piece.edges.length;
@@ -4941,34 +4894,45 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (!normal || (target.piece.onFold && foldEdgeName(edge.name))) return [];
       return [{ index, at, label: `Move the ${edge.name.replace(/[-_]+/g, " ")} edge in or out. Arrow keys move it 0.1 cm; Shift moves 1 cm.` }];
     });
-  const directEditNote = (): string => semanticEdits && !semanticSizeReady(selectedOutputStep())
-    ? `Files wait: ${semanticOutputIssues()[0]?.message ?? "your edits are being checked."}` : "";
+  /** The one edit panel under the drawing: status, the reasons an edit or its files are paused, Undo, Redo, Clear,
+   * Update, and every handle's exact position for keyboard and assistive-technology use. */
+  const editPanelHtml = (target: { readonly roleId: string; readonly piece: Piece } | null): string => {
+    const state = currentSemanticState(true);
+    const evaluation = state?.evaluation ?? null;
+    const status = state?.source.status === "checking" ? "checking"
+      : state?.source.status === "failed" ? "failed"
+        : evaluation?.status === "rebase-required" ? "rebase-required"
+          : evaluation?.status === "blocked" ? "blocked" : "ready";
+    const mutable = semanticEditCanMutate();
+    const issues: readonly SemanticEditIssue[] = evaluation ? evaluation.issues
+      : state?.source.status === "failed"
+        ? [{ code: "invalid-source", recipeId: recipe.name, message: state.source.error! }] : [];
+    const hint = semanticEditorHintMarkup(issues, {
+      status,
+      canUndo: mutable && (semanticEdits?.past.length ?? 0) > 0,
+      canRedo: mutable && (semanticEdits?.future.length ?? 0) > 0,
+      canRebase: evaluation?.status === "rebase-required" && state?.source.status === "ready",
+      hasEdits: semanticEdits !== null,
+      feedback: semanticEditFeedback,
+    });
+    const positions = target
+      ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target))}</details>` : "";
+    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${positions}</section>`;
+  };
   const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
     svg.querySelector(":scope > [data-direct-handles]")?.remove();
-    content.querySelector("[data-direct-edit-bar]")?.remove();
-    const target = directHandleTarget();
+    content.querySelector("#pattern-edit-panel")?.remove();
+    if (view !== "pattern" || previewActive || journey.step === "start" || inputErrors().size > 0) return;
+    const piece = directPieceTarget();
+    const target = piece && directHandleTarget();
     const transform = svg.querySelectorAll(":scope > g[transform]:not([data-direct-handles])")[target?.index ?? -1]?.getAttribute("transform");
-    if (!target || !transform) return;
-    svg.insertAdjacentHTML("beforeend", renderDirectHandles(
-      target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
-      (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target)));
-    const done = semanticEdits?.past.length ?? 0;
-    const undone = semanticEdits?.future.length ?? 0;
-    // The picked corner or curve handle can also be set by number, for keyboard and precise work.
-    const picked = directHandlesFor(target).find((handle) => handle.id === selectedId);
-    const locked = picked ? handleAxisLock(target.piece, picked) : { x: false, y: false };
-    const numeric = picked
-      ? (["x", "y"] as const).map((axis) => `<label class="direct-edit-coordinate">${axis.toUpperCase()} (cm)` +
-        `<input type="number" step="0.1" data-direct-coordinate="${axis}" value="${Math.round(picked.pos[axis] * 100) / 100}"` +
-        `${locked[axis] ? " disabled" : ""} aria-label="${directHandleLabel(target.piece, picked).split(".")[0]!.replace(/"/g, "")}: ${axis.toUpperCase()} position in cm"></label>`).join("")
-      : "";
-    content.insertAdjacentHTML("afterbegin",
-      `<div data-direct-edit-bar role="toolbar" aria-label="Pattern edits" class="direct-edit-bar">` +
-      `<span>Drag a corner, curve handle or edge diamond of the selected piece, or focus one and use the arrow keys.</span>` +
-      `<button type="button" id="editor-undo"${done ? "" : " disabled"}>Undo edit</button>` +
-      `<button type="button" id="editor-redo"${undone ? "" : " disabled"}>Redo edit</button>` +
-      `<button type="button" id="editor-reset"${semanticEdits?.operations.length ? "" : " disabled"}>Clear edits</button>${numeric}` +
-      `<output role="status" data-direct-edit-status>${escapeUiText(semanticEditFeedback || directEditNote())}</output></div>`);
+    if (target && transform) {
+      svg.insertAdjacentHTML("beforeend", renderDirectHandles(
+        target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
+        (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target)));
+    }
+    content.insertAdjacentHTML("afterbegin", editPanelHtml(piece));
+    syncRangeIndicators();
   };
   const applyInspectionPresentation = (): void => {
     const section = root.querySelector<HTMLElement>("#canvas-inspection");
@@ -5383,8 +5347,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const openCorrection = (field: string): void => {
     if (field === "semantic-edit") {
-      setView("edit");
-      focusIn("#advanced-view-label");
+      setView("pattern");
+      focusIn("#pattern-edit-panel");
     } else if (measurementRoute === "guided" && correctionStepForField(field) === "measure") {
       setStep("measure");
       focusGuidedCaptureField(field);
@@ -6782,8 +6746,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const unusual = plausibilityChecks(measurements, activeMeasurementFields());
     const easeNotes = currentNotes.filter((note) => note.field === "ease" && !ignoredGuidance.has("ease"));
     const easeSlot = root.querySelector<HTMLElement>("#ease-slot");
-    const hemGesture = hemRefusal && hemRefusal.typed === null && hemRefusal.length === measurements.length
-      ? hemRefusal : null;
     root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field], #controls-panel input[data-option]")
       .forEach((input) => {
         const key = input.dataset.field ?? `option-${input.dataset.option}`;
@@ -6797,10 +6759,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         if (recipe.name === "tee" && easeSlot && slot === easeSlot && message && message.level !== "validation") {
           const comparison = teeEaseComparison(measurements.ease, recipeOptions().chestEase !== undefined);
           if (message.text.startsWith(comparison)) message = { ...message, text: comparison };
-        }
-        if (key === "length" && hemGesture && message?.level !== "validation") {
-          // A press refused at the limit answers the person's own action, so it is shown first.
-          message = topMessage([{ level: "validation", text: hemGesture.message }, message]);
         }
         if (typingKey !== null) {
           const ownValidationCleared = key === typingKey && slot.dataset.level === "validation" && !errors.has(key);
@@ -6858,7 +6816,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const valid = designValid();
     const semanticState = errors.size === 0 && (recipe.name !== "jeans"
       || (jeansDraftReview?.ready === true && jeansRunReview?.ready === true))
-      && (semanticEdits !== null || view === "edit")
+      && semanticEdits !== null
       ? currentSemanticState()
       : null;
     root.querySelectorAll<HTMLElement>("[data-finished]").forEach((total) => {
@@ -7164,53 +7122,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           stop?.text ?? null, stop?.selectedSize)
           + (customOneSizeStyle() ? sizeRunMarkup() : "")
         : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`;
-    } else if (view === "edit") {
-      const sourceCannotDraft = semanticState?.source.status === "failed" && !semanticState.source.baseBlock;
-      const draft = semanticSizeBlock(selectedOutputStep())
-        ?? (sourceCannotDraft ? null
-          : draftRecipeReviewAtSize(recipe, measurements, selectedOutputStep(), recipeOptions()).block);
-      if (!draft) {
-        const k04Problem = k04SizeProblem(selectedOutputStep());
-        canvasContent = k04Problem
-          ? `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`
-          : '<p role="alert" data-semantic-source-unavailable>The pattern cannot be drawn. Check your measurements before editing.</p>' +
-          semanticEditorHintMarkup(semanticOutputIssues(), editRoleId, {
-            status: "failed", roles: [], canUndo: false, canRedo: false,
-            canRebase: false, hasEdits: semanticEdits !== null, feedback: semanticEditFeedback,
-          });
-      } else {
-        const roles = Object.keys(draft.roles);
-        editRoleId = resolveSemanticEditorRole(editRoleId, roles);
-        const editRole = editRoleId;
-        const piece = editedFront ?? draft.roles[editRole];
-        canvasContent = renderSemanticEditorPiece(piece, (editablePiece) => {
-          const previewBlock = { ...draft, roles: { ...draft.roles, [editRole]: editablePiece } };
-          const previewMeasurements = gradeMeasurements(measurements, recipe.grade, selectedOutputStep());
-          const sizeLabel = customOneSizeStyle() ? "One size" : selectedSizeLabel(recipe.sizes, selectedOutputStep());
-          const previewIssues = inspectSemanticEditCandidate(recipe, previewMeasurements, previewBlock, sizeLabel, recipeOptions());
-          const handles = semanticEditorHandles(recipe.name, previewBlock, editRole);
-          const vb = editorViewBox(editablePiece);
-          const evaluation = semanticState?.evaluation;
-          const editStatus = semanticState?.source.status === "checking" ? "checking"
-            : semanticState?.source.status === "failed" ? "failed"
-              : evaluation?.status === "rebase-required" ? "rebase-required"
-                : evaluation?.status === "blocked" || previewIssues.length > 0 ? "blocked"
-                  : "ready";
-          return renderEditor(editablePiece, handles, vb, selectedId, palette) +
-            semanticEditorHintMarkup(
-              semanticEdits || semanticState?.source.status === "failed" ? semanticOutputIssues() : previewIssues,
-              editRole, {
-              status: editStatus,
-              roles,
-              canUndo: semanticEditCanMutate() && (semanticEdits?.past.length ?? 0) > 0,
-              canRedo: semanticEditCanMutate() && (semanticEdits?.future.length ?? 0) > 0,
-              canRebase: evaluation?.status === "rebase-required" && semanticState?.source.status === "ready",
-              hasEdits: semanticEdits !== null,
-              feedback: semanticEditFeedback,
-            }) +
-            editorHandleControlsMarkup(handles);
-        });
-      }
     } else if (view === "spec" && customOneSizeStyle()) {
       const outputRecipe = recipeForCurrentOutputs();
       canvasContent = customOneSizeSpecMarkup(
@@ -7334,7 +7245,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (k04Problem) {
         canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`;
       } else if (!semanticSizeDrawable(selectedOutputStep()) || block === null) {
-        canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see this size.</p>`;
+        canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see this size.</p>` + editPanelHtml(null);
       } else {
         const outputRecipe = recipeForCurrentOutputs();
         const pieces = blockPieces(block);
@@ -7467,73 +7378,31 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const field = FIELDS.find((candidate) => candidate.id === "length")!;
     return { min: rule?.min ?? field.min, max: rule?.max ?? field.max };
   };
-  const refuseLength = (message: string, typed: string | null): void => {
+  const refuseLength = (message: string, typed: string): void => {
     const { min, max } = lengthRange();
-    const next = typed === null ? NaN : Number(typed.trim());
-    const range = typed !== null && (!Number.isFinite(next) || next < min || next > max);
+    const next = Number(typed.trim());
+    const range = !Number.isFinite(next) || next < min || next > max;
     hemRefusal = {
       message: `${range ? `Length must be ${min}–${max} cm.` : message} The pattern stays at ${measurements.length} cm.`,
-      length: measurements.length, typed, level: "validation",
+      length: measurements.length, typed,
     };
     syncHemFeedback();
   };
-  /** A hem edit keeps the camera it was made in: same scale, same place, same scroll. */
-  const holdHemCamera = (): void => {
-    const key = draftingSurfaceKey();
-    // A shorter hem must not pull the scrolled view back with it.
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
-    if (viewport && draftingCamera?.key === key) {
-      draftingCamera = {
-        ...draftingCamera,
-        width: Math.max(draftingCamera.width, viewport.scrollLeft + viewport.clientWidth),
-        height: Math.max(draftingCamera.height, viewport.scrollTop + viewport.clientHeight),
-      };
-    }
-  };
-  /** Where the band shows a hem message whose own field is not on screen. */
-  const bandFieldNote = document.createElement("p");
-  bandFieldNote.id = "band-field-note";
-  bandFieldNote.hidden = true;
-  shellElement.append(bandFieldNote);
-  const rendered = (element: Element | null): boolean => element !== null && element.getClientRects().length > 0;
   const syncHemFeedback = (): void => {
     if (hemRefusal && hemRefusal.length !== measurements.length) hemRefusal = null;
-    const typed = hemRefusal?.typed ?? null;
-    hemInput.value = typed ?? (Number.isFinite(measurements.length) ? String(measurements.length) : "");
-    // A value not applied is validation; a limit reached by a key is only a tip.
-    const fieldError = hemRefusal?.level === "validation" ? hemRefusal.message : lengthError(measurements.length, false);
-    const shown = fieldError ?? (hemRefusal?.level === "limit" ? hemRefusal.message : null);
+    hemInput.value = hemRefusal?.typed ?? (Number.isFinite(measurements.length) ? String(measurements.length) : "");
+    const fieldError = hemRefusal?.message ?? lengthError(measurements.length, false);
     hemInput.setAttribute("aria-invalid", String(fieldError !== null));
-    if (hemError.textContent !== (shown ?? "")) hemError.textContent = shown ?? "";
-    hemError.dataset.level = fieldError !== null ? "validation" : "limit";
+    if (hemError.textContent !== (fieldError ?? "")) hemError.textContent = fieldError ?? "";
+    hemError.dataset.level = "validation";
     // The Measure step's Length field is the same slot there (syncMessageSlots).
     syncMessageSlots();
     syncHemBand();
   };
-  /** A hem message goes to the band only while neither Length slot can be read. */
+  /** Marks the row the active message is about, so it stands out from rows merely linked to the piece. */
   const syncHemBand = (): void => {
-    const lengthInput = root.querySelector<HTMLElement>('#controls-panel input[data-field="length"]');
-    const gestureMessage = hemRefusal && hemRefusal.typed === null && hemRefusal.length === measurements.length
-      ? hemRefusal : null;
-    // Neither field on screen (Style, or the drawing pane alone): the band says it. A band
-    // already holding another field's blocker keeps it; one about Length gives way to the
-    // refused press, which answers the person's own action, and keeps its "Go to Length".
-    const blocker = journeyHost.querySelector<HTMLElement>(".journey-blocker");
-    const blockerField = journeyHost.querySelector<HTMLElement>("#journey-correction")?.dataset.correctionField;
-    const bandShown = blocker !== null
-      && (journeyHost.hasAttribute("data-band-note") || blocker.getBoundingClientRect().width > 1);
-    const slotsOff = !onScreen(hemInput.closest("#hem-panel")!)
-      && !onScreen(lengthInput?.closest(".tee-field") ?? lengthInput);
-    const takeOver = gestureMessage !== null && slotsOff && bandShown && blockerField === "length";
-    const bandWords = gestureMessage && slotsOff && (!bandShown || takeOver) ? gestureMessage.message : "";
-    if (bandFieldNote.textContent !== bandWords) bandFieldNote.textContent = bandWords;
-    bandFieldNote.hidden = bandWords === "";
-    if (journeyHost.hasAttribute("data-band-note") !== (takeOver && bandWords !== "")) {
-      journeyHost.toggleAttribute("data-band-note", takeOver && bandWords !== "");
-    }
-    announce("hem", gestureMessage?.message ?? "");
     // The row the active message is about stands out from rows merely linked to the piece.
-    const sourceField = gestureMessage ? "length" : teeEditStep() ? committedBlocker?.field : undefined;
+    const sourceField = teeEditStep() ? committedBlocker?.field : undefined;
     const sourceRow = sourceField === undefined ? null
       : root.querySelector(`#controls-panel input[data-field="${sourceField}"], #controls-panel input[data-option="${sourceField}"]`)
         ?.closest<HTMLElement>(".tee-field") ?? null;
@@ -7558,64 +7427,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   root.addEventListener("scroll", scheduleBandRecheck, true);
   addMountWindowListener("resize", scheduleBandRecheck);
-  /** After a hem commit the grip is brought back into the drawing by the smallest scroll,
-   * 8 px clear of the edge. Nothing is re-fitted, re-centred or rescaled. */
-  const revealHemGrip = (): void => {
-    const grip = canvasHost.querySelector<SVGGraphicsElement>("[data-hem-handle] .hem-handle-grip");
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
-    if (!grip || !viewport) return;
-    const g = grip.getBoundingClientRect();
-    const v = viewport.getBoundingClientRect();
-    const margin = 8;
-    const inside = { left: v.left + viewport.clientLeft + margin, top: v.top + viewport.clientTop + margin,
-      right: v.left + viewport.clientLeft + viewport.clientWidth - margin, bottom: v.top + viewport.clientTop + viewport.clientHeight - margin };
-    const dy = g.bottom > inside.bottom ? g.bottom - inside.bottom : g.top < inside.top ? g.top - inside.top : 0;
-    const dx = g.right > inside.right ? g.right - inside.right : g.left < inside.left ? g.left - inside.left : 0;
-    if (dy !== 0) viewport.scrollTop += Math.ceil(Math.abs(dy)) * Math.sign(dy);
-    if (dx !== 0) viewport.scrollLeft += Math.ceil(Math.abs(dx)) * Math.sign(dx);
-  };
-  const syncHemHandle = (): void => {
-    hemHandle?.dispose();
-    hemHandle = null;
-    const svg = canvasHost.querySelector<SVGSVGElement>("#analysis-host > svg");
-    if (!drawnBlock || !svg || previewActive || view !== "pattern" || recipe.name !== "tee"
-      || (journey.step !== "start" && journey.step !== "measure" && journey.step !== "fit")) return;
-    const piece = drawnPieces().find((candidate) => candidate.name === selectedPieceName);
-    if (!piece || (piece !== drawnBlock.roles.front && piece !== drawnBlock.roles.back)) return;
-    const frame = blueprintFrames(drawnPieces()).find((candidate) => candidate.name === piece.name)!;
-    const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === "length");
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport")!;
-    hemHandle = mountHemHandle(svg, { x: frame.x, y: frame.y + frame.height, width: frame.width }, {
-      pieceName: piece.name,
-      value: measurements.length,
-      range: lengthRange(),
-      rule,
-      labelHost: canvasHost,
-      viewport,
-      avoid: () => [...root.querySelectorAll<HTMLElement>("#pattern-key-toggle, #narrow-workspace-toggle")]
-        .filter(rendered).map((element) => element.getBoundingClientRect()),
-      validate: lengthError,
-      commit: (next) => {
-        if (refuseWhileHeld()) return;
-        holdHemCamera();
-        commitLength(String(next));
-        revealHemGrip();
-        hemHandle?.element.focus({ preventScroll: true });
-      },
-      refuse: (message) => { refuseLength(message, null); },
-      limit: (message) => {
-        hemRefusal = { message, length: measurements.length, typed: null, level: "limit" };
-        syncHemFeedback();
-        revealHemGrip();
-      },
-    });
-    // A refused press is said until the hem is left; the standing note then returns.
-    hemHandle.element.addEventListener("blur", () => {
-      if (hemRefusal?.level !== "limit" || hemRefusal.typed !== null) return;
-      hemRefusal = null;
-      syncHemFeedback();
-    });
-  };
   const syncPatternKeyDisclosure = (): void => {
     const key = canvasHost.querySelector<HTMLElement>("#pattern-annotation-key");
     if (!key || key.querySelector("#pattern-key-toggle")) return;
@@ -7712,7 +7523,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         starterEntryById(card.dataset.starterEntry!)?.recipeId !== recipe.name);
     });
     syncGarmentPanel();
-    syncHemHandle();
     syncPatternKeyDisclosure();
     syncHemFeedback();
     renderTemplatePreview();
@@ -7755,6 +7565,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   root.querySelector<HTMLButtonElement>("#garment-panel-measure")!.addEventListener("click", () => {
     if (refuseWhileHeld()) return;
     activatePatternPiece(drawnPieces().findIndex((piece) => piece.name === selectedPieceName));
+    // Asking for the related measurements is the user-initiated move; picking the piece alone is not.
+    const destination = patternMeasurementNavigation?.destinations[0];
+    if (destination) navigateToPatternMeasurementPage(0);
   });
   hemInput.addEventListener("change", () => {
     if (refuseWhileHeld()) return;
@@ -7826,7 +7639,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   ] : [
     { selector: ".journey-stage-rail", title: "Steps", body: "Open any step. Opening one changes nothing in your design." },
     { selector: "#canvas-host", title: "Your pattern", body: "The pieces drafted from your current values. Zoom with the buttons above." },
-    { selector: "[data-hem-handle]", title: "Tee hem", body: "Drag it, or focus it and press the arrow keys, to change length." },
     { selector: "#undo-pattern", title: "Undo and Redo", body: "One pair for your design changes. Ctrl+Z and Ctrl+Y also work." },
   ];
   root.querySelector<HTMLButtonElement>("#tour-start")!.addEventListener("click", () => {
@@ -7842,7 +7654,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     spec: root.querySelector<HTMLButtonElement>("#view-spec")!,
     fabric: root.querySelector<HTMLButtonElement>("#view-fabric")!,
     check: root.querySelector<HTMLButtonElement>("#view-check")!,
-    edit: root.querySelector<HTMLButtonElement>("#view-edit")!,
     flat: root.querySelector<HTMLButtonElement>("#view-flat")!,
   };
   const bodyCroquisHost = root.querySelector<HTMLElement>("#body-croquis-toggle-host")!;
@@ -7876,7 +7687,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       inactiveInspection = { zoom: 1, left: 0, top: 0 };
       inspectionZoom = 1;
     }
-    (["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"] as const).forEach((k) => {
+    (["pattern", "body", "nest", "spec", "fabric", "check", "flat"] as const).forEach((k) => {
       const on = k === v;
       viewBtns[k].style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
       viewBtns[k].style.color = on ? UI_INLINE.onActive : UI_INLINE.line;
@@ -7899,7 +7710,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   viewBtns.spec.addEventListener("click", () => setView("spec"));
   viewBtns.fabric.addEventListener("click", () => setView("fabric"));
   viewBtns.check.addEventListener("click", () => setStep("refine"));
-  viewBtns.edit.addEventListener("click", () => setView("edit"));
   viewBtns.flat.addEventListener("click", () => setView("flat"));
   bodyCroquisBtns.frontBack.addEventListener("click", () => setBodyCroquisView("front-back"));
   bodyCroquisBtns.front.addEventListener("click", () => setBodyCroquisView("front"));
@@ -8560,19 +8370,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     focusGuidanceField(field);
   });
 
-  // The canvas preview is transient. A completed gesture becomes one durable,
-  // source-fingerprinted semantic operation shared by the selected size and run.
-  const handleAt = (
-    e: MouseEvent,
-    piece: Piece,
-    roleId: string,
-  ): { handle: Handle | null; at: ReturnType<typeof viewboxPointToCm> } => {
-    const svg = canvasHost.querySelector("svg")!;
-    const vb = editorViewBox(piece);
-    const at = viewboxPointToCm(e.clientX, e.clientY, svg.getBoundingClientRect(), vb);
-    const handles = semanticEditorHandles(recipe.name, block({ [roleId]: piece }, []), roleId);
-    return { handle: nearestHandle(handles, at, 2), at };
-  };
+  // A finished gesture becomes one durable, source-fingerprinted semantic operation shared by the selected size and run.
   const commitSemanticMove = (anchorId: string, delta: { readonly x: number; readonly y: number }): boolean =>
     commitSemanticMoves([{ anchorId, delta }]);
   // One gesture, one history step: every moved anchor is appended together or not at all.
@@ -8580,8 +8378,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     moves: readonly { readonly anchorId: string; readonly delta: { readonly x: number; readonly y: number } }[],
   ): boolean => {
     if (moves.some(({ delta }) => !Number.isFinite(delta.x) || !Number.isFinite(delta.y))) {
-      editedFront = null;
-      dragStart = null;
       semanticEditFeedback = "The edit could not be saved.";
       draw();
       return false;
@@ -8589,8 +8385,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const real = moves.filter(({ delta }) => Math.hypot(delta.x, delta.y) >= 1e-9);
     if (real.length === 0) return false;
     if (!semanticEditCanMutate()) {
-      editedFront = null;
-      dragStart = null;
       semanticEditFeedback = "Editing waits until your edits are checked against your measurements.";
       draw();
       return false;
@@ -8606,29 +8400,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
       ));
       const candidate = appendSemanticEditOperations(document, operations);
-      // On the shared surface a dangerous edit is refused before it exists. The older Edit view still
-      // keeps such an edit visible and pauses the files until it is fixed.
-      const refused = view === "edit" ? undefined : blockingGeometryIssue(evaluateSemanticDocument(
+      // A dangerous edit is refused before it exists, so the sheet never holds one. Restored or rebased edits that
+      // turn out unsound still pause the files and wait for Undo, Clear or Update.
+      const refused = blockingGeometryIssue(evaluateSemanticDocument(
         candidate, source.fingerprint!, source.sourceInputs).sizes.flatMap((size) => size.issues));
       if (refused) {
-        editedFront = null;
-        dragStart = null;
         semanticEditFeedback = `Not applied. ${refused.message.replace(/\s*Undo[^.]*\.$/, "").replace(/\.?$/, ".")}`;
         draw();
         return false;
       }
       semanticEdits = candidate;
       semanticEvaluationCache = null;
-      editedFront = null;
-      dragStart = null;
       selectedId = real.length === 1 ? real[0]!.anchorId : null;
       semanticEditFeedback = "Edit saved.";
       markOutputDirty();
       draw();
       return true;
     } catch (error) {
-      editedFront = null;
-      dragStart = null;
       semanticEditFeedback = error instanceof Error ? error.message : "The edit could not be saved.";
       draw();
       return false;
@@ -8700,7 +8488,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!semanticEdits || !semanticEditCanMutate()) return;
     semanticEdits = direction === "undo" ? undoSemanticEdit(semanticEdits) : redoSemanticEdit(semanticEdits);
     semanticEvaluationCache = null;
-    editedFront = null;
     semanticEditFeedback = direction === "undo" ? "Last pattern edit undone." : "Pattern edit restored.";
     markOutputDirty();
     draw();
@@ -8761,49 +8548,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const sign = normal ? Math.sign(pointing) * step : step;
     commitDirectGesture(target, gesture, normal ? { x: normal.x * sign, y: normal.y * sign } : { x: direction[0]! * step, y: direction[1]! * step });
   });
-  canvasHost.addEventListener("mousedown", (e) => {
-    if (view !== "edit" || previewActive || inputErrors().size > 0 || !semanticEditCanMutate()) return;
-    const piece = editedFront ?? semanticEditorPieceForRole(semanticSizeBlock(selectedOutputStep()), editRoleId);
-    withSemanticEditorPiece(piece, (currentPiece) => {
-      const hit = handleAt(e, currentPiece, editRoleId);
-      if (hit.handle) {
-        dragStart = { handle: hit.handle, piece: currentPiece, roleId: editRoleId };
-        selectedId = hit.handle.id;
-        draw();
-      }
-    });
-  });
   canvasHost.addEventListener("change", (e) => {
-    const target = e.target as HTMLElement;
-    const numberInput = target.closest<HTMLInputElement>("input[data-direct-coordinate]");
-    if (numberInput) {
-      const axis = numberInput.dataset.directCoordinate as "x" | "y";
-      const shown = directHandleTarget();
-      const picked = shown && directHandlesFor(shown).find((handle) => handle.id === selectedId);
-      const value = numberInput.value.trim() === "" ? NaN : Number(numberInput.value);
-      if (!shown || !picked || refuseWhileHeld()) return;
-      if (!Number.isFinite(value)) {
-        numberInput.setAttribute("aria-invalid", "true");
-        semanticEditFeedback = "Enter a number in cm.";
-        draw();
-        return;
-      }
-      commitSemanticMoves([{ anchorId: picked.id, delta: { x: axis === "x" ? value - picked.pos.x : 0, y: axis === "y" ? value - picked.pos.y : 0 } }]);
-      canvasHost.querySelector<HTMLInputElement>(`input[data-direct-coordinate="${axis}"]`)?.focus();
-      return;
-    }
-    const roleSelect = target.closest<HTMLSelectElement>("#editor-role");
-    if (roleSelect) {
-      if (roleSelect.value !== editRoleId) {
-        editRoleId = roleSelect.value;
-        editedFront = null;
-        selectedId = null;
-        draw();
-      }
-      return;
-    }
-    const input = target.closest<HTMLInputElement>("input[data-editor-coordinate]");
-    if (!input || view !== "edit" || inputErrors().size > 0 || !semanticEditCanMutate()) return;
+    const input = (e.target as HTMLElement).closest<HTMLInputElement>("input[data-editor-coordinate]");
+    const shown = input ? directPieceTarget() : null;
+    if (!input || !shown) return;
     const axis = input.dataset.editorAxis;
     const raw = input.value.trim();
     const value = raw === "" ? NaN : Number(raw);
@@ -8814,54 +8562,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     input.setAttribute("aria-invalid", "false");
     input.setCustomValidity("");
-    const piece = editedFront ?? semanticEditorPieceForRole(semanticSizeBlock(selectedOutputStep()), editRoleId);
-    withSemanticEditorPiece(piece, (currentPiece) => {
-      const handle = semanticEditorHandles(recipe.name, block({ [editRoleId]: currentPiece }, []), editRoleId)
-        .find((candidate) => candidate.id === input.dataset.editorHandleId);
-      if (!handle) return;
-      commitSemanticMove(handle.id, {
-        x: axis === "x" ? value - handle.pos.x : 0,
-        y: axis === "y" ? value - handle.pos.y : 0,
-      });
-    });
-  });
-  addMountWindowListener("mousemove", (e) => {
-    if (!dragStart) return;
-    editedFront = moveHandle(dragStart.piece, dragStart.handle, handleAt(e, dragStart.piece, dragStart.roleId).at);
-    draw();
-  });
-  addMountWindowListener("mouseup", () => {
-    if (!dragStart) return;
-    const start = dragStart;
-    const moved = editedFront;
-    dragStart = null;
-    if (!moved) return;
-    const finalHandle = semanticEditorHandles(recipe.name, block({ [start.roleId]: moved }, []), start.roleId)
-      .find((handle) => handle.id === start.handle.id);
-    // Moving a handle changes only its coordinates. Recipe role, adjacent edge
-    // names, and the semantic ID remain stable across this operation.
-    if (!finalHandle) {
-      editedFront = null;
-      semanticEditFeedback = "That point could not be moved; nothing was saved.";
-      draw();
-      return;
-    }
-    const didMove = Math.hypot(finalHandle.pos.x - start.handle.pos.x, finalHandle.pos.y - start.handle.pos.y) >= 1e-9;
-    if (!didMove) {
-      editedFront = null;
-      draw();
-      return;
-    }
-    commitSemanticMove(start.handle.id, {
-      x: finalHandle.pos.x - start.handle.pos.x,
-      y: finalHandle.pos.y - start.handle.pos.y,
-    });
+    const handle = directHandlesFor(shown).find((candidate) => candidate.id === input.dataset.editorHandleId);
+    if (!handle) return;
+    commitSemanticMove(handle.id, { x: axis === "x" ? value - handle.pos.x : 0, y: axis === "y" ? value - handle.pos.y : 0 });
+    canvasHost.querySelector<HTMLElement>(`input[data-editor-handle-id="${handle.id}"][data-editor-axis="${axis}"]`)?.focus();
   });
   const clearSemanticEdits = (): void => {
     semanticEdits = null;
     semanticEvaluationCache = null;
-    editedFront = null;
-    dragStart = null;
     selectedId = null;
     semanticEditFeedback = "All pattern edits were cleared.";
     markOutputDirty();
@@ -8919,7 +8627,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       semanticEdits = result.document;
       semanticEvaluationCache = null;
-      editedFront = null;
       semanticEditFeedback = "Edits updated to your new measurements. Check every size before export.";
       markOutputDirty();
       draw();
@@ -8983,16 +8690,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!availableStyles.some((style) => style.name === targetStyle)) targetStyle = availableStyles[0].name;
     afterSelection?.();
     syncGarmentCards();
-    editedFront = null; // a new garment or construction invalidates the semantic source and preview
-    dragStart = null;
     semanticEdits = previousConstruction === teeConstruction && semanticEdits?.recipeId === recipe.name
       ? semanticEdits : null;
     semanticSourceCache = null;
     semanticEvaluationCache = null;
-    const roleDraft = recipe.name === "jeans"
-      ? recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options!))
-      : recipe.draft(measurements, recipeOptions());
-    editRoleId = resolveSemanticEditorRole(recipe.editRole, Object.keys(roleDraft.roles));
     selectedId = null;
     // Re-render the measurement panel to this garment's fields (a skirt shows
     // waist/hip, not chest/sleeve), then re-attach its listeners.
@@ -9426,8 +9127,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         rememberRestorable(input);
         if (!committedInvalid.has(field.id)) commitFieldObservation(recipeId, "measurement", field.id);
         commitTyping(field.id);
-        // A typed Length moves the hem: its grip is brought back into view if it left.
-        if (recipeId === "tee" && field.id === "length") revealHemGrip();
       };
       input.addEventListener("change", persistMeasurementObservation);
       input.addEventListener("focusout", persistMeasurementObservation);
@@ -9450,7 +9149,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           ...garmentOptions,
           [recipe.name]: storedOptions,
         };
-        editedFront = null;
         historyGesture = recipeId === "tee" ? `tee:option:${id}` : null;
         if (recipeId === "tee") typingKey = `option-${id}`;
         markOutputDirty();
@@ -9507,7 +9205,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const explicit = { ...garmentOptions[recipe.name]! };
         delete explicit[id];
         garmentOptions = { ...garmentOptions, [recipe.name]: explicit };
-        editedFront = null;
         markOutputDirty();
         draw();
         scheduleFieldObservation(recipe.name, "option", id);
@@ -11102,9 +10799,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     patternMeasurementNavigation = null;
     patternMeasurementFeedback = "";
     selectedControlPages.clear();
-    editedFront = null;
     selectedId = null;
-    dragStart = null;
     activeDim = null;
     hoveredDim = null;
     focusedDim = null;
@@ -11211,7 +10906,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const optionsBefore = garmentOptions[snapshot.garment] ?? {};
     // M2-7: where focus stood when the step was asked for; the step keeps it there when it can.
     const focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const hemWasFocused = hemHandle !== null && document.activeElement === hemHandle.element;
     // K-1: a control inside the measurement panel is rebuilt by the step; remember which control it was
     // (by its own id or data identity) so the equivalent one in the redrawn row can keep the focus.
     const panelControlSelectors = ((): string[] => {
@@ -11287,17 +10981,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (changedPage && changedPage.dataset.controlStage === (journey.step === "fit" ? "fit" : "measure")) {
       setControlPage(Number(changedPage.dataset.controlPage));
     }
-    // Focus stays on the control that asked (the Undo or Redo button, the hem handle, a link) while it is
+    // Focus stays on the control that asked (the Undo or Redo button, a link) while it is
     // still shown and usable; otherwise it goes to the revealed changed field, never to a hidden element.
     const usable = (element: HTMLElement | null): element is HTMLElement => element !== null && element !== document.body
       && element.isConnected && root.contains(element) && !(element as HTMLButtonElement).disabled
       && (typeof element.checkVisibility === "function" ? element.checkVisibility() : true)
       && element.closest("[hidden], [inert]") === null;
     let equivalent: HTMLElement | null = null;
-    if (hemWasFocused && hemHandle) {
-      revealHemGrip();
-      hemHandle.element.focus({ preventScroll: true });
-    } else if (usable(focusBefore)) {
+    if (usable(focusBefore)) {
       if (document.activeElement !== focusBefore) focusBefore.focus({ preventScroll: true });
     } else if ((equivalent = panelControlSelectors.map((selector) => root.querySelector<HTMLElement>(
       `#controls-panel ${selector}`)).find((candidate) => usable(candidate ?? null)) ?? null) !== null) {

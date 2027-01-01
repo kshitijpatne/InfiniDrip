@@ -977,7 +977,6 @@ export function viewToggleMarkup(active: string): string {
     `${btn("view-spec", "Spec", active === "spec")}` +
     `${btn("view-fabric", "Marker", active === "fabric")}` +
     `${btn("view-check", "Check", active === "check")}` +
-    `${btn("view-edit", "Edit", active === "edit")}` +
     `${btn("view-flat", "Technical flat", active === "flat")}</div></details>` +
     `<p id="flat-view-availability" hidden role="note" style="flex-basis:100%;margin:2px 0;font-size:14px"></p></div>`;
 }
@@ -1248,7 +1247,6 @@ export function editorHintMarkup(
 
 export interface SemanticEditorHintState {
   readonly status: "checking" | "ready" | "blocked" | "rebase-required" | "failed";
-  readonly roles: readonly string[];
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly canRebase: boolean;
@@ -1259,12 +1257,8 @@ export interface SemanticEditorHintState {
 /** Persisted edit controls and their source/revision limitations. */
 export function semanticEditorHintMarkup(
   issues: readonly SemanticEditIssue[],
-  editedRole: string,
   state: SemanticEditorHintState,
 ): string {
-  const roleOptions = [...new Set(state.roles)].map((role) =>
-    '<option value="' + escapeAttr(role) + '"' + (role === editedRole ? " selected" : "") + ">" +
-    escapeAttr(role.replace(/([A-Z])/g, " $1").replace(/[-_]/g, " ")) + "</option>").join("");
   const statusText = state.status === "checking" ? "Checking"
     : state.status === "rebase-required" ? "Review your edits"
       : state.status === "failed" ? "Pattern unavailable"
@@ -1292,14 +1286,12 @@ export function semanticEditorHintMarkup(
     : "";
   return '<div data-editor-contract="semantic" style="margin-top:6px;font-size:14px;color:' + T.label + '">' +
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-    '<label for="editor-role" style="color:' + T.line + '">Pattern piece</label>' +
-    '<select id="editor-role" aria-label="Pattern piece">' + roleOptions + "</select>" +
     '<button id="editor-undo" type="button"' + (state.canUndo ? "" : " disabled") + ">Undo edit</button>" +
     '<button id="editor-redo" type="button"' + (state.canRedo ? "" : " disabled") + ">Redo edit</button>" +
     '<button id="editor-rebase" type="button"' + (state.canRebase ? "" : " hidden") + ">Update edits</button>" +
     '<button id="editor-reset" type="button"' + (state.hasEdits ? "" : " disabled") + ">Clear all edits</button>" +
     '<span role="status" data-editor-state>' + statusText + "</span></div>" +
-    "<p>Drag a corner or curve point, or type its position in cm. The body and assembled pictures do not show edits.</p>" +
+    "<p>Pick a piece, then drag a corner, curve point or edge diamond, use the arrow keys, or type exact positions below. The body and assembled pictures do not show edits.</p>" +
     feedback + validation + "</div>";
 }
 
@@ -1598,7 +1590,7 @@ function garmentPanelMarkup(): string {
     `<button id="open-templates" type="button">Templates</button></div>` +
     `<div id="garment-panel-pieces" role="group" aria-label="Pattern pieces"></div>` +
     `<div id="garment-panel-piece"><h3 id="garment-panel-piece-name"></h3><p id="garment-panel-piece-size"></p></div>` +
-    `<div id="hem-panel" hidden><p>Drag the hem, press the up or down arrow on the hem handle (Shift for 2 cm), or type a length.</p><label for="hem-length">Length (cm)</label>` +
+    `<div id="hem-panel" hidden><p>Type the length. To reshape the hem edge itself, pick a piece in Pattern and move its edge.</p><label for="hem-length">Length (cm)</label>` +
     `<input id="hem-length" type="text" inputmode="decimal" autocomplete="off" aria-describedby="hem-length-error">` +
     `<p id="hem-length-error" data-message-slot="hem-length"></p></div>` +
     `<button id="garment-panel-measure" type="button">Open related measurements</button></section>`;

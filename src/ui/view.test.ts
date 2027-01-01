@@ -396,9 +396,9 @@ describe("viewToggleMarkup", () => {
   it("keeps all seven unique and puts secondary views in native disclosure", () => {
     const html = viewToggleMarkup("spec");
     const ids = [
-      "view-pattern", "view-body", "view-nest", "view-spec", "view-fabric", "view-check", "view-edit", "view-flat",
+      "view-pattern", "view-body", "view-nest", "view-spec", "view-fabric", "view-check", "view-flat",
     ];
-    const advancedIds = ["view-nest", "view-spec", "view-fabric", "view-check", "view-edit", "view-flat"];
+    const advancedIds = ["view-nest", "view-spec", "view-fabric", "view-check", "view-flat"];
     const detailsStart = html.indexOf('<details id="advanced-views">');
     const menuStart = html.indexOf('<div class="advanced-view-menu">', detailsStart);
     const menuEnd = html.indexOf("</div></details>", menuStart);
@@ -409,7 +409,7 @@ describe("viewToggleMarkup", () => {
     expect(menuStart).toBeGreaterThan(detailsStart);
     expect(menuEnd).toBeGreaterThan(menuStart);
     expect((html.match(/aria-pressed="true"/g) ?? [])).toHaveLength(1);
-    expect((html.match(/aria-pressed="false"/g) ?? [])).toHaveLength(7);
+    expect((html.match(/aria-pressed="false"/g) ?? [])).toHaveLength(6);
 
     for (const id of ids) {
       expect((html.match(new RegExp(`id="${id}"`, "g")) ?? [])).toHaveLength(1);
@@ -426,10 +426,8 @@ describe("viewToggleMarkup", () => {
     expect(html).toContain(">Check<");
   });
 
-  it("offers an Edit view", () => {
-    const html = viewToggleMarkup("edit");
-    expect(html).toContain('id="view-edit"');
-    expect(html).toContain(">Edit<");
+  it("has no separate Edit view: editing happens on Pattern", () => {
+    expect(viewToggleMarkup("pattern")).not.toContain("view-edit");
   });
 
   it("offers an accessible front/back technical-flat face selector", () => {
@@ -581,31 +579,29 @@ describe("editorHintMarkup", () => {
 describe("semanticEditorHintMarkup", () => {
   it("renders every source and edit validation state with escaped details", () => {
     const common = {
-      roles: ["front", "front", "backSide"],
       canUndo: true,
       canRedo: true,
       canRebase: true,
       hasEdits: true,
       feedback: "Review <pattern>",
     } as const;
-    const checking = semanticEditorHintMarkup([], "front", { ...common, status: "checking" });
+    const checking = semanticEditorHintMarkup([], { ...common, status: "checking" });
     expect(checking).toContain("data-editor-state>Checking<");
     expect(checking).toContain('data-editor-validation="checking"');
-    expect(checking).toContain('<option value="front" selected>front</option>');
+    expect(checking).not.toContain("editor-role");
 
     const failed = semanticEditorHintMarkup([{
       code: "invalid-source", message: "Source <hash> failed.", sizeLabel: "M",
-    }], "missing-role", { ...common, status: "failed" });
+    }], { ...common, status: "failed" });
     expect(failed).toContain("data-editor-state>Pattern unavailable<");
     expect(failed).toContain('data-editor-validation="failed"');
     expect(failed).toContain('data-editor-size="M"');
     expect(failed).toContain("M: Source &lt;hash&gt; failed.");
-    expect(failed).toContain('<option value="backSide">back Side</option>');
     expect(failed).toContain("Review &lt;pattern&gt;");
 
     const rebase = semanticEditorHintMarkup([{
       code: "rebase-required", message: "Source changed.",
-    }], "front", { ...common, status: "rebase-required", feedback: undefined });
+    }], { ...common, status: "rebase-required", feedback: undefined });
     expect(rebase).toContain("data-editor-state>Review your edits<");
     expect(rebase).toContain('data-editor-validation="rebase-required"');
     expect(rebase).not.toContain("data-editor-feedback");
@@ -613,7 +609,7 @@ describe("semanticEditorHintMarkup", () => {
     const blocked = semanticEditorHintMarkup([
       { code: "stitch-invalid", message: "Seam mismatch.", sizeLabel: "S" },
       { code: "anchor-changed", message: "Anchor moved." },
-    ], "front", { ...common, status: "blocked" });
+    ], { ...common, status: "blocked" });
     expect(blocked).toContain("data-editor-state>Edit needs a fix<");
     expect(blocked).toContain('data-editor-validation="invalid"');
     expect(blocked).toContain("S: Seam mismatch.");
@@ -621,7 +617,7 @@ describe("semanticEditorHintMarkup", () => {
     expect(blocked).toContain('id="editor-undo" type="button">Undo edit</button>');
     expect(blocked).toContain('id="editor-redo" type="button">Redo edit</button>');
     expect(blocked).toContain('id="editor-rebase" type="button">Update edits</button>');
-    const ready = semanticEditorHintMarkup([], "front", {
+    const ready = semanticEditorHintMarkup([], {
       ...common, status: "ready", canUndo: false, canRedo: false, canRebase: false, hasEdits: false, feedback: undefined,
     });
     expect(ready).toContain("Ready for editing");

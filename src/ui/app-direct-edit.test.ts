@@ -60,7 +60,7 @@ describe("direct pattern editing", () => {
     corner.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
     expect(pieceOutline(root, 1)).not.toBe(before);
     expect(pieceOutline(root, 0)).toBe(otherBefore);
-    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
+    expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
     expect(document.activeElement).toBe(q(root, `[data-direct-handle="${id}"]`));
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(false);
     click(root, "#editor-undo");
@@ -97,7 +97,7 @@ describe("direct pattern editing", () => {
     fire("pointermove", window, 30);
     fire("pointerup", window, 30);
     expect(pieceOutline(root, 1)).not.toBe(before);
-    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
+    expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
     click(root, "#editor-undo");
     expect(pieceOutline(root, 1)).toBe(before);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
@@ -123,7 +123,7 @@ describe("direct pattern editing", () => {
     fire("pointermove", window, -4000, 3000); // far across the piece and out through its fold
     fire("pointerup", window, -4000, 3000);
     expect(pieceOutline(root, 1)).toBe(before);
-    expect(q(root, "[data-direct-edit-status]").textContent).toMatch(/^Not applied\./);
+    expect(q(root, "[data-editor-feedback]").textContent).toMatch(/^Not applied\./);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -142,31 +142,32 @@ describe("direct pattern editing", () => {
     hem.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true }));
     expect(pieceOutline(root, 1)).not.toBe(before);
     expect(pieceOutline(root, 0)).toBe(otherBefore);
-    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
+    expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
     expect(document.activeElement).toBe(q(root, `[data-direct-edge="${index}"]`));
     click(root, "#editor-undo"); // one gesture is one step, however many corners moved with the edge
     expect(pieceOutline(root, 1)).toBe(before);
     expect((q(root, "#editor-undo") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("sets the picked corner by number, as one undoable edit, and keeps fold corners from moving sideways", async () => {
+  it("sets a handle by number from the exact-positions list, as one undoable edit", async () => {
     const root = await teeBackSelected();
-    expect(root.querySelector("[data-direct-coordinate]")).toBeNull(); // nothing is picked yet
+    expect(q(root, "[data-editor-positions]")).not.toBeNull();
     const before = pieceOutline(root, 1);
-    const corner = freeHandle(root);
-    corner.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-    const x = q<HTMLInputElement>(root, 'input[data-direct-coordinate="x"]');
-    const afterNudge = pieceOutline(root, 1);
+    const x = [...root.querySelectorAll<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')]
+      .find((input) => input.dataset.editorHandleId!.includes("/control/"))!;
+    const id = x.dataset.editorHandleId!;
     x.value = String(Number(x.value) + 0.5);
     x.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(pieceOutline(root, 1)).not.toBe(afterNudge);
-    expect(q(root, "[data-direct-edit-status]").textContent).toBe("Edit saved.");
-    click(root, "#editor-undo");
-    expect(pieceOutline(root, 1)).toBe(afterNudge);
+    expect(pieceOutline(root, 1)).not.toBe(before);
+    expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
+    expect(document.activeElement).toBe(q(root, `input[data-editor-handle-id="${id}"][data-editor-axis="x"]`));
     click(root, "#editor-undo");
     expect(pieceOutline(root, 1)).toBe(before);
-    const fold = handles(root).find((handle) => /center/i.test(handle.getAttribute("aria-label")!))!;
-    fold.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-    expect(q<HTMLInputElement>(root, 'input[data-direct-coordinate="x"]').disabled).toBe(true);
+    // A number that would break the piece is refused with its reason and nothing changes.
+    const far = q<HTMLInputElement>(root, `input[data-editor-handle-id="${id}"][data-editor-axis="x"]`);
+    far.value = "100000";
+    far.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(pieceOutline(root, 1)).toBe(before);
+    expect(q(root, "[data-editor-feedback]").textContent).toMatch(/^Not applied\./);
   });
 });

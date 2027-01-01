@@ -202,7 +202,6 @@ describe("app theme", () => {
         : "var(--ui-on-accent)").toBe("var(--ui-on-accent)");
       clickId(root, "nest-single");
       expect(root.querySelector<HTMLButtonElement>("#nest-single")!.style.color).toBe("var(--ui-on-accent)");
-      clickId(root, "view-edit"); check("edit", false);
       clickId(root, "view-pattern");
       clickId(root, "assembled-preview-toggle"); check("assembled");
       clickId(root, "assembled-preview-toggle");

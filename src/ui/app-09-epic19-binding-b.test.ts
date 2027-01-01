@@ -45,6 +45,7 @@ import { downloadAndFreezeTiledPdf, expectPrintableTiledPdf } from "../../test-s
 import { currentFieldObservation, getCaptureFieldDefinitions, getFieldDefinition } from "./field-provenance";
 
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 function visiblePdfText(pdf: string): string {
   const streams = [...pdf.matchAll(/>>\nstream\n([\s\S]*?)\nendstream/g)].map((match) => match[1]!);
@@ -1267,16 +1268,15 @@ describe("EPIC-19 L02 starter binding", () => {
       }
       expect(root.querySelector<HTMLInputElement>('input[data-option="dartIntake"]')).toBeNull();
 
-      clickId(root!, "view-edit");
+      openPatternEdit(root!);
       await vi.waitFor(() => expect(root!.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
-      const editorRole = root!.querySelector<HTMLSelectElement>("#editor-role")!;
-      expect([...editorRole.options].map((option) => option.value)).toEqual(["front", "frontSide", "back", "sleeve"]);
-      const centerEditor = root!.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
-      editorRole.value = "frontSide";
-      editorRole.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(root!.querySelector<HTMLSelectElement>("#editor-role")!.value).toBe("frontSide");
-      const sideEditor = root!.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
-      expect(sideEditor).not.toBe(centerEditor);
+      const keys = [...root!.querySelectorAll<HTMLButtonElement>("#pattern-annotation-key [data-pattern-piece-name]")];
+      expect(keys).toHaveLength(4);
+      const handleIds = (): string[] => [...root!.querySelectorAll<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')]
+        .map((input) => input.dataset.editorHandleId!);
+      const centerIds = handleIds();
+      keys[1]!.click();
+      await vi.waitFor(() => expect(handleIds()).not.toEqual(centerIds));
 
       clickId(root!, "view-pattern");
       const defaultPattern = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
@@ -1311,7 +1311,11 @@ describe("EPIC-19 L02 starter binding", () => {
         ?.getAttribute("aria-pressed")).toBe("true");
       expect(reopened.querySelector<HTMLInputElement>('input[data-option="princessSeamShaping"]')?.value).toBe("3");
       clickId(reopened, "view-pattern");
-      expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(editedPattern);
+      // Which piece is picked is a view choice, not saved design: compare the drawing itself.
+      const unpicked = (markup: string): string => markup
+        .replace(/aria-pressed="(?:true|false)"/g, "")
+        .replace(/stroke="#006c72" stroke-width="2"/g, 'stroke="#18222b" stroke-width="1.4"');
+      expect(unpicked(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML)).toBe(unpicked(editedPattern));
       clickId(reopened, "view-fabric");
       const singleNest = reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML.toLowerCase();
       expect(singleNest).toContain("fitted side front (cut 2 mirrored) (1 of 2)");
@@ -1993,7 +1997,7 @@ describe("EPIC-19 L02 starter binding", () => {
     initialConstruction.value = "set-in";
     initialConstruction.dispatchEvent(new Event("change", { bubbles: true }));
 
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const before = [...root.querySelectorAll<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')]
       .find((input) => input.dataset.editorHandleId?.includes("/control/"))!;
