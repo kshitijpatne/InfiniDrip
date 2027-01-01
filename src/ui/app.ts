@@ -31,7 +31,7 @@ import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, expo
 import { renderSeamMarks, edgePath } from "../render/editor";
 import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
 import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, figureHem, artworkLayerMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, figureHem, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
 import { moveHandle, edgeHandles, edgeMiddle, straightenEdgeMoves, Handle } from "../edit";
@@ -132,8 +132,9 @@ import {
   nextZOrder, surfaceAdd, surfaceKey, surfaceList, surfacePlaceable, surfaceRemoveAt, surfaceSetAt,
   type SurfaceBook,
 } from "../surface/store";
-import { artworkInPiece, pieceFrames, resolvePieceFrame } from "../surface/piece-frames";
-import { checkMark } from "../surface/print-area";
+import { artworkInPiece, pieceFrames, resolvePieceFrame, type PieceFrame } from "../surface/piece-frames";
+import { checkMark, type PrintArea } from "../surface/print-area";
+import { artworkReadout, moveArtwork, resizeArtwork, resizeArtworkBy, type ArtworkGesture, type InkShare } from "../surface/artwork-drag";
 import { sheetImages } from "../surface/sheet-images";
 import { clearOffset } from "../surface/default-position";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
@@ -3342,17 +3343,46 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const items: ArtworkDrawItem[] = [];
     for (const placement of surfacePlacementsNow()) {
       if (!surfacePlaceable(placement) || resolvePieceFrame(frames, placement.pieceRole) !== frame) continue;
-      const size = effectiveSize(placement);
-      const assetId = typeof placement.assetId === "string" ? placement.assetId : null;
-      items.push({
-        id: placement.id, assetId, zOrder: placement.zOrder, rotationDeg: placement.transform.rotationDeg,
-        cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
-        width: size.widthCm, height: size.heightCm,
-        clear: area ? checkMark(area, artworkInPiece(placement, frame)).ok : true,
-        url: assetId ? artworkUrl(assetId) : null,
-      });
+      items.push(artworkDrawItem(placement, frame, area));
     }
     return items.length === 0 ? null : { piece, items };
+  };
+  // The visible ink of a picture (what prints) against its file canvas, measured once from the file and kept for the
+  // session. It only words the readouts; the saved numbers and the clearance judgement stay on the canvas box.
+  const inkShares = new Map<string, InkShare | null>();
+  const inkRequested = new Set<string>();
+  const wantInk = (assetId: string): void => {
+    if (inkRequested.has(assetId)) return;
+    inkRequested.add(assetId);
+    void (async () => {
+      let blob: Blob | null;
+      if (assetId.startsWith("builtin-")) {
+        const url = ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl;
+        blob = url ? await (await fetch(url)).blob() : null;
+      } else {
+        blob = (await loadArtworkAsset(assetId, artworkAssetStore))?.blob ?? null;
+      }
+      if (!blob) return null;
+      const measured = await (options.measureArtwork ?? measureArtwork)(blob, blob.type);
+      return measured.ink.unitsW > 0 && measured.ink.unitsH > 0
+        ? { w: measured.ink.w / measured.ink.unitsW, h: measured.ink.h / measured.ink.unitsH } : null;
+    })().then((share) => { inkShares.set(assetId, share); }, () => { inkShares.set(assetId, null); });
+  };
+  const inkOf = (placement: ArtworkPlacement): InkShare | null =>
+    typeof placement.assetId === "string" ? inkShares.get(placement.assetId) ?? null : null;
+  /** One placement as drawn on its piece. `clear` overrides the clearance verdict (a live gesture says what it found). */
+  const artworkDrawItem = (placement: ArtworkPlacement, frame: PieceFrame, area: PrintArea | null, clear?: boolean): ArtworkDrawItem => {
+    const size = effectiveSize(placement);
+    const assetId = typeof placement.assetId === "string" ? placement.assetId : null;
+    if (assetId) wantInk(assetId);
+    return {
+      id: placement.id, assetId, zOrder: placement.zOrder, rotationDeg: placement.transform.rotationDeg,
+      cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
+      width: size.widthCm, height: size.heightCm,
+      clear: clear ?? (area ? checkMark(area, artworkInPiece(placement, frame)).ok : true),
+      url: assetId ? artworkUrl(assetId) : null,
+      label: `Artwork ${placement.id}. ${artworkReadout(placement, inkOf(placement))}. Drag to move, or use the arrow keys.`,
+    };
   };
   /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
   /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
@@ -3384,8 +3414,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     for (const role of Object.keys(drawnBlock.roles)) {
       const drawn = artworkDrawItems(drawnBlock, role);
       const transform = drawn ? groups[pieces.findIndex((candidate) => candidate.name === drawn.piece.name)]?.getAttribute("transform") : null;
-      if (drawn && transform) svg.insertAdjacentHTML("beforeend", artworkLayerMarkup(transform, drawn.items));
+      if (drawn && transform) svg.insertAdjacentHTML("beforeend", artworkLayerMarkup(transform, drawn.items, role, journey.step !== "output"));
     }
+  };
+  // Artwork is moved and resized right on its piece. A move or resize the piece has no room for is refused with
+  // the reason; nothing is nudged, shrunk or saved behind the person's back.
+  let artworkNote = "";
+  let artworkDrag: {
+    readonly id: string; readonly mode: "move" | "resize"; readonly role: string; readonly start: ArtworkPlacement;
+    readonly frame: PieceFrame; readonly area: PrintArea | null; readonly svg: SVGSVGElement; readonly transform: string;
+    readonly origin: Point; result: ArtworkGesture;
+  } | null = null;
+  const artworkGestureContext = (id: string, role: string): { index: number; start: ArtworkPlacement; frame: PieceFrame; area: PrintArea | null } | null => {
+    if (!drawnBlock || recipe.name === "tee") return null;
+    const list = surfacePlacementsNow();
+    const index = list.findIndex((placement) => placement.id === id);
+    const frames = pieceFrames(drawnBlock, currentAllowances());
+    const frame = frames.frames.get(role);
+    return index < 0 || !frame ? null : { index, start: list[index]!, frame, area: frames.area?.(role) ?? null };
+  };
+  const finishArtworkGesture = (index: number, id: string, gesture: ArtworkGesture, verb: string): void => {
+    if (gesture.ok) {
+      surfaceBook = surfaceSetAt(surfaceBook, surfaceKeyNow(), index, gesture.placement);
+      artworkNote = `${verb} artwork "${id}". ${artworkReadout(gesture.placement, inkOf(gesture.placement))}.`;
+      markOutputDirty(false, true);
+    } else {
+      artworkNote = `${gesture.message} Nothing was changed.`;
+    }
+    draw();
+    [...canvasHost.querySelectorAll<SVGElement>("[data-artwork-grab]")].find((element) => element.dataset.artworkGrab === id)?.focus();
   };
   const syncSurfaceAssetPreviews = (): void => {
     const referenced = new Set<string>();
@@ -5051,7 +5108,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     // The seams stay in view; the rest of the ways to shape the piece wait behind one quiet control.
     const more = shapes + topology + positions === "" ? "" :
       `<details class="edit-more" data-edit-more${editMoreOpen ? " open" : ""}><summary>More ways to shape this piece</summary>${shapes}${topology}${positions}</details>`;
-    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${seams}${more}</section>`;
+    const note = artworkNote ? `<p class="artwork-note" role="status" data-artwork-note>${escapeUiText(artworkNote)}</p>` : "";
+    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${note}${seams}${more}</section>`;
   };
   const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
     svg.querySelector(":scope > [data-direct-handles]")?.remove();
@@ -8733,6 +8791,68 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   });
   addMountWindowListener("pointercancel", () => {
     if (directDrag) { directDrag = null; draw(); }
+    if (artworkDrag) { artworkDrag = null; draw(); }
+  });
+  canvasHost.addEventListener("pointerdown", (event) => {
+    const grab = (event.target as Element | null)?.closest<SVGElement>("[data-artwork-grab], [data-artwork-resize]");
+    const layer = grab?.closest<SVGElement>("[data-artwork-layer]");
+    const svg = grab?.closest<SVGSVGElement>("svg");
+    const transform = layer?.getAttribute("transform");
+    const mode = grab?.hasAttribute("data-artwork-resize") ? "resize" : "move";
+    const id = grab?.dataset.artworkGrab ?? grab?.dataset.artworkResize;
+    const role = layer?.dataset.pieceRole;
+    if (!grab || !svg || !transform || !id || !role || (event as MouseEvent).button > 0 || refuseWhileHeld()) return;
+    const context = artworkGestureContext(id, role);
+    const origin = context ? directPoint(svg, transform, event as MouseEvent) : null;
+    if (!context || !origin) return;
+    event.preventDefault();
+    artworkNote = "";
+    artworkDrag = {
+      id, mode, role, start: context.start, frame: context.frame, area: context.area, svg, transform, origin,
+      result: { placement: context.start, attempted: context.start, ok: true, message: "" },
+    };
+  });
+  addMountWindowListener("pointermove", (event) => {
+    const drag = artworkDrag;
+    const at = drag ? directPoint(drag.svg, drag.transform, event) : null;
+    if (!drag || !at) return;
+    drag.result = drag.mode === "move"
+      ? moveArtwork(drag.start, drag.frame, drag.area, { x: at.x - drag.origin.x, y: at.y - drag.origin.y }, drag.role)
+      : resizeArtwork(drag.start, drag.frame, drag.area, at, drag.role);
+    const item = [...drag.svg.querySelectorAll<SVGElement>("[data-artwork-item]")].find((element) => element.dataset.artworkItem === drag.id);
+    if (!item) return;
+    item.insertAdjacentHTML("afterend", artworkItemsMarkup(
+      [artworkDrawItem(drag.result.attempted, drag.frame, drag.area, drag.result.ok)], true));
+    item.remove();
+  });
+  addMountWindowListener("pointerup", () => {
+    const drag = artworkDrag;
+    artworkDrag = null;
+    if (!drag) return;
+    const context = artworkGestureContext(drag.id, drag.role);
+    const unchanged = drag.result.attempted === drag.start;
+    if (!context || unchanged) { draw(); return; }
+    finishArtworkGesture(context.index, drag.id, drag.result, drag.mode === "move" ? "Moved" : "Resized");
+  });
+  addMountWindowListener("keydown", (event) => {
+    if (artworkDrag && event.key === "Escape") { artworkDrag = null; draw(); }
+  });
+  canvasHost.addEventListener("keydown", (event) => {
+    const grab = (event.target as Element | null)?.closest<SVGElement>("[data-artwork-grab], [data-artwork-resize]");
+    const layer = grab?.closest<SVGElement>("[data-artwork-layer]");
+    const id = grab?.dataset.artworkGrab ?? grab?.dataset.artworkResize;
+    const role = layer?.dataset.pieceRole;
+    const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number] | undefined>)[event.key];
+    if (!grab || !id || !role || !direction || event.ctrlKey || event.metaKey || event.altKey || refuseWhileHeld()) return;
+    const context = artworkGestureContext(id, role);
+    if (!context) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 1 : 0.1;
+    const gesture = grab.hasAttribute("data-artwork-resize")
+      ? resizeArtworkBy(context.start, context.frame, context.area, (direction[0] + direction[1]) * step, role)
+      : moveArtwork(context.start, context.frame, context.area, { x: direction[0] * step, y: direction[1] * step }, role);
+    artworkNote = "";
+    finishArtworkGesture(context.index, id, gesture, grab.hasAttribute("data-artwork-resize") ? "Resized" : "Moved");
   });
   addMountWindowListener("keydown", (event) => {
     if (directDrag && event.key === "Escape") { directDrag = null; draw(); }

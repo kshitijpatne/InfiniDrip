@@ -439,6 +439,9 @@ body { margin: 0; }
 .direct-edit-bar .edit-more { flex: 1 1 100%; border-top: 1px solid var(--ui-rule); padding-top: 4px; }
 .direct-edit-bar .edit-more > summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
 .direct-edit-bar > span { flex: 1 1 260px; color: var(--ui-ink-2); }
+.direct-edit-bar .artwork-note { flex: 1 1 100%; margin: 0; color: var(--ui-ink); font-weight: 600; }
+/* Artwork on a piece: the grab box is invisible, the frame and corner dot show; focus shows the same outline as the handles. */
+[data-artwork-grab]:focus-visible, [data-artwork-resize]:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .direct-edit-bar button { min-height: 32px; }
 .journey-stage-count { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--ui-accent); color: var(--ui-on-accent); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }

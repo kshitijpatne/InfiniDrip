@@ -22,10 +22,12 @@ export interface ArtworkDrawItem {
   /** False when the mark is too close to a seam or the hem, or off the piece. */
   readonly clear: boolean;
   readonly url: string | null;
+  /** What the artwork is and how to move it, for assistive technology (interactive drawing only). */
+  readonly label?: string;
 }
 
 /** The images and frames of one piece's artwork, stacked by their stack order. */
-export function artworkItemsMarkup(items: readonly ArtworkDrawItem[]): string {
+export function artworkItemsMarkup(items: readonly ArtworkDrawItem[], interactive = false): string {
   return [...items].sort((a, b) => a.zOrder - b.zOrder).map((item) => {
     const x = round(item.cx - item.width / 2);
     const y = round(item.cy - item.height / 2);
@@ -36,14 +38,21 @@ export function artworkItemsMarkup(items: readonly ArtworkDrawItem[]): string {
       : "";
     const frame = `<rect ${box} fill="none" stroke-width="1.4" vector-effect="non-scaling-stroke" ` +
       `style="stroke:var(${item.clear ? "--ui-accent" : "--ui-warn"})"${item.clear ? "" : ' stroke-dasharray="4 3"'}/>`;
-    return `<g data-artwork-item="${escapeAttr(item.id)}" data-clear="${item.clear}" data-has-image="${item.assetId !== null}"${pose}>${image}${frame}</g>`;
+    // Grab the artwork to move it; the corner dot resizes it. Both are keyboard reachable.
+    const label = escapeAttr(item.label ?? `Artwork ${item.id}`);
+    const grab = interactive
+      ? `<rect data-artwork-grab="${escapeAttr(item.id)}" ${box} fill="transparent" pointer-events="all" tabindex="0" role="button" aria-label="${label}" style="cursor:move;touch-action:none"/>` +
+        `<circle data-artwork-resize="${escapeAttr(item.id)}" cx="${round(x + item.width)}" cy="${round(y + item.height)}" r="1" stroke-width="1.4" vector-effect="non-scaling-stroke" ` +
+        `pointer-events="all" tabindex="0" role="button" aria-label="Resize artwork ${escapeAttr(item.id)}" style="cursor:nwse-resize;touch-action:none;fill:var(--ui-raised);stroke:var(${item.clear ? "--ui-accent" : "--ui-warn"})"/>`
+      : "";
+    return `<g data-artwork-item="${escapeAttr(item.id)}" data-clear="${item.clear}" data-has-image="${item.assetId !== null}"${pose}>${image}${frame}${grab}</g>`;
   }).join("");
 }
 
 /** The layer laid over a drawn piece on the Pattern view; it takes no pointer events. */
-export function artworkLayerMarkup(transform: string, items: readonly ArtworkDrawItem[]): string {
+export function artworkLayerMarkup(transform: string, items: readonly ArtworkDrawItem[], role = "", interactive = false): string {
   return items.length === 0 ? "" :
-    `<g data-artwork-layer transform="${escapeAttr(transform)}" pointer-events="none">${artworkItemsMarkup(items)}</g>`;
+    `<g data-artwork-layer${role ? ` data-piece-role="${escapeAttr(role)}"` : ""} transform="${escapeAttr(transform)}" pointer-events="none">${artworkItemsMarkup(items, interactive)}</g>`;
 }
 
 export interface PiecePreview {
