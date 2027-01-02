@@ -4,7 +4,7 @@ import type { Block } from "../drafting/block";
 import type { Measurements } from "../drafting/measurements";
 import type { GarmentOptions } from "../drafting/options";
 import type { GarmentRecipe } from "../drafting/recipe";
-import { coherenceChecks, notchGrainCheck, plausibilityChecks } from "../guidance";
+import { coherenceChecks, guidanceMeasurementFields, notchGrainCheck, plausibilityChecks } from "../guidance";
 import { FIELDS } from "./controls";
 import { rangeText } from "../guidance/wording";
 import {
@@ -176,10 +176,11 @@ export function evaluateGradePlanRun(
         for (const check of checks) {
           if (!check.ok) issues.push(`${size.label}: ${check.name} — ${check.detail}`);
         }
+        const fields = guidanceMeasurementFields(recipe, measurements);
         const warnings = [
           ...recipe.guidance(block, measurements, options),
-          ...plausibilityChecks(measurements, recipe.fields),
-          ...coherenceChecks(measurements, recipe.fields),
+          ...plausibilityChecks(measurements, fields),
+          ...coherenceChecks(measurements, fields),
         ];
         for (const warning of warnings) {
           if (warning.level === "warn") issues.push(`${size.label}: ${warning.text}`);

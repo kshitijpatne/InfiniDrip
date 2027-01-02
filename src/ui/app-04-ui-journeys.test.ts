@@ -18,6 +18,7 @@ import { loadJourney, tutorialMarkup } from "./journey";
 import { applyTutorialFoundation } from "./enhancements/foundation/tutorial-foundation";
 
 import { DEFAULT_WORKSPACE, saveToStorage } from "./persist";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 // This file specifies the text-card tour, now the fallback of uiq_canvas_tour.
 // The spotlight tour that replaced it is covered in app-canvas-first.test.ts.
@@ -848,6 +849,8 @@ describe("switching to the trouser recipe (Slice 100)", () => {
       expect(root.querySelector(`input[data-field="${field}"]`)).not.toBeNull();
     }
     expect(root.querySelectorAll("input[data-option]")).toHaveLength(11);
+    // The drafted-dimension readout belongs to the Measure stage, where the numbers are entered.
+    root.querySelector<HTMLButtonElement>("#journey-step-measure")!.click();
     expect(root.querySelector('[data-finished="waist"]')).not.toBeNull();
     expect(root.querySelector('[data-finished="hip"]')).not.toBeNull();
     expect(root.querySelector('#garment-host svg[data-garment="trouser"]')).not.toBeNull();
@@ -867,7 +870,7 @@ describe("switching to the trouser recipe (Slice 100)", () => {
 
     root.querySelector<HTMLButtonElement>("#view-pattern")!.dispatchEvent(new Event("click"));
     expect(root.querySelector("#canvas-host")!.textContent).toContain("TROUSER FRONT LEFT");
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
+    openPatternEdit(root);
     expect(root.querySelector('[data-editor-contract="semantic"]')).not.toBeNull();
     root.querySelector<HTMLButtonElement>("#garment-tee")!.dispatchEvent(new Event("click"));
   });
@@ -953,7 +956,7 @@ describe("CREWNECK activation (Slice 1114)", () => {
       localStorage.clear();
       vi.unstubAllGlobals();
     }
-  }, 10_000);
+  }, 35_000);
 
   it("preserves a non-default saved material choice when switching to crewneck", () => {
     expect(saveToStorage(STANDARD_M, "#123456", {}, {

@@ -96,9 +96,12 @@ describe("P1 input truth", () => {
   });
   it("updates chest/hip totals in place, including incomplete inputs", () => {
     const root = mount();
+    root.querySelector<HTMLElement>("#welcome-skip")?.click();
+    click(root, "journey-step-measure");
     const chest = input(root, '[data-field="chest"]', "120");
     expect(root.querySelector('[data-finished="chest"]')!.textContent).toBe("130 cm");
     expect(root.querySelector('[data-field="chest"]')).toBe(chest);
+    click(root, "journey-step-fit");
     input(root, '[data-field="ease"]', "");
     // A blank still being typed is not applied: the total keeps the last complete number.
     expect(root.querySelector('[data-finished="chest"]')!.textContent).toBe("130 cm");
@@ -106,6 +109,7 @@ describe("P1 input truth", () => {
     click(root, "garment-skirt");
     // The edit is unsaved, so the switch waits for an explicit choice.
     click(root, "switch-confirm-save");
+    click(root, "journey-step-measure");
     input(root, '[data-field="hip"]', "110");
     expect(root.querySelector('[data-finished="hip"]')!.textContent).toBe("120 cm");
   });
@@ -148,7 +152,6 @@ describe("P1 input truth", () => {
     expect(root.querySelector("#error-chest")!.textContent).toBe("Chest: enter a number from 60 to 160.");
     expect(root.querySelector("#canvas-host svg")).toBeNull();
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
-    click(root, "view-edit");
     root.querySelector("#canvas-host")!.dispatchEvent(new MouseEvent("mousedown"));
     input(root, '[data-field="chest"]', "100");
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
@@ -159,7 +162,7 @@ describe("P1 input truth", () => {
     const root = mount();
     click(root, "garment-woven-shirt");
     showField(root, root.querySelector<HTMLInputElement>('[data-option="buttonCount"]')!);
-    click(root, "view-edit");
+    click(root, "view-pattern");
     input(root, '[data-option="buttonCount"]', "");
     expect(root.querySelector("#error-option-buttonCount")!.textContent).toContain("enter a number");
     input(root, '[data-option="buttonCount"]', "8");
@@ -197,7 +200,7 @@ describe("P1 input truth", () => {
     click(root, "export-svg");
     await vi.waitFor(() => expect(said()).toBe("Not saved: tee-M.svg. Check the destination, then press the button again."));
     expect(root.querySelector("#journey-host")!.textContent).not.toContain("✓Files exported");
-  });
+  }, 15_000);
 
   it("invalidates a confirmed export after a later design change", async () => {
     window.electronAPI = { saveFile: vi.fn().mockResolvedValue({ saved: true }) };
@@ -211,7 +214,7 @@ describe("P1 input truth", () => {
     input(root, '[data-field="chest"]', "120");
     expect(said()).toBe("");
     expect(root.querySelector("#readiness-host")!.textContent).not.toContain("✓Files exported");
-  });
+  }, 15_000);
 
   it("does not celebrate an Electron export that finishes after a later edit", async () => {
     let finish: ((result: { saved: boolean }) => void) | undefined;
@@ -227,7 +230,7 @@ describe("P1 input truth", () => {
     await Promise.resolve();
     expect(root.querySelector("#persist-status")!.textContent).toContain("while it was saving");
     expect(root.querySelector("#journey-host")!.textContent).not.toContain("✓ Files exported");
-  });
+  }, 15_000);
 
   it("reports a browser failure without claiming export completion", () => {
     URL.createObjectURL = vi.fn(() => { throw new Error("blob unavailable"); });

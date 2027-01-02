@@ -225,12 +225,12 @@ describe("size-run ramp", () => {
   it("ramps the Dark screen palette from its ink through amber to its accent", () => {
     const ramp = strokes(renderNest(graded, UI_CANVAS_DARK));
     // Rings are drawn largest first: accent, half-way, amber, half-way, ink.
-    expect(ramp).toEqual(["rgb(224,122,136)", "rgb(227,150,114)", "rgb(230,178,92)", "rgb(237,207,160)", "rgb(243,236,227)"]);
+    expect(ramp).toEqual(["rgb(109,214,209)", "rgb(170,196,151)", "rgb(230,178,92)", "rgb(234,210,168)", "rgb(237,242,244)"]);
   });
 
-  it("ramps the Light screen palette across teal, ochre and wine", () => {
+  it("ramps the Light screen palette across teal and neutral", () => {
     const ramp = strokes(renderNest(graded, UI_CANVAS_LIGHT));
-    expect(ramp).toEqual(["rgb(123,30,44)", "rgb(131,56,22)", "rgb(138,82,0)", "rgb(85,84,52)", "rgb(31,86,104)"]);
+    expect(ramp).toEqual(["rgb(0,108,114)", "rgb(69,95,57)", "rgb(138,82,0)", "rgb(85,84,52)", "rgb(31,86,104)"]);
   });
 
   it("draws a single size in the starting colour", () => {
@@ -244,9 +244,9 @@ describe("Polo band-collar screen contrast", () => {
     const draw = (fabric: string, palette?: CanvasPalette) =>
       renderGarment(STANDARD_M, fabric, true, NECKLINE_DEFAULT, NECKLINE_DEFAULT, undefined, polo2, undefined, palette);
     expect(draw("#3A4150")).toContain(`<g color="${BLUEPRINT.line}">`);
-    expect(draw("#3A4150", UI_CANVAS_LIGHT)).toContain(`<g color="#fbf8f3">`);
-    expect(draw("#051020", UI_CANVAS_DARK)).toContain(`<g color="#fbf8f3">`);
-    expect(draw("#D8CDB8", UI_CANVAS_LIGHT)).toContain(`<g color="#221b18">`);
+    expect(draw("#3A4150", UI_CANVAS_LIGHT)).toContain(`<g color="#ffffff">`);
+    expect(draw("#051020", UI_CANVAS_DARK)).toContain(`<g color="#ffffff">`);
+    expect(draw("#D8CDB8", UI_CANVAS_LIGHT)).toContain(`<g color="#18222b">`);
     expect(draw("navy", UI_CANVAS_LIGHT)).toContain(`<g color="${UI_CANVAS_LIGHT.line}">`);
   });
 });

@@ -18,6 +18,7 @@ import {
   type TechPackMaterial,
   type TechPackRecord,
 } from "./tech-pack-records";
+import { placementPagesForPack } from "../export/surface-placement-pdf";
 import { emptyTechPackPomRecordSet } from "./tech-pack-sample-qa-records";
 import { emptyTechPackOperationRecordSetV2, unresolvedTechPackOperation } from "./tech-pack-operation-records";
 import {
@@ -722,14 +723,14 @@ describe("revision-bound production pack files", () => {
     const qa = await createProductionPackOutputs(exportInput(value, { preset: "measurements-qa" }));
     expect(qa.manifest.selectedSections).toEqual(PRODUCTION_PACK_PRESETS["measurements-qa"]);
     expect(qa.presentation.omittedSections).toEqual(["materials-bom", "construction", "artwork"]);
-    expect(decoder.decode(qa.pdfBytes)).toContain("measurements and QA.definitions.recipeId: \"tee\"");
+    expect(decoder.decode(qa.pdfBytes)).toContain("Points of measure");
     expect(decoder.decode(qa.pdfBytes)).toContain("Sections omitted: materials-bom, construction, artwork");
     const custom = await createProductionPackOutputs(exportInput(value, {
       selectedSections: ["construction"],
     }));
     expect(custom.manifest.selectedSections).toEqual(["identity", "construction", "sources-open-items", "approval-disclaimer"]);
     expect(custom.presentation.omittedSections).toEqual(["materials-bom", "measurements-qa", "artwork"]);
-    expect(decoder.decode(custom.pdfBytes)).toContain("construction operations");
+    expect(decoder.decode(custom.pdfBytes)).toContain("Construction operations and references");
   });
 
   it("renders synthetic T01 materials, BOM quantities, boolean requiredness and colorway assignments", async () => {
@@ -738,7 +739,7 @@ describe("revision-bound production pack files", () => {
     expect(output.recordJson).toContain("Synthetic sample fabric");
     expect(decoder.decode(output.pdfBytes)).toContain("180 g/m2");
     expect(decoder.decode(output.pdfBytes)).toContain("1.25 m");
-    expect(decoder.decode(output.pdfBytes)).toContain("requiredness [bom.synthetic.required]: true");
+    expect(decoder.decode(output.pdfBytes)).toContain("Required: Yes");
     expect(decoder.decode(output.pdfBytes)).toContain("Synthetic blue");
   });
 
@@ -772,7 +773,7 @@ describe("revision-bound production pack files", () => {
     const pdfText = decoder.decode(output.pdfBytes);
     expect(pdfText).toContain(`${"A".repeat(80)}`);
     expect(pdfText).toContain("\\(synthetic\\)");
-    expect(pdfText).toContain(`${"\\\\".repeat(2)}dash-multiplyxsnowman?`);
+    expect(pdfText).toContain(`${"\\\\"}dash-multiplyxsnowman?`);
   });
 
   it("retains source conflicts and review scope in PDF and full JSON", async () => {
@@ -1580,5 +1581,139 @@ describe("read-only production pack import preview", () => {
     }
     await expect(previewProductionPackImport(importInput(value, makeArchive(mandatory))))
       .rejects.toMatchObject({ code: "limit-exceeded" });
+  });
+});
+
+it("prints measured and unresolved sample checks with their methods and next actions", async () => {
+  const value = await fixture("tee", TEE_STYLE_ID, TEE_REVISION_ID, { schemaVersion: 3 });
+  const pending = { status: "UNRESOLVED" as const, value: null, unresolvedReason: "No confirmed method", nextAction: "Confirm at the sample table" };
+  const source = { uri: "sample-notes.md", title: "Sample table notes", locator: "Figure A" };
+  const round = {
+    id: "10000000-0000-4000-8000-000000000003", targetRevisionId: TEE_REVISION_ID,
+    targetRevisionNumber: 1, sampleLabel: "First workshop sample", sampleSizeId: "M",
+    recordedAt: TIME, recordedBy: "Workshop", readings: [], qaObservations: [],
+  };
+  const record: TechPackRecord = {
+    ...value.record,
+    pomData: {
+      schemaVersion: 1,
+      definitions: {
+        schemaVersion: 1, recipeId: "tee", definitions: [
+          { id: "chest.width", label: "Chest width", unit: "cm",
+            method: { status: "SOURCE_CONFIRMED", value: { kind: "STRAIGHT_LINE", instructions: "Measure flat" }, source },
+            landmarks: { status: "SOURCE_CONFIRMED", value: [{ id: "front.side", label: "Front side seam" }], source },
+            tolerance: pending, sizeRangeSource: pending, gradeRuleSource: pending },
+          { id: "body.length", label: "Body length", unit: "cm",
+            method: pending, landmarks: pending, tolerance: pending, sizeRangeSource: pending, gradeRuleSource: pending },
+        ],
+      },
+      sampleQaRounds: [round, {
+        ...round, id: "10000000-0000-4000-8000-000000000004", sampleLabel: "Second workshop sample",
+        readings: [
+          { pomDefinitionId: "chest.width", status: "MEASURED", actualValue: 52.5, unit: "cm", method: "Flat tape",
+            evidenceRefs: [], unresolvedReason: null, nextAction: null },
+          { pomDefinitionId: "body.length", status: "UNRESOLVED", actualValue: null, unit: null, method: null,
+            evidenceRefs: [], unresolvedReason: "Sample hem unfinished", nextAction: "Measure after hemming" },
+        ],
+        qaObservations: [
+          { id: "10000000-0000-4000-8000-000000000005", status: "OBSERVED", note: "Uneven pressing at the cuff", nextAction: null },
+          { id: "10000000-0000-4000-8000-000000000006", status: "UNRESOLVED", note: "Hem finish unchecked", nextAction: "Inspect the hem" },
+        ],
+      }],
+    },
+  };
+  const revision = await revisionForRecord(value, record);
+  const output = await createProductionPackOutputs(exportInput({ ...value, revision, record }));
+  const pdf = decoder.decode(output.pdfBytes);
+  expect(pdf).toContain("No readings or observations recorded.");
+  expect(pdf).toContain("Chest width: 52.5 cm observed");
+  expect(pdf).toContain("Method: Flat tape");
+  expect(pdf).toContain("Body length: Unresolved");
+  expect(pdf).toContain("Reason: Sample hem unfinished");
+  expect(pdf).toContain("Next: Measure after hemming");
+  expect(pdf).toContain("Uneven pressing at the cuff");
+  expect(pdf).toContain("Next: Inspect the hem");
+  expect(pdf).toContain("Source: Sample table notes, Figure A");
+  expect(JSON.parse(output.recordJson).pomData.sampleQaRounds[1].readings[1].actualValue).toBeNull();
+});
+
+describe("production pack wording for partly known records", () => {
+  const source = { uri: "construction-notes.md", title: "Construction notes", locator: "Step 4" };
+
+  it("says a component is not required, leaves an unnamed component unlabelled and flags a field that needs correction", async () => {
+    const value = await fixture("tee", TEE_STYLE_ID, TEE_REVISION_ID, { withT01Rows: true });
+    const { materials, bomRows, colorways } = value.record;
+    const unnamedRowId = "99999999-9999-4999-8999-999999999999";
+    const record: TechPackRecord = {
+      ...value.record,
+      materials: [{ ...materials[0]!, weight: { ...materials[0]!.weight, validationStatus: "INVALID",
+        unresolvedReason: "The swatch label is illegible", nextAction: "Re-read the swatch label" } }],
+      bomRows: [
+        { ...bomRows[0]!, requiredness: capturedValue("bom.synthetic.required", "STYLE_CONTROL", false) },
+        {
+          id: unnamedRowId, materialId: materials[0]!.id,
+          componentRef: unresolvedField("bom.synthetic.unnamed.component", "PANEL_GEOMETRY"),
+          placement: capturedValue("bom.synthetic.unnamed.placement", "STYLE_CONTROL", "Synthetic trim"),
+          quantity: capturedValue("bom.synthetic.unnamed.quantity", "MATERIAL_PROPERTY", 2, "m"),
+          quantityBasis: capturedValue("bom.synthetic.unnamed.basis", "MATERIAL_PROPERTY", "per-garment"),
+          requiredness: capturedValue("bom.synthetic.unnamed.required", "STYLE_CONTROL", true),
+        },
+      ],
+      colorways: [{
+        ...colorways[0]!,
+        assignments: [...colorways[0]!.assignments, {
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", bomRowId: unnamedRowId, materialId: materials[0]!.id,
+          color: capturedValue("colorway.synthetic.unnamed", "MATERIAL_PROPERTY", "Stray grey"),
+        }],
+      }],
+    };
+    const revision = await revisionForRecord(value, record);
+    const output = await createProductionPackOutputs(exportInput({ ...value, revision, record }));
+    const pdf = decoder.decode(output.pdfBytes);
+    expect(pdf).toContain("Required: No");
+    expect(pdf).toContain("Not recorded - Synthetic sample fabric");
+    expect(pdf).toContain("(synthetic-front-panel / Synthetic sample fabric: Synthetic blue)");
+    expect(pdf).toContain("(Synthetic sample fabric: Stray grey)");
+    expect(pdf).toContain("Weight: 180 g/m2 \\(needs correction\\)");
+    expect(pdf).toContain("Open: The swatch label is illegible");
+    expect(pdf).toMatch(/Materials 1 \/ Weight: Needs correction/);
+    expect(pdf).toContain("Reason: The swatch label is illegible");
+  });
+
+  it("prints a seam allowance with its unit and where it came from", async () => {
+    const value = await fixture("tee", TEE_STYLE_ID, TEE_REVISION_ID, { schemaVersion: 3, operationCount: 1 });
+    const operation = value.record.operationData!.operations[0]!;
+    const confirmed = <T,>(confirmedValue: T) => ({ status: "SOURCE_CONFIRMED" as const, value: confirmedValue, source });
+    const record: TechPackRecord = {
+      ...value.record,
+      operationData: {
+        ...value.record.operationData!,
+        operations: [{
+          ...operation,
+          name: confirmed("Close side seams"),
+          facts: [{ factId: "seamAllowance", value: confirmed({ amount: 1.5, unit: "cm" as const }) }],
+        }],
+      },
+    };
+    const revision = await revisionForRecord(value, record);
+    const output = await createProductionPackOutputs(exportInput({ ...value, revision, record }));
+    const pdf = decoder.decode(output.pdfBytes);
+    expect(pdf).toMatch(/Seam allowance: 1\.5 cm \\\(source confirmed\\\)\. Source: Construction notes, Step 4/);
+    expect(pdf).toContain("Operation: Close side seams");
+  });
+
+  it("carries the artwork placement pages in the pack when the artwork section is in it, and leaves them out when it is not", async () => {
+    const value = await fixture("tee", TEE_STYLE_ID, TEE_REVISION_ID, { schemaVersion: 3, operationCount: 1 });
+    const note = 'Artwork "chest-mark" is set on piece "sleeve", which is not part of the pattern at size M, so it is not placed.';
+    const placementPages = await placementPagesForPack([{ garment: "Tee", sizeLabel: "M", pieces: [], notes: [note] }], { width: 21, height: 29.7 });
+    expect(placementPages).not.toBeNull();
+    const plain = await createProductionPackOutputs(exportInput(value));
+    const placed = await createProductionPackOutputs(exportInput(value, { placementPages }));
+    const pagesOf = async (bytes: Uint8Array): Promise<number> => (await PDFDocument.load(bytes)).getPageCount();
+    expect(await pagesOf(placed.pdfBytes)).toBe(await pagesOf(plain.pdfBytes) + placementPages!.streams.length);
+    expect(decoder.decode(placed.pdfBytes)).toContain("Artwork not placed: M");
+    expect(decoder.decode(plain.pdfBytes)).not.toContain("Artwork not placed: M");
+    const withoutArtwork = await createProductionPackOutputs(exportInput(value, { preset: "measurements-qa", placementPages }));
+    expect(decoder.decode(withoutArtwork.pdfBytes)).not.toContain("Artwork not placed: M");
   });
 });

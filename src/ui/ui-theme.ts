@@ -1,5 +1,5 @@
 /**
- * Interface chrome palette (R7 accepted direction: warm paper, wine actions).
+ * Interface chrome palette (R7 accepted direction: warm paper, accent actions).
  *
  * This is deliberately separate from the render BLUEPRINT: drafted SVG, canvas
  * and exported bytes keep their own colours, while HTML controls around them use
@@ -12,17 +12,17 @@ import type { CanvasPalette } from "../render/canvas";
 import type { ResolvedTheme } from "./theme-controller";
 
 export const UI_THEME = Object.freeze({
-  paper: "#f5efe6",
-  raised: "#fbf8f3",
-  sunk: "#eee6da",
+  paper: "#f3f5f6",
+  raised: "#ffffff",
+  sunk: "#e9edf0",
   field: "#ffffff",
-  ink: "#221b18",
-  inkSecondary: "#4f4540",
-  rule: "#d8ccbd",
-  ruleStrong: "#92816d",
-  wine: "#7b1e2c",
-  winePressed: "#5f1621",
-  wineTint: "#f3e3e1",
+  ink: "#18222b",
+  inkSecondary: "#4d5c66",
+  rule: "#d7dee3",
+  ruleStrong: "#758591",
+  accent: "#006c72",
+  accentPressed: "#00545a",
+  accentTint: "#e6f3f2",
   ok: "#2d5a39",
   okTint: "#e3ede2",
   warn: "#6e4300",
@@ -34,26 +34,26 @@ export const UI_THEME = Object.freeze({
   sans: "Arial, \"Helvetica Neue\", Helvetica, sans-serif",
 });
 
-/** Warm Dark: the same paper, ink and wine hues, with no pure-black surface. */
+/** Warm Dark: the same paper, ink and accent hues, with no pure-black surface. */
 export const UI_THEME_DARK = Object.freeze({
-  paper: "#1b1715",
-  raised: "#241f1c",
-  sunk: "#151210",
-  field: "#2b2521",
-  ink: "#f3ece3",
-  inkSecondary: "#c8bcb0",
-  rule: "#433a34",
-  ruleStrong: "#8d7e71",
-  wine: "#e07a88",
-  winePressed: "#cf6978",
-  wineTint: "#3a2024",
+  paper: "#151b21",
+  raised: "#1e272f",
+  sunk: "#11171d",
+  field: "#26313a",
+  ink: "#edf2f4",
+  inkSecondary: "#b9c6ce",
+  rule: "#3b4953",
+  ruleStrong: "#82939f",
+  accent: "#6dd6d1",
+  accentPressed: "#87e1db",
+  accentTint: "#153737",
   ok: "#73c28a",
   okTint: "#1d3324",
   warn: "#e6b25c",
   warnTint: "#382b17",
   error: "#f08c73",
   errorTint: "#3d201a",
-  onAccent: "#1b1715",
+  onAccent: "#101c21",
   serif: UI_THEME.serif,
   sans: UI_THEME.sans,
 });
@@ -70,13 +70,13 @@ export const UI_INLINE = Object.freeze({
   border: "var(--ui-rule-strong)",
   line: "var(--ui-ink)",
   label: "var(--ui-ink-2)",
-  lineActive: "var(--ui-wine)",
-  activeTint: "var(--ui-wine-tint)",
+  lineActive: "var(--ui-accent)",
+  activeTint: "var(--ui-accent-tint)",
   onActive: "var(--ui-on-accent)",
-  marker: "var(--ui-wine)",
+  marker: "var(--ui-accent)",
   gridStrong: "var(--ui-sunk)",
   patternHeading: "var(--ui-ink)",
-  patternLabel: "var(--ui-wine)",
+  patternLabel: "var(--ui-accent)",
   patternInstruction: "var(--ui-warn)",
   ok: "var(--ui-ok)",
   warn: "var(--ui-warn)",
@@ -90,14 +90,14 @@ function canvasPalette(theme: typeof UI_THEME | typeof UI_THEME_DARK): CanvasPal
     grid: theme.paper,
     gridStrong: theme.rule,
     line: theme.ink,
-    lineActive: theme.wine,
+    lineActive: theme.accent,
     fill: theme.raised,
-    fillActive: theme.wineTint,
+    fillActive: theme.raised,
     cloth: theme.sunk,
     marker: theme.inkSecondary,
     label: theme.inkSecondary,
     patternHeading: theme.ink,
-    patternLabel: theme.wine,
+    patternLabel: theme.accent,
     patternInstruction: theme.warn,
   });
 }

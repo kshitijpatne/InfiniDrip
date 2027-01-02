@@ -23,6 +23,7 @@ import {
   RECOVERY_RECORD_VERSION,
   STYLE_RECORD_VERSION,
   projectScenarios,
+  followGarmentName,
   type MeasurementCaptureDraft,
   type MeasurementCaptureRecord,
   type RecoveryPayload,
@@ -299,6 +300,12 @@ async function seedRevisionHeadsWithRetry(
 
 function captureKey(styleId: string, recipeId: string): string {
   return JSON.stringify([styleId, recipeId]);
+}
+
+export class CommittedCustomStyleReloadError extends Error {
+  constructor(readonly cause: unknown) {
+    super("The custom style was saved. Reload before editing or saving.");
+  }
 }
 
 export class ProjectWorkflow {
@@ -864,6 +871,8 @@ export class ProjectWorkflow {
       if (!previousObservations) throw new ProjectRepositoryError("invalid-data", "The active style has no field history record.");
       const style: StyleRecord = {
         ...current.activeStyle,
+        name: followGarmentName(current.activeStyle.name, current.activeStyle.recipeId, design.workspace.garment,
+          current.styles.filter((other) => other.id !== current.activeStyle.id).map((other) => other.name)),
         recipeId: design.workspace.garment,
         recipePresetId: design.workspace.targetStyle,
         design,
@@ -1210,7 +1219,11 @@ export class ProjectWorkflow {
         expectedProjectRevision: current.project.revision,
       });
       this.captureRecords.set(captureKey(id, recipeId), capture);
-      return this.reloadLoaded();
+      try {
+        return await this.reloadLoaded();
+      } catch (error) {
+        throw new CommittedCustomStyleReloadError(error);
+      }
   }
 
   async renameActiveStyle(nameInput: string): Promise<LoadedProject> {

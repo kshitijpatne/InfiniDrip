@@ -41,7 +41,10 @@ describe("pieceFrames", () => {
     expect(set.frames.get(front.name)).toBe(front);
   });
   it("returns empty sets for an empty block", () => {
-    expect(pieceFrames(block({}, []), TEE.allowances)).toEqual({ frames: new Map(), roles: [] });
+    const empty = pieceFrames(block({}, []), TEE.allowances);
+    expect(empty.frames).toEqual(new Map());
+    expect(empty.roles).toEqual([]);
+    expect(empty.area!("front")).toBeNull();
   });
 });
 

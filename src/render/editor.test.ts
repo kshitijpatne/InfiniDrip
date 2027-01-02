@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { STANDARD_M, draftTshirt, rolePiece } from "../drafting";
 import { pieceHandles, editorViewBox } from "../edit";
-import { renderEditor } from "./editor";
+import { renderDirectHandles, renderEditor } from "./editor";
+import { BLUEPRINT } from "./theme";
 
 const front = rolePiece(draftTshirt(STANDARD_M), "front");
 const handles = pieceHandles(front);
@@ -24,4 +25,10 @@ describe("renderEditor", () => {
     expect(plain).not.toContain('stroke="#FFFFFF"');
     expect(picked).toContain('stroke="#FFFFFF"');
   });
+});
+
+it("draws the handle leaders in the palette's own marker colour when it is not the blueprint", () => {
+  const light = { ...BLUEPRINT, marker: "#336699" };
+  expect(renderDirectHandles(front, handles, null, light, () => "Corner", "")).toContain('data-direct-leader stroke="#336699"');
+  expect(renderDirectHandles(front, handles, null, BLUEPRINT, () => "Corner", "")).not.toContain("#336699");
 });

@@ -362,6 +362,23 @@ describe("review notes controller with real store and format", () => {
     await sendFile(new Uint8Array(), 1024 * 1024 + 1); await wait(() => expect(host.textContent).toContain("smaller than 1 MiB")); click("cancel-import");
     await sendFile(await fileOf([await note(2)])); await wait(() => expect(host.querySelector('[data-review-notes-import="preview"]')).not.toBeNull()); click("cancel-import"); expect(await readStore()).toHaveLength(0);
   });
+  it("bounds a review-note batch before reading any bytes", async () => {
+    await open();
+    const files = await Promise.all(Array.from({ length: 32 }, async (_, index) => ({
+      bytes: await fileOf([await note(index + 600)]), size: REVIEW_NOTES_MAX_BYTES / 2,
+    })));
+    await sendFiles(files);
+    await wait(() => expect(host.querySelector('[data-review-notes-import="preview"]')).not.toBeNull());
+    expect(await readStore()).toHaveLength(0);
+    click("cancel-import");
+    await sendFiles([...files, { bytes: new Uint8Array(), size: 0 }]);
+    await wait(() => expect(host.textContent).toContain("up to 32 notes files and 16 MiB total"));
+    click("cancel-import");
+    await sendFiles([{ ...files[0]!, size: files[0]!.size + 1 }, ...files.slice(1)]);
+    await wait(() => expect(host.textContent).toContain("up to 32 notes files and 16 MiB total"));
+    expect(await readStore()).toHaveLength(0);
+  });
+
   it("focuses the preview after selecting two returned files without writing notes", async () => {
     const returned = [await note(501), await note(502)];
     await open();

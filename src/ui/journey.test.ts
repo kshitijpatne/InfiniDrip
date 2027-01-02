@@ -69,7 +69,7 @@ describe("disclosureFor — progressive disclosure", () => {
     expect(disclosureFor("refine")).toEqual({
       controls: false, stretch: false, style: false, guidance: true,
       swatches: false, exports: false,
-      views: ["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"],
+      views: ["pattern", "body", "nest", "spec", "fabric", "check", "flat"],
     });
   });
 
@@ -77,7 +77,7 @@ describe("disclosureFor — progressive disclosure", () => {
     const expected = {
       controls: false, stretch: false, style: false, guidance: true,
       swatches: false, exports: true,
-      views: ["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"],
+      views: ["pattern", "body", "nest", "spec", "fabric", "check", "flat"],
     };
     expect(disclosureFor("output")).toEqual(expected);
     expect(disclosureFor("done")).toEqual(expected);
@@ -133,6 +133,19 @@ describe("journeyChecklist — readiness", () => {
     expect(journeyChecklist(readiness({ checksOk: true, checkReviewed: true })).map((item) => item.done)[3]).toBe(true);
     expect(journeyChecklist(readiness({ checksOk: false }))[3].next).toContain("Fix");
     expect(journeyChecklist(readiness({ checksOk: true, checkReviewed: false }))[3].next).toContain("Look over");
+  });
+});
+
+describe("journeyBarMarkup check count", () => {
+  it("shows how many checks wait on the Check stage, in words and as a number, and nowhere else", () => {
+    const counted = stageDocument(journeyBarMarkup("measure", readiness({ checksOk: false }), undefined, { checkCount: 3 }));
+    const check = counted.querySelector("#journey-step-refine")!;
+    expect(check.querySelector("[data-check-count]")!.textContent).toBe("3");
+    expect(check.getAttribute("aria-label")).toContain("3 to review");
+    expect(counted.querySelectorAll("[data-check-count]")).toHaveLength(1);
+    const none = stageDocument(journeyBarMarkup("measure", readiness(), undefined, { checkCount: 0 }));
+    expect(none.querySelector("[data-check-count]")).toBeNull();
+    expect(none.querySelector("#journey-step-refine")!.getAttribute("aria-label")).not.toContain("to review");
   });
 });
 

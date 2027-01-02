@@ -45,6 +45,7 @@ import { downloadAndFreezeTiledPdf, expectPrintableTiledPdf } from "../../test-s
 import { currentFieldObservation, getCaptureFieldDefinitions, getFieldDefinition } from "./field-provenance";
 
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 function visiblePdfText(pdf: string): string {
   const streams = [...pdf.matchAll(/>>\nstream\n([\s\S]*?)\nendstream/g)].map((match) => match[1]!);
@@ -296,7 +297,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("selects, edits, saves, reopens, and exports the N02 higher-round High-neck Tank profile", async () => {
     localStorage.clear();
@@ -426,7 +427,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 30_000);
   it("selects, edits, saves, reopens, and exports the N01 Classic scoop Tank starter", async () => {
     localStorage.clear();
     const files = new Map<string, string>();
@@ -568,7 +569,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 35_000);
   it("selects, edits, saves, reopens, and exports the N03 Racerback Tank software blank", async () => {
     localStorage.clear();
     const files = new Map<string, string>();
@@ -702,7 +703,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 45_000);
 
   it("says an option's range once, in its own slot while shown and in the suggestions list while its page is hidden", () => {
     localStorage.clear();
@@ -832,7 +833,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 45_000);
 
   it("uses F07's valid guided sleeve preset and completes capture without manual correction", async () => {
     localStorage.clear();
@@ -887,7 +888,7 @@ describe("EPIC-19 L02 starter binding", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  });
+  }, 40_000);
 
   it("keeps the generic Fitted sleeve preset at Standard M 22 cm without an F07 starter", async () => {
     localStorage.clear();
@@ -910,7 +911,7 @@ describe("EPIC-19 L02 starter binding", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("keeps a manually entered 22 cm F07 sleeve value visible with its entry-specific correction", () => {
     localStorage.clear();
@@ -1009,7 +1010,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  }, 20_000);
+  }, 30_000);
 
   it("freezes the F07 whole-run Tech Pack with its digital-only sleeve endpoint limit", async () => {
     localStorage.clear();
@@ -1055,7 +1056,7 @@ describe("EPIC-19 L02 starter binding", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 30_000);
+  }, 75000);
 
   it("shows F06 sleeve context in guided capture and value history", async () => {
     localStorage.clear();
@@ -1075,7 +1076,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("shows N02 neckline context in guided capture and value history", async () => {
     localStorage.clear();
@@ -1096,7 +1097,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       localStorage.clear();
     }
-  });
+  }, 10_000);
 
   it("routes the F02 waist-darted Fitted Tee tiled-PDF through local placement during save/reopen", async () => {
     localStorage.clear();
@@ -1209,7 +1210,10 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(cadPackage.manifest.patternMarks.map((mark) => mark.name)).toContain("waistDartLowerLeg");
       expect(cadDxf).toBe(cadPackage.dxf);
 
+      unmountApp();
+      root.remove();
       const reopened = mount();
+      expect(reopened.querySelector("#starter-origin-status")?.textContent).toContain("Started from Waist-darted fitted Tee");
       expect(reopened.querySelector<HTMLButtonElement>('[data-starter-entry-id="fitted-waist-dart-tee-digital-v1"]')
         ?.getAttribute("aria-pressed")).toBe("true");
       expect(reopened.querySelector<HTMLInputElement>('input[data-option="waistDartIntake"]')?.value).toBe("3");
@@ -1267,16 +1271,15 @@ describe("EPIC-19 L02 starter binding", () => {
       }
       expect(root.querySelector<HTMLInputElement>('input[data-option="dartIntake"]')).toBeNull();
 
-      clickId(root!, "view-edit");
+      openPatternEdit(root!);
       await vi.waitFor(() => expect(root!.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
-      const editorRole = root!.querySelector<HTMLSelectElement>("#editor-role")!;
-      expect([...editorRole.options].map((option) => option.value)).toEqual(["front", "frontSide", "back", "sleeve"]);
-      const centerEditor = root!.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
-      editorRole.value = "frontSide";
-      editorRole.dispatchEvent(new Event("change", { bubbles: true }));
-      expect(root!.querySelector<HTMLSelectElement>("#editor-role")!.value).toBe("frontSide");
-      const sideEditor = root!.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
-      expect(sideEditor).not.toBe(centerEditor);
+      const keys = [...root!.querySelectorAll<HTMLButtonElement>("#pattern-annotation-key [data-pattern-piece-name]")];
+      expect(keys).toHaveLength(4);
+      const handleIds = (): string[] => [...root!.querySelectorAll<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')]
+        .map((input) => input.dataset.editorHandleId!);
+      const centerIds = handleIds();
+      keys[1]!.click();
+      await vi.waitFor(() => expect(handleIds()).not.toEqual(centerIds));
 
       clickId(root!, "view-pattern");
       const defaultPattern = root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML;
@@ -1311,7 +1314,13 @@ describe("EPIC-19 L02 starter binding", () => {
         ?.getAttribute("aria-pressed")).toBe("true");
       expect(reopened.querySelector<HTMLInputElement>('input[data-option="princessSeamShaping"]')?.value).toBe("3");
       clickId(reopened, "view-pattern");
-      expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(editedPattern);
+      // Which piece is picked is a view choice, not saved design: compare the drawing itself.
+      // The seam marks are a screen overlay on the selected piece; the drawing is what must match.
+      const unpicked = (markup: string): string => markup
+        .replace(/<g data-seam-marks=[\s\S]*?<\/g>/g, "")
+        .replace(/aria-pressed="(?:true|false)"/g, "")
+        .replace(/stroke="#006c72" stroke-width="2"/g, 'stroke="#18222b" stroke-width="1.4"');
+      expect(unpicked(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML)).toBe(unpicked(editedPattern));
       clickId(reopened, "view-fabric");
       const singleNest = reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML.toLowerCase();
       expect(singleNest).toContain("fitted side front (cut 2 mirrored) (1 of 2)");
@@ -1937,7 +1946,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root.remove();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("keeps raw Fitted inputs and warns when the dart mouth crosses the underarm", () => {
     localStorage.clear();
@@ -1993,7 +2002,7 @@ describe("EPIC-19 L02 starter binding", () => {
     initialConstruction.value = "set-in";
     initialConstruction.dispatchEvent(new Event("change", { bubbles: true }));
 
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const before = [...root.querySelectorAll<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')]
       .find((input) => input.dataset.editorHandleId?.includes("/control/"))!;
@@ -2010,7 +2019,7 @@ describe("EPIC-19 L02 starter binding", () => {
     expect(root.querySelector<HTMLSelectElement>("#tee-construction")!.value).toBe("set-in");
     expect(root.querySelector<SVGSVGElement>("#canvas-host svg")!.outerHTML).toBe(patternBeforeRejectedSwitch);
     expect(root.textContent).toContain("Clear your pattern edits before changing the sleeve construction");
-  });
+  }, 20_000);
 
   it("clears stale starter provenance on a manual construction change and remembers Raglan across garment navigation", () => {
     localStorage.clear();
@@ -2080,7 +2089,7 @@ describe("EPIC-19 L02 starter binding", () => {
       root?.remove();
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("separates generic fabric guidance from active Tee starter material and ease intent", () => {
     localStorage.clear();

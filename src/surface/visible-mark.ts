@@ -148,17 +148,21 @@ const textOf = (blob: Blob): Promise<string> => typeof blob.text === "function" 
     reader.readAsText(blob);
   });
 
-export async function measureArtwork(blob: Blob, mimeType: string, read: ReadPixels = readPixels): Promise<MeasuredArtwork> {
+/** Decode the canvas used for both visible-ink measurement and registration output. */
+export async function readArtworkAnalysis(blob: Blob, mimeType: string, read: ReadPixels = readPixels) {
   const vector = mimeType === "image/svg+xml";
   const copy = vector ? svgAnalysisCopy(await textOf(blob)) : null;
   const drawable = copy ? new Blob([copy.text], { type: "image/svg+xml" }) : blob;
   const pixels = copy ? await read(drawable, copy.pixelW, copy.pixelH) : await read(drawable);
+  return { vector, drawable, pixels, unitsW: copy?.unitsW ?? pixels.width, unitsH: copy?.unitsH ?? pixels.height };
+}
+
+export async function measureArtwork(blob: Blob, mimeType: string, read: ReadPixels = readPixels): Promise<MeasuredArtwork> {
+  const { vector, drawable, pixels, unitsW, unitsH } = await readArtworkAnalysis(blob, mimeType, read);
   const found = scanInk(pixels.data, pixels.width, pixels.height);
   if (!found) {
     throw new UnusableArtwork("No visible mark: every pixel is transparent or nearly transparent. Choose another file.");
   }
-  const unitsW = copy ? copy.unitsW : pixels.width;
-  const unitsH = copy ? copy.unitsH : pixels.height;
   const sx = pixels.width / unitsW;
   const sy = pixels.height / unitsH;
   const warnings: string[] = [];

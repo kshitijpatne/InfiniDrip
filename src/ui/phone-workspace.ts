@@ -175,6 +175,9 @@ export function mountPhoneWorkspace(appRoot: HTMLElement, dependencies: PhoneWor
 
   const host = document.createElement("div");
   host.className = "phone-workspace";
+  // The line shown when the phone review opens stays; anything an operation said later is said once, on the tab it happened on.
+  const baselineStatus = phoneStatus(dependencies.getStatus());
+  let dismissedStatus: string | null = null;
 
   // The review shell detaches its listeners on dispose and forwards only ids of
   // available files in the current model, which is built with `view.targets`.
@@ -182,7 +185,15 @@ export function mountPhoneWorkspace(appRoot: HTMLElement, dependencies: PhoneWor
   const review = mountPhoneReview(host, modelFor(), {
     ...(dependencies.notesHost ? { notesHost: dependencies.notesHost } : {}),
     onImport: () => {
+      // A new operation speaks for itself, even in the words the last one used.
+      dismissedStatus = null;
       if (!dependencies.getBusy()) dependencies.onImport();
+    },
+    onSectionChange: () => {
+      // What an operation said (a refused backup) stays where it happened: another tab does not carry it along.
+      const said = phoneStatus(dependencies.getStatus());
+      if (said !== baselineStatus) dismissedStatus = said;
+      review.update(modelFor());
     },
     onDownload: (id) => {
       if (dependencies.getBusy()) return;
@@ -209,7 +220,7 @@ export function mountPhoneWorkspace(appRoot: HTMLElement, dependencies: PhoneWor
       revisionLabel: view.revisionLabel,
       previewStatus: status,
       files: view.files,
-      status: phoneStatus(projectStatus),
+      status: phoneStatus(projectStatus) === dismissedStatus ? "" : phoneStatus(projectStatus),
       busy: dependencies.getBusy(),
       ...(previewState.kind === "failed" ? { error: PREVIEW_FAILED_ERROR } : {}),
     };

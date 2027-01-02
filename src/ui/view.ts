@@ -13,6 +13,7 @@ import { catalogPreviewMarkup, type CatalogPreviewRequest } from "./catalog-prev
 import "./catalog-preview.css";
 import { Note, SEVERITY_ICON } from "../guidance";
 import { screenFabricName, screenLabel } from "../guidance/wording";
+import { editIssueLine, sizedIssueText, type EditIssueGroup } from "../edit/issue-groups";
 import { Report } from "../guidance";
 import { StyleMatch, Delta } from "../style";
 import { FIELDS, Field, numericRangeState } from "./controls";
@@ -239,15 +240,6 @@ export function controlsMarkup(
   const measurementFields = fields
     .map((id) => FIELDS.find((f) => f.id === id))
     .filter((f): f is Field => f !== undefined);
-  const chestSummaryLabel = recipeId === "tee" ? "Modeled chest circumference" : "Finished chest";
-  const modeledChestEase = recipeId === "tee" ? values.chestEase ?? m.ease : m.ease;
-  const finished = fields.includes("crotchDepth")
-    ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished waist: <span data-finished="waist" style="color:${T.line};font-family:ui-monospace,monospace">${m.waist + m.ease} cm</span> · Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
-    : fields.includes("chest")
-    ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">${chestSummaryLabel}: <span data-finished="chest" style="color:${T.line};font-family:ui-monospace,monospace">${m.chest + modeledChestEase} cm</span></div>`
-    : fields.includes("hip")
-      ? `<div style="font-size:14px;color:${T.label};margin-top:2px;margin-bottom:8px">Finished hip: <span data-finished="hip" style="color:${T.line};font-family:ui-monospace,monospace">${m.hip + m.ease} cm</span></div>`
-      : "";
   // The Tee shows every field of a step at once; other garments keep paged groups.
   const tee = recipeId === "tee";
   const optionRows = (option: GarmentOption): string => {
@@ -317,8 +309,7 @@ export function controlsMarkup(
       return f.id !== "ease" ? row
         : row.replace('aria-describedby="error-ease', 'aria-describedby="ease-slot error-ease') +
           `<div id="ease-slot" class="ease-slot" data-message-slot="ease"></div>`;
-    }).join("") +
-      (label === "Fit allowance" ? finished : ""),
+    }).join(""),
   }));
   const optionPages = [...groups].map(([label, groupOptions]) => ({
     label, option: true, stage: "fit", legend: tee && label === "Fit allowance" ? "Chest ease" : label,
@@ -350,10 +341,16 @@ export function controlsMarkup(
     `<button type="button" data-control-page-step="-1" aria-label="Previous measurement group" disabled>←</button>` +
     `<select id="control-page-select" aria-label="Measurement group">${selector}</select>` +
     `<button type="button" data-control-page-step="1" aria-label="Next measurement group"${pages.length < 2 ? " disabled" : ""}>→</button>` +
-    `</nav>${pageMarkup}${tee ? impact : ""}</section>`;
+    `</nav>${pageMarkup}${tee ? impact : ""}<div id="draft-measurements" hidden></div></section>`;
 }
 
 const FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(FIELDS.map((field) => [field.id, field.label]));
+
+/** The exact wording behind a summarising note, folded away until asked for. */
+function detailMarkup(lines: readonly string[] | undefined): string {
+  return !lines || lines.length === 0 ? ""
+    : `<details data-guidance-detail><summary>Exact values by size</summary><ul>${lines.map((line) => `<li>${escapeAttr(line)}</li>`).join("")}</ul></details>`;
+}
 
 const DOT: Record<Note["level"], string> = { ok: OK, info: T.label, warn: T.lineActive };
 
@@ -382,7 +379,7 @@ export function guidanceMarkup(
         ? `<button type="button" data-restore-guidance="${fieldName}" ` +
           `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">Restore</button>`
-        : `<button type="button" data-guidance-focus="${fieldName}" aria-controls="${controlId}" ` +
+        : `<button type="button" data-guidance-focus="${fieldName}"${fieldName === "semantic-edit" ? "" : ` aria-controls="${controlId}"`} ` +
           `style="flex:0 0 auto;padding:3px 6px;font-size:14px;cursor:pointer;background:${T.background};` +
           `color:${T.line};border:1px solid ${BORDER};border-radius:4px">${fieldName === "ease" ? "Adjust ease" : `Review ${actionLabel}`}</button>` +
           // A note that blocks files is never set aside: that would not lift the block.
@@ -394,7 +391,7 @@ export function guidanceMarkup(
     return `<div data-guidance-row="${index}"${fieldName ? ` data-guidance-field="${fieldName}"` : ""}${isIgnored ? " data-guidance-ignored" : ""} ` +
       `style="display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start;margin-bottom:10px;font-size:14px;line-height:1.4">` +
       `<span style="color:${DOT[n.level]};font-weight:700" aria-hidden="true">${SEVERITY_ICON[n.level]}</span>` +
-      `<span data-guidance-copy style="min-width:0;color:${T.line};overflow-wrap:anywhere">${n.text}${ignoredState}</span>` +
+      `<span data-guidance-copy style="min-width:0;color:${T.line};overflow-wrap:anywhere">${n.text}${ignoredState}${detailMarkup(n.detail)}</span>` +
       `<div data-guidance-actions style="grid-column:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${action}</div></div>`;
   }).join("");
   return panel("Guidance", verdict + rows);
@@ -508,8 +505,8 @@ export function styleMarkup(
     `letter-spacing:0.04em;margin-bottom:7px">Target fit</label>`;
   const cards = `<div class="fit-intent-cards" role="group" aria-label="Fit intent">` +
     allNames.map((name) => `<button type="button" class="fit-intent-card" data-style-target="${name}" ` +
-      `aria-pressed="${name === targetName}" aria-label="Choose ${name}" title="${styleDescription(name)}">` +
-      `<span class="fit-intent-card-name">${name}</span>` +
+      `aria-pressed="${name === targetName}" title="${styleDescription(name)}">` +
+      `<span class="fit-intent-card-name">${name}</span> ` +
       `<span class="fit-intent-card-description">${styleDescription(name)}</span></button>`).join("") +
     `</div>`;
 
@@ -574,6 +571,8 @@ export interface SurfacePanelData {
   readonly uiqArtworkEnabled?: boolean;
   /** Precomputed true-scale artwork-space preview SVG (empty when no artwork). */
   readonly preview: string;
+  /** The artwork images on the real pieces, true size; empty when there is nothing to draw it on. */
+  readonly piecePreview?: string;
 }
 
 const artworkUseLabel = (use: ArtworkPrintUse): string =>
@@ -835,9 +834,13 @@ export function surfaceMarkup(data: SurfacePanelData): string {
   const preview = `<div data-surface-preview-shell${data.preview === "" ? " hidden" : ""} class="surface-preview-shell"><h3>Placement preview · true scale</h3>` +
     `<div id="surface-preview">${data.preview}</div>` +
     `<p class="surface-help">This shows the artwork area, not the image itself.</p></div>`;
+  const onPieces = (data.piecePreview ?? "") === "" ? "" :
+    `<div class="surface-preview-shell" data-surface-piece-preview-shell><h3>On the pattern pieces · true size</h3>` +
+    `<div id="surface-piece-preview">${data.piecePreview}</div>` +
+    `<p class="surface-help">The image as saved, at its printed size, on the piece it is set on. A dashed frame means it is too close to a seam or the hem, or off the piece.</p></div>`;
   const newDimension = (id: "width" | "height", label: string, value: number): string =>
-    `<div class="surface-field"><label for="surface-new-${id}">Placement ${label.toLowerCase()} (cm)</label>` +
-    `<input id="surface-new-${id}" type="number" min="0" step="any" value="${value}" inputmode="decimal" aria-describedby="surface-new-size-help surface-form-error" aria-label="New placement ${label.toLowerCase()} in centimetres"/></div>`;
+    `<div class="surface-field"><label for="surface-new-${id}">Picture box ${label.toLowerCase()} (cm)</label>` +
+    `<input id="surface-new-${id}" type="number" min="0" step="any" value="${value}" inputmode="decimal" aria-describedby="surface-new-size-help surface-form-error"/></div>`;
   const form = `<section class="surface-add-form" aria-labelledby="surface-add-title">` +
     `<h3 id="surface-add-title">Add artwork placement</h3>` +
     `<fieldset class="surface-fieldset"><legend>Identity and target</legend>` +
@@ -846,7 +849,7 @@ export function surfaceMarkup(data: SurfacePanelData): string {
     `<div class="surface-field"><label for="surface-new-role">Pattern piece role</label><input id="surface-new-role" type="text" list="surface-piece-role-options" placeholder="Choose a role from the list" aria-label="New placement pattern piece role" aria-describedby="surface-new-role-help surface-form-error"/>${surfaceRoleHelp("surface-new-role-help", roles)}</div>` +
     `<div class="surface-field"><label for="surface-new-source">Source / asset reference (optional)</label><input id="surface-new-source" type="text" aria-label="New placement source or asset reference" aria-describedby="surface-new-source-help surface-form-error"/><p class="surface-help" id="surface-new-source-help">${SURFACE_SOURCE_HELP}</p></div></fieldset>` +
     `<fieldset class="surface-fieldset"><legend>Placement size</legend>` +
-    `<p class="surface-help" id="surface-new-size-help">Width and height are the size of the artwork area in cm.</p>` +
+    `<p class="surface-help" id="surface-new-size-help">These dimensions include transparent margins. On the pattern, you can move and resize the visible mark.</p>` +
     `<div class="surface-numeric-stack">${newDimension("width", "Width", 20)}${newDimension("height", "Height", 25)}</div></fieldset>` +
     `<div class="surface-dropzone" data-surface-new-dropzone>` +
     `<p>Drop one PNG, JPEG, WebP or SVG file here.</p>` +
@@ -856,7 +859,7 @@ export function surfaceMarkup(data: SurfacePanelData): string {
     `<button id="surface-new-clear-file" type="button" hidden>Clear selected image</button></div>` +
     `<button id="surface-add" type="button">Add placement</button>` +
     `<p id="surface-form-error" class="surface-error" role="status" aria-live="polite"></p></section>`;
-  return panel("Surface", `<div class="surface-panel-content">${surfaceRoleOptions(roles)}<p class="surface-intro">Record where a print, patch or colour block goes. Images stay on this device and do not change the pattern.</p>${list}${library}${form}${preview}</div>`);
+  return panel("Surface", `<div class="surface-panel-content">${surfaceRoleOptions(roles)}<p class="surface-intro">Record where a print, patch or colour block goes. Images stay on this device and do not change the pattern.</p>${list}${library}${form}${preview}${onPieces}</div>`);
 }
 
 interface ExportFormat {
@@ -937,6 +940,8 @@ export function exportButtonsMarkup(sizes: readonly SizeStep[], activeGarment = 
     teeNeckband +
     scope("whole-run", "All sizes", "Every size in one file", WHOLE_RUN_EXPORTS) +
     scope("current-style", "Artwork", "Artwork on this style", SURFACE_EXPORTS) +
+    `<details id="export-reader" class="export-reader" open hidden><summary>Read the tech pack here</summary>` +
+    `<div id="export-reader-body" class="export-reader__body" tabindex="0" role="region" aria-label="Tech pack, as the file will print it"></div></details>` +
     `<details id="production-pack-details" class="tech-pack-presentation">` +
     `<summary>Record of a saved version</summary>` +
     `<div id="production-pack-host" aria-live="polite"></div>` +
@@ -950,8 +955,8 @@ export function fabricStretchMarkup(current: string): string {
     .map((f) => `<option value="${f.name}" ${f.name === current ? "selected" : ""}>${screenFabricName(f.name)}</option>`)
     .join("");
   const cards = STRETCH_FABRICS.map((f) => `<button type="button" class="material-card" ` +
-    `data-material-option="${f.name}" aria-pressed="${f.name === current}" aria-label="Choose ${screenFabricName(f.name)}">` +
-    `<span class="material-card-name">${screenFabricName(f.name)}</span>` +
+    `data-material-option="${f.name}" aria-pressed="${f.name === current}">` +
+    `<span class="material-card-name">${screenFabricName(f.name)}</span> ` +
     `<span class="material-card-detail">${f.family === "knit" ? `${f.stretchPercent}% stretch` : "Stable woven"}</span></button>`).join("");
   return `<div id="stretch-host" role="group" aria-label="Material and stretch" style="display:flex;flex-direction:column;gap:7px;margin:4px 0">` +
     `<span style="font-size:14px;color:${T.label};text-transform:uppercase;letter-spacing:0.04em">Material / stretch</span>` +
@@ -977,7 +982,6 @@ export function viewToggleMarkup(active: string): string {
     `${btn("view-spec", "Spec", active === "spec")}` +
     `${btn("view-fabric", "Marker", active === "fabric")}` +
     `${btn("view-check", "Check", active === "check")}` +
-    `${btn("view-edit", "Edit", active === "edit")}` +
     `${btn("view-flat", "Technical flat", active === "flat")}</div></details>` +
     `<p id="flat-view-availability" hidden role="note" style="flex-basis:100%;margin:2px 0;font-size:14px"></p></div>`;
 }
@@ -1008,7 +1012,11 @@ export function bodyCroquisToggleMarkup(active: BodyCroquisView): string {
     `${btn("body-front-back", "Front + Back", active === "front-back")}` +
     `${btn("body-front", "Front", active === "front")}` +
     `${btn("body-back", "Back", active === "back")}` +
-    `${btn("body-side", "Side", active === "side")}</div>`;
+    `${btn("body-side", "Side", active === "side")}` +
+    `<button id="body-figure" type="button" aria-label="Bare figure: show the body figure, drawn from your measurements" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;margin-left:8px;` +
+    `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Bare figure</button>` +
+    `<button id="body-garment" type="button" aria-label="Garment on figure: lay the pattern pieces over the body figure, at the same scale" aria-pressed="false" style="padding:4px 10px;font-size:14px;cursor:pointer;` +
+    `background:${T.background};color:${T.line};border:1px solid ${BORDER};border-radius:5px">Garment on figure</button><span id="body-figure-scale-note" hidden>Flat pattern reference</span></div>`;
 }
 
 const INSPECTION_TITLES: Record<string, string> = {
@@ -1155,10 +1163,10 @@ export function garmentToggleMarkup(
   const cards = GARMENTS.map((g) => {
     const ui = GARMENT_UI[g.name];
     return `<button id="garment-${g.name}" class="garment-card" type="button" data-catalog-item ` +
-      `data-garment-region="${ui.region}" aria-pressed="${g.name === active}" aria-label="Choose ${g.label}">` +
+      `data-garment-region="${ui.region}" aria-pressed="${g.name === active}">` +
       catalogThumbnail(theme, g.name, { recipeId: g.name, mainPiecesOnly: true }) +
-      `<span class="garment-card-title">${g.label}</span>` +
-      `<span class="garment-card-summary">${ui.summary}</span>` +
+      `<span class="garment-card-title">${g.label}</span> ` +
+      `<span class="garment-card-summary">${ui.summary}</span> ` +
       `<span class="garment-card-detail">${ui.detail}</span></button>`;
   }).join("");
   const starterCards = (entries: typeof STARTER_REGISTRY.entries): string => entries.map((entry) => {
@@ -1170,7 +1178,7 @@ export function garmentToggleMarkup(
       `<button id="starter-${escapeAttr(entry.entryId)}" class="garment-card starter-entry-select" type="button" ` +
       `data-starter-entry-id="${escapeAttr(entry.entryId)}" aria-pressed="${selected}" aria-describedby="${limitsId}">` +
       starterThumbnail(theme, entry) +
-      `<span class="garment-card-title">${escapeAttr(screenGarmentName(entry.label))}</span>` +
+      `<span class="garment-card-title">${escapeAttr(screenGarmentName(entry.label))}</span> ` +
       `<span class="garment-card-summary">${escapeAttr(words.summary)}</span>` +
       `</button>` +
       `<details id="${limitsId}" class="starter-entry-limits"><summary>About this starter</summary>` +
@@ -1248,7 +1256,6 @@ export function editorHintMarkup(
 
 export interface SemanticEditorHintState {
   readonly status: "checking" | "ready" | "blocked" | "rebase-required" | "failed";
-  readonly roles: readonly string[];
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly canRebase: boolean;
@@ -1259,12 +1266,8 @@ export interface SemanticEditorHintState {
 /** Persisted edit controls and their source/revision limitations. */
 export function semanticEditorHintMarkup(
   issues: readonly SemanticEditIssue[],
-  editedRole: string,
   state: SemanticEditorHintState,
 ): string {
-  const roleOptions = [...new Set(state.roles)].map((role) =>
-    '<option value="' + escapeAttr(role) + '"' + (role === editedRole ? " selected" : "") + ">" +
-    escapeAttr(role.replace(/([A-Z])/g, " $1").replace(/[-_]/g, " ")) + "</option>").join("");
   const statusText = state.status === "checking" ? "Checking"
     : state.status === "rebase-required" ? "Review your edits"
       : state.status === "failed" ? "Pattern unavailable"
@@ -1274,7 +1277,7 @@ export function semanticEditorHintMarkup(
     ? '<ul style="margin:4px 0 0;padding-left:22px">' + issues.map((issue) =>
       '<li data-editor-issue="' + escapeAttr(issue.code) + '"' +
       (issue.sizeLabel ? ' data-editor-size="' + escapeAttr(issue.sizeLabel) + '"' : "") + ">" +
-      (issue.sizeLabel ? escapeAttr(issue.sizeLabel) + ": " : "") + escapeAttr(issue.message) + "</li>").join("") + "</ul>"
+      escapeAttr(sizedIssueText(issue)) + "</li>").join("") + "</ul>"
     : "";
   const validation = state.status === "checking"
     ? '<p role="status" data-editor-validation="checking">Checking your edit in every size. Files wait until it is done.</p>'
@@ -1292,23 +1295,23 @@ export function semanticEditorHintMarkup(
     : "";
   return '<div data-editor-contract="semantic" style="margin-top:6px;font-size:14px;color:' + T.label + '">' +
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-    '<label for="editor-role" style="color:' + T.line + '">Pattern piece</label>' +
-    '<select id="editor-role" aria-label="Pattern piece">' + roleOptions + "</select>" +
     '<button id="editor-undo" type="button"' + (state.canUndo ? "" : " disabled") + ">Undo edit</button>" +
     '<button id="editor-redo" type="button"' + (state.canRedo ? "" : " disabled") + ">Redo edit</button>" +
     '<button id="editor-rebase" type="button"' + (state.canRebase ? "" : " hidden") + ">Update edits</button>" +
     '<button id="editor-reset" type="button"' + (state.hasEdits ? "" : " disabled") + ">Clear all edits</button>" +
     '<span role="status" data-editor-state>' + statusText + "</span></div>" +
-    "<p>Drag a corner or curve point, or type its position in cm. The body and assembled pictures do not show edits.</p>" +
+    "<p>Pick a piece, then drag a corner, curve point or edge diamond, use the arrow keys, or type exact positions below. The Body view lays your edited flat pieces on the figure as a reference, not as a sewn garment; the assembled picture does not show edits.</p>" +
     feedback + validation + "</div>";
 }
 
-/** Numeric equivalents for every pointer handle. They keep Edit usable with a
+/** Numeric equivalents for every pointer handle; a dart's tip is named as one, like its handle on the drawing. They keep Edit usable with a
  * keyboard or assistive technology while retaining the pointer canvas as a
  * quick exploratory surface. */
-export function editorHandleControlsMarkup(handles: readonly Handle[]): string {
+export function editorHandleControlsMarkup(handles: readonly Handle[], dartTipIds: ReadonlySet<string> = new Set()): string {
+  let tipNumber = 0;
   const rows = handles.map((handle, index) => {
-    const label = handle.kind === "vertex" ? `Corner ${index + 1}` : `Curve control ${index + 1}`;
+    const label = dartTipIds.has(handle.id) ? `Dart tip ${++tipNumber}`
+      : handle.kind === "vertex" ? `Corner ${index + 1}` : `Curve control ${index + 1}`;
     const input = (axis: "x" | "y", value: number): string =>
       `<label style="display:inline-flex;gap:4px;align-items:center;font-size:14px;color:${T.label}">` +
       `${axis.toUpperCase()} ${numericControlMarkup(
@@ -1344,8 +1347,8 @@ export function fabricWidthMarkup(width: number): string {
     `margin-right:4px">Fabric width</span>` +
     `${widthInput}<span id="error-fabric-width" role="status"></span>` +
     `<span style="width:8px"></span>` +
-    `${scopeBtn("nest-single", "Single size", "Nest the selected size only", true)}` +
-    `${scopeBtn("nest-marker", "Graded marker", "Nest every graded size", false)}` +
+    `${scopeBtn("nest-single", "Single size", "Single size: nest the selected size only", true)}` +
+    `${scopeBtn("nest-marker", "Graded marker", "Graded marker: nest every graded size", false)}` +
     `<span id="nest-scope-help" style="font-size:14px;color:${T.label};flex-basis:100%">` +
     `Single size uses <strong id="nest-selected-size">M</strong>; Graded marker includes every graded size.</span></div>`;
 }
@@ -1504,6 +1507,31 @@ export function gradePlanNoticeMarkup(approved: boolean, outputBaseSaved: boolea
   return text === "" ? "" : `<p role="status" data-grade-plan-required>${text}</p>`;
 }
 
+/** Pattern-edit problems that are in sizes other than the one the checks above read. */
+export interface CheckSizeIssues {
+  /** The size the list above judges; null where no list is shown. */
+  readonly baseLabel: string | null;
+  readonly groups: readonly EditIssueGroup[];
+}
+
+/** One failing row per seam or check, with the sizes it fails in and the exact values folded beneath. */
+export function editIssueListMarkup(groups: readonly EditIssueGroup[], title: string): string {
+  const count = editIssueCount(groups);
+  const heading = `${title} — ${count} ${count === 1 ? "issue" : "issues"}`;
+  const rows = groups.map((group) => `<div data-check-size-issue style="display:flex;gap:10px;align-items:baseline;margin-bottom:9px;font-size:14px">` +
+    `<span style="flex:0 0 14px;color:${T.lineActive};font-weight:700" aria-hidden="true">✗</span>` +
+    `<span style="flex:1;color:${T.line};overflow-wrap:anywhere">${escapeAttr(editIssueLine(group))}` +
+    (group.rows.length === 0 ? "" : `<details data-check-size-values><summary>Exact values by size</summary><ul>` +
+      group.rows.map((row) => `<li>${escapeAttr(row.size)}: ${escapeAttr(row.text)}</li>`).join("") + `</ul></details>`) +
+    `</span></div>`).join("");
+  return `<section data-check-size-issues aria-label="${escapeAttr(heading)}"><h3 style="margin:14px 0 8px;font:inherit;font-weight:600;color:${T.line}">${escapeAttr(heading)}</h3>${rows}</section>`;
+}
+
+/** The count a heading gives: a size's own wording counts once, an issue that names no check once. */
+export function editIssueCount(groups: readonly EditIssueGroup[]): number {
+  return groups.reduce((sum, group) => sum + Math.max(1, group.rows.length), 0);
+}
+
 /** The production-readiness report: a pass/fail verdict banner over the check list.
  *  `plausible` gates the GREEN state: geometry can pass (it sews) while the numbers
  *  are still an impossible body — that must not read as a green "ready". */
@@ -1519,11 +1547,16 @@ export function checkMarkup(
   blockedBy: string | null = null,
   /** Only some files are stopped; the banner says no more than that. */
   someFilesOnly = false,
+  /** Problems a pattern edit causes in other sizes, which the list above (one size) cannot show. */
+  sizeIssues: CheckSizeIssues | null = null,
 ): string {
-  const green = report.ok && plausible && blockedBy === null;
+  const otherSizes = sizeIssues !== null && sizeIssues.groups.length > 0 ? sizeIssues : null;
+  const green = report.ok && plausible && blockedBy === null && otherSizes === null;
   const bannerText = green ? ""
     : !report.ok
       ? "✗ Fix the failed checks before making files."
+      : otherSizes !== null && blockedBy === null
+        ? "✗ Fix the sizes listed below before making files."
       : blockedBy === null
         ? "⚠ Fix the highlighted items before making files."
         : `⚠ ${someFilesOnly ? "Some files need a fix first" : "Fix this before making files"}: ${escapeAttr(blockedBy)}`;
@@ -1550,7 +1583,11 @@ export function checkMarkup(
       `<span>⚠ ${note.text}</span>` +
       `<button type="button" data-restore-guidance="${note.field}">Restore</button></div>`).join("") +
     `</aside>`;
-  return `<div style="background:${T.background};border-radius:8px;padding:14px">${banner}${gradePlanNotice}${dismissedMarkup}${rows}</div>`;
+  const baseHeading = otherSizes?.baseLabel
+    ? `<h3 data-check-base-size style="margin:0 0 8px;font:inherit;font-weight:600;color:${T.line}">Base size ${escapeAttr(otherSizes.baseLabel)}${report.ok ? " — all checks pass" : ""}</h3>` : "";
+  const otherMarkup = otherSizes === null ? ""
+    : editIssueListMarkup(otherSizes.groups, otherSizes.baseLabel ? "Other sizes" : "Sizes to fix");
+  return `<div style="background:${T.background};border-radius:8px;padding:14px">${banner}${gradePlanNotice}${dismissedMarkup}${baseHeading}${rows}${otherMarkup}</div>`;
 }
 
 /** Area switcher for the shell. It stays hidden until mountStudioNavigation()
@@ -1598,7 +1635,7 @@ function garmentPanelMarkup(): string {
     `<button id="open-templates" type="button">Templates</button></div>` +
     `<div id="garment-panel-pieces" role="group" aria-label="Pattern pieces"></div>` +
     `<div id="garment-panel-piece"><h3 id="garment-panel-piece-name"></h3><p id="garment-panel-piece-size"></p></div>` +
-    `<div id="hem-panel" hidden><p>Drag the hem, press the up or down arrow on the hem handle (Shift for 2 cm), or type a length.</p><label for="hem-length">Length (cm)</label>` +
+    `<div id="hem-panel" hidden><p>Type the length. To reshape the hem edge itself, pick a piece in Pattern and move its edge.</p><label for="hem-length">Length (cm)</label>` +
     `<input id="hem-length" type="text" inputmode="decimal" autocomplete="off" aria-describedby="hem-length-error">` +
     `<p id="hem-length-error" data-message-slot="hem-length"></p></div>` +
     `<button id="garment-panel-measure" type="button">Open related measurements</button></section>`;
@@ -1639,11 +1676,11 @@ export function appShellMarkup(
     `<button id="load-pattern" type="button" title="Replace this workspace with your last local save">Load</button>` +
     `${themeSettingsMarkup({ preference: "system", theme })}${helpMenuMarkup()}</div></header>` +
     `<div id="recovery-host"></div>` + switchConfirmMarkup() +
-    `<div id="workspace-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="workspace-confirm-title">` +
+    `<dialog id="workspace-confirm" hidden aria-labelledby="workspace-confirm-title" aria-describedby="workspace-confirm-detail">` +
     `<div class="workspace-confirm-card"><h2 id="workspace-confirm-title">Replace this workspace?</h2>` +
-    `<p>Your current unsaved changes will be replaced by the last local save.</p>` +
+    `<p id="workspace-confirm-detail"></p>` +
     `<div class="workspace-confirm-actions"><button id="workspace-confirm-cancel" type="button">Keep editing</button>` +
-    `<button id="workspace-confirm-accept" type="button">Load saved workspace</button></div></div></div>` +
+    `<button id="workspace-confirm-accept" type="button">Load saved workspace</button></div></div></dialog>` +
     `<section id="studio-route-projects" class="studio-route" data-studio-route-panel="projects" aria-labelledby="studio-projects-title">` +
     `<h2 id="studio-projects-title" class="studio-route-title">Projects</h2>` +
     `<div id="project-manager-host"></div>` +

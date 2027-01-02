@@ -281,11 +281,10 @@ export function tankN06ArmholeLengthNote(
   measurements: Pick<Measurements, "armholeDepth" | "length">,
 ): Note | null {
   if (!armholeReachesLength(measurements)) return null;
-  const { armholeDepth, length } = measurements;
   return {
     level: "warn",
     field: "armholeDepth",
-    text: `The armhole is as deep as the whole top. Reduce Target underarm drop below ${length} cm or lengthen the tank; it is ${armholeDepth} cm now.`,
+    text: "The armhole reaches the hem. Make the armhole shallower or lengthen the tank.",
   };
 }
 

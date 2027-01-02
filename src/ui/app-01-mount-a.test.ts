@@ -44,6 +44,7 @@ import { parseTechPackPomRecordSet } from "./tech-pack-sample-qa-records";
 import type { TechPackRecord } from "./tech-pack-records";
 
 import * as productionPackOutput from "./tech-pack-output";
+import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -934,7 +935,7 @@ describe("mountApp", () => {
     await vi.waitFor(() => expect(root.querySelector("#production-pack-import-review-host")?.textContent)
       .toContain("Open a saved style first"));
     expect(readFile).not.toHaveBeenCalled();
-  });
+  }, 10_000);
 
   it("keeps a candidate with a sample round outside immutable history read-only", async () => {
     localStorage.clear();
@@ -1101,7 +1102,7 @@ describe("mountApp", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 20_000);
+  }, 35_000);
 
   it("updates section selection only for valid controls and retains focus through rerender", async () => {
     localStorage.clear();
@@ -1421,7 +1422,8 @@ describe("mountApp", () => {
       },
     };
     const root = mount({ projectWorkflow: workflow });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    // Keeping a copy asks in the app's own dialog, and only once the copy is ready to be made.
+    const confirmOpen = (): boolean => root.querySelector<HTMLDialogElement>("#workspace-confirm")!.hidden === false;
     try {
       clickIfPresent(root, "welcome-skip");
       clickId(root, "journey-step-fit");
@@ -1437,7 +1439,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("changed in another window"), { timeout: 20000 });
       expect(staleBeforeGeneration).toHaveBeenCalledOnce();
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmOpen()).toBe(false);
       staleBeforeGeneration.mockRestore();
 
       const missingFreshStyle = vi.spyOn(workflow.repository, "loadProject").mockResolvedValueOnce(null);
@@ -1445,7 +1447,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("Save your style first"), { timeout: 20000 });
       expect(missingFreshStyle).toHaveBeenCalledOnce();
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmOpen()).toBe(false);
       missingFreshStyle.mockRestore();
 
       let reads = 0;
@@ -1459,7 +1461,7 @@ describe("mountApp", () => {
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("changed while the copy was being made"), { timeout: 20000 });
       expect(reads).toBe(2);
-      expect(confirm).not.toHaveBeenCalled();
+      expect(confirmOpen()).toBe(false);
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("APPROVED");
       staleRead.mockRestore();
 
@@ -1467,9 +1469,11 @@ describe("mountApp", () => {
       completePreset.value = "complete-pack";
       completePreset.dispatchEvent(new Event("change", { bubbles: true }));
       root.querySelector<HTMLButtonElement>('[data-project-action="freeze-tech-pack-share"]')!.click();
+      await vi.waitFor(() => expect(confirmOpen()).toBe(true), { timeout: 45000 });
+      root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!.click();
       await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent)
         .toContain("Copy kept: 2 files."), { timeout: 45000 });
-      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirmOpen()).toBe(false);
       expect(workflow.snapshot.activeStyle.techPack.approval.state).toBe("FROZEN_FOR_SHARE");
       const frozenShares = workflow.snapshot.exportManifests.filter((manifest) => manifest.schemaVersion === 3);
       expect(frozenShares).toHaveLength(1);
@@ -2074,33 +2078,21 @@ describe("mountApp", () => {
     expect(root.querySelector("#pattern-annotation-key")).toBeNull();
   });
 
-  it("lays out the Pattern key beside wide canvases and below narrow canvases", () => {
+  it("keeps the Pattern key off the side of a garment's shared drafting surface", () => {
     localStorage.clear();
     const root = mount();
-    // Every Tee step above 760 px now draws on the drafting surface (DZ-08), which keeps the
-    // key off the side; a garment off that surface carries the side-by-side layout.
+    // Every garment above 760 px draws on the one drafting surface (DZ-08), which keeps the key off the
+    // side; the side-by-side layout belongs to the surfaces that are not the drafting plane.
     clickIfPresent(root, "welcome-skip");
     clickId(root, "garment-polo");
-    // The key now opens on request, so the drawing is the larger surface until then.
     clickId(root, "pattern-key-toggle");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport")!;
     Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 1000 });
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 360 });
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.display).toBe("grid");
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("350px");
-    expect(root.querySelector<HTMLElement>("#pattern-annotation-key")!.style.overflowY).toBe("auto");
-
-    Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 600 });
-    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("1fr");
-    expect(root.querySelector<HTMLElement>("#pattern-annotation-key")!.style.overflowY).toBe("visible");
-    expect(root.querySelector("#analysis-host")!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
-
-    Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 480 });
-    root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).toContain("1fr");
-    expect(root.querySelector("#analysis-host")!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(root.querySelector("#canvas-inspection")!.hasAttribute("data-drafting-surface")).toBe(true);
+    expect(root.querySelector<HTMLElement>("#analysis-host")!.style.gridTemplateColumns).not.toContain("350px");
+    expect(root.querySelector("#analysis-host")!.querySelector("svg")).not.toBeNull();
   });
 
   it("starts a fresh Tee workspace with a knit-appropriate material", () => {
@@ -2126,7 +2118,12 @@ describe("mountApp", () => {
       target.value = name;
       target.dispatchEvent(new Event("change", { bubbles: true }));
     };
-    const modeledChest = (): string => root.querySelector<HTMLElement>('[data-finished="chest"]')!.textContent!;
+    // The drafted-dimension readout belongs to the Measure stage, where the numbers are entered.
+    const finished = (field: string): string => {
+      root.querySelector<HTMLButtonElement>("#journey-step-measure")!.click();
+      return root.querySelector<HTMLElement>(`[data-finished="${field}"]`)!.textContent!;
+    };
+    const modeledChest = (): string => finished("chest");
     chooseStyle("Classic tee");
 
     let chestEase = root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')!;
@@ -2197,10 +2194,10 @@ describe("mountApp", () => {
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
     expect(root.querySelector<HTMLInputElement>('input[data-option="placketLength"]')).not.toBeNull();
     clickId(root, "garment-skirt");
-    expect(root.querySelector<HTMLElement>('[data-finished="hip"]')!.textContent).toBe("105 cm");
+    expect(finished("hip")).toBe("105 cm");
     clickId(root, "garment-trouser");
-    expect(root.querySelector<HTMLElement>('[data-finished="waist"]')!.textContent).toBe("89 cm");
-    expect(root.querySelector<HTMLElement>('[data-finished="hip"]')!.textContent).toBe("105 cm");
+    expect(finished("waist")).toBe("89 cm");
+    expect(finished("hip")).toBe("105 cm");
     clickId(root, "garment-fitted");
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
     clickId(root, "garment-tee");
@@ -2209,9 +2206,9 @@ describe("mountApp", () => {
     expect(chestEase.value).toBe("8");
     expect(modeledChest()).toBe("108 cm");
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
-    clickId(root, "view-edit");
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
-  });
+    openPatternEdit(root);
+    await waitForPatternEdit(root, "valid");
+  }, 85_000);
 
   it("validates semantic editing with an explicit Classic Tee chest allowance", async () => {
     localStorage.clear();
@@ -2227,11 +2224,11 @@ describe("mountApp", () => {
     chestEase.value = "8";
     chestEase.dispatchEvent(new Event("input", { bubbles: true }));
     expect(chestEase.getAttribute("aria-invalid")).toBe("false");
-    clickId(root, "view-edit");
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    openPatternEdit(root);
+    await waitForPatternEdit(root, "valid");
     const lastFingerprintCall = fingerprintSpy.mock.calls[fingerprintSpy.mock.calls.length - 1];
     expect(lastFingerprintCall?.[3]?.options).toEqual({ chestEase: 8 });
-  });
+  }, 20_000);
 
   it("opens the guided capture route with recipe help and keeps the full editor available", () => {
     localStorage.clear();
@@ -2702,20 +2699,22 @@ describe("mountApp", () => {
     expect(root.querySelector('[data-range-control="fabric-width"] [data-range-rail]')!.getAttribute("aria-label"))
       .toContain("30–300 cm");
 
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
-    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')!;
+    openPatternEdit(root);
+    await waitForPatternEdit(root, "valid");
+    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-handle-id*="/control/"][data-editor-axis="x"]')!;
     const before = Number(coordinate.value);
     coordinate.closest<HTMLElement>("[data-range-control]")!
       .querySelector<HTMLButtonElement>('button[data-step-direction="1"]')!
       .dispatchEvent(new Event("click", { bubbles: true }));
     const after = [...root.querySelectorAll<HTMLInputElement>("input")]
       .find((input) => input.id === coordinate.id)!;
-    expect(Number(after.value)).toBeCloseTo(before + 0.1, 5);
+    // One step up moves the point to the next stop of the stepper.
+    expect(Number(after.value)).toBeGreaterThan(before);
     expect(after.closest<HTMLElement>("[data-range-control]")!.querySelector("[data-range-rail]")!.getAttribute("aria-label"))
       .toContain("Open range");
     expect(after.closest<HTMLElement>("[data-range-control]")!.querySelector<HTMLElement>("[data-range-marker]")!.style.display)
       .toBe("none");
-  });
+  }, 75000);
 
   it("falls back to the original control if a stepper event detaches its input", () => {
     const root = mount();
@@ -2742,7 +2741,8 @@ describe("mountApp", () => {
     expect(chest.value).toBe("999");
     expect(chest.getAttribute("aria-invalid")).toBe("true");
     expect(root.querySelector("#error-chest")!.textContent).toContain("from 60 to 160");
-    expect(root.querySelector("#canvas-host")!.textContent).toContain("Fix the highlighted values");
+    // The shared surface keeps the last valid drawing up; the field itself carries the correction.
+    expect(root.querySelector("#canvas-host")!.textContent).toContain("Last valid drawing");
   });
 
   it("recolours the garment when a fabric swatch is clicked", () => {

@@ -7,6 +7,7 @@ import { G04_TECHNICAL_FLAT_MAPPINGS } from "../render/technical-flat-mapping";
 import { Measurements, STANDARD_M, Piece, STRETCH_FABRICS, GarmentOptionsByRecipe, GarmentOptions, JeansOptions, defaultGarmentOptions, garmentOptionsForStyle, optionAppliesToStarterEntry, wovenHipBelowHem, wovenHipBelowHemNote, usesFittedPrincessSeam, fittedArmholeLengthRefusal, wovenShirtBodyHalfWidths, wovenShirtHipStationY, withModeledPomLabels, pomsForRecipeOptions, notchesForRecipeOptions, piecesForRecipeBlock, recipeA0OverflowEnabled, optionalOptionActionLabel, draftJeansWithGuidance, jeansSizeRunWithGuidance, dartOf, lineMark } from "../drafting";
 import { gradeRecipeRun, gradeMeasurements, draftRecipeAtSize, draftRecipeReviewAtSize, specSheet, GARMENTS, GarmentRecipe, garmentByName, garmentForConstruction } from "../drafting";
 import { block, blockPieces } from "../drafting";
+import { pieceToPath } from "../render/shape";
 import { grainlineMarkSegments, resolveGrainline } from "../render/notch";
 import { teeNeckbandTechPackOptions, teeVBandTechPackOptions } from "../drafting/vneck-band-output";
 import {
@@ -26,17 +27,27 @@ import {
 import { rangeCorrection, screenFabricName, screenLabel } from "../guidance/wording";
 import { wovenShirtAllowances } from "../drafting/shirt";
 import type { AllowanceSpec } from "../drafting/allowance";
-import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
-import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderEditor, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, DEFAULT_FABRIC } from "../render";
+import { exportSvg, exportDxf, exportPdf, exportPrintPdf, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, exportProjectorSvg, exportA0Pdf, a0OversizedPieceNames, exportSurfaceSheet, exportSurfacePlacementPdf, placementReference, placementPagesForPack, type PlacementPages, type SurfacePlacementReference, flattenPiece, nestPieces, gradedMarker, gradedMarkerForRun, createDxfInterchangePackage, auditDxfInterchangeRoundTrip } from "../export";
+import { renderSeamMarks, edgePath } from "../render/editor";
+import { planSeamMatch, seamPairsForPiece, seamSideEdges, type SeamPair } from "../edit/seam-link";
+import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legend";
+import { plainPatternName } from "../edit/plain-names";
+import { editIssueDetails, editIssueSummary, groupEditIssues, withoutInternalSize } from "../edit/issue-groups";
+import { latestMemo } from "./latest-memo";
+import { createSemanticSourceResolver, type SemanticSourceRuntime } from "./semantic-source";
+import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
-import { moveHandle, nearestHandle, editorViewBox, viewboxPointToCm, Handle } from "../edit";
+import { moveHandle, edgeHandles, edgeMiddle, straightenEdgeMoves, Handle } from "../edit";
 import {
   appendSemanticEditOperations,
+  blockingGeometryIssue,
   createAnchorMoveOperation,
+  createTopologyOperation,
   emptySemanticEditDocument,
+  foldEdgeName,
+  handleAxisLock,
   evaluateSemanticEditDocument,
-  inspectSemanticEditCandidate,
   requireSemanticEditEvaluation,
   requireSemanticEditSize,
   rebaseSemanticEditDocument,
@@ -48,18 +59,22 @@ import {
   type SemanticEditDocument,
   type SemanticEditEvaluation,
   type SemanticEditIssue,
+  type SemanticEditOperation,
   type SemanticEditSourceInputs,
 } from "../edit/semantic-edit";
+import type { TopologyAction } from "../edit/topology";
+import { DEFAULT_DART, nextDartKey, topologyPanelMarkup } from "./topology-panel";
+import { dartTips, dartWords } from "../edit/dart-tip";
 import type { Block } from "../drafting/block";
 import { activeCanvasPalette, UI_INLINE } from "./ui-theme";
 import { createThemeController, mountThemeSettings, type ThemeController } from "./theme-controller";
 import { guide, Note } from "../guidance";
-import { garmentReport, implausibleFields, MEASUREMENT_BOUNDS, plausibilityChecks, RATIO_BOUNDS } from "../guidance";
+import { garmentReport, guidanceMeasurementFields, implausibleFields, MEASUREMENT_BOUNDS, plausibilityChecks, RATIO_BOUNDS } from "../guidance";
 import { surfaceGuidance } from "../guidance/surface-notes";
 import { availableLengthError, bufferError } from "../export/nesting-intelligence";
 import { matchStyle, styleNames } from "../style";
 import { FIELDS, applyChange, inputError, numericRangePosition, numericRangeState, stepNumericValue } from "./controls";
-import { appShellMarkup, controlsMarkup, teeRangeText, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
+import { appShellMarkup, controlsMarkup, teeRangeText, optionStatusText, optionResetText, guidanceMarkup, styleMarkup, surfaceMarkup, artworkLibraryResultsMarkup, nestIntelReadout, specTableMarkup, customOneSizeSpecMarkup, checkMarkup, editIssueListMarkup, gradePlanNoticeMarkup, SIZE_PLAN_SAVE_NOTE, semanticEditorHintMarkup, editorHandleControlsMarkup, inspectionMarkup, patternAnnotationKeyMarkup, refreshCatalogThumbnails, BodyCroquisView, type ArtworkLibraryPanelData } from "./view";
 import { mountPhoneWorkspace, type PhoneWorkspaceHandle } from "./phone-workspace";
 import { mountReviewNotesWorkspace, type ReviewNotesWorkspace } from "./review-notes-workspace";
 import { buildReviewNotesContext } from "./review-notes-context";
@@ -76,15 +91,13 @@ import {
   printAtHomeFacts, type OutputItem, type OutputPanelModel,
 } from "./check-export";
 import type { CheckResult } from "../guidance/check";
-import { mountHemHandle, type HemHandle } from "./hem-edit";
-import { fieldSlotMessage, topMessage } from "./message-slots";
+import { fieldSlotMessage } from "./message-slots";
 import {
   frameAt, frameDrawing, placeDrawing, reachableShift, viewBoxOf, zoomAbout,
   type DrawingAnchor, type DrawingFrame, type Point,
 } from "./drafting-surface";
 import { openSpotlightTour, type SpotlightTour, type TourStop } from "./spotlight-tour";
 import { templateDifferences, templateOverlayMarkup } from "./template-preview";
-import { blueprintFrames } from "../render/canvas";
 import { pieceBounds } from "../render/shape";
 import "./tech-pack-reader.css";
 import { mountStudioNavigation } from "./studio-navigation";
@@ -106,8 +119,10 @@ import { TANK_N04_ENTRY_ID, TANK_N05_ENTRY_ID, TANK_N06_ENTRY_ID, TANK_N07_ENTRY
 import { SKIRT_A_LINE_ENTRY_ID, SKIRT_A_LINE_HEM_SWEEP_OPTION_ID, SKIRT_PENCIL_ENTRY_ID, SKIRT_PENCIL_HEM_TAPER_OPTION_ID, SKIRT_GATHERED_ENTRY_ID, SKIRT_GATHER_RATIO_OPTION_ID, SKIRT_CASING_DEPTH_OPTION_ID, SKIRT_BOX_PLEAT_ENTRY_ID, SKIRT_BOX_PLEAT_COUNT_OPTION_ID, SKIRT_BOX_PLEAT_SPACING_OPTION_ID, SKIRT_TIERED_ENTRY_ID, SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_ENTRY_ID, SKIRT_WRAP_OVERLAP_OPTION_ID, SKIRT_WRAP_FACING_WIDTH_OPTION_ID, SKIRT_CIRCLE_ENTRY_ID, SKIRT_BIAS_CUT_ENTRY_ID, SKIRT_BIAS_CUT_PROFILE_ROUTE_KEY, biasCutSkirtNotches } from "../drafting/skirt";
 import { guidedCapturePresetForEntry } from "./guided-capture-preset";
 import { Appearance, APPEARANCE_TEXTURES, DEFAULT_APPEARANCE, applyAppearanceToSvg, hexToHsl, hslToHex, normalizeHex } from "./appearance";
+import { draftMeasurements } from "./draft-measurements";
+import { layoutPatternHandles } from "./pattern-handle-layout";
 import { emptyHistory, recordHistory, redoHistory, undoHistory, HistoryState } from "./history";
-import { EMPTY_TRANSFORM, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
+import { EMPTY_TRANSFORM, effectiveSize, placementError, placementErrorText, type ArtworkPlacement } from "../surface/placement";
 import {
   ARTWORK_CATALOG,
   artworkSourceReferenceText,
@@ -124,12 +139,20 @@ import {
   nextZOrder, surfaceAdd, surfaceKey, surfaceList, surfacePlaceable, surfaceRemoveAt, surfaceSetAt,
   type SurfaceBook,
 } from "../surface/store";
-import { pieceFrames } from "../surface/piece-frames";
+import { artworkInPiece, pieceFrames, resolvePieceFrame, type PieceFrame } from "../surface/piece-frames";
+import { checkMark, type PrintArea } from "../surface/print-area";
+import { artworkReadout, moveArtwork, resizeArtwork, resizeArtworkBy, type ArtworkGesture } from "../surface/artwork-drag";
+import { inkIsSmaller, inkRectangle, type InkShare } from "../surface/ink-box";
+import { sheetImages } from "../surface/sheet-images";
+import { clearOffset } from "../surface/default-position";
 import { patternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
 import { getFieldArtifactDependency, type FieldArtifactDependency } from "./artifact-dependencies";
 import { inspectArtworkFile, type InspectedArtworkFile } from "../surface/artwork-file";
-import { measureArtwork, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
+import { measureArtwork, readArtworkAnalysis, readPixels, type MeasuredArtwork, type ReadPixels } from "../surface/visible-mark";
 import { exportPlacementPdf, placementNotReadyPdf } from "../export/placement-pdf";
+import { PAGE_A4 } from "../export/pdf";
+import { techPackReading, techPackReadingForGradePlan } from "../export/techpack";
+import { exportReaderMarkup } from "./export-reader";
 import { LogoController } from "./logo-controller";
 import { frontRecordKind } from "../surface/tee-logo";
 import { createDxfInterchangePanel, requireDxfInterchangeSourceBlock } from "./dxf-interchange-panel";
@@ -144,7 +167,7 @@ import {
   journeyBarMarkup, checklistMarkup, tutorialMarkup, tutorialAnnouncement,
   tutorialStepForJourneyStep, loadJourneyWithStatus, saveJourney,
 } from "./journey";
-import { ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
+import { CommittedCustomStyleReloadError, ProjectWorkflow, type TechPackShareFreezeInput } from "./project-workflow";
 import {
   createProductionPackOutputs,
   validatedExportInputs,
@@ -224,7 +247,7 @@ import {
 } from "./grade-plan";
 import { createGradePlanContext, type GradePlanContext } from "./grade-plan-context";
 import { gradePlanPanelMarkup } from "./grade-plan-panel";
-import { evaluateGradePlanRun, type GradePlanRunEvaluation, type GradePlanRunSize } from "./grade-plan-run";
+import { evaluateGradePlanRun, type GradePlanBlockAdjustment, type GradePlanRunEvaluation, type GradePlanRunSize } from "./grade-plan-run";
 import { gradePlanRunMarkup } from "./grade-plan-run-panel";
 import {
   GRADE_PLAN_EXPORT_MANIFEST_SCHEMA_VERSION,
@@ -402,6 +425,8 @@ function starterFieldLabelOverrides(entryId: string | null | undefined): Readonl
 const SKIRT_HEM_NOTE = "The hem sits at or above the fullest part of the hip. Lengthen the skirt or reduce the hip depth.";
 const STYLE_CONFIRM_NOTE = "Return to Style and choose Confirm style and continue.";
 const JEANS_PAUSE_NOTE = "This view cannot be drawn until the flagged jeans values are fixed.";
+/** How long a press that never produces a click may hold the highlight cue still. */
+const PRESS_BACKSTOP_MS = 1000;
 const EDITS_PAUSE_CHECKS_NOTE = "Your saved pattern edits need review before checks can run.";
 /** What a thrown storage or file error says on screen: the screen sentence when one is
  * written for it, otherwise the error's own message. */
@@ -911,51 +936,6 @@ export function semanticEditorHandles(recipeId: string, source: Block, roleId: s
     });
 }
 
-/** Resolve an editable pattern piece without assuming a stale role still exists. */
-export function semanticEditorPieceForRole(
-  source: Block | null | undefined,
-  roleId: string,
-): Piece | null {
-  return source?.roles[roleId] ?? null;
-}
-
-/** Render the safe empty state or delegate the current editable piece. */
-export function renderSemanticEditorPiece(
-  piece: Piece | null | undefined,
-  render: (piece: Piece) => string,
-): string {
-  if (piece === null || piece === undefined) {
-    return '<p role="status">This recipe has no editable pattern pieces.</p>';
-  }
-  return render(piece);
-}
-
-/** Run an edit action only while the requested piece exists in this draft. */
-export function withSemanticEditorPiece<T>(
-  piece: Piece | null | undefined,
-  action: (piece: Piece) => T,
-): T | undefined {
-  return piece === null || piece === undefined ? undefined : action(piece);
-}
-
-/** Retain a valid role, otherwise select the first current piece without inventing one. */
-export function resolveSemanticEditorRole(
-  current: string | undefined,
-  roles: readonly string[],
-): string {
-  const preferred = current ?? "";
-  return roles.includes(preferred) ? preferred : roles[0] ?? "";
-}
-
-interface SemanticSourceRuntime {
-  readonly key: string;
-  readonly sourceInputs: SemanticEditSourceInputs;
-  readonly baseBlock: Block | null;
-  status: "checking" | "ready" | "failed";
-  fingerprint?: string;
-  error?: string;
-}
-
 export function defaultArtworkAssetStore(): ArtworkAssetStore {
   const desktop = window.electronAPI;
   if (!desktop) return createIndexedDbArtworkStore(globalThis.indexedDB);
@@ -1035,6 +1015,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let recipe: GarmentRecipe = garmentForConstruction(initialWorkspace.garment, teeConstruction);
   const activeMeasurementFields = (forRecipe: GarmentRecipe = recipe) =>
     starterMeasurementFields(starterOrigin?.recipeId === forRecipe.name ? starterOrigin.entryId : null, forRecipe.fields);
+  const activeGuidanceFields = () => guidanceMeasurementFields(recipe, measurements, activeMeasurementFields());
   const initialTeeNeckbandOptions: GarmentOptions = Object.fromEntries(
     TEE_NECKBAND_OPTIONS.map((option) => [
       option.id,
@@ -1073,6 +1054,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const studioNavigation = mountStudioNavigation(root, {
     onCatalog: () => { setStep("start"); showGarmentSurface("chooser"); },
     onDesign: () => { applyInspectionPresentation(); renderSpatialGuidance(); refreshPackRecord(); },
+    onLeaveProjects: () => projectManager?.forgetOutcome(),
+    onProjects: () => {
+      if (canvasDrag) draw();
+      projectManager?.syncDesignSaveState();
+    },
   });
   registerMountCleanup(() => studioNavigation.dispose());
   const flatReading = mountFlatReading(root);
@@ -1196,6 +1182,84 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     return problem === null ? placementPdf() : placementNotReadyPdf(`${garmentScreenName()} front`, problem);
   };
   /** With a logo, the Tee's artwork file is the placement PDF, beside the original image. */
+  /** Every garment but the Tee reads its Tech Pack on the Export screen, from what the file will print. */
+  /** Which design the file is made from: the style, the latest saved version, the kept copies, and whether the screen has moved on. */
+  const exportReaderFacts = (): string[] => {
+    const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const unsaved = persistentOutputRevision !== savedPersistentOutputRevision;
+    const facts: string[] = [];
+    if (projectWorkflow) {
+      const snapshot = projectWorkflow.snapshot;
+      const style = snapshot.activeStyle;
+      facts.push(`Style: ${style.name}.`);
+      const head = style.revisionHeadId === null ? undefined : snapshot.styleRevisions.find((revision) => revision.revisionId === style.revisionHeadId);
+      facts.push(head ? `Latest saved version: Version ${head.revisionNumber}, ${when(head.createdAt)}.` : "No saved version of this style yet.");
+      const kept = snapshot.exportManifests.filter((manifest) => manifest.styleId === style.id);
+      if (kept.length > 0) {
+        const latest = kept.reduce((a, b) => (a.capturedAt >= b.capturedAt ? a : b));
+        facts.push(`Kept copies of the files: ${kept.length}, the latest ${when(latest.capturedAt)}.`);
+      }
+    } else {
+      facts.push(`Style: ${targetStyle}.`);
+    }
+    facts.push(unsaved ? "The files are made from the design on screen, which has changes that are not saved yet." : "The files are made from the design on screen, which is saved.");
+    return facts;
+  };
+  const syncExportReader = (): void => {
+    const details = root.querySelector<HTMLDetailsElement>("#export-reader");
+    if (!details) return;
+    const show = recipe.name !== "tee" && journey.step === "output";
+    details.hidden = !show;
+    if (!show) return;
+    const body = details.querySelector<HTMLElement>("#export-reader-body")!;
+    let markup: string;
+    try {
+      const techPackRecipe = recipeForTechPackOutputs();
+      const own = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
+      if (own && !(gradePlanApproved() && gradePlanOutputBaseIsSaved() && currentGradePlanRun().wholeRunReady)) {
+        const note = !gradePlanOutputBaseIsSaved() && gradePlanState?.plan ? SIZE_PLAN_SAVE_NOTE
+          : !gradePlanApproved() ? "Approve a size plan to read the all-sizes Tech Pack."
+            : currentGradePlanRun().issues[0] ?? "Check each size before reading the all-sizes Tech Pack.";
+        body.dataset.markup = "";
+        if (!body.querySelector("[data-reader-size-plan]")) {
+          body.innerHTML = '<p data-reader-size-plan-status></p><button type="button" data-reader-size-plan>Open size plan</button>';
+          body.querySelector("[data-reader-size-plan]")!.addEventListener("click", openGradePlan);
+        }
+        body.querySelector("[data-reader-size-plan-status]")!.textContent = note;
+        return;
+      }
+      // A style with its own size plan reads the declared sizes, exactly as its file prints them.
+      const reading = own
+        ? techPackReadingForGradePlan(techPackRecipe, own.map((size) => ({ label: size.label, options: size.options!, block: size.block! })),
+          stretchFabric, gradePlanState!.plan!.baseSizeLabel!, pomExceptionRows(own))
+        : techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
+      const placements = surfacePlacementsNow();
+      const base = recipe.sizes.find((size) => size.step === 0)!;
+      const customBase = own?.find((size) => gradePlanLabelKey(size.label) === gradePlanLabelKey(gradePlanState!.plan!.baseSizeLabel!));
+      // Each picture's visible ink is measured once from its file; the reader judges what prints, as the file does.
+      for (const placement of placements) if (typeof placement.assetId === "string") wantInk(placement.assetId);
+      const artwork = placements.length === 0 ? null : placementReference({
+        garment: garmentScreenName(), sizeLabel: customBase?.label ?? base.label,
+        block: customBase ? customBase.block : readySemanticSizeBlock(base.step),
+        allowances: customBase?.options ? allowancesForOptions(customBase.options) : currentAllowances(),
+        placements, pictures: new Map(), ink: inkOf,
+      });
+      markup = exportReaderMarkup({
+        garment: garmentScreenName(), sizes: reading.sizes, rows: reading.rows,
+        ...(reading.outputTechPack.measurementSpecNote === undefined ? {} : { measurementNote: reading.outputTechPack.measurementSpecNote }),
+        showTolerance: reading.outputTechPack.measurementSpecToleranceColumn !== false,
+        bom: reading.outputTechPack.bom, construction: reading.outputTechPack.construction,
+        ...(reading.outputTechPack.constructionNotice === undefined ? {} : { constructionNotice: reading.outputTechPack.constructionNotice }),
+        artwork, ...(own ? { ownSizes: own.map((size) => size.label) } : {}), facts: exportReaderFacts(),
+      });
+    } catch {
+      markup = `<p>The tech pack cannot be read until the pattern passes Check. Fix the values that fail, then come back.</p>`;
+    }
+    if (body.dataset.markup !== markup) {
+      body.dataset.markup = markup;
+      body.innerHTML = markup;
+    }
+  };
   const syncLogoExports = (): void => {
     const sheet = root.querySelector<HTMLButtonElement>("#export-surface-sheet")!;
     const placed = logo.hasImageLogo();
@@ -1205,6 +1269,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const words = placed ? "Where the logo goes, with a true-size page" : "Artwork at true size";
     if (description.textContent !== words) description.textContent = words;
     if (placed) sheet.title = sheet.disabled ? sheet.title : words;
+    // Every other garment: where each picture goes on its piece, as a file a maker can print.
+    const pictured = recipe.name !== "tee" && surfacePlacementsNow().some((p) => typeof p.assetId === "string");
+    let pieces = root.querySelector<HTMLButtonElement>("#surface-placement-pdf");
+    if (!pictured) pieces?.remove();
+    else {
+      if (!pieces) {
+        pieces = document.createElement("button");
+        pieces.type = "button";
+        pieces.id = "surface-placement-pdf";
+        pieces.className = "export-format-button";
+        pieces.textContent = "Placement PDF";
+        pieces.title = "Each picture at true size on its pattern piece, with the numbers to place it";
+        sheet.closest(".export-format")!.append(pieces);
+      }
+      pieces.disabled = sheet.disabled;
+    }
     let original = root.querySelector<HTMLButtonElement>("#logo-original-download");
     if (!placed || logo.original() === null) {
       original?.remove();
@@ -1707,8 +1787,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : fresh.message);
         return;
       }
-      const attachments = productionPackSections.includes("artwork")
-        ? await resolveProductionPackAttachments(fresh.value.revision) : [];
+      const artwork = await productionPackArtwork(fresh.value, productionPackSections);
       if (request !== productionPackRequest || !isCurrentMount()) return;
       const outputs = await createProductionPackOutputs({
         record: fresh.value.record,
@@ -1716,7 +1795,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         currentHeadRevisionId: fresh.value.revision.revisionId,
         preset: productionPackPreset,
         selectedSections: productionPackSections,
-        attachments,
+        ...artwork,
       });
       const after = await readFreshProductionPackContext();
       if (request !== productionPackRequest || !isCurrentMount()) return;
@@ -1921,13 +2000,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let selectedPieceName: string | null = null;
   let drawnBlock: Block | null = null;
   let patternKeyOpen = false;
-  let hemHandle: HemHandle | null = null;
-  /** The one hem message: a length not applied (validation), or a step or drag refused past
-   * the end of the range (limit), which is said as plainly as a refusal. */
-  let hemRefusal: {
-    readonly message: string; readonly length: number; readonly typed: string | null;
-    readonly level: "validation" | "limit";
-  } | null = null;
+  /** The one Length message: a typed length that was not applied, and why. */
+  let hemRefusal: { readonly message: string; readonly length: number; readonly typed: string } | null = null;
   /** The one polite announcer for every message slot. Slots are not live regions;
    * each new message is said here once, and again only after it has cleared. */
   /** True when the element is shown and wholly inside the window and every scrolling or
@@ -1990,7 +2064,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     window.setTimeout(() => { if (said.textContent === text) said.textContent = ""; }, 3000);
   };
   let spotlightTour: SpotlightTour | null = null;
-  registerMountCleanup(() => { hemHandle?.dispose(); spotlightTour?.close(); });
+  registerMountCleanup(() => { spotlightTour?.close(); });
   // A real measurement edit on Measure, never navigation, earns that stage's mark.
   let measurementsReviewed = false;
   // True only for changes a person made; choosing a garment or template is not work to lose.
@@ -2013,16 +2087,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     readonly saveError: string | null;
     readonly guided: boolean;
   }>();
-  /** The garment whose route was open when each style was left. */
-  const openRouteGarments = new Map<string, string>();
   const routeKey = (styleId: string | null | undefined, garment: string): string => `${styleId ?? ""}:${garment}`;
+  const savedGuidedRoutes = new Map<string, boolean>();
+  const labelGuidedRoute = (button: HTMLButtonElement): void => {
+    const styleId = projectWorkflow?.snapshot.activeStyle.id;
+    const garment = recipe.name;
+    const key = routeKey(styleId, garment);
+    if (savedGuidedRoutes.get(key) || (measurementCapture && captureSessionMatchesRecipe(measurementCapture, garment)
+      && measurementCapture.styleId === styleId
+      && (captureDrafts.size > 0 || measurementCapture.fields.some((field) => field.readings.length > 0)))) {
+      button.textContent = "Resume guided measurements";
+      return;
+    }
+    if (!styleId || savedGuidedRoutes.has(key)) return;
+    savedGuidedRoutes.set(key, false);
+    // A label lookup never refreshes the compare-and-swap base of an open capture.
+    void projectWorkflow!.repository.readMeasurementCapture(styleId, garment).then((record) => {
+      savedGuidedRoutes.set(key, record !== null);
+      if (!record || !isCurrentMount() || key !== routeKey(projectWorkflow?.snapshot.activeStyle.id, recipe.name)) return;
+      const current = root.querySelector<HTMLButtonElement>("#journey-guided");
+      if (current) current.textContent = "Resume guided measurements";
+    }).catch(() => { /* The guided editor can still be opened or retried. */ });
+  };
   // Waits that a change of style, garment, route or reading must not cut into. While one is
   // pending, actions are refused rather than queued; its operation releases it however it ends.
-  type ActionHold = { readonly activity: string; readonly values: ReadonlyMap<EventTarget, string> };
+  type ActionHold = { readonly activity: string; readonly values: ReadonlyMap<EventTarget, string>; readonly recoveryMessage?: string };
   let actionHold: ActionHold | null = null;
-  const holdActions = (activity: string): (() => void) => {
+  const holdActions = (activity: string, recoveryMessage?: string): (() => void) => {
     const hold: ActionHold = {
-      activity,
+      activity, recoveryMessage,
       values: new Map([...root.querySelectorAll<HTMLInputElement>("input, select, textarea")]
         .map((control) => [control, control.value])),
     };
@@ -2031,11 +2124,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const refuseWhileHeld = (): boolean => {
     if (!actionHold) return false;
-    flash(`Please wait while ${actionHold.activity}. Nothing was changed.`, UI_INLINE.lineActive);
+    flash(actionHold.recoveryMessage ?? `Please wait while ${actionHold.activity}. Nothing was changed.`, UI_INLINE.lineActive);
     return true;
   };
   const guardHeldAction = (event: Event): void => {
-    if (!actionHold) return;
+    if (!actionHold || (event.target instanceof Element && event.target.closest("#workspace-confirm[open]"))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     // A press is followed by its click, which carries the message. A cancelled beforeinput has no input after it.
@@ -2056,6 +2149,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const began = current();
     return () => isCurrentMount() && current() === began;
   };
+  /** Only the transition times out. Its storage write keeps its original owner and may still finish. */
+  const waitForWorkspaceWrites = async (flush: () => Promise<void>): Promise<void> => {
+    let timer = 0;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error(
+        "The save is still pending. This action stopped. Try again when it finishes, or reload to open the last saved version.",
+      )), 15_000);
+    });
+    try {
+      await Promise.race([flush(), deadline]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
   /** Applies a change only after pending writes finish, holding other actions meanwhile. */
   const afterPendingWrites = (
     flush: () => Promise<void>, apply: () => void, fail: (error: unknown) => void,
@@ -2063,7 +2171,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const unchanged = unchangedSince();
     // With nothing in flight the flush settles before another action can arrive.
     const release = writesPending() ? holdActions("pending changes are saved") : null;
-    void flush().then(() => {
+    const writing = release ? waitForWorkspaceWrites(flush) : flush();
+    void writing.then(() => {
       release?.();
       if (unchanged()) apply();
     }).catch(fail).finally(() => release?.());
@@ -2135,6 +2244,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         projectPersistenceState.dataset.state = "saving";
       }
       await workflow.saveMeasurementCapture(session, drafts);
+      savedGuidedRoutes.set(routeKey(session.styleId, session.recipeId), true);
       recordSaveResult(null);
       if (measurementCapture?.id === session.id && quietSaveStatus()) showDesignSaveState();
       else if (measurementCapture?.id === session.id) {
@@ -2168,13 +2278,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (captureSaveError) throw new Error(captureSaveError);
   };
   /** Move the open route, whole, under its own style and garment. */
-  const setRouteAside = (): void => {
+  const setRouteAside = (keepGuided = true): void => {
     if (!measurementCapture) return;
     // A debounced entry belongs to the route being set aside: write it first.
     if (captureSaveTimer !== null) void saveCaptureNow().catch(() => undefined);
     heldRoutes.set(routeKey(measurementCapture.styleId, measurementCapture.recipeId), {
       session: measurementCapture, drafts: new Map(captureDrafts), saveError: captureSaveError,
-      guided: measurementRoute === "guided",
+      guided: keepGuided && measurementRoute === "guided",
     });
     measurementCapture = null;
     captureDrafts.clear();
@@ -2195,11 +2305,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (captureSaveError !== null) scheduleCaptureSave();
   };
   /** Undo and Load can bring a garment back without a garment choice. */
-  const followGarment = (): void => {
+  const followGarment = (previousRecipe: string): void => {
+    if (previousRecipe !== recipe.name) {
+      announcedSlots.clear();
+      if (announcer) announcer.textContent = "";
+    }
     const styleId = projectWorkflow?.snapshot.activeStyle.id;
-    if (!heldRoutes.has(routeKey(styleId, recipe.name))) return;
+    if (measurementCapture?.styleId === styleId && measurementCapture?.recipeId === recipe.name) return;
     setRouteAside();
     takeRoute(styleId, recipe.name);
+    editorReturnNotice = false;
   };
   const openGuidedCapture = async (): Promise<void> => {
     try {
@@ -2242,7 +2357,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       captureSaveError = null;
       measurementRoute = "guided";
-      captureAnnouncement = measurementCapture!.fields.some((field) => field.readings.length > 0)
+      captureAnnouncement = captureDrafts.size > 0 || measurementCapture!.fields.some((field) => field.readings.length > 0)
         ? "Your saved guided measurements and unfinished entries are ready to review."
         : "Guided measurement capture opened. Each field explains its meaning and use.";
       setStep("measure");
@@ -2284,8 +2399,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const recoveryRead = readRecoveryFromStorage();
     if (recoveryRead.ok) pendingRecovery = recoveryRead;
   }
-  let pendingLoad: Omit<SaveFile, "v"> | null = null;
-  let pendingLoadFocus: HTMLElement | null = null;
   let currentNotes: readonly Note[] = [];
   let currentBlockingNotes: ReadonlySet<Note> = new Set();
   const ignoredGuidance = new Set<string>();
@@ -2314,11 +2427,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   let view: ViewName = saved ? initialWorkspace.view : stepView(journey.step);
   let technicalFlatFace: TechnicalFlatViewKind = "FRONT_FLAT";
   let bodyCroquisView: BodyCroquisView = initialWorkspace.bodyCroquisView;
-  let editRoleId = recipe.editRole ?? "front";
-  let editedFront: Piece | null = null; // transient pointer preview; committed moves live in semanticEdits
-  let dragStart: { readonly handle: Handle; readonly piece: Piece; readonly roleId: string } | null = null;
+  /** The bare figure replaces the garment croquis in the Body view; a view choice, not saved with the project. */
+  let bodyFigureOn = false;
+  /** The garment's own pattern pieces over the Figure; it needs the Figure, so it turns that on. */
+  let bodyGarmentOn = false;
   let selectedId: string | null = null; // handle highlighted in the editor
-  let semanticSourceCache: SemanticSourceRuntime | null = null;
+  const semanticSource = createSemanticSourceResolver(isCurrentMount, () => draw());
   let semanticEvaluationCache: {
     readonly sourceKey: string;
     readonly document: SemanticEditDocument;
@@ -2931,60 +3045,38 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       .map((option) => [option.fallbackMeasurement!, recipeOptions()[option.id]!])) as Partial<Measurements>;
     return Object.keys(overrides).length === 0 ? measurements : { ...measurements, ...overrides };
   };
-  const currentSemanticSourceInputs = (): SemanticEditSourceInputs => {
-    const sourceMeasurements = new Set<string>(activeMeasurementFields());
+  const semanticSourceInputsFor = (sourceRecipe: GarmentRecipe, sourceValues: Measurements,
+    sourceOptions: GarmentOptions, origin: StarterOrigin | null): SemanticEditSourceInputs => {
+    const sourceMeasurements = new Set<string>(starterMeasurementFields(origin?.recipeId === sourceRecipe.name ? origin.entryId : null, sourceRecipe.fields));
     // Tank shoulderWidth is deliberately not converted to strapWidth, but it is
     // a visible fit input that must still trigger explicit edit review/rebase.
-    if (recipe.name === "tank") sourceMeasurements.add("shoulderWidth");
-    const optionValues = recipeOptions();
-    const sourceOptions: Record<string, number> = {};
-    for (const option of optionDefinitionsForRecipe()) {
-      const value = optionValues[option.id];
-      if (value !== undefined) sourceOptions[option.id] = value;
+    if (sourceRecipe.name === "tank") sourceMeasurements.add("shoulderWidth");
+    const optionValues: Record<string, number> = {};
+    for (const option of optionDefinitionsForRecipe(sourceRecipe, origin)) {
+      const value = sourceOptions[option.id];
+      if (value !== undefined) optionValues[option.id] = value;
     }
     return {
       measurements: Object.fromEntries([...sourceMeasurements].map((field) =>
-        [field, measurements[field as keyof Measurements]])),
-      options: sourceOptions,
+        [field, sourceValues[field as keyof Measurements]])),
+      options: optionValues,
     };
   };
   const resolveSemanticSource = (): SemanticSourceRuntime => {
-    const sourceInputs = currentSemanticSourceInputs();
-    let baseBlock: Block;
-    try {
-      baseBlock = recipe.draft(measurements, recipeOptions());
-    } catch (error) {
-      const key = JSON.stringify({ recipeId: recipe.name, sourceInputs, error: String(error) });
-      if (semanticSourceCache?.key !== key) {
-        semanticSourceCache = {
-          key, sourceInputs, baseBlock: null, status: "failed",
-          error: error instanceof Error ? error.message : "This garment could not be opened. Choose it again from the garment catalog.",
-        };
-      }
-      return semanticSourceCache;
-    }
-    const key = JSON.stringify({ recipeId: recipe.name, sourceInputs, baseBlock });
-    if (semanticSourceCache?.key === key) return semanticSourceCache;
-    const runtime: SemanticSourceRuntime = { key, sourceInputs, baseBlock, status: "checking" };
-    semanticSourceCache = runtime;
-    void semanticEditSourceFingerprint(recipe.name, baseBlock, globalThis.crypto, sourceInputs).then((fingerprint) => {
-      if (semanticSourceCache !== runtime) return;
-      runtime.fingerprint = fingerprint;
-      runtime.status = "ready";
-      draw();
-    }).catch((error: unknown) => {
-      if (semanticSourceCache !== runtime) return;
-      runtime.error = error instanceof Error ? error.message : "Your edits could not be checked on this device.";
-      runtime.status = "failed";
-      draw();
-    });
-    return runtime;
+    const options = recipeOptions();
+    return semanticSource.resolve(recipe, measurements, options, semanticSourceInputsFor(recipe, measurements, options, starterOrigin));
   };
-  const currentSemanticState = (): {
+  const evaluateSemanticDocument = (
+    document: SemanticEditDocument, fingerprint: string, sourceInputs: SemanticSourceRuntime["sourceInputs"],
+  ): SemanticEditEvaluation => evaluateSemanticEditDocument(
+    recipe, measurements, recipeOptions(), document, fingerprint, sourceInputs,
+    customOneSizeStyle() ? [{ label: "One size", step: 0 }] : recipe.sizes,
+  );
+  const currentSemanticState = (direct = false): {
     readonly source: SemanticSourceRuntime;
     readonly evaluation: SemanticEditEvaluation | null;
   } | null => {
-    if (!semanticEdits && view !== "edit") return null;
+    if (!semanticEdits && !direct) return null;
     const source = resolveSemanticSource();
     if (!semanticEdits || source.status !== "ready" || !source.fingerprint || !source.baseBlock) {
       return { source, evaluation: null };
@@ -2993,10 +3085,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && semanticEvaluationCache.document === semanticEdits) {
       return { source, evaluation: semanticEvaluationCache.result };
     }
-    const result = evaluateSemanticEditDocument(
-      recipe, measurements, recipeOptions(), semanticEdits, source.fingerprint, source.sourceInputs,
-      customOneSizeStyle() ? [{ label: "One size", step: 0 }] : recipe.sizes,
-    );
+    const result = evaluateSemanticDocument(semanticEdits, source.fingerprint, source.sourceInputs);
     semanticEvaluationCache = { sourceKey: source.key, document: semanticEdits, result };
     return { source, evaluation: result };
   };
@@ -3011,16 +3100,31 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const semanticOutputIssues = (): readonly SemanticEditIssue[] => {
     const state = currentSemanticState();
     if (!state) return [];
-    if (state.evaluation) return state.evaluation.issues;
+    if (state.evaluation) return customOneSizeStyle() ? withoutInternalSize(state.evaluation.issues) : state.evaluation.issues;
     if (state.source.status === "failed") return [{
       code: "invalid-source", recipeId: recipe.name,
       message: state.source.error!,
     }];
     return [];
   };
+  /** What the pattern edit broke, as one row per issue that names no check and one row for the seams and checks
+   * that fail in particular sizes, so each size is named once and the exact values stay one click away. */
+  const editIssueNotes = (issues: readonly SemanticEditIssue[]): Note[] => {
+    const groups = groupEditIssues(issues);
+    const sized = groups.filter((group) => group.rows.length > 0);
+    return [
+      ...groups.filter((group) => group.rows.length === 0)
+        .map((group): Note => ({ level: "warn", field: "semantic-edit", text: group.title })),
+      ...(sized.length === 0 ? [] : [{ level: "warn", field: "semantic-edit", text: editIssueSummary(sized),
+        detail: editIssueDetails(sized) } satisfies Note]),
+    ];
+  };
+  /** A size with edits stays drawn unless its geometry is unsound; files still wait on every other issue. */
+  const semanticSizeDrawable = (step: number): boolean => !semanticEdits
+    || blockingGeometryIssue(currentSemanticState()?.evaluation?.sizes.find((size) => size.step === step)?.issues ?? []) === null;
   const semanticEditCanMutate = (): boolean => {
-    if (!semanticEdits) return currentSemanticState()?.source.status === "ready";
-    const state = currentSemanticState();
+    if (!semanticEdits) return currentSemanticState(true)?.source.status === "ready";
+    const state = currentSemanticState(true);
     return state?.source.status === "ready"
       && state.evaluation !== null
       && state.evaluation.sizes.length > 0
@@ -3028,12 +3132,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const semanticSizeBlock = (step: number): Block | null => {
     if (!semanticEdits) {
-      const source = view === "edit" ? currentSemanticState()?.source : null;
-      if (source?.status === "failed" && source.baseBlock === null) return null;
       return draftRecipeReviewAtSize(recipe, measurements, step, recipeOptions()).block;
     }
     return currentSemanticState()?.evaluation?.sizes.find((size) => size.step === step)?.block ?? null;
   };
+  const readySemanticSizeBlock = (step: number): Block | null => semanticSizeReady(step) ? semanticSizeBlock(step) : null;
   const semanticMeasurementKey = (value: Measurements): string =>
     FIELDS.map((field) => String(value[field.id])).join("|");
   const recipeForCurrentOutputs = (): GarmentRecipe => {
@@ -3190,11 +3293,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const usesHomePrintWriter = (outputRecipe: GarmentRecipe): boolean => starterOrigin
     ? starterOrigin.recipeId === outputRecipe.name && HOME_PRINT_STARTER_IDS.has(starterOrigin.entryId)
     : HOME_PRINT_CARD_RECIPES.has(outputRecipe.name);
+  const heldGuidance = latestMemo<Note[]>();
   const guideCurrentRecipe = (value: Measurements, options: GarmentOptions = recipeOptions()): Note[] => {
     const guidanceRecipe = starterOrigin?.entryId === POLO_LOW_EASE_ENTRY_ID && recipe.name === "polo"
       ? poloLowEaseRecipeForOutput(recipe, options)
       : recipe;
-    return guide(guidanceRecipe, value, options);
+    return heldGuidance(
+      [guidanceRecipe.name, guidanceRecipe.fields, guidanceRecipe.draft, guidanceRecipe.draftReview, guidanceRecipe.guidance],
+      JSON.stringify({ value, options }),
+      () => guide(guidanceRecipe, value, options),
+    ).slice();
   };
   const allowancesForOptions = (options: GarmentOptions): AllowanceSpec => recipe.name === "woven-shirt"
     ? wovenShirtAllowances(options.hemTurn)
@@ -3314,13 +3422,291 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       artworkLibrary: artworkLibraryPanelData(),
       uiqArtworkEnabled,
       preview: surfacePreviewSvg(),
+      piecePreview: artworkPiecePreview(),
       pendingAssetMessage: pendingArtworkMessage,
     });
   };
-  const assetPreviewCache = new Map<string, {
-    readonly promise: Promise<StoredArtworkAsset | null>;
-    objectUrl?: string;
-  }>();
+  type ArtworkAssetState = { promise: Promise<StoredArtworkAsset | null>; objectUrl?: string };
+  const assetPreviewCache = new Map<string, ArtworkAssetState>();
+  const ownsArtworkAsset = (id: string, state: ArtworkAssetState): boolean =>
+    isCurrentMount() && assetPreviewCache.get(id) === state;
+  const evictArtworkAsset = (id: string): void => {
+    const url = assetPreviewCache.get(id)?.objectUrl;
+    assetPreviewCache.delete(id);
+    if (url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+  };
+  registerMountCleanup(() => assetPreviewCache.forEach((_, id) => evictArtworkAsset(id)));
+  // Drawing and Style previews share the same read and URL lifetime.
+  const rememberArtworkAsset = (id: string, read: Promise<StoredArtworkAsset | null>): ArtworkAssetState => {
+    evictArtworkAsset(id);
+    const state: ArtworkAssetState = { promise: read.then((asset) => {
+      if (asset && ownsArtworkAsset(id, state) && typeof URL.createObjectURL === "function") {
+        state.objectUrl = URL.createObjectURL(asset.blob);
+        fillArtworkImages();
+      }
+      return asset;
+    }) };
+    assetPreviewCache.set(id, state);
+    void state.promise.catch(() => undefined);
+    return state;
+  };
+  const artworkAssetState = (assetId: string): ArtworkAssetState =>
+    assetPreviewCache.get(assetId) ?? rememberArtworkAsset(assetId, loadArtworkAsset(assetId, artworkAssetStore));
+  /** The URL an artwork image can be drawn from, starting a local read on first use. */
+  const artworkUrl = (assetId: string): string | null => assetId.startsWith("builtin-")
+    ? ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl ?? null
+    : artworkAssetState(assetId).objectUrl ?? null;
+  /** Images drawn before their bytes were read get their address as soon as it exists. */
+  const fillArtworkImages = (): void => {
+    root.querySelectorAll<SVGImageElement>("image[data-artwork-asset]:not([href])").forEach((image) => {
+      const url = artworkUrl(image.dataset.artworkAsset!);
+      if (url) image.setAttribute("href", url);
+    });
+  };
+  /** The pictures the print sheet carries, read from the artwork store or the bundled catalog; none when no placement has one. */
+  const printSheetImages = async (): Promise<ReadonlyMap<string, import("../surface/sheet-images").SheetImage> | undefined> => {
+    const placements = surfacePlacementsNow();
+    if (!placements.some((p) => typeof p.assetId === "string")) return undefined;
+    return sheetImages(placements, {
+      local: async (id) => (await loadArtworkAsset(id, artworkAssetStore))?.blob ?? null,
+      builtinUrl: (id) => ARTWORK_CATALOG.find((item) => item.assetId === id)?.image.localImageUrl ?? null,
+      fetchBlob: async (url) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`the bundled image could not be loaded (${response.status})`);
+        return response.blob();
+      },
+    });
+  };
+  /** Artwork on one piece at the size on screen: where it is, how big, and whether the real shape has room for it. */
+  const artworkDrawItems = (block: Block, role: string): { readonly piece: Piece; readonly items: readonly ArtworkDrawItem[] } | null => {
+    const piece = block.roles[role];
+    if (!piece || recipe.name === "tee") return null;
+    const frames = pieceFrames(block, currentAllowances(), (placement) => inkOf(placement));
+    const frame = frames.frames.get(role)!;
+    const area = frames.area?.(role) ?? null;
+    const items: ArtworkDrawItem[] = [];
+    for (const placement of surfacePlacementsNow()) {
+      if (!surfacePlaceable(placement) || resolvePieceFrame(frames, placement.pieceRole) !== frame) continue;
+      items.push(artworkDrawItem(placement, frame, area));
+    }
+    return items.length === 0 ? null : { piece, items };
+  };
+  // The visible ink of a picture (what prints) against its file canvas, measured once from the file and kept for the
+  // session. The same ink bounds drive the readout, grips and clearance while the saved file-box numbers stay intact.
+  const artworkBlob = async (assetId: string): Promise<Blob | null> => {
+    if (assetId.startsWith("builtin-")) {
+      const url = ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl;
+      return url ? (await fetch(url)).blob() : null;
+    }
+    return (await loadArtworkAsset(assetId, artworkAssetStore))?.blob ?? null;
+  };
+  const inkShares = new Map<string, InkShare | null>();
+  const inkRequested = new Set<string>();
+  const wantInk = (assetId: string): void => {
+    if (inkRequested.has(assetId)) return;
+    inkRequested.add(assetId);
+    void (async () => {
+      const blob = await artworkBlob(assetId);
+      if (!blob) return null;
+      const measured = await (options.measureArtwork ?? measureArtwork)(blob, blob.type);
+      return measured.ink.unitsW > 0 && measured.ink.unitsH > 0
+        ? { w: measured.ink.w / measured.ink.unitsW, h: measured.ink.h / measured.ink.unitsH,
+          x: measured.ink.x / measured.ink.unitsW, y: measured.ink.y / measured.ink.unitsH } : null;
+    })().then((share) => {
+      inkShares.set(assetId, share);
+      // The visible mark, not the file canvas, is what is judged: a picture with transparent margins is drawn again
+      // once it has been measured, so the frame, the clearance and the notes all follow what prints.
+      if (inkIsSmaller(share) && root.isConnected) draw();
+    }, () => { inkShares.set(assetId, null); });
+  };
+  const inkOf = (placement: ArtworkPlacement): InkShare | null =>
+    typeof placement.assetId === "string" ? inkShares.get(placement.assetId) ?? null : null;
+  /** One placement as drawn on its piece. `clear` overrides the clearance verdict (a live gesture says what it found). */
+  const artworkDrawItem = (placement: ArtworkPlacement, frame: PieceFrame, area: PrintArea | null, clear?: boolean): ArtworkDrawItem => {
+    const size = effectiveSize(placement);
+    const assetId = typeof placement.assetId === "string" ? placement.assetId : null;
+    if (assetId) wantInk(assetId);
+    return {
+      id: placement.id, assetId, zOrder: placement.zOrder, rotationDeg: placement.transform.rotationDeg,
+      cx: (frame.minX + frame.maxX) / 2 + placement.transform.dx, cy: (frame.minY + frame.maxY) / 2 + placement.transform.dy,
+      width: size.widthCm, height: size.heightCm,
+      clear: clear ?? (area ? checkMark(area, artworkInPiece(placement, frame, inkOf(placement))).ok : true),
+      url: assetId ? artworkUrl(assetId) : null,
+      ...(inkIsSmaller(inkOf(placement)) ? { ink: inkRectangle(inkOf(placement)!) } : {}),
+      label: `Artwork ${placement.id}. ${artworkReadout(placement, inkOf(placement))}. Drag to move, or use the arrow keys.`,
+    };
+  };
+  /** Everything the artwork placement pages need: each piece with artwork, its marks, and the pictures read from their files. */
+  const surfacePlacementData = async (): Promise<SurfacePlacementReference | null> => {
+    if (recipe.name === "tee" || !semanticSizeReady(0)) return null;
+    const block = semanticSizeBlock(0);
+    if (block === null) return null;
+    const placements = surfacePlacementsNow();
+    return placementReference({
+      garment: garmentScreenName(), sizeLabel: recipe.sizes.find((size) => size.step === 0)?.label ?? "M", block,
+      allowances: currentAllowances(), placements, pictures: await artworkPictures(placements),
+    });
+  };
+  /** Use the same pixel grid as the on-screen ink measurement, including normalized vector canvases. */
+  const artworkPictures = async (placements: readonly ArtworkPlacement[]): Promise<Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>> => {
+    const pictures = new Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>();
+    const read = options.readArtworkPixels ?? readPixels;
+    for (const assetId of new Set(placements.flatMap((p) => typeof p.assetId === "string" ? [p.assetId] : []))) {
+      try {
+        const blob = await artworkBlob(assetId);
+        const pixels = blob ? (await readArtworkAnalysis(blob, blob.type, read)).pixels : null;
+        pictures.set(assetId, pixels ? { width: pixels.width, height: pixels.height, rgba: pixels.data } : null);
+      } catch {
+        pictures.set(assetId, null);
+      }
+    }
+    return pictures;
+  };
+  /** The placement pages that go inside the all-sizes tech pack: each size's own pieces, the pictures embedded once.
+   *  The Tee keeps its own placement flow. */
+  const techPackPlacementPages = async (): Promise<PlacementPages | null> => {
+    if (recipe.name === "tee") return null;
+    const placements = surfacePlacementsNow();
+    if (placements.length === 0) return null;
+    const pictures = await artworkPictures(placements);
+    const garment = garmentScreenName();
+    const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
+    const refs = planRun
+      ? planRun.map((size) => placementReference({
+        garment, sizeLabel: size.label, block: size.ready ? size.block : null,
+        allowances: allowancesForOptions(size.options ?? recipeOptions()), placements, pictures,
+      }))
+      : recipe.sizes.map((size) => placementReference({
+        garment, sizeLabel: size.label, block: readySemanticSizeBlock(size.step),
+        allowances: currentAllowances(), placements, pictures,
+      }));
+    return placementPagesForPack(refs, PAGE_A4);
+  };
+  /** The exchange PDF derives its placement pages from the bound saved revision, even with another draft open. */
+  const productionPackArtwork = async (context: ProductionPackContext, sections: readonly ProductionPackSection[]) => {
+    if (!sections.includes("artwork")) return { attachments: [] };
+    const { revision, loaded } = context;
+    const attachments = await resolveProductionPackAttachments(revision);
+    const design = revision.payload.design;
+    const { garment, teeConstruction: construction, targetStyle: style, starterOrigin: origin = null } = design.workspace;
+    const placements = surfaceList(design.surface, surfaceKey(garment, style));
+    if (garment === "tee" || placements.length === 0) return { attachments };
+
+    const sourceRecipe = garmentForConstruction(garment, construction ?? "set-in");
+    const definitions = optionDefinitionsForRecipe(sourceRecipe, origin);
+    const optionsForDraft = starterRouteOptions(sourceRecipe,
+      garmentOptionsForStyle(definitions, design.garmentOptions[garment] ?? {}, style, true, origin?.entryId), style, origin?.entryId);
+    const custom = isCustomOneSizeStyle(loaded.activeStyle);
+    const sizes = custom ? [{ label: "One size", step: 0 }] : sourceRecipe.sizes;
+    const edits = design.semanticEdits;
+    const sourceInputs = semanticSourceInputsFor(sourceRecipe, design.measurements, optionsForDraft, origin);
+    const fingerprint = edits ? await semanticEditSourceFingerprint(sourceRecipe.name,
+      sourceRecipe.draft(design.measurements, optionsForDraft), globalThis.crypto, sourceInputs) : null;
+    const evaluated = edits && fingerprint ? evaluateSemanticEditDocument(sourceRecipe, design.measurements, optionsForDraft,
+      edits, fingerprint, sourceInputs, sizes) : null;
+    const blockAt = (step: number): Block | null => evaluated
+      ? evaluated.canExportSize(step) ? evaluated.sizes.find((size) => size.step === step)?.block ?? null : null
+      : draftRecipeReviewAtSize(sourceRecipe, design.measurements, step, optionsForDraft).block;
+    let draftSizes = sizes.map(({ label, step }) => ({ label, block: blockAt(step), options: optionsForDraft }));
+    if (custom) {
+      const [capture, plan] = await Promise.all([
+        projectWorkflow!.loadMeasurementCapture(garment), projectWorkflow!.loadGradePlan(garment),
+      ]);
+      const baseBlock = draftSizes[0]?.block;
+      if (capture && plan?.status === "approved" && baseBlock) {
+        const gradeContext = await createGradePlanContext(loaded.project.id, loaded.activeStyle, capture, undefined, baseBlock);
+        if (gradeContext.ok) {
+          const adjust: GradePlanBlockAdjustment | undefined = edits && fingerprint ? (size, values, sizeOptions, block) => {
+            const [replayed] = replaySemanticEditsForDrafts(sourceRecipe, edits, fingerprint,
+              [{ label: size.label, measurements: values, block, options: sizeOptions }]);
+            return { block: replayed!.block, issues: replayed!.issues.map((issue) => issue.message) };
+          } : undefined;
+          const run = evaluateGradePlanRun(sourceRecipe, design.measurements, optionsForDraft, plan, gradeContext.value, adjust);
+          if (run.sizes.length > 0) draftSizes = run.sizes.map((size) => ({
+            label: size.label, block: size.ready ? size.block : null, options: size.options ?? optionsForDraft,
+          }));
+        }
+      }
+    }
+    const pictures = new Map<string, { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray } | null>();
+    const read = options.readArtworkPixels ?? readPixels;
+    for (const attachment of attachments) {
+      const blob = new Blob([new Uint8Array(attachment.bytes)], { type: attachment.mediaType });
+      try {
+        const { pixels } = await readArtworkAnalysis(blob, attachment.mediaType, read);
+        pictures.set(attachment.assetId, pixels ? { width: pixels.width, height: pixels.height, rgba: pixels.data } : null);
+      } catch {
+        pictures.set(attachment.assetId, null);
+      }
+    }
+    const label = screenGarmentName(recipeDisplayLabel(sourceRecipe, optionsForDraft));
+    const refs = draftSizes.map((size) => placementReference({
+      garment: label, sizeLabel: size.label, block: size.block, placements, pictures,
+      allowances: sourceRecipe.name === "woven-shirt" ? wovenShirtAllowances(size.options.hemTurn) : sourceRecipe.allowances,
+    }));
+    return { attachments, placementPages: await placementPagesForPack(refs, PAGE_A4) };
+  };
+  /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
+  /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
+  const startingOffset = (role: string, widthCm: number, heightCm: number): { dx?: number; dy?: number } => {
+    const block = recipe.name === "tee" ? null : readySemanticSizeBlock(0);
+    if (!block) return {};
+    const frames = pieceFrames(block, currentAllowances());
+    const frame = resolvePieceFrame(frames, role);
+    const area = frame ? frames.area?.(role) ?? null : null;
+    const offset = frame && area ? clearOffset(area, frame, widthCm, heightCm) : null;
+    return offset && (offset.dx !== 0 || offset.dy !== 0) ? offset : {};
+  };
+  const artworkPiecePreview = (): string => {
+    if (recipe.name === "tee" || surfacePlacementsNow().length === 0) return "";
+    const block = semanticSizeBlock(0);
+    if (block === null || !semanticSizeReady(0)) return "";
+    const previews = Object.keys(block.roles).flatMap((role) => {
+      const drawn = artworkDrawItems(block, role);
+      return drawn ? [{ piece: drawn.piece, role, items: drawn.items }] : [];
+    });
+    return piecePreviewSvg(previews);
+  };
+  /** Artwork images on the Pattern view, true size on the piece they are set on. */
+  const mountArtworkLayers = (svg: SVGSVGElement): void => {
+    svg.querySelectorAll(":scope > [data-artwork-layer]").forEach((layer) => layer.remove());
+    if (!drawnBlock || recipe.name === "tee" || surfacePlacementsNow().length === 0) return;
+    const pieces = drawnPieces();
+    for (const role of Object.keys(drawnBlock.roles)) {
+      const drawn = artworkDrawItems(drawnBlock, role);
+      const transform = drawn ? patternGroup(svg, pieces.findIndex((candidate) => candidate.name === drawn.piece.name))?.getAttribute("transform") : null;
+      if (drawn && transform) svg.insertAdjacentHTML("beforeend", artworkLayerMarkup(transform, drawn.items, role, journey.step !== "output"));
+    }
+  };
+  // Artwork is moved and resized right on its piece. A move or resize the piece has no room for is refused with
+  // the reason; nothing is nudged, shrunk or saved behind the person's back.
+  let artworkNote = "";
+  type ArtworkDrag = {
+    readonly kind: "artwork";
+    readonly id: string; readonly mode: "move" | "resize"; readonly role: string; readonly start: ArtworkPlacement;
+    readonly frame: PieceFrame; readonly area: PrintArea | null; readonly ink: InkShare | null; readonly svg: SVGSVGElement; readonly transform: string;
+    readonly origin: Point; result: ArtworkGesture;
+  };
+  let canvasDrag: ((DirectDrag | ArtworkDrag) & { readonly pointerId: number }) | null = null;
+  const artworkGestureContext = (id: string, role: string): { index: number; start: ArtworkPlacement; frame: PieceFrame; area: PrintArea | null; ink: InkShare | null } | null => {
+    if (!drawnBlock || recipe.name === "tee") return null;
+    const list = surfacePlacementsNow();
+    const index = list.findIndex((placement) => placement.id === id);
+    const frames = pieceFrames(drawnBlock, currentAllowances());
+    const frame = frames.frames.get(role);
+    return index < 0 || !frame ? null : { index, start: list[index]!, frame, area: frames.area?.(role) ?? null, ink: inkOf(list[index]!) };
+  };
+  const finishArtworkGesture = (index: number, id: string, gesture: ArtworkGesture, verb: string): void => {
+    if (gesture.ok) {
+      surfaceBook = surfaceSetAt(surfaceBook, surfaceKeyNow(), index, gesture.placement);
+      artworkNote = `${verb} artwork "${id}". ${artworkReadout(gesture.placement, inkOf(gesture.placement))}.`;
+      markOutputDirty(false, true);
+    } else {
+      artworkNote = `${gesture.message} Nothing was changed.`;
+    }
+    draw();
+    [...canvasHost.querySelectorAll<SVGElement>("[data-artwork-grab]")].find((element) => element.dataset.artworkGrab === id)?.focus();
+  };
   const syncSurfaceAssetPreviews = (): void => {
     const referenced = new Set<string>();
     for (const surface of Object.values(surfaceBook)) {
@@ -3331,10 +3717,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         }
       }
     }
-    for (const [assetId, state] of assetPreviewCache) {
+    for (const assetId of assetPreviewCache.keys()) {
       if (referenced.has(assetId)) continue;
-      if (state.objectUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(state.objectUrl);
-      assetPreviewCache.delete(assetId);
+      evictArtworkAsset(assetId);
     }
     styleHost.querySelectorAll<HTMLImageElement>("[data-surface-asset-preview]").forEach((image) => {
       // surfaceAssetMarkup always provides both the stable-id attribute and
@@ -3365,30 +3750,25 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         status.textContent = `${record.title} · built-in image · ${record.source.rightsLabel}`;
         return;
       }
-      let state = assetPreviewCache.get(assetId);
-      if (!state) {
-        state = { promise: loadArtworkAsset(assetId, artworkAssetStore) };
-        assetPreviewCache.set(assetId, state);
-      }
-      const currentState = state;
+      const currentState = artworkAssetState(assetId);
+      const liveRow = (): boolean => ownsArtworkAsset(assetId, currentState) && styleHost.contains(image) && styleHost.contains(status);
       void currentState.promise.then((asset) => {
-        if (!styleHost.contains(image) || !styleHost.contains(status)) return;
+        if (!liveRow()) return;
         if (!asset) {
           image.hidden = true;
           status.textContent = "Image missing: add it again.";
           return;
         }
-        if (typeof URL.createObjectURL !== "function") {
+        if (!currentState.objectUrl) {
           status.textContent = `${asset.name}: this browser cannot show a preview.`;
           return;
         }
-        if (!currentState.objectUrl) currentState.objectUrl = URL.createObjectURL(asset.blob);
         image.src = currentState.objectUrl;
         image.alt = `Artwork image preview: ${asset.name}`;
         image.hidden = false;
         status.textContent = `${asset.name} (${Math.ceil(asset.blob.size / 1024)} KB)`;
       }).catch(() => {
-        if (!styleHost.contains(image) || !styleHost.contains(status)) return;
+        if (!liveRow()) return;
         image.hidden = true;
         status.textContent = "Artwork storage is unavailable. Restart the app, or choose the image again.";
       });
@@ -3667,7 +4047,50 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const teeSurfaceStep = (): boolean => teeEditStep() || teeOutputStep();
   /** The highlight words. On the Tee's Measure and Style steps they name only the field
    * just edited, never one that merely has hover or focus. */
+  // The cue sits in the flow above the edit controls, so showing or hiding it moves them. A press that also moves
+  // the focus (a measurement's stepper loses it as Undo is pressed) would then end on whatever slid under the
+  // pointer and the click would be lost. So the cue holds still for the whole activation, which is longer than the
+  // pointer: a touch tap delivers its compatibility mousedown, focus change, mouseup and click after pointerup.
+  // The activation ends at the click, at a cancelled pointer, or when the window loses focus. A press that can
+  // never click (released on a disabled control, or dragged away) is released by a single backstop timer so the
+  // cue cannot stay stale; a new press clears it.
+  let pointerPressed = false;
+  let cueWaiting = false;
+  let pressBackstop: number | undefined;
+  let pressSequence = 0;
+  const settleCueAfterPress = (): void => {
+    window.clearTimeout(pressBackstop);
+    pressBackstop = undefined;
+    if (!pointerPressed) return;
+    pointerPressed = false;
+    if (!cueWaiting) return;
+    cueWaiting = false;
+    syncSpatialCue(activeDim);
+  };
+  root.addEventListener("pointerdown", () => {
+    window.clearTimeout(pressBackstop);
+    pressSequence += 1;
+    pointerPressed = true;
+  }, true);
+  // Captured on the window, so the click reaches its control first; the cue moves after the click is delivered,
+  // and only if no newer press has begun since.
+  for (const type of ["click", "pointercancel"] as const) {
+    addMountWindowListener(type, () => {
+      const ended = pressSequence;
+      window.setTimeout(() => { if (ended === pressSequence) settleCueAfterPress(); }, 0);
+    }, true);
+  }
+  addMountWindowListener("pointerup", () => {
+    window.clearTimeout(pressBackstop);
+    pressBackstop = window.setTimeout(settleCueAfterPress, PRESS_BACKSTOP_MS);
+  }, true);
+  addMountWindowListener("blur", settleCueAfterPress);
+  registerMountCleanup(() => window.clearTimeout(pressBackstop));
   const syncSpatialCue = (pointed: string | null): void => {
+    if (pointerPressed) {
+      cueWaiting = true;
+      return;
+    }
     const cue = root.querySelector<HTMLElement>("#spatial-cue")!;
     const before = `${cue.hidden} ${cue.textContent}`;
     if (editedDim && (editedDim.revision !== designRevision || editedDim.step !== journey.step)) editedDim = null;
@@ -3840,7 +4263,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       && unappliedRecordedValues() === null
       && inputErrors().size === 0
       && pendingTokens.size === 0
-      && implausibleFields(measurements, activeMeasurementFields()).length === 0,
+      && implausibleFields(measurements, activeGuidanceFields()).length === 0,
     styleReviewed,
     checksOk: designValid(),
     checkReviewed,
@@ -4137,8 +4560,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
   };
   const k04RunProblem = (): Note | undefined => k04SizeProblem(0) ?? k04RunProblems()[0];
-  const garmentReportForCurrentStyle = (checkRecipe: GarmentRecipe) =>
-    garmentReport(checkRecipe, measurements, recipeOptions(), { includeSizeRun: !customOneSizeStyle() });
+  // The report and the guidance read only the recipe's own members, the measurements and the options. A pattern edit
+  // changes none of them, yet every draw asks for each several times and every run re-drafts the whole size run.
+  const heldReport = latestMemo<ReturnType<typeof garmentReport>>();
+  const garmentReportForCurrentStyle = (checkRecipe: GarmentRecipe): ReturnType<typeof garmentReport> => {
+    // A pattern edit is checked across the size run only while every size of it can be drawn; a size that cannot
+    // is named by the edit issues, and the run's files stay paused, rather than sending the whole screen to failure.
+    const includeSizeRun = !customOneSizeStyle() && (checkRecipe === recipe || semanticRunReady());
+    return heldReport(
+      [checkRecipe.name, checkRecipe.draft, checkRecipe.draftReview, checkRecipe.checks, checkRecipe.notches, checkRecipe.notchesForOptions,
+        checkRecipe.sizeMetric, checkRecipe.sizes, checkRecipe.grade, checkRecipe.resolveOptionsForSize],
+      JSON.stringify({ measurements, options: recipeOptions(), includeSizeRun }),
+      () => garmentReport(checkRecipe, measurements, recipeOptions(), { includeSizeRun }));
+  };
   const fittedDartClearanceNotesAt = (sizeMeasurements: Measurements): Note[] =>
     guide(recipe, sizeMeasurements, recipeOptions()).filter((note) =>
       note.level === "warn" && note.field === "option-bustApexVertical");
@@ -4297,18 +4731,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const teeBandRefusal = (field: string, message: string): string => {
     if (field !== "length" || !Number.isFinite(measurements.length)) return message;
     const { min, max } = lengthRange();
-    if (measurements.length > max) return `Length can't go past ${max} cm. Drag the hem up or type a shorter length.`;
-    if (measurements.length < min) return `Length can't go below ${min} cm. Drag the hem down or type a longer length.`;
+    if (measurements.length > max) return `Length can't go past ${max} cm. Type a shorter length.`;
+    if (measurements.length < min) return `Length can't go below ${min} cm. Type a longer length.`;
     return message;
   };
   /** An unusual Tee value, named with its number and the usual adult range it is outside. */
   const teeBandUnusual = (field: keyof Measurements): string => {
-    const note = plausibilityChecks(measurements, activeMeasurementFields()).find((candidate) => candidate.field === field)!;
+    const note = plausibilityChecks(measurements, activeGuidanceFields()).find((candidate) => candidate.field === field)!;
     const bound = MEASUREMENT_BOUNDS[field];
     if (field !== "length" || !bound) return note.text;
     const longer = measurements.length > bound.max;
     return `Length is ${measurements.length} cm, ${longer ? "longer" : "shorter"} than the usual ${bound.min}–${bound.max} cm. ` +
-      `Check the number, or drag the hem ${longer ? "up" : "down"}.`;
+      `Check the number.`;
   };
   /** The field's own name, as its row shows it. */
   const fieldScreenName = (field: string): string =>
@@ -4330,7 +4764,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (captureBlocker) return captureBlocker;
     }
     const error = inputErrors().entries().next().value;
-    const implausible = implausibleFields(measurements, activeMeasurementFields())[0];
+    const implausible = implausibleFields(measurements, activeGuidanceFields())[0];
     const pendingField = FIELDS.find((candidate) => pendingTokens.has(candidate.id));
     if (!error && pendingField) {
       return { message: pendingLine(pendingField, pendingTokens.get(pendingField.id)!), field: pendingField.id, step: "measure" };
@@ -4343,7 +4777,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       // The Tee's band names the field and its numbers; it stands in for that field's slot.
       // Everywhere else the bar names every field that blocks Continue and the range it needs;
       // its action goes to the first of them in panel order.
-      const outside = inPanelOrder(implausibleFields(measurements, activeMeasurementFields()));
+      const outside = inPanelOrder(implausibleFields(measurements, activeGuidanceFields()));
       return {
         message: recipe.name === "tee" ? teeBandUnusual(implausible)
           : "One measurement looks unusual. Check the highlighted field.",
@@ -4512,6 +4946,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     };
     parts.push(journeyBarMarkup(journey.step, status, blocker, {
       tutorialActive,
+      checkCount: currentNotes.filter((note) => note.level === "warn").length,
       nextLabel: nextLabel[journey.step],
       correctionLabel: tutorialActive && journey.step === "measure" && measurementRoute === "guided" && blocker?.field
         ? "Review first incomplete field"
@@ -4521,7 +4956,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : recipe.name === "tee" && blocker?.field !== undefined
             ? `Go to ${fieldScreenName(blocker.field)}`
             : slottedTop() && blocker?.field === "ease" ? "Adjust ease"
-              : undefined,
+              : blocker?.field === "semantic-edit" ? "Review pattern edit"
+                : undefined,
       hideNextWhenBlocked: tutorialActive && journey.step === "refine",
       blockerAction: blocker && blocker.message === unappliedRecordedValues()?.message
         ? { id: "journey-use-recorded", label: "Use recorded values" } : undefined,
@@ -4572,6 +5008,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const rewritten = !teeSurfaceStep() || markup !== journeyMarkup || !journeyHost.firstElementChild;
     if (rewritten) journeyHost.innerHTML = markup;
     journeyMarkup = markup;
+    const guided = journeyHost.querySelector<HTMLButtonElement>("#journey-guided");
+    if (guided) labelGuidedRoute(guided);
     // A bar sentence that is only the pending hint is styled as one (neutral, no error colour).
     journeyHost.querySelector("#journey-blocker")?.toggleAttribute("data-pending", blocker?.field !== undefined
       && inputErrors().size === 0 && pendingTokens.has(blocker.field));
@@ -4593,7 +5031,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!holdBand) {
       blockerSlotField = teeEditStep() && blocker?.step === journey.step && blocker.field !== undefined
         && (inputErrors().has(blocker.field)
-          || implausibleFields(measurements, activeMeasurementFields()).includes(blocker.field as keyof Measurements))
+          || implausibleFields(measurements, activeGuidanceFields()).includes(blocker.field as keyof Measurements))
         ? blocker.field : null;
     }
     // Only a slot that can be read where it stands stands in for the band (R1).
@@ -4645,6 +5083,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (designChanged || persistentOutputChanged) persistentOutputRevision++;
     editedSinceSave ||= designChanged || persistentOutputChanged;
     if (designChanged) {
+      if (canvasDrag?.kind === "direct") {
+        semanticEditFeedback = "Editing waits for the updated pattern. Start the edit again.";
+      }
       designRevision++;
       ignoredGuidance.clear();
       styleReviewed = false;
@@ -4725,7 +5166,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!input || !displayed(input)) return false;
     const key = input.dataset.field ?? `option-${input.dataset.option}`;
     return note.text === inputErrors().get(key)
-      || plausibilityChecks(measurements, activeMeasurementFields()).some((unusual) => unusual.text === note.text);
+      || plausibilityChecks(measurements, activeGuidanceFields()).some((unusual) => unusual.text === note.text);
   };
   /** A slotted top's shoulder note names an Ease fix only where this garment's Ease field
    * accepts it (a template such as Low-ease polo allows only 3–6 cm). */
@@ -4800,13 +5241,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       .trim().split(/[ ,]+/).map(Number);
     return values.length === 4 && values[2] > 0 && values[3] > 0 ? values[2] / values[3] : 1;
   };
-  // Every Tee step above 760 px, Garment included, draws on one surface that holds its camera:
+  // Every garment, on every step above 760 px, draws on one surface that holds its camera:
   // only a view or step change, Fit, zoom, pan or a window resize moves it.
   // A zoom keeps the held camera, scaled; Fit, a resize or a new view take another.
-  const draftingSurfaceActive = (): boolean => (teeSurfaceStep() || (recipe.name === "tee" && journey.step === "start"))
-    && (view === "pattern" || view === "body") && window.innerWidth > 760;
+  const draftingSurfaceActive = (): boolean => (view === "pattern" || view === "body") && window.innerWidth > 760;
   const draftingSurfaceKey = (): string => JSON.stringify([projectWorkflow?.snapshot.activeStyle.id ?? "",
-    recipe.name, journey.step, measurementRoute, view, previewActive, bodyCroquisView, patternKeyOpen,
+    recipe.name, journey.step, measurementRoute, view, previewActive, bodyCroquisView, bodyFigureOn, patternKeyOpen,
     selectedOutputStep()]);
   const surfaceAnchor = (): DrawingAnchor => view === "pattern" && !previewActive ? "origin" : "centre";
   /** `grid` is where the grid starts; a new camera puts it at the scroll origin. */
@@ -4905,6 +5345,143 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const label = `${Math.round(inspectionZoom * 100)}%`;
     if (output && output.textContent !== label) output.textContent = label;
   };
+  // Direct manipulation on the shared drafting surface: the selected piece's corners and curve controls are
+  // handles drawn in that piece's own cm space. A finished gesture is one semantic operation (one Undo step).
+  /** The drawn pieces' own groups, apart from the screen overlays that sit beside them. */
+  const PIECE_GROUPS = ":scope > g[transform]:not([data-direct-handles]):not([data-seam-marks]):not([data-artwork-layer])";
+  const patternGroup = (svg: SVGSVGElement, index: number): SVGGElement | null =>
+    svg.querySelector(`:scope > g[data-pattern-piece-index="${index}"]`);
+  /** The seams of one piece of the drawn block, and for each plain seam that differs the one repair (or why none). */
+  const seamsOf = (roleId: string): { pairs: SeamPair[]; refusals: Map<number, string> } => {
+    const pairs = seamPairsForPiece(drawnBlock!, roleId); // only asked for the piece of a drawn block
+    const refusals = new Map<number, string>();
+    for (const pair of pairs) {
+      if (pair.kind !== "plain" || pair.status !== "differs") continue;
+      const plan = planSeamMatch(drawnBlock!, pair, (id) => seamHandlesOf(id));
+      if (!plan.ok) refusals.set(pair.number, plan.reason);
+    }
+    return { pairs, refusals };
+  };
+  const seamHandlesOf = (roleId: string): Handle[] =>
+    drawnBlock?.roles[roleId] ? directHandlesFor({ roleId, piece: drawnBlock.roles[roleId]! }) : [];
+  /** The selected piece of the drawing on Pattern, whether or not it can be edited right now. */
+  const directPieceTarget = (): { readonly roleId: string; readonly piece: Piece; readonly index: number } | null => {
+    if (view !== "pattern" || previewActive || journey.step === "start" || !drawnBlock || inputErrors().size > 0) return null;
+    const roles = Object.entries(drawnBlock.roles);
+    const index = roles.findIndex(([, piece]) => piece.name === selectedPieceName);
+    if (index < 0) return null;
+    const [roleId, piece] = roles[index]!;
+    return { roleId, piece, index };
+  };
+  /** The same piece, only while its edits can be taken (the source is checked and nothing is waiting on review). */
+  const directHandleTarget = (): ReturnType<typeof directPieceTarget> => semanticEditCanMutate() ? directPieceTarget() : null;
+  const dartTipIds = (piece: Piece, handles: readonly Handle[]): ReadonlySet<string> => {
+    const tips = dartTips(piece);
+    return new Set(handles.filter((handle) => handle.kind === "vertex" && tips.some((tip) => tip.edgeIndex === handle.edge)).map((handle) => handle.id));
+  };
+  const patternEdgeName = plainPatternName;
+  const directHandleLabel = (piece: Piece, handle: Handle): string => {
+    const plain = patternEdgeName;
+    const count = piece.edges.length;
+    const lock = handleAxisLock(piece, handle);
+    const nudge = lock.x ? " Move along the fold with Up and Down. Each step is 0.1 cm; Shift makes it 1 cm."
+      : " Arrow keys move it 0.1 cm; Shift moves 1 cm.";
+    const tip = handle.kind === "vertex" ? dartTips(piece).find((candidate) => candidate.edgeIndex === handle.edge) : undefined;
+    if (tip) return `Move the dart's tip: now ${dartWords(tip)}. The mouth stays where it is.${nudge}`;
+    const edge = piece.edges[handle.edge]!;
+    const position = ` Position ${handle.pos.x.toFixed(2)}, ${handle.pos.y.toFixed(2)} cm on the piece.`;
+    return handle.kind === "vertex"
+      ? `Move the corner where ${plain(piece.edges[(handle.edge - 1 + count) % count]!.name)} meets ${plain(edge.name)}.${position}${nudge}`
+      : `Shape the ${handle.id.endsWith("/1") ? "start" : "end"} of the ${plain(edge.name)} curve.${position}${nudge}`;
+  };
+  const directHandlesFor = (target: { readonly roleId: string; readonly piece: Piece }): Handle[] =>
+    semanticEditorHandles(recipe.name, block({ [target.roleId]: target.piece }, []), target.roleId);
+  // The middle of each free edge is a target that slides the whole edge in or out, square to its own line.
+  const directEdgesFor = (target: { readonly roleId: string; readonly piece: Piece }): { index: number; at: Point; label: string }[] =>
+    target.piece.edges.flatMap((edge, index) => {
+      const { at, normal } = edgeMiddle(target.piece, index);
+      if (!normal || (target.piece.onFold && foldEdgeName(edge.name))) return [];
+      return [{ index, at, label: `Move the ${patternEdgeName(edge.name)} edge in or out. Arrow keys move it 0.1 cm; Shift moves 1 cm.` }];
+    });
+  /** The one edit panel under the drawing: status, the reasons an edit or its files are paused, Undo, Redo, Clear,
+   * Update, and every handle's exact position for keyboard and assistive-technology use. */
+  let topologyPanelOpen = false;
+  let editMoreOpen = false;
+  const editPanelHtml = (target: { readonly roleId: string; readonly piece: Piece } | null): string => {
+    const state = currentSemanticState(true);
+    const evaluation = state?.evaluation ?? null;
+    const status = state?.source.status === "checking" ? "checking"
+      : state?.source.status === "failed" ? "failed"
+        : evaluation?.status === "rebase-required" ? "rebase-required"
+          : evaluation?.status === "blocked" ? "blocked" : "ready";
+    const mutable = semanticEditCanMutate();
+    const issues: readonly SemanticEditIssue[] = evaluation ? evaluation.issues
+      : state?.source.status === "failed"
+        ? [{ code: "invalid-source", recipeId: recipe.name, message: state.source.error! }] : [];
+    const hint = semanticEditorHintMarkup(issues, {
+      status,
+      canUndo: mutable && (semanticEdits?.past.length ?? 0) > 0,
+      canRedo: mutable && (semanticEdits?.future.length ?? 0) > 0,
+      canRebase: evaluation?.status === "rebase-required" && state?.source.status === "ready",
+      hasEdits: semanticEdits !== null,
+      feedback: semanticEditFeedback,
+    });
+    const seamSet = target ? seamsOf(target.roleId) : null;
+    const seams = seamSet ? seamLegendMarkup(seamSet.pairs, {
+      canEdit: mutable, refusals: seamSet.refusals, pieceName: (roleId) => drawnBlock!.roles[roleId]!.name,
+    }) : "";
+    const curved = target ? target.piece.edges.flatMap((edge, index) => edge.kind === "curve"
+      ? [{ index, name: edge.name, flat: straightenEdgeMoves(target.piece, directHandlesFor(target), index).length === 0 }] : []) : [];
+    const shapes = edgeShapesMarkup(curved, mutable);
+    const topology = target && drawnBlock
+      ? topologyPanelMarkup({ block: drawnBlock, roleId: target.roleId, canEdit: mutable }).replace("<details ", topologyPanelOpen ? "<details open " : "<details ") : "";
+    const positions = target
+      ? `<details data-editor-positions><summary>Type exact positions</summary>${editorHandleControlsMarkup(directHandlesFor(target), dartTipIds(target.piece, directHandlesFor(target)))}</details>` : "";
+    // The seams stay in view; the rest of the ways to shape the piece wait behind one quiet control.
+    const more = shapes + topology + positions === "" ? "" :
+      `<details class="edit-more" data-edit-more${editMoreOpen ? " open" : ""}><summary>More ways to shape this piece</summary>${shapes}${topology}${positions}</details>`;
+    const note = artworkNote ? `<p class="artwork-note" role="status" data-artwork-note>${escapeUiText(artworkNote)}</p>` : "";
+    return `<section id="pattern-edit-panel" class="direct-edit-bar" tabindex="-1" aria-label="Pattern edits">${hint}${note}${seams}${more}</section>`;
+  };
+  const mountDirectHandles = (svg: SVGSVGElement, content: HTMLElement): void => {
+    svg.querySelector(":scope > [data-direct-handles]")?.remove();
+    svg.querySelectorAll(":scope > [data-seam-marks]").forEach((marks) => marks.remove());
+    content.querySelector("#pattern-edit-panel")?.remove();
+    if (view !== "pattern" || previewActive || journey.step === "start" || inputErrors().size > 0) return;
+    mountArtworkLayers(svg);
+    // Export reads the pattern; it does not edit it, and the drawing keeps the room.
+    if (journey.step === "output") return;
+    const piece = directPieceTarget();
+    const target = piece && directHandleTarget();
+    const transform = target ? patternGroup(svg, target.index)?.getAttribute("transform") : null;
+    if (piece && drawnBlock) {
+      // The numbered, colour-matched seam marks of the selected piece, on both of each seam's sides.
+      const byRole = new Map<string, { transform: string; marks: { number: number; slot: number; d: string; at: Point }[] }>();
+      for (const pair of seamsOf(piece.roleId).pairs) {
+        for (const side of [pair.mine, pair.partner]) {
+          for (const { roleId, edge } of seamSideEdges(drawnBlock, side)) {
+            const pieceOfEdge = drawnBlock.roles[roleId]!;
+            const group = patternGroup(svg, drawnPieces().findIndex((candidate) => candidate.name === pieceOfEdge.name));
+            const placed = group?.getAttribute("transform");
+            if (!placed) continue;
+            const at = edgeMiddle(pieceOfEdge, pieceOfEdge.edges.indexOf(edge)).at;
+            const entry = byRole.get(roleId) ?? { transform: placed, marks: [] };
+            entry.marks.push({ number: pair.number, slot: seamColourSlot(pair.number), d: edgePath(edge), at });
+            byRole.set(roleId, entry);
+          }
+        }
+      }
+      if (byRole.size > 0) svg.insertAdjacentHTML("beforeend", renderSeamMarks([...byRole.values()]));
+    }
+    if (target && transform) {
+      svg.insertAdjacentHTML("beforeend", renderDirectHandles(
+        target.piece, directHandlesFor(target), selectedId, activeCanvasPalette(screenTheme),
+        (handle) => directHandleLabel(target.piece, handle), transform, directEdgesFor(target), dartTipIds(target.piece, directHandlesFor(target))));
+    }
+    // Under the drawing, so its status, seam list and refusals never push the drawing down or out of the viewport.
+    content.insertAdjacentHTML("beforeend", editPanelHtml(piece));
+    syncRangeIndicators();
+  };
   const applyInspectionPresentation = (): void => {
     const section = root.querySelector<HTMLElement>("#canvas-inspection");
     const viewport = root.querySelector<HTMLElement>("#inspection-viewport");
@@ -4936,10 +5513,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? "Pattern pieces. Activate a piece to select it."
         : "Pattern pieces. Activate a piece to open its related measurements.");
       const keyButtons = [...patternKey.querySelectorAll<HTMLButtonElement>(".pattern-piece-key-select")];
-      [...svg.querySelectorAll<SVGGElement>(":scope > g[transform]")].forEach((group, index) => {
-        const keyButton = keyButtons[index]!;
+      [...svg.querySelectorAll<SVGGElement>(PIECE_GROUPS)].forEach((group, index) => {
+        group.dataset.patternPieceIndex ??= String(index);
+        const keyButton = keyButtons[Number(group.dataset.patternPieceIndex)]!;
         const pieceName = keyButton.dataset.patternPieceName!;
-        group.dataset.patternPieceIndex = String(index);
         group.classList.add("pattern-block-control");
         group.setAttribute("tabindex", "0");
         group.setAttribute("role", "button");
@@ -4948,6 +5525,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           : `Open related measurements for ${pieceName.toUpperCase()} pattern block`);
         group.setAttribute("aria-pressed", String(keyButton.getAttribute("aria-pressed") === "true"));
       });
+      mountDirectHandles(svg, content);
     }
     const viewportWidth = Math.max(260, viewport.clientWidth - 16 || 560);
     const zoomOutput = root.querySelector<HTMLOutputElement>("#inspection-zoom");
@@ -5015,6 +5593,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       readingKey.style.overflowY = compact ? "visible" : "auto";
       holdDraftingCamera(viewport, content, [{ svg, width,
         columnWidth: compact ? viewportWidth : Math.max(Math.ceil(graphicColumnWidth), Math.ceil(width)) }]);
+      layoutPatternHandles(svg);
       showZoom(zoomOutput);
       return;
     }
@@ -5031,6 +5610,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     content.style.alignItems = "center";
     content.style.width = `${Math.max(viewportWidth, Math.ceil(width))}px`;
     holdDraftingCamera(viewport, content, [{ svg, width, columnWidth: Math.max(viewportWidth, Math.ceil(width)) }]);
+    layoutPatternHandles(svg);
     logo.sizeCanvasLabels(svg);
     showZoom(zoomOutput);
   };
@@ -5317,8 +5897,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   const openCorrection = (field: string): void => {
     if (field === "semantic-edit") {
-      setView("edit");
-      focusIn("#advanced-view-label");
+      setView("pattern");
+      focusIn("#pattern-edit-panel");
     } else if (measurementRoute === "guided" && correctionStepForField(field) === "measure") {
       setStep("measure");
       focusGuidedCaptureField(field);
@@ -5433,9 +6013,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           problems.push(fieldProblem(CHECK_FIELDS[check.name], `${check.name}: ${checkDetailText(check.detail)}`));
         }
         if (semanticEdits !== null) {
-          for (const issue of semanticOutputIssues()) {
-            noted.add(issue.message);
-            problems.push(fieldProblem("semantic-edit", issue.message));
+          for (const issue of semanticOutputIssues()) noted.add(issue.message);
+          for (const note of editIssueNotes(semanticOutputIssues())) {
+            noted.add(note.text);
+            problems.push(fieldProblem("semantic-edit", note.text));
           }
         }
         if (problems.length === 0 && !semanticRunReady()) {
@@ -6495,6 +7076,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
   });
   const draw = (): void => {
+    // A redraw replaces the drawing and its coordinate frame, so any preview is invalid.
+    canvasDrag = null;
     closeGradeRefresh();
     syncProductionPackCapture();
     logo.prime();
@@ -6595,12 +7178,44 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncOutputPanel();
     syncTeeExport();
     syncLogoExports();
+    syncExportReader();
     syncLogoProblem();
     narrowWorkspace?.refresh();
     // Slots may have grown or moved: the band re-reads what can be seen once layout settles.
     scheduleBandRecheck();
   };
 
+  const NEW_ARTWORK_FIELDS = ["surface-new-id", "surface-new-kind", "surface-new-role", "surface-new-source", "surface-new-width", "surface-new-height"] as const;
+  let clearNewArtworkForm = false;
+  const newArtworkDraft = (): { readonly values: ReadonlyMap<string, string>; readonly focus: string | null; readonly selection: readonly [number, number] | null } | null => {
+    if (clearNewArtworkForm) { clearNewArtworkForm = false; return null; }
+    const values = new Map<string, string>();
+    for (const id of NEW_ARTWORK_FIELDS) {
+      const field = styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      if (field) values.set(id, field.value);
+    }
+    if (values.size === 0) return null;
+    const active = document.activeElement;
+    const focus = active && styleHost.contains(active) && values.has(active.id) ? active.id : null;
+    let selection: readonly [number, number] | null = null;
+    if (focus && active instanceof HTMLInputElement && active.selectionStart !== null) {
+      selection = [active.selectionStart, active.selectionEnd!];
+    }
+    return { values, focus, selection };
+  };
+  const restoreNewArtworkDraft = (draft: NonNullable<ReturnType<typeof newArtworkDraft>>): void => {
+    // Captured and restored inside one synchronous redraw, so the style and garment cannot change in between.
+    for (const [id, value] of draft.values) {
+      const field = styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      if (field && field.value !== value) field.value = value;
+    }
+    const focused = draft.focus ? styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${draft.focus}`) : null;
+    focused?.focus();
+    // Focus listeners run synchronously and can replace the control or change its input type.
+    if (draft.selection && focused instanceof HTMLInputElement && document.activeElement === focused && focused.selectionStart !== null) {
+      focused.setSelectionRange(...draft.selection);
+    }
+  };
   const renderStyleHosts = (
     match: Parameters<typeof styleMarkup>[1], names: readonly string[], plausible: boolean,
   ): void => {
@@ -6618,7 +7233,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     if (!tee) {
       logo.element.remove();
+      // A redraw for any other reason (a check finishing, a size changing) must not take what is being typed
+      // into the new-artwork form; only adding the artwork clears it.
+      const draft = newArtworkDraft();
       styleHost.innerHTML = fit + gradePlanPanel() + renderSurface();
+      if (draft) restoreNewArtworkDraft(draft);
       return;
     }
     // The artwork section is kept, not rebuilt, so focus stays on its controls.
@@ -6713,11 +7332,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const errors = inputErrors();
     // A field's help row holds two short lines: its validation, else an unusual-value note.
     // Ease has a slot of its own, big enough for what the number does to the tee.
-    const unusual = plausibilityChecks(measurements, activeMeasurementFields());
+    const unusual = plausibilityChecks(measurements, activeGuidanceFields());
     const easeNotes = currentNotes.filter((note) => note.field === "ease" && !ignoredGuidance.has("ease"));
     const easeSlot = root.querySelector<HTMLElement>("#ease-slot");
-    const hemGesture = hemRefusal && hemRefusal.typed === null && hemRefusal.length === measurements.length
-      ? hemRefusal : null;
     root.querySelectorAll<HTMLInputElement>("#controls-panel input[data-field], #controls-panel input[data-option]")
       .forEach((input) => {
         const key = input.dataset.field ?? `option-${input.dataset.option}`;
@@ -6731,10 +7348,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         if (recipe.name === "tee" && easeSlot && slot === easeSlot && message && message.level !== "validation") {
           const comparison = teeEaseComparison(measurements.ease, recipeOptions().chestEase !== undefined);
           if (message.text.startsWith(comparison)) message = { ...message, text: comparison };
-        }
-        if (key === "length" && hemGesture && message?.level !== "validation") {
-          // A press refused at the limit answers the person's own action, so it is shown first.
-          message = topMessage([{ level: "validation", text: hemGesture.message }, message]);
         }
         if (typingKey !== null) {
           const ownValidationCleared = key === typingKey && slot.dataset.level === "validation" && !errors.has(key);
@@ -6763,7 +7376,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** M2-2: a field outside the range Continue requires carries the warn mark (2px --ui-warn, drawn by
    * the stylesheet and replaced by the focus ring while the field has focus); red stays for refusals. */
   const syncOutsideRangeMarks = (): void => {
-    const flagged = new Set<string>(implausibleFields(measurements, activeMeasurementFields()));
+    const flagged = new Set<string>(implausibleFields(measurements, activeGuidanceFields()));
     root.querySelectorAll<HTMLInputElement>("[data-field]").forEach((inp) => {
       inp.toggleAttribute("data-outside-range", flagged.has(inp.dataset.field!));
     });
@@ -6792,17 +7405,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const valid = designValid();
     const semanticState = errors.size === 0 && (recipe.name !== "jeans"
       || (jeansDraftReview?.ready === true && jeansRunReview?.ready === true))
-      && (semanticEdits !== null || view === "edit")
+      && semanticEdits !== null
       ? currentSemanticState()
       : null;
-    root.querySelectorAll<HTMLElement>("[data-finished]").forEach((total) => {
-      // The Tee keeps the last valid estimate beside the held drawing.
-      if (teeEditStep() && errors.size > 0) return;
-      const field = total.dataset.finished as keyof Measurements;
-      const ease = field === "chest" ? recipeOptions().chestEase ?? measurements.ease : measurements.ease;
-      const value = measurements[field] + ease;
-      total.textContent = Number.isFinite(value) ? `${value} cm` : "Enter complete measurements";
-    });
+    const draftReading = root.querySelector<HTMLElement>("#draft-measurements")!;
+    draftReading.hidden = true;
     root.querySelectorAll<HTMLInputElement>("[data-field], [data-option]").forEach((input) => {
       const key = input.dataset.field ?? `option-${input.dataset.option}`;
       const error = errors.get(key);
@@ -6967,15 +7574,33 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const checkRecipeReport = sourceCannotDraft ? null : checkRecipe === recipe && recipe.name === "jeans"
       ? jeansAssessment!.report!
       : garmentReportForCurrentStyle(checkRecipe);
-    const failedChecks: Note[] = sourceCannotDraft || checkRecipeReport === null ? [] : checkRecipeReport.checks
+    const failedChecks: Note[] = checkRecipeReport === null ? [] : checkRecipeReport.checks
       .filter((check) => !check.ok).map((check) => ({ field: CHECK_FIELDS[check.name], level: "warn", text: `${check.name}: ${check.detail}` }));
     const materialNote = materialCompatibilityNote();
     // Piece frames for surface bounds/coverage checks, at base size. Built
     // only when artwork exists, so empty styles cost nothing extra here.
     const surfaceBaseBlock = semanticSizeBlock(0);
+    if (surfaceBaseBlock && errors.size === 0 && semanticSizeReady(0)
+      && (journey.step === "measure" || journey.step === "fit")) {
+      const active = activeMeasurementFields();
+      const rows = draftMeasurements(surfaceBaseBlock, recipeForCurrentOutputs().poms,
+        recipe.name === "shorts" ? [...active, "shortsInseam"] : active);
+      const definitions = getFieldDefinitions(recipe.name);
+      const comparison = rows.map(({ field, value, label }) => {
+        const body = definitions.find((definition) => definition.inputKey === field && definition.inputKind === "measurement")?.semanticKind === "BODY_MEASURE";
+        const entered = field === "shortsInseam" ? recipeOptions().shortsInseam! : measurements[field];
+        const ease = Math.round((value - entered) * 10) / 10;
+        return "<li><strong>" + escapeUiText(fieldScreenName(field)) + "</strong><span>"
+          + (body ? "Body " : "Entered ") + entered + " cm &middot; Draft <span data-finished=\"" + field + "\">"
+          + value + " cm</span>" + (body ? " &middot; Ease " + (ease > 0 ? "+" : "") + ease + " cm" : "")
+          + "</span><small>" + escapeUiText(label) + "</small></li>";
+      }).join("");
+      draftReading.hidden = rows.length === 0;
+      draftReading.innerHTML = "<h3>Base-size pattern measurements</h3><ul>" + comparison + "</ul>";
+    }
     const surfaceFrames = surfacePlacementsNow().length === 0 || !semanticSizeReady(0) || surfaceBaseBlock === null
       ? null
-      : pieceFrames(surfaceBaseBlock, currentAllowances());
+      : pieceFrames(surfaceBaseBlock, currentAllowances(), (placement) => inkOf(placement));
     const editIssues = semanticOutputIssues();
     const savedTeeOptions = garmentOptions.tee ?? {};
     const inactiveNecklineOptions = Object.fromEntries(
@@ -7010,7 +7635,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       ...(semanticEdits && semanticState?.source.status === "checking"
         ? [{ level: "info" as const, field: "semantic-edit", text: "Checking your pattern edits. Files wait until it is done." }]
         : []),
-      ...editIssues.map((issue) => ({ level: "warn" as const, field: "semantic-edit", text: issue.message })),
+      ...editIssueNotes(editIssues),
       ...fabricNote,
       ...(materialNote ? [materialNote] : []),
       ...advisoryNotes,
@@ -7095,56 +7720,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       canvasContent = semanticSizeReady(0)
         ? checkMarkup(currentCheckReport(), valid, dismissedGuidance,
           customOneSizeStyle(), gradePlanApproved(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan,
-          stop?.text ?? null, stop?.selectedSize)
+          stop?.text ?? null, stop?.selectedSize,
+          semanticEdits === null ? null : { baseLabel: recipe.sizes.find((size) => size.step === 0)!.label, groups: groupEditIssues(editIssues) })
           + (customOneSizeStyle() ? sizeRunMarkup() : "")
-        : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`;
-    } else if (view === "edit") {
-      const sourceCannotDraft = semanticState?.source.status === "failed" && !semanticState.source.baseBlock;
-      const draft = semanticSizeBlock(selectedOutputStep())
-        ?? (sourceCannotDraft ? null
-          : draftRecipeReviewAtSize(recipe, measurements, selectedOutputStep(), recipeOptions()).block);
-      if (!draft) {
-        const k04Problem = k04SizeProblem(selectedOutputStep());
-        canvasContent = k04Problem
-          ? `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`
-          : '<p role="alert" data-semantic-source-unavailable>The pattern cannot be drawn. Check your measurements before editing.</p>' +
-          semanticEditorHintMarkup(semanticOutputIssues(), editRoleId, {
-            status: "failed", roles: [], canUndo: false, canRedo: false,
-            canRebase: false, hasEdits: semanticEdits !== null, feedback: semanticEditFeedback,
-          });
-      } else {
-        const roles = Object.keys(draft.roles);
-        editRoleId = resolveSemanticEditorRole(editRoleId, roles);
-        const editRole = editRoleId;
-        const piece = editedFront ?? draft.roles[editRole];
-        canvasContent = renderSemanticEditorPiece(piece, (editablePiece) => {
-          const previewBlock = { ...draft, roles: { ...draft.roles, [editRole]: editablePiece } };
-          const previewMeasurements = gradeMeasurements(measurements, recipe.grade, selectedOutputStep());
-          const sizeLabel = customOneSizeStyle() ? "One size" : selectedSizeLabel(recipe.sizes, selectedOutputStep());
-          const previewIssues = inspectSemanticEditCandidate(recipe, previewMeasurements, previewBlock, sizeLabel, recipeOptions());
-          const handles = semanticEditorHandles(recipe.name, previewBlock, editRole);
-          const vb = editorViewBox(editablePiece);
-          const evaluation = semanticState?.evaluation;
-          const editStatus = semanticState?.source.status === "checking" ? "checking"
-            : semanticState?.source.status === "failed" ? "failed"
-              : evaluation?.status === "rebase-required" ? "rebase-required"
-                : evaluation?.status === "blocked" || previewIssues.length > 0 ? "blocked"
-                  : "ready";
-          return renderEditor(editablePiece, handles, vb, selectedId, palette) +
-            semanticEditorHintMarkup(
-              semanticEdits || semanticState?.source.status === "failed" ? semanticOutputIssues() : previewIssues,
-              editRole, {
-              status: editStatus,
-              roles,
-              canUndo: semanticEditCanMutate() && (semanticEdits?.past.length ?? 0) > 0,
-              canRedo: semanticEditCanMutate() && (semanticEdits?.future.length ?? 0) > 0,
-              canRebase: evaluation?.status === "rebase-required" && semanticState?.source.status === "ready",
-              hasEdits: semanticEdits !== null,
-              feedback: semanticEditFeedback,
-            }) +
-            editorHandleControlsMarkup(handles);
-        });
-      }
+        : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`
+          + (editIssues.length === 0 ? "" : editIssueListMarkup(groupEditIssues(editIssues), "Sizes to fix"));
     } else if (view === "spec" && customOneSizeStyle()) {
       const outputRecipe = recipeForCurrentOutputs();
       canvasContent = customOneSizeSpecMarkup(
@@ -7208,7 +7788,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         measureText: technicalFlatTextMeasurer,
       });
     } else if (view === "body") {
-      if (recipe.name === "jeans") {
+      if (bodyFigureOn) {
+        const shown: readonly FigureView[] = bodyCroquisView === "front-back" ? ["front", "back"] : [bodyCroquisView];
+        const baseBlock = bodyGarmentOn ? readySemanticSizeBlock(0) : null;
+        const overlays = new Map<FigureView, ReturnType<typeof garmentOverlay>>();
+        if (baseBlock) for (const v of shown) overlays.set(v, garmentOverlay(baseBlock, measurements, v, recipe.name, palette));
+        canvasContent = renderFigures(measurements, shown, {
+          used: recipe.fields, hems: (v) => overlays.get(v)?.hems ?? [], palette,
+          ...(baseBlock ? { overlay: (v: FigureView) => overlays.get(v)!.svg } : {}),
+        });
+        if (bodyGarmentOn) {
+          canvasContent += `<p class="figure-garment-note" role="status" data-figure-garment-note>${escapeUiText(
+            baseBlock ? overlayNote([...overlays.values()]) : "The pattern cannot be drawn at this size yet, so the garment is not placed.")}</p>`;
+        }
+      } else if (recipe.name === "jeans") {
         // The earlier Jeans readiness gate returns before rendering unless both
         // reviews are ready, so this is the already-approved shared source block.
         if (bodyCroquisView === "side") {
@@ -7267,8 +7860,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const block = semanticSizeBlock(selectedOutputStep());
       if (k04Problem) {
         canvasContent = `<p role="alert" data-box-pleat-output-paused>${escapeUiText(k04Problem.text)}</p>`;
-      } else if (!semanticSizeReady(selectedOutputStep()) || block === null) {
-        canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see this size.</p>`;
+      } else if (!semanticSizeDrawable(selectedOutputStep()) || block === null) {
+        canvasContent = `<p role="status" data-semantic-output-paused>Review your pattern edits to see this size.</p>` + editPanelHtml(null);
       } else {
         const outputRecipe = recipeForCurrentOutputs();
         const pieces = blockPieces(block);
@@ -7401,73 +7994,31 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const field = FIELDS.find((candidate) => candidate.id === "length")!;
     return { min: rule?.min ?? field.min, max: rule?.max ?? field.max };
   };
-  const refuseLength = (message: string, typed: string | null): void => {
+  const refuseLength = (message: string, typed: string): void => {
     const { min, max } = lengthRange();
-    const next = typed === null ? NaN : Number(typed.trim());
-    const range = typed !== null && (!Number.isFinite(next) || next < min || next > max);
+    const next = Number(typed.trim());
+    const range = !Number.isFinite(next) || next < min || next > max;
     hemRefusal = {
       message: `${range ? `Length must be ${min}–${max} cm.` : message} The pattern stays at ${measurements.length} cm.`,
-      length: measurements.length, typed, level: "validation",
+      length: measurements.length, typed,
     };
     syncHemFeedback();
   };
-  /** A hem edit keeps the camera it was made in: same scale, same place, same scroll. */
-  const holdHemCamera = (): void => {
-    const key = draftingSurfaceKey();
-    // A shorter hem must not pull the scrolled view back with it.
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
-    if (viewport && draftingCamera?.key === key) {
-      draftingCamera = {
-        ...draftingCamera,
-        width: Math.max(draftingCamera.width, viewport.scrollLeft + viewport.clientWidth),
-        height: Math.max(draftingCamera.height, viewport.scrollTop + viewport.clientHeight),
-      };
-    }
-  };
-  /** Where the band shows a hem message whose own field is not on screen. */
-  const bandFieldNote = document.createElement("p");
-  bandFieldNote.id = "band-field-note";
-  bandFieldNote.hidden = true;
-  shellElement.append(bandFieldNote);
-  const rendered = (element: Element | null): boolean => element !== null && element.getClientRects().length > 0;
   const syncHemFeedback = (): void => {
     if (hemRefusal && hemRefusal.length !== measurements.length) hemRefusal = null;
-    const typed = hemRefusal?.typed ?? null;
-    hemInput.value = typed ?? (Number.isFinite(measurements.length) ? String(measurements.length) : "");
-    // A value not applied is validation; a limit reached by a key is only a tip.
-    const fieldError = hemRefusal?.level === "validation" ? hemRefusal.message : lengthError(measurements.length, false);
-    const shown = fieldError ?? (hemRefusal?.level === "limit" ? hemRefusal.message : null);
+    hemInput.value = hemRefusal?.typed ?? (Number.isFinite(measurements.length) ? String(measurements.length) : "");
+    const fieldError = hemRefusal?.message ?? lengthError(measurements.length, false);
     hemInput.setAttribute("aria-invalid", String(fieldError !== null));
-    if (hemError.textContent !== (shown ?? "")) hemError.textContent = shown ?? "";
-    hemError.dataset.level = fieldError !== null ? "validation" : "limit";
+    if (hemError.textContent !== (fieldError ?? "")) hemError.textContent = fieldError ?? "";
+    hemError.dataset.level = "validation";
     // The Measure step's Length field is the same slot there (syncMessageSlots).
     syncMessageSlots();
     syncHemBand();
   };
-  /** A hem message goes to the band only while neither Length slot can be read. */
+  /** Marks the row the active message is about, so it stands out from rows merely linked to the piece. */
   const syncHemBand = (): void => {
-    const lengthInput = root.querySelector<HTMLElement>('#controls-panel input[data-field="length"]');
-    const gestureMessage = hemRefusal && hemRefusal.typed === null && hemRefusal.length === measurements.length
-      ? hemRefusal : null;
-    // Neither field on screen (Style, or the drawing pane alone): the band says it. A band
-    // already holding another field's blocker keeps it; one about Length gives way to the
-    // refused press, which answers the person's own action, and keeps its "Go to Length".
-    const blocker = journeyHost.querySelector<HTMLElement>(".journey-blocker");
-    const blockerField = journeyHost.querySelector<HTMLElement>("#journey-correction")?.dataset.correctionField;
-    const bandShown = blocker !== null
-      && (journeyHost.hasAttribute("data-band-note") || blocker.getBoundingClientRect().width > 1);
-    const slotsOff = !onScreen(hemInput.closest("#hem-panel")!)
-      && !onScreen(lengthInput?.closest(".tee-field") ?? lengthInput);
-    const takeOver = gestureMessage !== null && slotsOff && bandShown && blockerField === "length";
-    const bandWords = gestureMessage && slotsOff && (!bandShown || takeOver) ? gestureMessage.message : "";
-    if (bandFieldNote.textContent !== bandWords) bandFieldNote.textContent = bandWords;
-    bandFieldNote.hidden = bandWords === "";
-    if (journeyHost.hasAttribute("data-band-note") !== (takeOver && bandWords !== "")) {
-      journeyHost.toggleAttribute("data-band-note", takeOver && bandWords !== "");
-    }
-    announce("hem", gestureMessage?.message ?? "");
     // The row the active message is about stands out from rows merely linked to the piece.
-    const sourceField = gestureMessage ? "length" : teeEditStep() ? committedBlocker?.field : undefined;
+    const sourceField = teeEditStep() ? committedBlocker?.field : undefined;
     const sourceRow = sourceField === undefined ? null
       : root.querySelector(`#controls-panel input[data-field="${sourceField}"], #controls-panel input[data-option="${sourceField}"]`)
         ?.closest<HTMLElement>(".tee-field") ?? null;
@@ -7492,64 +8043,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   };
   root.addEventListener("scroll", scheduleBandRecheck, true);
   addMountWindowListener("resize", scheduleBandRecheck);
-  /** After a hem commit the grip is brought back into the drawing by the smallest scroll,
-   * 8 px clear of the edge. Nothing is re-fitted, re-centred or rescaled. */
-  const revealHemGrip = (): void => {
-    const grip = canvasHost.querySelector<SVGGraphicsElement>("[data-hem-handle] .hem-handle-grip");
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport");
-    if (!grip || !viewport) return;
-    const g = grip.getBoundingClientRect();
-    const v = viewport.getBoundingClientRect();
-    const margin = 8;
-    const inside = { left: v.left + viewport.clientLeft + margin, top: v.top + viewport.clientTop + margin,
-      right: v.left + viewport.clientLeft + viewport.clientWidth - margin, bottom: v.top + viewport.clientTop + viewport.clientHeight - margin };
-    const dy = g.bottom > inside.bottom ? g.bottom - inside.bottom : g.top < inside.top ? g.top - inside.top : 0;
-    const dx = g.right > inside.right ? g.right - inside.right : g.left < inside.left ? g.left - inside.left : 0;
-    if (dy !== 0) viewport.scrollTop += Math.ceil(Math.abs(dy)) * Math.sign(dy);
-    if (dx !== 0) viewport.scrollLeft += Math.ceil(Math.abs(dx)) * Math.sign(dx);
-  };
-  const syncHemHandle = (): void => {
-    hemHandle?.dispose();
-    hemHandle = null;
-    const svg = canvasHost.querySelector<SVGSVGElement>("#analysis-host > svg");
-    if (!drawnBlock || !svg || previewActive || view !== "pattern" || recipe.name !== "tee"
-      || (journey.step !== "start" && journey.step !== "measure" && journey.step !== "fit")) return;
-    const piece = drawnPieces().find((candidate) => candidate.name === selectedPieceName);
-    if (!piece || (piece !== drawnBlock.roles.front && piece !== drawnBlock.roles.back)) return;
-    const frame = blueprintFrames(drawnPieces()).find((candidate) => candidate.name === piece.name)!;
-    const rule = activeStarterEntry()?.supportedControls.find((control) => control.fieldId === "length");
-    const viewport = canvasHost.querySelector<HTMLElement>("#inspection-viewport")!;
-    hemHandle = mountHemHandle(svg, { x: frame.x, y: frame.y + frame.height, width: frame.width }, {
-      pieceName: piece.name,
-      value: measurements.length,
-      range: lengthRange(),
-      rule,
-      labelHost: canvasHost,
-      viewport,
-      avoid: () => [...root.querySelectorAll<HTMLElement>("#pattern-key-toggle, #narrow-workspace-toggle")]
-        .filter(rendered).map((element) => element.getBoundingClientRect()),
-      validate: lengthError,
-      commit: (next) => {
-        if (refuseWhileHeld()) return;
-        holdHemCamera();
-        commitLength(String(next));
-        revealHemGrip();
-        hemHandle?.element.focus({ preventScroll: true });
-      },
-      refuse: (message) => { refuseLength(message, null); },
-      limit: (message) => {
-        hemRefusal = { message, length: measurements.length, typed: null, level: "limit" };
-        syncHemFeedback();
-        revealHemGrip();
-      },
-    });
-    // A refused press is said until the hem is left; the standing note then returns.
-    hemHandle.element.addEventListener("blur", () => {
-      if (hemRefusal?.level !== "limit" || hemRefusal.typed !== null) return;
-      hemRefusal = null;
-      syncHemFeedback();
-    });
-  };
   const syncPatternKeyDisclosure = (): void => {
     const key = canvasHost.querySelector<HTMLElement>("#pattern-annotation-key");
     if (!key || key.querySelector("#pattern-key-toggle")) return;
@@ -7646,7 +8139,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         starterEntryById(card.dataset.starterEntry!)?.recipeId !== recipe.name);
     });
     syncGarmentPanel();
-    syncHemHandle();
     syncPatternKeyDisclosure();
     syncHemFeedback();
     renderTemplatePreview();
@@ -7689,6 +8181,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   root.querySelector<HTMLButtonElement>("#garment-panel-measure")!.addEventListener("click", () => {
     if (refuseWhileHeld()) return;
     activatePatternPiece(drawnPieces().findIndex((piece) => piece.name === selectedPieceName));
+    // Asking for the related measurements is the user-initiated move; picking the piece alone is not.
+    const destination = patternMeasurementNavigation?.destinations[0];
+    if (destination) navigateToPatternMeasurementPage(0);
   });
   hemInput.addEventListener("change", () => {
     if (refuseWhileHeld()) return;
@@ -7760,7 +8255,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   ] : [
     { selector: ".journey-stage-rail", title: "Steps", body: "Open any step. Opening one changes nothing in your design." },
     { selector: "#canvas-host", title: "Your pattern", body: "The pieces drafted from your current values. Zoom with the buttons above." },
-    { selector: "[data-hem-handle]", title: "Tee hem", body: "Drag it, or focus it and press the arrow keys, to change length." },
     { selector: "#undo-pattern", title: "Undo and Redo", body: "One pair for your design changes. Ctrl+Z and Ctrl+Y also work." },
   ];
   root.querySelector<HTMLButtonElement>("#tour-start")!.addEventListener("click", () => {
@@ -7776,16 +8270,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     spec: root.querySelector<HTMLButtonElement>("#view-spec")!,
     fabric: root.querySelector<HTMLButtonElement>("#view-fabric")!,
     check: root.querySelector<HTMLButtonElement>("#view-check")!,
-    edit: root.querySelector<HTMLButtonElement>("#view-edit")!,
     flat: root.querySelector<HTMLButtonElement>("#view-flat")!,
   };
   const bodyCroquisHost = root.querySelector<HTMLElement>("#body-croquis-toggle-host")!;
+  const bodyFigureButton = root.querySelector<HTMLButtonElement>("#body-figure")!;
   const bodyCroquisBtns = {
     frontBack: root.querySelector<HTMLButtonElement>("#body-front-back")!,
     front: root.querySelector<HTMLButtonElement>("#body-front")!,
     back: root.querySelector<HTMLButtonElement>("#body-back")!,
     side: root.querySelector<HTMLButtonElement>("#body-side")!,
   };
+  const bodyGarmentButton = root.querySelector<HTMLButtonElement>("#body-garment")!;
+  const syncFigureButtons = (): void => {
+    syncBodyCroquisButton(bodyFigureButton, bodyFigureOn && !bodyGarmentOn);
+    syncBodyCroquisButton(bodyGarmentButton, bodyFigureOn && bodyGarmentOn);
+    root.querySelector<HTMLElement>("#body-figure-scale-note")!.hidden = !(bodyFigureOn && bodyGarmentOn);
+  };
+  const chooseFigure = (garment: boolean): void => {
+    if (garment) {
+      bodyGarmentOn = !(bodyFigureOn && bodyGarmentOn);
+      bodyFigureOn = true;
+    } else {
+      bodyFigureOn = !bodyFigureOn || bodyGarmentOn;
+      bodyGarmentOn = false;
+    }
+    syncFigureButtons();
+    draw();
+  };
+  bodyFigureButton.addEventListener("click", () => chooseFigure(false));
+  bodyGarmentButton.addEventListener("click", () => chooseFigure(true));
   const syncBodyCroquisButton = (button: HTMLButtonElement, on: boolean): void => {
     button.style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
     button.style.color = on ? UI_INLINE.onActive : UI_INLINE.line;
@@ -7810,7 +8323,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       inactiveInspection = { zoom: 1, left: 0, top: 0 };
       inspectionZoom = 1;
     }
-    (["pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat"] as const).forEach((k) => {
+    (["pattern", "body", "nest", "spec", "fabric", "check", "flat"] as const).forEach((k) => {
       const on = k === v;
       viewBtns[k].style.background = on ? UI_INLINE.lineActive : UI_INLINE.background;
       viewBtns[k].style.color = on ? UI_INLINE.onActive : UI_INLINE.line;
@@ -7833,7 +8346,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   viewBtns.spec.addEventListener("click", () => setView("spec"));
   viewBtns.fabric.addEventListener("click", () => setView("fabric"));
   viewBtns.check.addEventListener("click", () => setStep("refine"));
-  viewBtns.edit.addEventListener("click", () => setView("edit"));
   viewBtns.flat.addEventListener("click", () => setView("flat"));
   bodyCroquisBtns.frontBack.addEventListener("click", () => setBodyCroquisView("front-back"));
   bodyCroquisBtns.front.addEventListener("click", () => setBodyCroquisView("front"));
@@ -8071,13 +8583,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (journey.step === "measure" && measurementRoute === "guided" && projectWorkflow) {
         const unchanged = unchangedSince();
         const release = holdActions("the custom style is created");
+        let committed = false;
         const nextButton = root.querySelector<HTMLButtonElement>("#journey-next");
         if (nextButton) {
           nextButton.disabled = true;
           nextButton.setAttribute("aria-busy", "true");
         }
         void (async () => {
-          await flushCaptureSave();
+          await waitForWorkspaceWrites(flushCaptureSave);
           if (!unchanged()) return;
           measurementCapture = requireMatchingCaptureSession(measurementCapture, recipe.name);
           const seed = blankSavedDesignForGarment(recipe);
@@ -8087,12 +8600,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           let name = `Custom ${label}`;
           for (let suffix = 2; existingNames.has(name.toLocaleLowerCase()); suffix++) name = `Custom ${label} ${suffix}`;
           const loaded = await projectWorkflow.createCustomSizeStyle(name, design);
+          committed = true;
           const savedCapture = requireSavedCaptureCopy(await projectWorkflow.loadMeasurementCapture(recipe.name));
           // The new style is now active, so only a replaced mount can make this result stale.
           if (!isCurrentMount()) return;
           release();
           // The new style starts resolved; the original keeps its own route and guard.
-          openRouteGarments.set(measurementCapture.styleId!, measurementCapture.recipeId);
           setRouteAside();
           measurementCapture = savedCapture.session;
           for (const draft of savedCapture.drafts) captureDrafts.set(draft.fieldId, {
@@ -8105,15 +8618,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           projectPersistenceState.dataset.state = "saved";
           advance();
         })().catch((error: unknown) => {
-          const message = customStyleCreationErrorMessage(error);
+          if (!isCurrentMount()) return;
+          const reload = committed || error instanceof CommittedCustomStyleReloadError;
+          const message = reload ? "The custom style was saved. Reload before editing or saving."
+            : customStyleCreationErrorMessage(error);
+          // A committed new style cannot receive any writes from the old editor session.
+          if (reload) holdActions("the saved style reloads", message);
           projectPersistenceState.textContent = message;
           projectPersistenceState.dataset.state = "failed";
           flash(message, UI_INLINE.lineActive);
         }).finally(() => {
           release();
+          if (!isCurrentMount()) return;
           const currentNext = root.querySelector<HTMLButtonElement>("#journey-next");
           if (currentNext) {
-            currentNext.disabled = false;
+            currentNext.disabled = actionHold?.recoveryMessage !== undefined;
             currentNext.removeAttribute("aria-busy");
           }
         });
@@ -8329,7 +8848,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     root.querySelector<SVGElement>(`g.pattern-block-control[data-pattern-piece-index="${index}"]`)?.focus();
   };
   const activatePatternPiece = (index: number): void => {
-    selectedPieceName = drawnPieces()[index]?.name ?? selectedPieceName;
+    const picked = drawnPieces()[index]?.name ?? selectedPieceName;
+    const repaint = picked !== selectedPieceName;
+    selectedPieceName = picked;
+    // The drawing paints the selected piece, so a new selection repaints it before anything else reads the key.
+    if (repaint) draw();
     const keyButton = root.querySelector<HTMLButtonElement>(
       `#pattern-annotation-key button[data-pattern-piece-index="${index}"]`,
     )!;
@@ -8360,9 +8883,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       return;
     }
     patternMeasurementNavigation = { garment: recipe.name, pieceName, destinations };
-    patternMeasurementFeedback = `Related measurements for ${pieceName} are highlighted.`;
+    // Picking a piece only picks it: the stage, the page and the focus stay where they were.
+    // Related measurements on this stage are marked; the others are one link away.
+    const here = destinations.find((destination) => destination.stage === journey.step);
+    patternMeasurementFeedback = here
+      ? `Related measurements for ${pieceName} are highlighted.`
+      : `${pieceName} has related measurements on other stages. Use the links to open them.`;
     syncPatternMeasurementFeedback();
-    focusPatternMeasurementDestination(destinations[0]);
+    if (here) setControlPage(here.pageIndex);
+    syncPatternMeasurementNavigation();
   };
   const navigateToPatternMeasurementPage = (index: number): void => {
     const navigation = patternMeasurementNavigation!;
@@ -8484,34 +9013,40 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     focusGuidanceField(field);
   });
 
-  // The canvas preview is transient. A completed gesture becomes one durable,
-  // source-fingerprinted semantic operation shared by the selected size and run.
-  const handleAt = (
-    e: MouseEvent,
-    piece: Piece,
-    roleId: string,
-  ): { handle: Handle | null; at: ReturnType<typeof viewboxPointToCm> } => {
-    const svg = canvasHost.querySelector("svg")!;
-    const vb = editorViewBox(piece);
-    const at = viewboxPointToCm(e.clientX, e.clientY, svg.getBoundingClientRect(), vb);
-    const handles = semanticEditorHandles(recipe.name, block({ [roleId]: piece }, []), roleId);
-    return { handle: nearestHandle(handles, at, 2), at };
-  };
-  const commitSemanticMove = (
-    anchorId: string,
-    delta: { readonly x: number; readonly y: number },
+  // A finished gesture becomes one durable, source-fingerprinted semantic operation shared by the selected size and run.
+  const commitSemanticMove = (anchorId: string, delta: { readonly x: number; readonly y: number }): boolean =>
+    commitSemanticMoves([{ anchorId, delta }]);
+  // One gesture, one history step: every moved anchor is appended together or not at all.
+  const commitSemanticMoves = (
+    moves: readonly { readonly anchorId: string; readonly delta: { readonly x: number; readonly y: number } }[],
+    saved = "Edit saved.",
   ): boolean => {
-    if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
-      editedFront = null;
-      dragStart = null;
+    if (moves.some(({ delta }) => !Number.isFinite(delta.x) || !Number.isFinite(delta.y))) {
       semanticEditFeedback = "The edit could not be saved.";
       draw();
       return false;
     }
-    if (Math.hypot(delta.x, delta.y) < 1e-9) return false;
+    const real = moves.filter(({ delta }) => Math.hypot(delta.x, delta.y) >= 1e-9);
+    if (real.length === 0) return false;
+    // A point is named on the pattern as it stands now: a corner a dart made (its tip, its mouth) exists only after
+    // the dart's own edit, and the replay reaches it in that order. Every size resolves the same name.
+    const drawn = drawnBlock;
+    return commitSemanticOperations((source) => real.map(({ anchorId, delta }) => createAnchorMoveOperation(
+      recipe.name, source.fingerprint!, drawn ?? source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
+    )), saved, real.length === 1 ? real[0]!.anchorId : null);
+  };
+  // One change of shape (a line bent, a dart cut or closed): one operation, one history step, refused with its reason.
+  const commitTopology = (action: TopologyAction, saved: string): boolean => {
+    if (!drawnBlock) return false;
+    const block = drawnBlock;
+    return commitSemanticOperations((source) => [createTopologyOperation(
+      recipe, source.fingerprint!, block, nextSemanticOperationId(), action,
+    )], saved, null);
+  };
+  const commitSemanticOperations = (
+    build: (source: SemanticSourceRuntime) => readonly SemanticEditOperation[], saved: string, selection: string | null,
+  ): boolean => {
     if (!semanticEditCanMutate()) {
-      editedFront = null;
-      dragStart = null;
       semanticEditFeedback = "Editing waits until your edits are checked against your measurements.";
       draw();
       return false;
@@ -8523,52 +9058,242 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const document = semanticEdits ?? emptySemanticEditDocument(
         recipe.name, source.fingerprint!, source.sourceInputs,
       );
-      const operation = createAnchorMoveOperation(
-        recipe.name, source.fingerprint!, source.baseBlock!, nextSemanticOperationId(), anchorId, delta,
-      );
-      semanticEdits = appendSemanticEditOperations(document, [operation]);
-      semanticEvaluationCache = null;
-      editedFront = null;
-      dragStart = null;
-      selectedId = anchorId;
-      semanticEditFeedback = "Edit saved.";
+      const candidate = appendSemanticEditOperations(document, build(source));
+      // A dangerous edit is refused before it exists, so the sheet never holds one. Restored or rebased edits that
+      // turn out unsound still pause the files and wait for Undo, Clear or Update.
+      const evaluation = evaluateSemanticDocument(candidate, source.fingerprint!, source.sourceInputs);
+      const refused = blockingGeometryIssue(evaluation.sizes.flatMap((size) => size.issues));
+      if (refused) {
+        semanticEditFeedback = `Not applied. ${refused.message.replace(/\s*Undo[^.]*\.$/, "").replace(/\.?$/, ".")}`;
+        draw();
+        return false;
+      }
+      semanticEdits = candidate;
+      // The same evaluation the next draw would compute: same document, source fingerprint and inputs.
+      semanticEvaluationCache = { sourceKey: source.key, document: candidate, result: evaluation };
+      selectedId = selection;
+      semanticEditFeedback = saved;
       markOutputDirty();
       draw();
       return true;
     } catch (error) {
-      editedFront = null;
-      dragStart = null;
       semanticEditFeedback = error instanceof Error ? error.message : "The edit could not be saved.";
       draw();
       return false;
     }
   };
-  canvasHost.addEventListener("mousedown", (e) => {
-    if (view !== "edit" || previewActive || inputErrors().size > 0 || !semanticEditCanMutate()) return;
-    const piece = editedFront ?? semanticEditorPieceForRole(semanticSizeBlock(selectedOutputStep()), editRoleId);
-    withSemanticEditorPiece(piece, (currentPiece) => {
-      const hit = handleAt(e, currentPiece, editRoleId);
-      if (hit.handle) {
-        dragStart = { handle: hit.handle, piece: currentPiece, roleId: editRoleId };
-        selectedId = hit.handle.id;
-        draw();
-      }
+  // Pointer and keyboard gestures on the selected piece's handles (see mountDirectHandles).
+  type DirectTarget = { readonly roleId: string; readonly piece: Piece; readonly index: number };
+  // A gesture moves one handle, or every handle of an edge square to that edge, as one undoable step.
+  type DirectGesture = {
+    readonly selector: string; readonly handles: readonly Handle[]; readonly normal: Point | null; readonly selected: string | null;
+  };
+  type DirectDrag = {
+    readonly kind: "direct";
+    readonly gesture: DirectGesture; readonly target: DirectTarget;
+    readonly svg: SVGSVGElement; readonly transform: string; readonly origin: Point; delta: Point;
+  };
+  const directGestureFor = (element: Element, target: DirectTarget): DirectGesture | null => {
+    const all = directHandlesFor(target);
+    const edgeIndex = element.closest<SVGElement>("[data-direct-edge]")?.dataset.directEdge;
+    if (edgeIndex !== undefined) {
+      const index = Number(edgeIndex);
+      const normal = edgeMiddle(target.piece, index).normal;
+      const handles = edgeHandles(target.piece, all, index);
+      return normal && handles.length > 0
+        ? { selector: `[data-direct-edge="${index}"]`, handles, normal, selected: null } : null;
+    }
+    const id = element.closest<SVGElement>("[data-direct-handle]")?.dataset.directHandle;
+    const handle = all.find((candidate) => candidate.id === id);
+    return handle ? { selector: `[data-direct-handle="${handle.id}"]`, handles: [handle], normal: null, selected: handle.id } : null;
+  };
+  // What each handle of the gesture does for a pointer or key movement of `raw` cm.
+  const directMoves = (target: DirectTarget, gesture: DirectGesture, raw: Point): { handle: Handle; delta: Point }[] => {
+    const normal = gesture.normal;
+    const along = normal ? raw.x * normal.x + raw.y * normal.y : 0;
+    const free = normal ? { x: normal.x * along, y: normal.y * along } : raw;
+    return gesture.handles.map((handle) => {
+      const lock = handleAxisLock(target.piece, handle);
+      return { handle, delta: { x: lock.x ? 0 : free.x, y: lock.y ? 0 : free.y } };
     });
+  };
+  const directPoint = (svg: SVGSVGElement, transform: string, at: { readonly clientX: number; readonly clientY: number }): Point | null => {
+    const box = (svg.getAttribute("viewBox") ?? "").trim().split(/\s+/).map(Number);
+    const rect = svg.getBoundingClientRect();
+    const shift = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)/.exec(transform);
+    if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || !(rect.width > 0) || !(rect.height > 0) || !shift) return null;
+    const scale = Math.min(rect.width / box[2]!, rect.height / box[3]!);
+    if (!(scale > 0)) return null;
+    const point = {
+      x: box[0]! + (at.clientX - rect.left - (rect.width - box[2]! * scale) / 2) / scale - Number(shift[1]),
+      y: box[1]! + (at.clientY - rect.top - (rect.height - box[3]! * scale) / 2) / scale - Number(shift[2]),
+    };
+    return Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null;
+  };
+  const previewDirectDrag = (drag: DirectDrag): void => {
+    const moved = directMoves(drag.target, drag.gesture, drag.delta).reduce((piece, { handle, delta }) =>
+      moveHandle(piece, handle, { x: handle.pos.x + delta.x, y: handle.pos.y + delta.y }), drag.target.piece);
+    const group = patternGroup(drag.svg, drag.target.index);
+    group?.querySelector("path:not([stroke-dasharray])")?.setAttribute("d", pieceToPath(moved));
+    group?.querySelector("path[stroke-dasharray]")?.setAttribute("visibility", "hidden");
+    drag.svg.querySelectorAll(":scope > [data-seam-marks]").forEach((marks) => marks.setAttribute("visibility", "hidden"));
+    const overlay = drag.svg.querySelector(":scope > [data-direct-handles]");
+    const shown = { roleId: drag.target.roleId, piece: moved };
+    overlay?.insertAdjacentHTML("afterend", renderDirectHandles(
+      moved, directHandlesFor(shown), drag.gesture.selected, activeCanvasPalette(screenTheme),
+      (handle) => directHandleLabel(moved, handle), drag.transform, directEdgesFor(shown), dartTipIds(moved, directHandlesFor(shown))));
+    overlay?.remove();
+    layoutPatternHandles(drag.svg);
+  };
+  const commitDirectGesture = (target: DirectTarget, gesture: DirectGesture, raw: Point): void => {
+    const moves = directMoves(target, gesture, raw).map(({ handle, delta }) => ({ anchorId: handle.id, delta }));
+    commitSemanticMoves(moves);
+    canvasHost.querySelector<SVGElement>(gesture.selector)?.focus({ preventScroll: true });
+  };
+  const shiftSemanticHistory = (direction: "undo" | "redo"): void => {
+    if (!semanticEdits || !semanticEditCanMutate()) return;
+    const next = direction === "undo" ? undoSemanticEdit(semanticEdits) : redoSemanticEdit(semanticEdits);
+    if (next === semanticEdits) return;
+
+    const focused = document.activeElement;
+    const handle = focused?.closest<SVGElement>("[data-direct-handle], [data-direct-edge]");
+    const button = focused?.id === "editor-undo" || focused?.id === "editor-redo" ? focused.id : null;
+    const inEditPanel = focused?.closest("#pattern-edit-panel");
+    semanticEdits = next;
+    semanticEvaluationCache = null;
+    semanticEditFeedback = direction === "undo" ? "Last pattern edit undone." : "Pattern edit restored.";
+    markOutputDirty();
+    draw();
+    const equivalent = handle && [...canvasHost.querySelectorAll<SVGElement>("[data-direct-handle], [data-direct-edge]")]
+      .find((candidate) => candidate.dataset.directHandle === handle.dataset.directHandle
+        && candidate.dataset.directEdge === handle.dataset.directEdge);
+    if (equivalent) equivalent.focus({ preventScroll: true });
+    else if (handle || inEditPanel) {
+      const available = (button && canvasHost.querySelector<HTMLButtonElement>("#" + button + ":enabled"))
+        || canvasHost.querySelector<HTMLButtonElement>("#editor-undo:enabled, #editor-redo:enabled")
+        || canvasHost.querySelector<HTMLElement>("#pattern-edit-panel");
+      available?.focus({ preventScroll: true });
+    }
+  };
+  canvasHost.addEventListener("pointerdown", (event) => {
+    if (canvasDrag) return;
+    const element = event.target as Element | null;
+    const svg = element?.closest<SVGSVGElement>("svg");
+    const transform = svg?.querySelector(":scope > [data-direct-handles]")?.getAttribute("transform");
+    const grabbed = element?.closest("[data-direct-handle], [data-direct-edge]");
+    const target = grabbed && event.button <= 0 && !refuseWhileHeld() ? directHandleTarget() : null;
+    const gesture = target && directGestureFor(element!, target);
+    const origin = svg && transform ? directPoint(svg, transform, event) : null;
+    if (!target || !svg || !transform || !gesture || !origin) return;
+    event.preventDefault();
+    (grabbed as SVGElement).focus({ preventScroll: true });
+    selectedId = gesture.selected;
+    canvasDrag = { kind: "direct", pointerId: event.pointerId, gesture, target, svg, transform, origin, delta: { x: 0, y: 0 } };
   });
-  canvasHost.addEventListener("change", (e) => {
-    const target = e.target as HTMLElement;
-    const roleSelect = target.closest<HTMLSelectElement>("#editor-role");
-    if (roleSelect) {
-      if (roleSelect.value !== editRoleId) {
-        editRoleId = roleSelect.value;
-        editedFront = null;
-        selectedId = null;
-        draw();
-      }
+  canvasHost.addEventListener("pointerdown", (event) => {
+    if (canvasDrag) return;
+    const grab = (event.target as Element | null)?.closest<SVGElement>("[data-artwork-grab], [data-artwork-resize]");
+    const layer = grab?.closest<SVGElement>("[data-artwork-layer]");
+    const svg = grab?.closest<SVGSVGElement>("svg");
+    const transform = layer?.getAttribute("transform");
+    const mode = grab?.hasAttribute("data-artwork-resize") ? "resize" : "move";
+    const id = grab?.dataset.artworkGrab ?? grab?.dataset.artworkResize;
+    const role = layer?.dataset.pieceRole;
+    if (!grab || !svg || !transform || !id || !role || event.button > 0 || refuseWhileHeld()) return;
+    const context = artworkGestureContext(id, role);
+    const origin = context ? directPoint(svg, transform, event) : null;
+    if (!context || !origin) return;
+    event.preventDefault();
+    artworkNote = "";
+    canvasDrag = {
+      kind: "artwork", pointerId: event.pointerId, id, mode, role, start: context.start, frame: context.frame, area: context.area, ink: context.ink, svg, transform, origin,
+      result: { placement: context.start, attempted: context.start, ok: true, message: "" },
+    };
+  });
+  const artworkDragItem = (drag: ArtworkDrag): SVGElement | undefined =>
+    [...drag.svg.querySelectorAll<SVGElement>("[data-artwork-item]")].find((item) => item.dataset.artworkItem === drag.id);
+  addMountWindowListener("pointermove", (event) => {
+    const drag = canvasDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const at = directPoint(drag.svg, drag.transform, event);
+    if (!at) { draw(); return; }
+    if (drag.kind === "direct") {
+      drag.delta = { x: at.x - drag.origin.x, y: at.y - drag.origin.y };
+      previewDirectDrag(drag);
       return;
     }
-    const input = target.closest<HTMLInputElement>("input[data-editor-coordinate]");
-    if (!input || view !== "edit" || inputErrors().size > 0 || !semanticEditCanMutate()) return;
+    const item = artworkDragItem(drag);
+    if (!item) { draw(); return; }
+    drag.result = drag.mode === "move"
+      ? moveArtwork(drag.start, drag.frame, drag.area, { x: at.x - drag.origin.x, y: at.y - drag.origin.y }, drag.role, drag.ink)
+      : resizeArtwork(drag.start, drag.frame, drag.area, at, drag.role, drag.ink);
+    item.insertAdjacentHTML("afterend", artworkItemsMarkup(
+      [artworkDrawItem(drag.result.attempted, drag.frame, drag.area, drag.result.ok)], true));
+    item.remove();
+  });
+  addMountWindowListener("pointerup", (event) => {
+    const drag = canvasDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    canvasDrag = null;
+    if (drag.kind === "direct") {
+      if (Math.hypot(drag.delta.x, drag.delta.y) < 1e-9) { draw(); return; }
+      commitDirectGesture(drag.target, drag.gesture, drag.delta);
+      return;
+    }
+    const context = artworkGestureContext(drag.id, drag.role);
+    const unchanged = drag.result.ok && drag.result.attempted === drag.start;
+    if (!context || unchanged || !artworkDragItem(drag)) { draw(); return; }
+    finishArtworkGesture(context.index, drag.id, drag.result, drag.mode === "move" ? "Moved" : "Resized");
+  });
+  addMountWindowListener("pointercancel", (event) => {
+    if (canvasDrag && canvasDrag.pointerId === event.pointerId) draw();
+  });
+  addMountWindowListener("blur", () => {
+    if (canvasDrag) draw();
+  });
+  addMountWindowListener("keydown", (event) => {
+    if (canvasDrag && event.key === "Escape") draw();
+  });
+  canvasHost.addEventListener("keydown", (event) => {
+    const grab = (event.target as Element | null)?.closest<SVGElement>("[data-artwork-grab], [data-artwork-resize]");
+    const layer = grab?.closest<SVGElement>("[data-artwork-layer]");
+    const id = grab?.dataset.artworkGrab ?? grab?.dataset.artworkResize;
+    const role = layer?.dataset.pieceRole;
+    const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number] | undefined>)[event.key];
+    if (canvasDrag || !grab || !id || !role || !direction || event.ctrlKey || event.metaKey || event.altKey || refuseWhileHeld()) return;
+    const context = artworkGestureContext(id, role);
+    if (!context) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 1 : 0.1;
+    const gesture = grab.hasAttribute("data-artwork-resize")
+      ? resizeArtworkBy(context.start, context.frame, context.area, (direction[0] + direction[1]) * step, role, context.ink)
+      : moveArtwork(context.start, context.frame, context.area, { x: direction[0] * step, y: direction[1] * step }, role, context.ink);
+    artworkNote = "";
+    finishArtworkGesture(context.index, id, gesture, grab.hasAttribute("data-artwork-resize") ? "Resized" : "Moved");
+  });
+  canvasHost.addEventListener("keydown", (event) => {
+    const element = event.target as Element | null;
+    if (canvasDrag || !element?.closest("[data-direct-handle], [data-direct-edge]") || event.defaultPrevented
+      || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const direction = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[key];
+    if (!direction) return;
+    event.preventDefault();
+    const target = refuseWhileHeld() ? null : directHandleTarget();
+    const gesture = target && directGestureFor(element, target);
+    if (!target || !gesture) return;
+    const step = event.shiftKey ? 1 : 0.1;
+    const normal = gesture.normal;
+    // On an edge the arrow that points in or out of the piece moves it; the sideways arrows wait.
+    const pointing = normal ? direction[0]! * normal.x + direction[1]! * normal.y : 1;
+    if (Math.abs(pointing) < 0.5) return;
+    const sign = normal ? Math.sign(pointing) * step : step;
+    commitDirectGesture(target, gesture, normal ? { x: normal.x * sign, y: normal.y * sign } : { x: direction[0]! * step, y: direction[1]! * step });
+  });
+  canvasHost.addEventListener("change", (e) => {
+    const input = (e.target as HTMLElement).closest<HTMLInputElement>("input[data-editor-coordinate]");
+    const shown = input ? directPieceTarget() : null;
+    if (!input || !shown) return;
     const axis = input.dataset.editorAxis;
     const raw = input.value.trim();
     const value = raw === "" ? NaN : Number(raw);
@@ -8579,54 +9304,73 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     input.setAttribute("aria-invalid", "false");
     input.setCustomValidity("");
-    const piece = editedFront ?? semanticEditorPieceForRole(semanticSizeBlock(selectedOutputStep()), editRoleId);
-    withSemanticEditorPiece(piece, (currentPiece) => {
-      const handle = semanticEditorHandles(recipe.name, block({ [editRoleId]: currentPiece }, []), editRoleId)
-        .find((candidate) => candidate.id === input.dataset.editorHandleId);
-      if (!handle) return;
-      commitSemanticMove(handle.id, {
-        x: axis === "x" ? value - handle.pos.x : 0,
-        y: axis === "y" ? value - handle.pos.y : 0,
-      });
-    });
+    const handle = directHandlesFor(shown).find((candidate) => candidate.id === input.dataset.editorHandleId);
+    if (!handle) return;
+    commitSemanticMove(handle.id, { x: axis === "x" ? value - handle.pos.x : 0, y: axis === "y" ? value - handle.pos.y : 0 });
+    canvasHost.querySelector<HTMLElement>(`input[data-editor-handle-id="${handle.id}"][data-editor-axis="${axis}"]`)?.focus();
   });
-  addMountWindowListener("mousemove", (e) => {
-    if (!dragStart) return;
-    editedFront = moveHandle(dragStart.piece, dragStart.handle, handleAt(e, dragStart.piece, dragStart.roleId).at);
-    draw();
-  });
-  addMountWindowListener("mouseup", () => {
-    if (!dragStart) return;
-    const start = dragStart;
-    const moved = editedFront;
-    dragStart = null;
-    if (!moved) return;
-    const finalHandle = semanticEditorHandles(recipe.name, block({ [start.roleId]: moved }, []), start.roleId)
-      .find((handle) => handle.id === start.handle.id);
-    // Moving a handle changes only its coordinates. Recipe role, adjacent edge
-    // names, and the semantic ID remain stable across this operation.
-    if (!finalHandle) {
-      editedFront = null;
-      semanticEditFeedback = "That point could not be moved; nothing was saved.";
+  // A plain seam that no longer matches is repaired by one compensating corner move on its other side: one history step.
+  canvasHost.addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-seam-match]");
+    const shown = button ? directPieceTarget() : null;
+    if (!button || !shown || !drawnBlock) return;
+    const pair = seamsOf(shown.roleId).pairs.find((candidate) => String(candidate.number) === button.dataset.seamMatch);
+    if (!pair) return;
+    const plan = planSeamMatch(drawnBlock, pair, seamHandlesOf);
+    if (!plan.ok) {
+      semanticEditFeedback = `Not applied. ${plan.reason}`;
       draw();
       return;
     }
-    const didMove = Math.hypot(finalHandle.pos.x - start.handle.pos.x, finalHandle.pos.y - start.handle.pos.y) >= 1e-9;
-    if (!didMove) {
-      editedFront = null;
-      draw();
-      return;
+    commitSemanticMoves([{ anchorId: plan.anchorId, delta: plan.delta }], plan.summary);
+  });
+  canvasHost.addEventListener("toggle", (e) => {
+    const target = e.target as HTMLElement;
+    const details = target.closest<HTMLDetailsElement>("details[data-topology-panel]");
+    if (details) topologyPanelOpen = details.open;
+    else if (target.matches("details[data-edit-more]")) editMoreOpen = (target as HTMLDetailsElement).open;
+  }, true);
+  // Shape changes: bend or straighten an edge, cut a dart, close a dart.
+  canvasHost.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement;
+    const shown = directPieceTarget();
+    if (!shown) return;
+    const kind = target.closest<HTMLButtonElement>("button[data-edge-kind]");
+    const remove = target.closest<HTMLButtonElement>("button[data-remove-dart]");
+    const add = target.closest<HTMLButtonElement>("#dart-add");
+    const words = plainPatternName;
+    if (kind) {
+      const to = kind.dataset.to === "curve" ? "curve" : "line";
+      commitTopology({ type: "edge-kind", roleId: shown.roleId, edge: kind.dataset.edgeKind!, to, bulgeCm: 0.8 },
+        to === "curve" ? `Made the ${words(kind.dataset.edgeKind!)} edge curved.` : `Made the ${words(kind.dataset.edgeKind!)} edge a straight line.`);
+    } else if (remove) {
+      commitTopology({ type: "remove-dart", roleId: shown.roleId, upperLeg: remove.dataset.removeDart! }, "Dart closed.");
+    } else if (add) {
+      const value = (id: string, fallback: number): number => {
+        const raw = canvasHost.querySelector<HTMLInputElement>(`#${id}`)?.value.trim() ?? "";
+        return raw === "" ? fallback : Number(raw);
+      };
+      const edge = canvasHost.querySelector<HTMLSelectElement>("#dart-edge")?.value;
+      if (!edge) return;
+      commitTopology({
+        type: "add-dart", roleId: shown.roleId, edge, key: nextDartKey(shown.piece), skewCm: 0,
+        at: value("dart-at", DEFAULT_DART.at), widthCm: value("dart-width", DEFAULT_DART.widthCm), depthCm: value("dart-depth", DEFAULT_DART.depthCm),
+      }, `Dart cut into the ${words(edge)} edge. Check the seam it shortens.`);
     }
-    commitSemanticMove(start.handle.id, {
-      x: finalHandle.pos.x - start.handle.pos.x,
-      y: finalHandle.pos.y - start.handle.pos.y,
-    });
+  });
+  // Lay a curved edge flat: its two control anchors move onto the chord as one history step; the corners stay.
+  canvasHost.addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-straighten-edge]");
+    const shown = button ? directPieceTarget() : null;
+    if (!button || !shown) return;
+    const index = Number(button.dataset.straightenEdge);
+    const moves = straightenEdgeMoves(shown.piece, directHandlesFor(shown), index);
+    if (moves.length === 0) return;
+    commitSemanticMoves(moves, `Straightened the ${plainPatternName(shown.piece.edges[index]!.name)} edge.`);
   });
   const clearSemanticEdits = (): void => {
     semanticEdits = null;
     semanticEvaluationCache = null;
-    editedFront = null;
-    dragStart = null;
     selectedId = null;
     semanticEditFeedback = "All pattern edits were cleared.";
     markOutputDirty();
@@ -8665,20 +9409,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const id = target.id;
     if (id === "editor-reset") {
       clearSemanticEdits();
-    } else if (id === "editor-undo" && semanticEdits && semanticEditCanMutate()) {
-      semanticEdits = undoSemanticEdit(semanticEdits);
-      semanticEvaluationCache = null;
-      editedFront = null;
-      semanticEditFeedback = "Last pattern edit undone.";
-      markOutputDirty();
-      draw();
-    } else if (id === "editor-redo" && semanticEdits && semanticEditCanMutate()) {
-      semanticEdits = redoSemanticEdit(semanticEdits);
-      semanticEvaluationCache = null;
-      editedFront = null;
-      semanticEditFeedback = "Pattern edit restored.";
-      markOutputDirty();
-      draw();
+    } else if (id === "editor-undo" || id === "editor-redo") {
+      shiftSemanticHistory(id === "editor-undo" ? "undo" : "redo");
     } else if (id === "editor-rebase" && semanticEdits) {
       const source = resolveSemanticSource();
       if (source.status !== "ready" || !source.baseBlock || !source.fingerprint) {
@@ -8696,7 +9428,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       }
       semanticEdits = result.document;
       semanticEvaluationCache = null;
-      editedFront = null;
       semanticEditFeedback = "Edits updated to your new measurements. Check every size before export.";
       markOutputDirty();
       draw();
@@ -8736,11 +9467,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     recipe = garmentForConstruction(name, teeConstruction);
     if (previousRecipe !== recipe.name || previousConstruction !== teeConstruction) starterOrigin = null;
     // Choosing the current garment again leaves its guided state alone.
-    if (previousRecipe !== recipe.name) {
-      setRouteAside();
-      takeRoute(projectWorkflow?.snapshot.activeStyle.id, recipe.name);
-      editorReturnNotice = false;
-    }
+    if (previousRecipe !== recipe.name) followGarment(previousRecipe);
     if (!materialSelectionExplicit) {
       const defaultMaterial = defaultStretchFabricForGarment(recipe.name);
       stretchFabric = STRETCH_FABRICS.find((f) => f.name === defaultMaterial)!;
@@ -8760,16 +9487,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (!availableStyles.some((style) => style.name === targetStyle)) targetStyle = availableStyles[0].name;
     afterSelection?.();
     syncGarmentCards();
-    editedFront = null; // a new garment or construction invalidates the semantic source and preview
-    dragStart = null;
     semanticEdits = previousConstruction === teeConstruction && semanticEdits?.recipeId === recipe.name
       ? semanticEdits : null;
-    semanticSourceCache = null;
+    semanticSource.reset();
     semanticEvaluationCache = null;
-    const roleDraft = recipe.name === "jeans"
-      ? recipe.draft(STANDARD_M, defaultGarmentOptions(recipe.options!))
-      : recipe.draft(measurements, recipeOptions());
-    editRoleId = resolveSemanticEditorRole(recipe.editRole, Object.keys(roleDraft.roles));
     selectedId = null;
     // Re-render the measurement panel to this garment's fields (a skirt shows
     // waist/hip, not chest/sleeve), then re-attach its listeners.
@@ -9203,8 +9924,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         rememberRestorable(input);
         if (!committedInvalid.has(field.id)) commitFieldObservation(recipeId, "measurement", field.id);
         commitTyping(field.id);
-        // A typed Length moves the hem: its grip is brought back into view if it left.
-        if (recipeId === "tee" && field.id === "length") revealHemGrip();
       };
       input.addEventListener("change", persistMeasurementObservation);
       input.addEventListener("focusout", persistMeasurementObservation);
@@ -9227,7 +9946,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           ...garmentOptions,
           [recipe.name]: storedOptions,
         };
-        editedFront = null;
         historyGesture = recipeId === "tee" ? `tee:option:${id}` : null;
         if (recipeId === "tee") typingKey = `option-${id}`;
         markOutputDirty();
@@ -9284,7 +10002,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const explicit = { ...garmentOptions[recipe.name]! };
         delete explicit[id];
         garmentOptions = { ...garmentOptions, [recipe.name]: explicit };
-        editedFront = null;
         markOutputDirty();
         draw();
         scheduleFieldObservation(recipe.name, "option", id);
@@ -9753,9 +10470,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         sourcePxHeight: inspected.heightPx,
       };
       surfaceBook = surfaceSetAt(surfaceBook, key, index, replacement);
-      assetPreviewCache.set(assetId, { promise: Promise.resolve({
+      rememberArtworkAsset(assetId, Promise.resolve({
         assetId, name: inspected.name, mimeType: inspected.mimeType, blob: inspected.blob,
-      }) });
+      }));
       markOutputDirty(false, true);
       draw();
       flash("Artwork image stored locally and attached. Save the design to retain its reference.", UI_INLINE.ok);
@@ -9830,7 +10547,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       pieceRole: role,
       widthCm,
       heightCm,
-      transform: { ...EMPTY_TRANSFORM },
+      transform: { ...EMPTY_TRANSFORM, ...startingOffset(role, widthCm, heightCm) },
       zOrder: nextZOrder(surfacePlacementsNow()),
       sourceName: sourceInput.value.trim() || pendingArtwork?.name ||
         (pendingBuiltInArtwork ? artworkSourceReference(pendingBuiltInArtwork) : ""),
@@ -9853,9 +10570,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const placement: ArtworkPlacement = assetId ? { ...basePlacement, assetId } : basePlacement;
       surfaceBook = surfaceAdd(surfaceBook, key, styleName, placement);
       if (pending && assetId) {
-        assetPreviewCache.set(assetId, { promise: Promise.resolve({
+        rememberArtworkAsset(assetId, Promise.resolve({
           assetId, name: pending.name, mimeType: pending.mimeType, blob: pending.blob,
-        }) });
+        }));
         pendingArtwork = null;
         pendingArtworkRejected = false;
         pendingArtworkMessage = "Image optional.";
@@ -9877,7 +10594,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (currentAddButton) currentAddButton.disabled = false;
     }
     markOutputDirty(false, true);
+    clearNewArtworkForm = true;
     draw();
+    clearNewArtworkForm = false;
     // Confirm where the new row is: a note inside it, with focus on its title.
     const addedIndex = surfacePlacementsNow().findIndex((placement) => placement.id === basePlacement.id);
     const addedRow = addedIndex < 0 ? null
@@ -10234,18 +10953,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     clearTimeout(statusTimer);
     statusTimer = window.setTimeout(() => { statusEl.textContent = ""; }, 2000);
   };
-  const confirmHost = root.querySelector<HTMLElement>("#workspace-confirm")!;
+  const confirmHost = root.querySelector<HTMLDialogElement>("#workspace-confirm")!;
   const confirmCancel = root.querySelector<HTMLButtonElement>("#workspace-confirm-cancel")!;
   const confirmAccept = root.querySelector<HTMLButtonElement>("#workspace-confirm-accept")!;
-  let disposeLoadFocus: (() => void) | null = null;
-  const closeLoadConfirmation = (): void => {
-    pendingLoad = null;
+  let settleConfirmation: ((accepted: boolean) => void) | null = null;
+  let disposeConfirmFocus: (() => void) | null = null;
+  const finishConfirmation = (accepted = false): void => {
+    const done = settleConfirmation;
+    settleConfirmation = null;
+    if (typeof confirmHost.close === "function") confirmHost.close();
+    else confirmHost.removeAttribute("open");
     confirmHost.hidden = true;
-    disposeLoadFocus?.();
-    disposeLoadFocus = null;
-    pendingLoadFocus = null;
+    disposeConfirmFocus?.();
+    disposeConfirmFocus = null;
+    done?.(accepted);
   };
-  registerMountCleanup(closeLoadConfirmation);
+  const presentConfirmation = (title: string, message: string, accept: string, cancel: string, done: (accepted: boolean) => void): void => {
+    if (!isCurrentMount() || settleConfirmation) { done(false); return; }
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    settleConfirmation = done;
+    confirmHost.querySelector("#workspace-confirm-title")!.textContent = title;
+    confirmHost.querySelector("#workspace-confirm-detail")!.textContent = message;
+    confirmAccept.textContent = accept;
+    confirmCancel.textContent = cancel;
+    confirmHost.hidden = false;
+    if (typeof confirmHost.showModal === "function") confirmHost.showModal();
+    else confirmHost.setAttribute("open", "");
+    disposeConfirmFocus = activateModalFocus({
+      panel: confirmHost, root, initialFocus: confirmCancel, returnFocus: opener, onCancel: finishConfirmation,
+    });
+  };
+  confirmCancel.addEventListener("click", () => finishConfirmation());
+  confirmAccept.addEventListener("click", () => finishConfirmation(true));
+  registerMountCleanup(finishConfirmation);
   const applyLoaded = (
     loaded: Omit<SaveFile, "v">,
     recovery: RecoveryPayload | null = null,
@@ -10257,11 +10997,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     fabric = loaded.fabric;
     garmentOptions = loaded.garmentOptions;
     semanticEdits = loaded.semanticEdits;
-    semanticSourceCache = null;
+    semanticSource.reset();
     semanticEvaluationCache = null;
+    const previousRecipe = recipe.name;
     teeConstruction = loaded.workspace.teeConstruction!;
     recipe = garmentForConstruction(loaded.workspace.garment, teeConstruction);
-    followGarment();
+    followGarment(previousRecipe);
     starterOrigin = loaded.workspace.starterOrigin ?? null;
     targetStyle = loaded.workspace.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((f) => f.name === loaded.workspace.stretchFabric)!;
@@ -10312,31 +11053,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     flash("Loaded ✓", UI_INLINE.ok);
   };
   const requestLoad = (loaded: Omit<SaveFile, "v">): void => {
-    if (!isCurrentMount() || pendingLoad) return;
+    if (!isCurrentMount() || settleConfirmation) return;
     if (outputRevision === savedRevision) {
       applyLoaded(loaded);
       return;
     }
-    pendingLoad = loaded;
-    pendingLoadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    confirmHost.hidden = false;
-    disposeLoadFocus = activateModalFocus({
-      panel: confirmHost, root, initialFocus: confirmCancel,
-      returnFocus: pendingLoadFocus, onCancel: closeLoadConfirmation,
-    });
+    presentConfirmation("Replace this workspace?", "Loading the last local save replaces your current unsaved changes.",
+      "Load saved workspace", "Keep editing", (accepted) => { if (accepted) applyLoaded(loaded); });
   };
-  confirmCancel.addEventListener("click", closeLoadConfirmation);
-  confirmAccept.addEventListener("click", () => {
-    const loaded = pendingLoad;
-    if (!loaded) {
-      closeLoadConfirmation();
-      return;
-    }
-    closeLoadConfirmation();
-    applyLoaded(loaded);
-  });
   const completeExport = (): void => {
-    journey = { ...journey, step: "output", exported: true };
+    // A save that finishes after the person went back to Style must not carry them to Export again.
+    journey = { ...journey, exported: true };
     if (journey.tutorial.status === "in_progress") {
       journey = { ...journey, tutorial: { ...journey.tutorial, step: "export" } };
     }
@@ -10640,7 +11367,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // The draft tech pack is a whole-style document (paginated piece overview +
   // graded table), so it uses live measurements and ignores the size picker.
   // The overview is explicitly not to scale; cutting files remain separate.
-  onExport("#export-techpack", () => fromSavedVersion(runFilesReady, () => {
+  const downloadTechPack = (placementPages: PlacementPages | null): void => fromSavedVersion(runFilesReady, () => {
     const techPackRecipe = recipeForTechPackOutputs();
     const planRun = customOneSizeStyle() ? currentGradePlanRun().sizes : null;
     const vNeckActive = isTeeVNeckActive(recipeOptions()) && !hasConflictingTeeNecklineOptions(recipeOptions());
@@ -10653,11 +11380,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         options: vNeckActive ? { ...size.options!, ...currentTeeNeckbandOptions() } : size.options!,
         block: size.block!,
       })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-        pomExceptionRows(planRun), starterOutputStatusNote(), false, logoArtworkText)
+        pomExceptionRows(planRun), starterOutputStatusNote(), false, logoArtworkText, placementPages ?? undefined)
       : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
-        starterOutputStatusNote(), logoArtworkText);
+        starterOutputStatusNote(), logoArtworkText, placementPages ?? undefined);
     download(`${exportRecipeName()}-techpack.pdf`, output, "application/pdf");
-  }), canExportRun, true);
+  });
+  // Placed artwork adds pages with the pictures, which take a moment to read; with none the file is made at once.
+  onExport("#export-techpack", () => {
+    if (recipe.name === "tee" || surfacePlacementsNow().length === 0) { downloadTechPack(null); return; }
+    void techPackPlacementPages().then(downloadTechPack).catch((error: unknown) => exportFailure("export-techpack",
+      `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
+  }, canExportRun, true);
   // The projector file carries EVERY graded size as a toggleable layer, so it too
   // is a whole-style file and ignores the per-size picker.
   onExport("#export-projector", () => {
@@ -10681,9 +11414,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
       return;
     }
-    download(`${exportRecipeName()}-surface-sheet.svg`, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
+    const filename = `${exportRecipeName()}-surface-sheet.svg`;
+    if (!surfacePlacementsNow().some((p) => typeof p.assetId === "string")) {
+      download(filename, exportSurfaceSheet(surfacePlacementsNow(), targetStyle), "image/svg+xml");
+      return;
+    }
+    // Pictures are read first, so the one file carries them at true size.
+    void printSheetImages().then((images) => download(filename, exportSurfaceSheet(surfacePlacementsNow(), targetStyle, images), "image/svg+xml", "export-surface-sheet"))
+      .catch((error: unknown) => exportFailure("export-surface-sheet",
+        `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
   }, () => styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null
     && (!logo.hasImageLogo() || logo.referenceProblem() === null));
+  root.querySelector<HTMLElement>("#export-host")!.addEventListener("click", (event) => {
+    if (!(event.target as Element).closest("#surface-placement-pdf")) return;
+    if (refuseWhileHeld() || !(styleReviewed && checkReviewed && baseDesignValid() && guidedCaptureBlocker() === null)) return;
+    exportingButton = "surface-placement-pdf";
+    if (journey.step === "output") showExportResult(exportingButton, "");
+    const filename = `${exportRecipeName()}-artwork-placement.pdf`;
+    void surfacePlacementData().then((data) => data ? exportSurfacePlacementPdf(data) : null).then((output) => {
+      if (output === null) exportFailure("surface-placement-pdf", "No file was made. No picture is placed on a piece yet.");
+      else download(filename, output, "application/pdf", "surface-placement-pdf");
+    }).catch((error: unknown) => exportFailure("surface-placement-pdf",
+      `No file was made. ${error instanceof Error ? error.message : "Try again."}`));
+  });
   /** The picture is the person's own file: its bytes leave exactly as added. */
   root.querySelector<HTMLElement>("#export-host")!.addEventListener("click", (event) => {
     if (!(event.target as Element).closest("#logo-original-download")) return;
@@ -10879,9 +11632,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     patternMeasurementNavigation = null;
     patternMeasurementFeedback = "";
     selectedControlPages.clear();
-    editedFront = null;
     selectedId = null;
-    dragStart = null;
     activeDim = null;
     hoveredDim = null;
     focusedDim = null;
@@ -10951,11 +11702,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     nestAvailableRaw = file.rawNestingIntelligence.available;
     nestNap = file.rawNestingIntelligence.napAware;
     semanticEdits = file.semanticEdits ?? null;
-    semanticSourceCache = null;
+    semanticSource.reset();
     semanticEvaluationCache = null;
+    const previousRecipe = recipe.name;
     teeConstruction = file.workspace.teeConstruction!;
     recipe = garmentForConstruction(file.workspace.garment, teeConstruction);
-    followGarment();
+    followGarment(previousRecipe);
     starterOrigin = file.workspace.starterOrigin ?? null;
     targetStyle = file.workspace.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === file.workspace.stretchFabric)!;
@@ -10988,7 +11740,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const optionsBefore = garmentOptions[snapshot.garment] ?? {};
     // M2-7: where focus stood when the step was asked for; the step keeps it there when it can.
     const focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const hemWasFocused = hemHandle !== null && document.activeElement === hemHandle.element;
     // K-1: a control inside the measurement panel is rebuilt by the step; remember which control it was
     // (by its own id or data identity) so the equivalent one in the redrawn row can keep the focus.
     const panelControlSelectors = ((): string[] => {
@@ -11010,9 +11761,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     garmentOptions = copyOptions(snapshot.garmentOptions);
     fabric = snapshot.fabric;
     appearance = { ...snapshot.appearance };
+    const previousRecipe = recipe.name;
     teeConstruction = snapshot.teeConstruction;
     recipe = garmentForConstruction(snapshot.garment, teeConstruction);
-    followGarment();
+    followGarment(previousRecipe);
     starterOrigin = snapshot.starterOrigin;
     targetStyle = snapshot.targetStyle;
     stretchFabric = STRETCH_FABRICS.find((candidate) => candidate.name === snapshot.stretchFabric)!;
@@ -11064,17 +11816,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (changedPage && changedPage.dataset.controlStage === (journey.step === "fit" ? "fit" : "measure")) {
       setControlPage(Number(changedPage.dataset.controlPage));
     }
-    // Focus stays on the control that asked (the Undo or Redo button, the hem handle, a link) while it is
+    // Focus stays on the control that asked (the Undo or Redo button, a link) while it is
     // still shown and usable; otherwise it goes to the revealed changed field, never to a hidden element.
     const usable = (element: HTMLElement | null): element is HTMLElement => element !== null && element !== document.body
       && element.isConnected && root.contains(element) && !(element as HTMLButtonElement).disabled
       && (typeof element.checkVisibility === "function" ? element.checkVisibility() : true)
       && element.closest("[hidden], [inert]") === null;
     let equivalent: HTMLElement | null = null;
-    if (hemWasFocused && hemHandle) {
-      revealHemGrip();
-      hemHandle.element.focus({ preventScroll: true });
-    } else if (usable(focusBefore)) {
+    if (usable(focusBefore)) {
       if (document.activeElement !== focusBefore) focusBefore.focus({ preventScroll: true });
     } else if ((equivalent = panelControlSelectors.map((selector) => root.querySelector<HTMLElement>(
       `#controls-panel ${selector}`)).find((candidate) => usable(candidate ?? null)) ?? null) !== null) {
@@ -11120,20 +11869,32 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       || element instanceof HTMLSelectElement || element?.isContentEditable === true;
   };
   addMountWindowListener("keydown", (event) => {
-    if (activeMountRoot !== root) return;
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || nativeEditingTarget(event.target)) return;
+    if (activeMountRoot !== root || event.defaultPrevented || event.isComposing
+      || !(event.ctrlKey || event.metaKey) || event.altKey || nativeEditingTarget(event.target)) return;
     const key = event.key.toLowerCase();
-    if ((key === "z" || key === "y") && refuseWhileHeld()) {
+    if (key !== "z" && key !== "y") return;
+    const target = event.target instanceof Element ? event.target : null;
+    const dialog = target?.closest("dialog");
+    // The read-only Tech Pack can close onto Check when design history changes.
+    if (target?.closest("#studio-route-projects") || (dialog && dialog !== teeLayout.reader)) return;
+    if (refuseWhileHeld()) {
       event.preventDefault();
       return;
     }
-    const handled = key === "z" ? (event.shiftKey ? performRedo() : performUndo())
-      : key === "y" ? performRedo() : false;
-    if (handled) event.preventDefault();
+    const redo = key === "y" || event.shiftKey;
+    // Focus owns the shortcut even when its pattern history is empty.
+    if (target?.closest("[data-direct-handles], #pattern-edit-panel")) {
+      event.preventDefault();
+      shiftSemanticHistory(redo ? "redo" : "undo");
+    } else if (redo ? performRedo() : performUndo()) {
+      event.preventDefault();
+    }
   });
   addMountWindowListener("beforeunload", (event) => {
     if (activeMountRoot !== root) return;
-    if (outputRevision === savedRevision) return;
+    const unsavedCapture = captureSaveTimer !== null || captureWritesPending > 0 || captureSaveError !== null
+      || [...heldRoutes.values()].some((route) => route.saveError !== null);
+    if (outputRevision === savedRevision && !unsavedCapture) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -11153,6 +11914,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     projectManager = new ProjectManager({
       host: projectManagerHost,
       workflow: projectWorkflow,
+      confirm: (message, accept = "Continue") => new Promise((resolve) =>
+        presentConfirmation("Confirm project action", message, accept, "Cancel", resolve)),
       initialStatusMessage: uiqOperationalClarityEnabled
         ? "Project data is stored locally on this device."
         : "Saved project is ready on this device.",
@@ -11160,17 +11923,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       getBlankDesign: blankSavedDesign,
       hasUnsavedChanges: () => persistentOutputRevision !== savedPersistentOutputRevision,
       onStyleLoaded: (loaded: LoadedProject, recovery: RecoveryPayload | null) => {
-        // A guided route, and its export guard, belongs to its style until the editor is chosen:
-        // leaving the style sets it aside, and loading that style again brings it back.
-        if (measurementCapture) openRouteGarments.set(measurementCapture.styleId!, measurementCapture.recipeId);
-        setRouteAside();
         const { id, design } = loaded.activeStyle;
-        const garment = design.workspace.garment;
-        // Prefer the loaded garment's route; otherwise the one left open, which still holds.
-        takeRoute(id, heldRoutes.has(routeKey(id, garment)) ? garment : openRouteGarments.get(id) ?? garment);
-        openRouteGarments.delete(id);
+        // Reload can replace an unsaved garment. Keep its entries available through Resume
+        // while restoring the saved garment's own editor and file checks.
+        setRouteAside(measurementCapture?.styleId !== id || measurementCapture.recipeId === design.workspace.garment);
         editorReturnNotice = false;
-        applyLoaded(loaded.activeStyle.design, recovery, false);
+        applyLoaded(design, recovery, false);
         styleSavedOnce = !styleNeverSaved(loaded);
         projectPersistenceState.textContent = recovery
           ? "Style loaded · unfinished recovery is available below"
@@ -11242,15 +12000,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
             : fresh.message);
         }
         const sections = [...productionPackSections];
-        const attachments = sections.includes("artwork")
-          ? await resolveProductionPackAttachments(fresh.value.revision) : [];
+        const artwork = await productionPackArtwork(fresh.value, sections);
         const outputs = await createProductionPackOutputs({
           record: fresh.value.record,
           revision: fresh.value.revision,
           currentHeadRevisionId: fresh.value.revision.revisionId,
           preset: productionPackPreset,
           selectedSections: sections,
-          attachments,
+          ...artwork,
         });
         const after = await readFreshProductionPackContext();
         if (!after.ok || productionPackBindingKey(after.value.binding) !== expectedKey
@@ -11317,15 +12074,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         const wholeRunOptions = vNeckActive && !vNeckConflict
           ? { ...recipeOptions(), ...bandOptions }
           : recipeOptions();
+        const frozenPlacementPages = (await techPackPlacementPages()) ?? undefined;
         const techPack = customRun
           ? exportTechPackV2ForGradePlan(techPackRecipe, customRun.map((size) => ({
             label: size.label, measurements: size.measurements!,
             options: vNeckActive && !vNeckConflict ? { ...size.options!, ...bandOptions } : size.options!,
             block: size.block!,
           })), undefined, stretchFabric, surfacePlacementsNow(), targetStyle, gradePlanState!.plan!.baseSizeLabel!,
-            pomExceptionRows(customRun), starterOutputStatusNote(), false, logoArtworkText)
+            pomExceptionRows(customRun), starterOutputStatusNote(), false, logoArtworkText, frozenPlacementPages)
           : exportTechPackV2(techPackRecipe, measurements, undefined, stretchFabric, wholeRunOptions, surfacePlacementsNow(), targetStyle,
-            starterOutputStatusNote(), logoArtworkText);
+            starterOutputStatusNote(), logoArtworkText, frozenPlacementPages);
         const selectedSizeOptions = recipeOptions(currentRecipe);
         const artifacts = [
           { artifactId: "selected-size-svg", extension: "svg", displayName: `${exportRecipeName()}-${label}.svg`, mediaType: "image/svg+xml", content: exportSvg(pieces, allowances, notchesForRecipeOptions(currentRecipe, selectedSizeOptions)) },
@@ -11340,7 +12098,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           // other design freezes the same surface sheet as before.
           logo.hasImageLogo()
             ? { artifactId: "whole-run-surface-sheet-svg", extension: "pdf", displayName: `${exportRecipeName()}-placement.pdf`, mediaType: "application/pdf", content: await frozenPlacementPdf() }
-            : { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle) },
+            : { artifactId: "whole-run-surface-sheet-svg", extension: "svg", displayName: `${exportRecipeName()}-surface-sheet.svg`, mediaType: "image/svg+xml", content: exportSurfaceSheet(surfacePlacementsNow(), targetStyle, await printSheetImages()) },
         ];
         if (canFreezeVBand && frozenBandSettings) {
           const selectedBandOptions = teeVBandTechPackOptions(
@@ -11459,7 +12217,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     registerMountCleanup(() => { notesWorkspace!.attachPhonePanel(null); phoneWorkspace!.dispose(); notesWorkspace!.dispose(); });
     const closeDesktopOverlaysOnPhone = (): void => {
       if (window.innerWidth > 760) return;
-      closeLoadConfirmation();
+      finishConfirmation();
       closeGradeRefresh();
       const techPackWasOpen = readerVersion !== null;
       closeTechPackReader();

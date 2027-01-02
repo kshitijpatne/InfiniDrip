@@ -9,10 +9,10 @@
 .phone-workspace__preview-scroll .phone-workspace__preview-image { display: block; inline-size: 100%; max-inline-size: none; }
 .phone-workspace__preview-zoom {
   min-height: 44px; margin-block-end: 8px; padding: 8px 12px; font: inherit;
-  border: 1px solid var(--ui-wine, #7b1e2c); border-radius: 3px;
-  background: var(--ui-raised, #fbf8f3); color: var(--ui-wine, #7b1e2c); cursor: pointer;
+  border: 1px solid var(--ui-accent, #006c72); border-radius: 3px;
+  background: var(--ui-raised, #ffffff); color: var(--ui-accent, #006c72); cursor: pointer;
 }
-.phone-workspace__preview-zoom:focus-visible, .phone-workspace__preview-scroll:focus-visible { outline: 3px solid var(--ui-wine, #7b1e2c); outline-offset: 2px; }
+.phone-workspace__preview-zoom:focus-visible, .phone-workspace__preview-scroll:focus-visible { outline: 3px solid var(--ui-accent, #006c72); outline-offset: 2px; }
 
 @media (max-width: 760px) {
   .phone-workspace-root #infini-shell {
@@ -23,6 +23,6 @@
     display: block;
     box-sizing: border-box;
     min-block-size: 100dvh;
-    background: var(--phone-review-paper, var(--ui-paper, #f5efe6));
+    background: var(--phone-review-paper, var(--ui-paper, #f3f5f6));
   }
 }

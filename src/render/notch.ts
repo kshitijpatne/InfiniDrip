@@ -14,7 +14,7 @@
 // We give callers the point + the inward normal so they can draw the tick.
 
 import { Point, cubicPoint } from "../geometry";
-import { type Edge, type Piece, pieceEdge } from "../drafting/piece";
+import { type Edge, type Piece, edgeLength, pieceEdge } from "../drafting/piece";
 
 // ── Point on an edge at parameter t ∈ [0, 1] ────────────────────────────────
 
@@ -59,12 +59,37 @@ export interface Notch {
   readonly normal: Point;  // unit inward normal — tick extends outward (-normal)
 }
 
+/**
+ * A named edge as the seam sews it. An edge a dart was cut into is several parts ("side", "side~d1"), and a rule
+ * that says "t along side" means t of their sewn length together, not t of the first part alone.
+ */
+function sewnParts(piece: Piece, edgeName: string): Edge[] {
+  const parts = piece.edges.filter((edge) => edge.name === edgeName || edge.name.startsWith(`${edgeName}~`));
+  return parts.length > 0 ? parts : [pieceEdge(piece, edgeName)];
+}
+
+/** The part of a sewn edge at fractional position t of its whole length, and t within that part. */
+function partAt(parts: readonly Edge[], t: number): { readonly edge: Edge; readonly t: number } {
+  if (parts.length === 1) return { edge: parts[0]!, t };
+  const lengths = parts.map((part) => edgeLength(part));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  let remaining = Math.min(Math.max(t, 0), 1) * total;
+  const within = (index: number): { readonly edge: Edge; readonly t: number } =>
+    ({ edge: parts[index]!, t: lengths[index]! > 0 ? Math.min(remaining / lengths[index]!, 1) : 0 });
+  const last = parts.length - 1;
+  for (let index = 0; index < last; index++) {
+    if (remaining <= lengths[index]!) return within(index);
+    remaining -= lengths[index]!;
+  }
+  return within(last);
+}
+
 /** Resolve a rule against a live piece into a concrete notch. */
 export function resolveNotch(piece: Piece, rule: NotchRule): Notch {
-  const edge = pieceEdge(piece, rule.edgeName);
+  const { edge, t } = partAt(sewnParts(piece, rule.edgeName), rule.t);
   return {
-    point: pointOnEdge(edge, rule.t),
-    normal: normalOnEdge(edge, rule.t),
+    point: pointOnEdge(edge, t),
+    normal: normalOnEdge(edge, t),
   };
 }
 
@@ -90,10 +115,9 @@ export interface Grainline {
 /** Resolve a grainline rule against a live piece. */
 export function resolveGrainline(piece: Piece, rule: GrainlineRule): Grainline {
   if (rule.resolve) return rule.resolve(piece);
-  return {
-    top: pointOnEdge(pieceEdge(piece, rule.topEdge), rule.topT),
-    bottom: pointOnEdge(pieceEdge(piece, rule.bottomEdge), rule.bottomT),
-  };
+  const top = partAt(sewnParts(piece, rule.topEdge), rule.topT);
+  const bottom = partAt(sewnParts(piece, rule.bottomEdge), rule.bottomT);
+  return { top: pointOnEdge(top.edge, top.t), bottom: pointOnEdge(bottom.edge, bottom.t) };
 }
 
 // ── SVG helpers ───────────────────────────────────────────────────────────────

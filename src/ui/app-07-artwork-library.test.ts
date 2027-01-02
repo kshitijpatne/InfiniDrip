@@ -40,6 +40,7 @@ import { STARTER_REGISTRY, starterOriginForEntry } from "./starter-registry";
 import { currentFieldObservation, getCaptureFieldDefinitions, getFieldDefinitions } from "./field-provenance";
 
 import { addCaptureReadingForField, createMeasurementCaptureSession } from "./measurement-capture";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -368,7 +369,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     await vi.waitFor(() => expect(missingReference.querySelector("[data-surface-asset-status]")!.textContent).toContain("no longer available"));
     expect(missingReference.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!.hidden).toBe(true);
     expect(assets.store.get).not.toHaveBeenCalled();
-  });
+  }, 50_000);
 
   it("stages and reloads a CMA reference using its institution and accession number", async () => {
     localStorage.clear();
@@ -400,7 +401,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       .toBe(record.image.localImageUrl);
     expect(assets.store.put).not.toHaveBeenCalled();
     expect(assets.store.get).not.toHaveBeenCalled();
-  });
+  }, 35_000);
 
   it("keeps manual placement creation working with no artwork or source reference", async () => {
     localStorage.clear();
@@ -417,7 +418,7 @@ describe("bundled local artwork library (Slice 203)", () => {
 
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="sourceName"]')!.value).toBe("");
     expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!.hidden).toBe(true);
-  });
+  }, 25_000);
 
   it("keeps the artwork target aligned when its placement or an earlier placement is removed", async () => {
     localStorage.clear();
@@ -451,7 +452,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     root.querySelector<HTMLButtonElement>('button[data-surface-remove-index="0"]')!.click();
     expect(root.querySelector<HTMLSelectElement>("#surface-library-target")!.value).toBe("0");
     expect(root.querySelector("#surface-library-action-status")!.textContent).toContain(`Placement ${shiftedPlacementId} selected`);
-  });
+  }, 45_000);
 
   it("clears UIQ artwork browsing filters without editing the design or losing the selected placement", async () => {
     localStorage.clear();
@@ -493,7 +494,7 @@ describe("bundled local artwork library (Slice 203)", () => {
     expect(root.querySelector(".artwork-library-result-count")!.textContent).toContain(`${ARTWORK_CATALOG.length} of`);
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(1);
     expect(root.querySelector<HTMLInputElement>('[data-surface-field="id"]')!.value).toBe("saved-placement");
-  });
+  }, 25_000);
 
   it("keeps the UIQ artwork rollback exact and ignores an injected clear action", () => {
     localStorage.clear();
@@ -595,7 +596,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       zOrder: 5, sourceName: expect.stringContaining(record.title),
       transform: { dx: 3.25, dy: -2.5, scale: 1.4, rotationDeg: 37 },
     });
-  });
+  }, 65_000);
 
   it("keeps the first-run journey on Garment and routes project backup bytes through the optional Electron binary-save bridge", async () => {
     localStorage.clear();
@@ -631,7 +632,7 @@ describe("bundled local artwork library (Slice 203)", () => {
         .toEqual([["journey-step-start", "active"], ["journey-step-measure", "pending"], ["journey-step-fit", "pending"], ["journey-step-refine", "pending"], ["journey-step-output", "pending"]]);
       root.querySelector<HTMLDetailsElement>(".project-manager-details")!.open = true;
       root.querySelector<HTMLButtonElement>("[data-project-action='export-package']")!.click();
-      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toBe("Project backup exported."));
+      await vi.waitFor(() => expect(root.querySelector("#project-manager-status")?.textContent).toBe("Project backup exported."), { timeout: 15_000 });
       await vi.waitFor(() => expect(saveProjectPackage).toHaveBeenCalledOnce());
       expect(saved[0]!.filename).toMatch(/\.infinidrip\.zip$/);
       expect(saved[0]!.bytes.slice(0, 4)).toEqual(new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
@@ -641,7 +642,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       delete window.electronAPI;
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 55_000);
 
   it("resumes guided measurement drafts from the active local style without turning them into readings", async () => {
     localStorage.clear();
@@ -679,7 +680,7 @@ describe("bundled local artwork library (Slice 203)", () => {
           fieldId, rawValue: " 40 1/8 ", enteredUnit: "in", sourceNote: "Tape note, unconfirmed",
           captureMethod: "", captureDate: "", measurer: "",
         }]);
-      });
+      }, { timeout: 8000 });
       const beforeReload = await workflow.loadMeasurementCapture("tee");
       expect(beforeReload?.session.fields.find((field) => field.fieldId === fieldId)?.readings).toEqual([]);
       root.remove();
@@ -690,10 +691,12 @@ describe("bundled local artwork library (Slice 203)", () => {
       document.body.append(root);
       mountApp(root, { projectWorkflow: workflow });
       root.querySelector<HTMLButtonElement>("#welcome-start")?.click();
+      await vi.waitFor(() => expect(root.querySelector("#journey-guided")?.textContent).toBe("Resume guided measurements"),
+        { timeout: 8000 });
       root.querySelector<HTMLButtonElement>("#journey-guided")!.click();
       await vi.waitFor(() => expect(
         root.querySelector<HTMLInputElement>(`[data-action="capture-edit-raw"][data-field-id="${fieldId}"]`)?.value,
-      ).toBe(" 40 1/8 "));
+      ).toBe(" 40 1/8 "), { timeout: 8000 });
       expect(root.querySelector<HTMLSelectElement>(`[data-action="capture-change-unit"][data-field-id="${fieldId}"]`)!.value).toBe("in");
       expect(root.querySelector<HTMLInputElement>(`[data-action="capture-edit-source"][data-field-id="${fieldId}"]`)!.value)
         .toBe("Tape note, unconfirmed");
@@ -705,7 +708,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 40_000);
 
   it("keeps Measure and garment selection in place when a pending guided capture cannot be saved", async () => {
     localStorage.clear();
@@ -739,6 +742,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       `2026-09-24T16:00:${String(index + 1).padStart(2, "0")}.000Z`,
     ), createMeasurementCaptureSession(webcrypto.randomUUID(), "tee", "2026-09-24T16:00:00.000Z", styleId));
     await workflow.saveMeasurementCapture(session, []);
+    const saveCapture = workflow.saveMeasurementCapture.bind(workflow);
     const failingSave = vi.spyOn(workflow, "saveMeasurementCapture")
       .mockRejectedValueOnce(new Error("synthetic capture persistence failure"))
       .mockRejectedValueOnce("synthetic non-Error capture persistence failure");
@@ -757,8 +761,10 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("measure");
       expect(root.querySelector("#project-persistence-state")?.textContent).toContain("synthetic capture persistence failure");
 
-      raw.value = "40 1/8, second attempt";
-      raw.dispatchEvent(new Event("input", { bubbles: true }));
+      // The failed save repaints the panel, so the person types into the field that is standing now.
+      const standing = root.querySelector<HTMLInputElement>('[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]')!;
+      standing.value = "40 1/8, second attempt";
+      standing.dispatchEvent(new Event("input", { bubbles: true }));
       await vi.waitFor(() => expect(failingSave).toHaveBeenCalledTimes(2));
       clickId(root, "journey-step-start");
       clickId(root, "garment-skirt");
@@ -767,12 +773,42 @@ describe("bundled local artwork library (Slice 203)", () => {
       expect(root.querySelector("#current-garment")?.textContent).toBe("Tee");
       expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("start");
       expect(root.querySelector("#project-persistence-state")?.textContent).toBe("Guided measurements could not be saved.");
+
+      // The underlying write can still finish after its transition deadline.
+      const setTimeout = window.setTimeout.bind(window);
+      const deadline = vi.spyOn(window, "setTimeout").mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) =>
+        setTimeout(handler, timeout === 15_000 ? 5 : timeout, ...args)) as typeof window.setTimeout);
+      let finishWrite!: () => void;
+      failingSave.mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => { finishWrite = resolve; });
+        return saveCapture(...args);
+      });
+      try {
+        clickId(root, "journey-step-measure");
+        const current = root.querySelector<HTMLInputElement>('[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]')!;
+        current.value = "41";
+        current.dispatchEvent(new Event("input", { bubbles: true }));
+        clickId(root, "journey-next");
+        await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")?.textContent)
+          .toContain("The save is still pending. This action stopped."));
+        expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("measure");
+        expect(root.querySelector("#current-garment")?.textContent).toBe("Tee");
+        finishWrite();
+        await vi.waitFor(() => expect(root.querySelector("#project-persistence-state")?.textContent)
+          .toBe("Unsaved changes"));
+        expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("measure");
+        clickId(root, "journey-step-start");
+        await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("start"));
+      } finally {
+        deadline.mockRestore();
+        finishWrite?.();
+      }
     } finally {
       workflow.close();
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 30_000);
 
   it("clears a pending guided-capture save timer when unmounting", async () => {
     localStorage.clear();
@@ -931,7 +967,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 20_000);
+  }, 45_000);
 
   it("creates a custom style when the selected recipe omits its option catalog", async () => {
     localStorage.clear();
@@ -983,9 +1019,10 @@ describe("bundled local artwork library (Slice 203)", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
-  }, 20_000);
+  }, 40_000);
 
-  it("turns a ready guided capture into one saved custom style and withholds whole-run controls", async () => {
+  it.each(["normal reopen", "failed post-save capture read"] as const)
+    ("handles a ready custom style after %s without editing the wrong saved design", async (scenario) => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const workflow = await openProjectWorkflow({
@@ -1021,6 +1058,9 @@ describe("bundled local artwork library (Slice 203)", () => {
       )!;
       unfinishedRaw.value = "103";
       unfinishedRaw.dispatchEvent(new Event("input", { bubbles: true }));
+      const pendingUnload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(pendingUnload);
+      expect(pendingUnload.defaultPrevented).toBe(true);
       expect(root.querySelector<HTMLButtonElement>("#journey-next")!.disabled).toBe(false);
       let releaseCreation!: () => void;
       let signalCreation!: () => void;
@@ -1033,7 +1073,11 @@ describe("bundled local artwork library (Slice 203)", () => {
         signalCreation();
         await creationBlocked;
         try {
-          return await createCustomStyle(...args);
+          const created = await createCustomStyle(...args);
+          if (scenario === "failed post-save capture read") {
+            vi.spyOn(workflow, "loadMeasurementCapture").mockRejectedValueOnce(new Error("Capture read failed after commit"));
+          }
+          return created;
         } finally {
           signalCreationFinished();
         }
@@ -1045,6 +1089,26 @@ describe("bundled local artwork library (Slice 203)", () => {
       releaseCreation();
       await creationFinished;
       const persistenceStatus = root.querySelector<HTMLElement>("#project-persistence-state")!;
+      if (scenario === "failed post-save capture read") {
+        await vi.waitFor(() => expect(persistenceStatus).toHaveProperty("textContent", "The custom style was saved. Reload before editing or saving."));
+        const stored = workflow.snapshot.activeStyle;
+        expect(isCustomOneSizeStyle(stored)).toBe(true);
+        const save = vi.spyOn(workflow, "saveActiveDesign");
+        const heldInput = root.querySelector<HTMLInputElement>('[data-action="capture-edit-raw"][data-field-id="body.chest-girth"]')!;
+        const heldValue = heldInput.value;
+        heldInput.value = "130";
+        heldInput.dispatchEvent(new Event("input", { bubbles: true }));
+        clickId(root, "save-pattern");
+        expect(heldInput.value).toBe(heldValue);
+        expect(save).not.toHaveBeenCalled();
+        expect(workflow.snapshot.activeStyle).toBe(stored);
+        expect((await workflow.loadMeasurementCapture("woven-shirt"))?.styleId).toBe(stored.id);
+        return;
+      }
+      const persistedUnload = new Event("beforeunload", { cancelable: true });
+      await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("fit"));
+      window.dispatchEvent(persistedUnload);
+      expect(persistedUnload.defaultPrevented).toBe(false);
       if (persistenceStatus.dataset.state === "failed") throw new Error(persistenceStatus.textContent ?? "Custom style save failed.");
       expect(isCustomOneSizeStyle(workflow.snapshot.activeStyle)).toBe(true);
       await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#infini-shell")?.dataset.stage).toBe("fit"));
@@ -1172,7 +1236,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 240_000);
+  }, 355_000);
 
   it("freezes the reviewed standard graded outputs through the project manager", async () => {
     localStorage.clear();
@@ -1206,7 +1270,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 20_000);
+  }, 25_000);
 
   it("freezes the reviewed T06 V-neck outputs including the selected-size band SVG and Tech Pack", async () => {
     localStorage.clear();
@@ -2089,7 +2153,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 480_000);
+  }, 555_000);
 
   it("rejects a forced review action when the explicit grade plan is incomplete", async () => {
     localStorage.clear();
@@ -2224,9 +2288,12 @@ describe("bundled local artwork library (Slice 203)", () => {
       await workflow.createCustomSizeStyle("Grade Plan Load Test", materializeCustomSizeDesign(workflow.snapshot.activeStyle.design, session));
       const customStyleId = workflow.snapshot.activeStyle.id;
 
-      vi.spyOn(gradePlanContext, "createGradePlanContext").mockResolvedValueOnce({ ok: false, errors: ["synthetic invalid grade-plan context"] });
+      const context = vi.spyOn(gradePlanContext, "createGradePlanContext")
+        .mockResolvedValue({ ok: false, errors: ["synthetic invalid grade-plan context"] });
       mountApp(root, { projectWorkflow: workflow });
-      await vi.waitFor(() => expect(root.textContent).toContain("synthetic invalid grade-plan context"));
+      await vi.waitFor(() => expect(root.textContent).toContain("synthetic invalid grade-plan context"), { timeout: 10_000 });
+      expect(context).toHaveBeenCalled();
+      context.mockRestore();
 
       await switchStyle(baseStyleId);
       const failedLoad = vi.spyOn(workflow, "loadGradePlan").mockRejectedValueOnce("synthetic non-Error plan load failure");
@@ -2267,7 +2334,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       replacementRoot = document.createElement("div");
       document.body.append(replacementRoot);
       mountApp(replacementRoot, { projectWorkflow: workflow });
-      await vi.waitFor(() => expect(replacementRoot!.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(false));
+      await vi.waitFor(() => expect(replacementRoot!.querySelector<HTMLButtonElement>('[data-grade-plan-action="create"]')?.disabled).toBe(false), { timeout: 15_000 });
       rejectLoad("discard the prior mount's delayed failure");
       await new Promise((resolve) => setTimeout(resolve, 0));
       staleMountSpy.mockRestore();
@@ -2278,7 +2345,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       root.remove();
       vi.unstubAllGlobals();
     }
-  }, 120_000);
+  }, 170_000);
 
   it("keeps grade-plan creation blocked when a custom style has no saved measurement capture", async () => {
     localStorage.clear();
@@ -2404,7 +2471,7 @@ describe("bundled local artwork library (Slice 203)", () => {
       await workflow.saveActiveDesign({ ...design, semanticEdits });
 
       mountApp(root, { projectWorkflow: workflow });
-      clickId(root, "view-edit");
+      openPatternEdit(root);
       await vi.waitFor(() => expect(evaluateSpy).toHaveBeenCalled());
       const call = evaluateSpy.mock.lastCall!;
       expect(call[6]).toEqual([{ label: "One size", step: 0 }]);

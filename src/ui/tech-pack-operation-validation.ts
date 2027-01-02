@@ -1,4 +1,5 @@
 /** S772 state summary; it reports provenance without asserting construction correctness. */
+import { plainPatternName } from "../edit/plain-names";
 import {
   TECH_PACK_OPERATION_FACT_IDS,
   type TechPackOperation,
@@ -130,7 +131,7 @@ export function evaluateTechPackOperationRecordSet(
     }
     for (const factId of TECH_PACK_OPERATION_FACT_IDS) {
       if (!factIds.has(factId)) {
-        addFinding(findings, counts, absentFinding(operation.id, `facts.${factId}`, `No ${factId} value is recorded.`));
+        addFinding(findings, counts, absentFinding(operation.id, `facts.${factId}`, `No ${plainPatternName(factId)} value is recorded.`));
       }
     }
   }

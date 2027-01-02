@@ -20,6 +20,10 @@ export interface AllowanceSpec {
 
 /** Piece-edge override, then shared edge-name rule, then the default. */
 export function allowanceFor(spec: AllowanceSpec, edgeName: string, pieceName?: string): number {
+  // The rest of an edge a dart was cut into ("side~d1") is still that edge to the cutting line.
+  const own = edgeName.indexOf("~");
+  if (own > 0 && !(pieceName !== undefined && spec.byPieceEdge?.[pieceName] && edgeName in spec.byPieceEdge[pieceName]!)
+    && !(spec.byEdge && edgeName in spec.byEdge)) return allowanceFor(spec, edgeName.slice(0, own), pieceName);
   const byPiece = pieceName === undefined ? undefined : spec.byPieceEdge?.[pieceName];
   if (byPiece && edgeName in byPiece) return byPiece[edgeName];
   const byEdge = spec.byEdge;

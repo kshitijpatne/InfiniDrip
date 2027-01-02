@@ -39,10 +39,10 @@
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle {
     display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: flex-start;
     min-height: 44px; padding: 8px 14px; font: inherit; font-size: 16px; line-height: 1.25; cursor: pointer;
-    border: 1px solid var(--ui-wine); border-radius: 8px; background: var(--ui-wine-tint); color: var(--ui-wine);
+    border: 1px solid var(--ui-accent); border-radius: 8px; background: var(--ui-accent-tint); color: var(--ui-accent);
   }
   [data-narrow-pane] #infini-shell[data-studio-route="design"] #narrow-workspace-toggle:focus-visible {
-    outline: 3px solid var(--ui-wine); outline-offset: 3px;
+    outline: 3px solid var(--ui-accent); outline-offset: 3px;
   }
 
   [data-narrow-pane="pattern"] #infini-shell[data-studio-route="design"] #studio-inspector { display: none; }
@@ -58,10 +58,19 @@
     display: none;
   }
 
-  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace,
+  /* The controls open as a drawer under the drawing: the garment stays in view while a value is typed. */
   [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #studio-body .measurement-rail { display: none; }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace {
+    display: flex; flex-direction: column; flex: 0 0 auto; height: clamp(200px, 36vh, 380px); min-height: 0; overflow: hidden;
+  }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace > * { flex: none; }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #infini-workspace > #canvas-host {
+    flex: 1 1 auto; min-height: 0; overflow: hidden;
+  }
+  [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #canvas-tools { display: none; }
   [data-narrow-pane="controls"] #infini-shell[data-studio-route="design"] #studio-inspector {
     display: block; flex: 1 1 auto; width: auto; max-width: none; min-height: 0;
     overflow-y: auto; overscroll-behavior: contain;
+    border-top: 2px solid var(--ui-rule-strong); border-radius: 12px 12px 0 0; background: var(--ui-raised);
   }
 }

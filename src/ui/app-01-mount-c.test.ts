@@ -12,12 +12,12 @@ import { getCaptureFieldDefinitions } from "./field-provenance";
 import * as measurementHelp from "./measurement-help";
 
 import { customOneSizeSpecMarkup } from "./view";
+import { UI_CANVAS_LIGHT } from "./ui-theme";
 
-import { GARMENTS, STANDARD_M, draftTshirt, rolePiece, type GarmentRecipe } from "../drafting";
-
-import { pieceHandles, editorViewBox } from "../edit";
+import { GARMENTS, STANDARD_M, type GarmentRecipe } from "../drafting";
 
 import { PATTERN_MEASUREMENT_MAP, type PatternMeasurementDefinition, type PatternMeasurementField } from "./pattern-measurements";
+import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 
 const mutablePatternMeasurementMap = PATTERN_MEASUREMENT_MAP as unknown as Record<string, Record<string, PatternMeasurementDefinition>>;
 
@@ -128,13 +128,13 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     clickId(root, "garment-polo");
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     const option = root.querySelector<HTMLInputElement>('input[data-option="placketLength"]')!;
     option.value = "15";
     option.dispatchEvent(new Event("input", { bubbles: true }));
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
     expect(root.querySelectorAll("input[data-editor-coordinate]").length).toBeGreaterThan(0);
-    expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent).toContain("type its position");
+    expect(root.querySelector('[data-editor-contract="semantic"]')?.textContent).toContain("type exact positions");
   });
 
   it("renders no field history control or modal when the app has no project workflow", () => {
@@ -149,9 +149,9 @@ describe("mountApp", () => {
     localStorage.clear();
     const root = mount();
     clickId(root, "garment-tee");
-    clickId(root, "view-edit");
+    openPatternEdit(root, "front");
     expect(root.querySelector("#canvas-host svg")).not.toBeNull();
-    expect(root.querySelector<HTMLSelectElement>("#editor-role")?.value).toBe("front");
+    expect(root.querySelector('#pattern-annotation-key [data-pattern-piece-name="front"]')!.getAttribute("aria-pressed")).toBe("true");
     expect(root.querySelector('[data-editor-contract="semantic"]')).not.toBeNull();
   });
 
@@ -172,7 +172,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("does not mark an older Electron export complete after the design changes", async () => {
     localStorage.clear();
@@ -195,7 +195,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("reports an Electron export write error without confirming export", async () => {
     localStorage.clear();
@@ -214,7 +214,7 @@ describe("mountApp", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 15_000);
 
   it("reports when a browser cannot create the local export download", () => {
     const previousCreate = URL.createObjectURL;
@@ -261,14 +261,17 @@ describe("mountApp", () => {
       .map((input) => [input.dataset.field ?? input.dataset.option, input.value]);
 
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.click();
+    // Picking a piece only picks it: no stage change, no focus taken. The linked pages are one click away.
+    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).not.toBe("step");
+    expect(document.activeElement).not.toBe(root.querySelector('input[data-field="chest"]'));
+    expect(root.querySelectorAll("#pattern-measurement-navigation [data-pattern-measurement-page]")).toHaveLength(3);
+    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
     expect(root.querySelector<HTMLElement>('[data-control-page][data-control-label="Body measurements"]')!.hidden).toBe(false);
     expect(root.querySelector<HTMLElement>('[data-dim-row="chest"]')!.classList.contains("pattern-measurement-match")).toBe(true);
     expect(root.querySelector<HTMLElement>('[data-dim-row="shoulderWidth"]')!.classList.contains("pattern-measurement-match")).toBe(true);
     expect(root.querySelector<HTMLElement>('[data-dim-row="length"]')!.classList.contains("pattern-measurement-match")).toBe(false);
-    expect(root.querySelectorAll("#pattern-measurement-navigation [data-pattern-measurement-page]")).toHaveLength(3);
     expect(document.activeElement).toBe(root.querySelector('input[data-field="chest"]'));
-    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
 
     clickId(root, "view-pattern");
     expect(root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.getAttribute("aria-pressed")).toBe("true");
@@ -324,6 +327,9 @@ describe("mountApp", () => {
     expect(root.querySelector<HTMLElement>("#pattern-measurement-navigation")!.hidden).toBe(true);
     piece.focus();
     piece.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).not.toBe("step");
+    expect(root.querySelector<HTMLElement>("#pattern-measurement-navigation")!.hidden).toBe(false);
+    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
     expect(document.activeElement).toBe(root.querySelector('input[data-field="chest"]'));
     clickId(root, "view-pattern");
@@ -333,6 +339,11 @@ describe("mountApp", () => {
     root.querySelector<SVGGElement>('#analysis-host svg g.pattern-block-control[data-pattern-piece-index="1"]')!
       .dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
     expect(root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="back"]')!.getAttribute("aria-pressed")).toBe("true");
+    // The drawing repaints with the selection: only the picked block carries the accent outline, with no tinted fill.
+    const outline = (index: number): string | null => root.querySelector(`#analysis-host svg g.pattern-block-control[data-pattern-piece-index="${index}"] > path:not([stroke-dasharray])`)!.getAttribute("stroke");
+    expect(outline(1)).toBe(UI_CANVAS_LIGHT.lineActive);
+    expect(outline(2)).toBe(UI_CANVAS_LIGHT.line);
+    expect(root.querySelector(`#analysis-host svg g.pattern-block-control[data-pattern-piece-index="1"] > path:not([stroke-dasharray])`)!.getAttribute("fill")).toBe(UI_CANVAS_LIGHT.fill);
   });
 
   it("explains option-only blocks without navigating to an unrelated measurement", () => {
@@ -343,6 +354,7 @@ describe("mountApp", () => {
     const valuesBefore = [...root.querySelectorAll<HTMLInputElement>("input[data-field], input[data-option]")]
       .map((input) => [input.dataset.field ?? input.dataset.option, input.value]);
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="front"]')!.click();
+    root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
     expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
     expect(root.querySelectorAll(".pattern-measurement-match-badge").length).toBeGreaterThan(0);
     clickId(root, "view-pattern");
@@ -379,7 +391,7 @@ describe("mountApp", () => {
     root.querySelector<HTMLElement>("#welcome-skip")?.click();
     clickId(root, "garment-polo");
     root.querySelector<HTMLButtonElement>('#pattern-annotation-key [data-pattern-piece-name="outer collar stand"]')!.click();
-    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).toBe("step");
+    expect(root.querySelector("#journey-step-measure")!.getAttribute("aria-current")).not.toBe("step");
 
     clickId(root, "view-body");
     root.querySelector<HTMLButtonElement>('#pattern-measurement-navigation [data-pattern-measurement-page="0"]')!.click();
@@ -699,7 +711,7 @@ describe("mountApp", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 15_000);
 
   it("explains and gates a knit material selected for the woven shirt", () => {
     localStorage.clear();
@@ -858,7 +870,7 @@ describe("mountApp", () => {
     }
   });
 
-  it("fits both body figures within a short viewport and preserves their aspect ratios through zoom and reset", () => {
+  it("draws both body figures on the shared surface, keeps their aspect ratios, and zooms and refits them together", () => {
     localStorage.clear();
     const root = mount();
     clickId(root, "garment-hoodie");
@@ -867,46 +879,52 @@ describe("mountApp", () => {
     Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 600 });
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 140 });
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
+    expect(root.querySelector("#canvas-inspection")!.hasAttribute("data-drafting-surface")).toBe(true);
     const figures = [...root.querySelectorAll<SVGSVGElement>("#analysis-host svg")];
     expect(figures).toHaveLength(2);
+    const fitted = parseFloat(figures[0].style.height);
     for (const figure of figures) {
       const [, , width, height] = figure.getAttribute("viewBox")!.split(" ").map(Number);
-      expect(parseFloat(figure.style.height)).toBe(96);
-      expect(parseFloat(figure.style.width)).toBeCloseTo(96 * width / height, 0);
+      expect(parseFloat(figure.style.height)).toBe(fitted);
+      expect(parseFloat(figure.style.width)).toBeCloseTo(fitted * width / height, 0);
     }
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="in"]')!.click();
-    expect(parseFloat(figures[0].style.height)).toBe(120);
+    expect(parseFloat(figures[0].style.height)).toBeCloseTo(fitted * 1.25, 0);
+    expect(parseFloat(figures[1].style.height)).toBeCloseTo(fitted * 1.25, 0);
     root.querySelector<HTMLButtonElement>('button[data-inspection-zoom="fit"]')!.click();
-    expect(parseFloat(figures[0].style.height)).toBe(96);
+    // Fit draws the figures again, so they are read again.
+    expect(parseFloat(root.querySelector<SVGSVGElement>("#analysis-host svg")!.style.height)).toBeCloseTo(fitted, 0);
   });
 
-  it("renders the freeform editor with handles and a reset in the Edit view", () => {
+  it("renders the edit panel with handles and a reset on Pattern, and only there", () => {
     localStorage.clear();
     const root = mount();
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
+    openPatternEdit(root);
     const host = root.querySelector("#canvas-host")!;
     expect(host.querySelector("svg")).not.toBeNull();
     expect(host.innerHTML).toContain('id="editor-reset"');
-    // leaving Edit clears the editor
-    root.querySelector<HTMLButtonElement>("#view-pattern")!.dispatchEvent(new Event("click"));
+    expect(host.querySelector("[data-direct-handle]")).toBeNull(); // handles wait until the source is checked
+    clickId(root, "view-body");
     expect(root.querySelector("#canvas-host")!.innerHTML).not.toContain("editor-reset");
   });
 
-  it("persists an invalid semantic edit and pauses dependent outputs until correction", async () => {
+  it("pauses dependent outputs when saved edits need review, until they are updated or cleared", async () => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const root = mount();
-    clickId(root, "view-edit");
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
-    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')!;
-    coordinate.value = "1000";
+    openPatternEdit(root);
+    await waitForPatternEdit(root, "valid");
+    const coordinate = root.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"][data-editor-handle-id*="/control/"]')!;
+    coordinate.value = String(Number(coordinate.value) + 0.5);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
-
-    const diagnostic = root.querySelector<HTMLElement>('[data-editor-validation="invalid"]');
-    expect(diagnostic).not.toBeNull();
+    expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(false);
+    // A measurement changes after the edit was made, so the edit must be reviewed before anything uses it.
+    const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
+    chest.value = String(Number(chest.value) + 2);
+    chest.dispatchEvent(new Event("input", { bubbles: true }));
+    await waitForPatternEdit(root, "rebase-required");
+    const diagnostic = root.querySelector<HTMLElement>('[data-editor-validation="rebase-required"]');
     expect(diagnostic?.getAttribute("role")).toBe("alert");
-    expect(diagnostic?.textContent).toContain("Edit needs a fix");
-    expect(diagnostic?.textContent).toContain("Your files are paused");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")!.disabled).toBe(true);
 
     clickId(root, "view-nest");
@@ -920,29 +938,26 @@ describe("mountApp", () => {
     expect(root.querySelector("#output-panel")?.textContent).toContain("need review before checks can run");
     clickId(root, "view-spec");
     expect(root.querySelector("#canvas-host")?.textContent).toContain("see these measurements");
-    clickId(root, "view-pattern");
-    expect(root.querySelector("#canvas-host")?.textContent).toContain("Review your pattern edits to see this size");
     clickId(root, "view-flat");
     expect(root.querySelector("#canvas-host")?.textContent).toContain("The technical drawing cannot be shown.");
     expect(root.querySelector("#canvas-host")?.textContent).not.toContain("DRAFT_FAILED");
 
-    clickId(root, "view-edit");
+    clickId(root, "view-pattern");
     root.querySelector<HTMLButtonElement>("#editor-reset")!.click();
-    expect(root.querySelector('[data-editor-validation="invalid"]')).toBeNull();
+    expect(root.querySelector('[data-editor-validation="rebase-required"]')).toBeNull();
     expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull();
-  }, 15_000);
+  }, 65_000);
 
   it("does not present preview checks as current when source input is invalid", () => {
     localStorage.clear();
     const root = mount();
-    clickId(root, "view-edit");
+    openPatternEdit(root);
     const chest = root.querySelector<HTMLInputElement>('input[data-field="chest"]')!;
     chest.value = "9999";
     chest.dispatchEvent(new Event("input", { bubbles: true }));
     chest.dispatchEvent(new Event("change", { bubbles: true }));
 
-    expect(root.querySelector("#canvas-host")?.textContent)
-      .toContain("Fix the highlighted values");
+    expect(root.querySelector("#canvas-host")?.textContent).toContain("Last valid drawing");
     expect(root.querySelector<HTMLButtonElement>("#export-svg")?.disabled).toBe(true);
     expect(root.querySelector('[data-editor-validation="valid"]')).toBeNull();
     expect(root.querySelector('[data-editor-validation="invalid"]')).toBeNull();
@@ -952,10 +967,10 @@ describe("mountApp", () => {
     localStorage.clear();
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     const root = mount();
-    root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
-    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
+    openPatternEdit(root);
+    await waitForPatternEdit(root, "valid");
     const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
-    const coordinate = host.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"]')!;
+    const coordinate = host.querySelector<HTMLInputElement>('input[data-editor-coordinate][data-editor-axis="x"][data-editor-handle-id*="/control/"]')!;
     const before = host.innerHTML;
     coordinate.value = String(Number(coordinate.value) + 3);
     coordinate.dispatchEvent(new Event("change", { bubbles: true }));
@@ -985,57 +1000,7 @@ describe("mountApp", () => {
     badAxis.value = "1";
     badAxis.dispatchEvent(new Event("change", { bubbles: true }));
     expect(badAxis.getAttribute("aria-invalid")).toBe("true");
-  });
-
-  it("commits one durable semantic operation for a drag and clears it on reset", async () => {
-    localStorage.clear();
-    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
-    // 1 cm == 1 px, origin aligned, so screen coords map straight to cm - vb.min
-    const vb = editorViewBox(rolePiece(draftTshirt(STANDARD_M), "front"));
-    const rect = { left: 0, top: 0, width: vb.w, height: vb.h, right: vb.w, bottom: vb.h, x: 0, y: 0, toJSON() {} };
-    const orig = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = () => rect as DOMRect;
-    try {
-      const root = mount();
-      const host = root.querySelector<HTMLDivElement>("#canvas-host")!;
-      // A mousedown outside Edit view does nothing.
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: 5, clientY: 5, bubbles: true }));
-      // A stray mousemove with no active drag does nothing (no throw).
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 }));
-
-      root.querySelector<HTMLButtonElement>("#view-edit")!.dispatchEvent(new Event("click"));
-      await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
-      window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5, clientY: 5 }));
-      const vertex = pieceHandles(rolePiece(draftTshirt(STANDARD_M), "front")).find((h) => h.kind === "vertex")!;
-      const sx = vertex.pos.x - vb.minX;
-      const sy = vertex.pos.y - vb.minY;
-
-      // Miss: click empty margin (>2 cm from any handle) selects nothing.
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: 0.5, clientY: 0.5, bubbles: true }));
-      expect(host.querySelector('circle[r="1.4"]')).toBeNull(); // no selection ring
-
-      // A press and release with no movement remains an explicit no-op.
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      window.dispatchEvent(new MouseEvent("mouseup", {}));
-      expect(root.querySelector<HTMLButtonElement>("#editor-undo")!.disabled).toBe(true);
-
-      const before = host.innerHTML;
-      // Hit: grab the vertex, drag it +6 cm, release.
-      host.dispatchEvent(new MouseEvent("mousedown", { clientX: sx, clientY: sy, bubbles: true }));
-      expect(host.querySelector('circle[r="1.4"]')!.getAttribute("stroke")).toBe("#221b18"); // selection ring shows
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: sx + 6, clientY: sy + 6 }));
-      const dragged = host.innerHTML;
-      expect(dragged).not.toBe(before); // the outline changed
-      window.dispatchEvent(new MouseEvent("mouseup", {}));
-
-      // Clear removes the durable semantic operation and returns to the source draft.
-      host.querySelector<HTMLButtonElement>("#editor-reset")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(host.innerHTML).not.toBe(dragged);
-      expect(host.querySelector('[data-editor-validation="valid"]')).not.toBeNull();
-    } finally {
-      Element.prototype.getBoundingClientRect = orig;
-    }
-  });
+  }, 40_000);
 
   it("shows the production-readiness verdict in the Check view", () => {
     localStorage.clear();

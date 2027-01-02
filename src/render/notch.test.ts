@@ -220,3 +220,20 @@ describe("grain axis and arrow agreement", () => {
     }
   });
 });
+
+it("reads a sewn edge in parts, starting on a part with no length and ending on the last part", () => {
+  const piece = {
+    name: "Sample", onFold: false,
+    edges: [
+      { kind: "line", name: "hem", start: point(3, 0), end: point(3, 0) },
+      { kind: "line", name: "hem~d1", start: point(3, 0), end: point(13, 0) },
+      { kind: "line", name: "hem~d2", start: point(13, 0), end: point(13, 10) },
+    ],
+  } as unknown as Parameters<typeof resolveGrainline>[0];
+  const grain = resolveGrainline(piece, { topEdge: "hem", topT: 0, bottomEdge: "hem", bottomT: 1 });
+  expect(grain.top).toEqual({ x: 3, y: 0 });
+  expect(grain.bottom).toEqual({ x: 13, y: 10 });
+  // Half the sewn length (10 of 20 cm) ends exactly where the second part ends.
+  expect(resolveGrainline(piece, { topEdge: "hem", topT: 0.5, bottomEdge: "hem", bottomT: 0.75 }).top).toEqual({ x: 13, y: 0 });
+  expect(resolveGrainline(piece, { topEdge: "hem", topT: 0.5, bottomEdge: "hem", bottomT: 0.75 }).bottom).toEqual({ x: 13, y: 5 });
+});

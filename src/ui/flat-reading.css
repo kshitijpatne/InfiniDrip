@@ -1,26 +1,26 @@
 /* Readable key for technical-flat labels. The list grows with its content; the
    surrounding panel owns any outer scrolling. Values follow the accepted rail
-   wine/paper palette when no tokens are supplied. */
+   teal/paper palette when no tokens are supplied. */
 .flat-reading {
   box-sizing: border-box;
   min-width: 0;
   padding: 12px 8px;
-  border: 1px solid var(--flat-reading-rule-strong, var(--ui-rule-strong, #92816d));
+  border: 1px solid var(--flat-reading-rule-strong, var(--ui-rule-strong, #758591));
   border-radius: 3px;
-  background: var(--flat-reading-paper, var(--ui-raised, #fbf8f3));
-  color: var(--flat-reading-ink, var(--ui-ink, #221b18));
+  background: var(--flat-reading-paper, var(--ui-raised, #ffffff));
+  color: var(--flat-reading-ink, var(--ui-ink, #18222b));
   font: 16px/1.5 Arial, sans-serif;
 }
 .flat-reading__title {
   margin: 0 8px 8px;
   font: 20px/1.2 Georgia, serif;
-  color: var(--flat-reading-ink, var(--ui-ink, #221b18));
+  color: var(--flat-reading-ink, var(--ui-ink, #18222b));
 }
 .flat-reading__status {
   margin: 0 8px 8px;
   font-size: 16px;
   font-weight: 700;
-  color: var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  color: var(--flat-reading-accent, var(--ui-accent, #006c72));
   overflow-wrap: anywhere;
 }
 .flat-reading__status:empty { display: none; }
@@ -41,34 +41,39 @@
   padding: 10px 8px;
   border: 0;
   border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--flat-reading-rule, var(--ui-rule, #d8ccbd));
+  border-bottom: 1px solid var(--flat-reading-rule, var(--ui-rule, #d7dee3));
   border-radius: 0;
   background: transparent;
-  color: var(--flat-reading-ink, var(--ui-ink, #221b18));
+  color: var(--flat-reading-ink, var(--ui-ink, #18222b));
   font: 16px/1.4 Arial, sans-serif;
   text-align: left;
   cursor: pointer;
 }
-.flat-reading__row:hover { background: var(--flat-reading-hover, var(--ui-paper, #f5efe6)); }
+.flat-reading__row:hover { background: var(--flat-reading-hover, var(--ui-paper, #f3f5f6)); }
 .flat-reading__row:focus-visible {
-  outline: 3px solid var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  outline: 3px solid var(--flat-reading-accent, var(--ui-accent, #006c72));
   outline-offset: 2px;
 }
 .flat-reading__row[aria-current="true"] {
-  border-left-color: var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
-  background: var(--flat-reading-selected, var(--ui-wine-tint, #f3e3e1));
-  color: var(--flat-reading-wine-deep, var(--ui-wine-pressed, #5f1621));
+  border-left-color: var(--flat-reading-accent, var(--ui-accent, #006c72));
+  background: var(--flat-reading-selected, var(--ui-accent-tint, #e6f3f2));
+  color: var(--flat-reading-accent-deep, var(--ui-accent-pressed, #00545a));
   font-weight: 700;
 }
 .flat-reading__key {
   flex: 0 0 auto;
   min-width: 1.75em;
   padding: 0 4px;
-  border: 1px solid var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  border: 1px solid var(--flat-reading-accent, var(--ui-accent, #006c72));
   border-radius: 3px;
-  color: var(--flat-reading-wine, var(--ui-wine, #7b1e2c));
+  color: var(--flat-reading-accent, var(--ui-accent, #006c72));
   font-weight: 700;
   text-align: center;
+}
+.flat-reading__count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  opacity: 0.8;
 }
 .flat-reading__label {
   flex: 1 1 auto;
@@ -77,18 +82,18 @@
 }
 
 /* UI-only emphasis on the selected drawing entity; geometry attributes are untouched.
-   The drawing sheet stays white in both themes, so these marks keep the Light wine. */
+   The drawing sheet stays white in both themes, so these marks keep the Light accent. */
 svg .flat-reading-target:is(path, line, polyline, polygon, rect, circle, ellipse),
 svg .flat-reading-target :is(path, line, polyline, polygon, rect, circle, ellipse) {
-  stroke: #7b1e2c;
+  stroke: #006c72;
 }
 svg text.flat-reading-target,
 svg .flat-reading-target text {
-  fill: #7b1e2c;
+  fill: #006c72;
 }
 svg .flat-reading-anchor:is(path, line, polyline, polygon, rect, circle, ellipse),
 svg .flat-reading-anchor :is(path, line, polyline, polygon, rect, circle, ellipse) {
-  stroke: #7b1e2c;
+  stroke: #006c72;
   stroke-opacity: 0.75;
 }
 @media (prefers-reduced-motion: no-preference) {

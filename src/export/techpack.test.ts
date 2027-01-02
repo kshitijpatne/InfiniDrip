@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { FITTED, JOGGER, SKIRT, STANDARD_M, TANK, TEE, POLO, TROUSER, WOVEN_SHIRT, STRETCH_FABRICS, blockPieces, rolePiece, sampleSpec, type Block } from "../drafting";
 import { PAGE_A4, PAGE_LETTER, pt } from "./pdf";
-import { exportTechPack, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, pdfString } from "./techpack";
+import { exportTechPack, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, pdfString, techPackReadingForGradePlan } from "./techpack";
 import type { ArtworkPlacement } from "../surface/placement";
+import { placementPagesForPack } from "./surface-placement-pdf";
+import { placementReference } from "./surface-placement-reference";
 
 // ── pdfString ─────────────────────────────────────────────────────────────────
 
@@ -187,6 +189,38 @@ const shown = (value: string): string => pdfString(value).replace(/\\(.)/g, "$1"
 async function parsedPageCount(pdf: string): Promise<number> {
   return (await PDFDocument.load(new TextEncoder().encode(pdf), { updateMetadata: false })).getPageCount();
 }
+
+describe("techPackReadingForGradePlan", () => {
+  const run = ["S", "M", "L"].map((label, index) => {
+    const measurements = { ...STANDARD_M, chest: 96 + index * 6 };
+    return { label, measurements, options: {}, block: TEE.draft(measurements, {}) };
+  });
+
+  it("gives the declared sizes as columns, the drawn measurements per size, and null for an approved not-applicable cell", () => {
+    const reading = techPackReadingForGradePlan(TEE, run, undefined, "m", [
+      { sizeLabel: "L", pomLabel: "Body chest (finished)", reason: "Not included in this product size." },
+    ]);
+    expect(reading.sizes).toEqual(["S", "M", "L"]);
+    expect(reading.base.label).toBe("M");
+    const chest = reading.rows.find((row) => /chest/i.test(row.label))!;
+    expect(chest.values[0]).toBeLessThan(chest.values[1]!);
+    // The approved exception is the L column of the chest row, and only that cell.
+    expect(chest.values[2]).toBeNull();
+    expect(reading.rows.filter((row) => row.values.some((value) => value === null))).toHaveLength(1);
+    // The PDF reads through the same function, so it cannot disagree with it.
+    const pdf = exportTechPackV2ForGradePlan(TEE, run, undefined, undefined, [], "Style", "M", [
+      { sizeLabel: "L", pomLabel: "Body chest (finished)", reason: "Not included in this product size." },
+    ]);
+    expect(pdf).toContain("Point-of-measure exceptions");
+  });
+
+  it("names a missing base or an exception that matches no declared size", () => {
+    expect(() => techPackReadingForGradePlan(TEE, run, undefined, "XL")).toThrow("approved base size is missing");
+    expect(() => techPackReadingForGradePlan(TEE, run, undefined, "M", [{ sizeLabel: "XL", pomLabel: "Body chest (finished)", reason: "x" }]))
+      .toThrow("does not match a declared size and POM");
+    expect(() => techPackReadingForGradePlan(TEE, [], undefined, "M")).toThrow("non-empty grade-plan run");
+  });
+});
 
 describe("exportTechPackV2ForGradePlan", () => {
   it("requires a non-empty run containing its declared base and supports each recipe BOM path", () => {
@@ -994,4 +1028,22 @@ describe("Fit Record status-note wrapping", () => {
       expect(shortNoteFabric.y).toBeLessThan(shortNoteLine.y);
     }
   });
+});
+
+it("adds the artwork placement pages, and the pictures they draw, to an all-sizes pack from a size plan", async () => {
+  const block = TEE.draft(STANDARD_M, {});
+  const size = { label: "M", measurements: STANDARD_M, options: {}, block };
+  const placement: ArtworkPlacement = {
+    id: "chest", kind: "print", pieceRole: "front", widthCm: 6, heightCm: 6, zOrder: 1, sourceName: "chest.png", assetId: `local-${"a".repeat(32)}-png`,
+    transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 },
+  };
+  const pictures = new Map([[`local-${"a".repeat(32)}-png`, { width: 2, height: 2, rgba: new Uint8Array(16).fill(255) }]]);
+  const reference = placementReference({ garment: "Tee", sizeLabel: "M", block, allowances: TEE.allowances, placements: [placement], pictures });
+  const pages = (await placementPagesForPack([reference], PAGE_A4))!;
+  const plain = exportTechPackV2ForGradePlan(TEE, [size], undefined, undefined, [placement], "Style", "M");
+  const placed = exportTechPackV2ForGradePlan(TEE, [size], undefined, undefined, [placement], "Style", "M", [], undefined, true, undefined, pages);
+  expect(plain).not.toMatch(/Artwork placement: /);
+  expect(placed).toMatch(/Artwork placement: /);
+  expect(plain.match(/\/Subtype \/Image/g) ?? []).toHaveLength(0);
+  expect(placed.match(/\/Subtype \/Image/g)).toHaveLength(2);
 });

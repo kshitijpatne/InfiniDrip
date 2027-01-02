@@ -15,9 +15,17 @@
 // sample). They are deliberately LOOSE — they catch the absurd (chest 160), not the
 // merely unusual body. `ease` is omitted: easeRange already owns it.
 
-import { Measurements } from "../drafting";
+import type { GarmentRecipe, Measurements } from "../drafting";
 import type { Note } from "./note";
 import { signed } from "./wording";
+
+/** Tank length is a design choice. Range and armhole/hem validation still use the actual geometry contract. */
+export function guidanceMeasurementFields(
+  recipe: Pick<GarmentRecipe, "name" | "fields">, m: Measurements, fields = recipe.fields,
+): readonly (keyof Measurements)[] {
+  return recipe.name === "tank" && m.length < MEASUREMENT_BOUNDS.length!.min
+    ? fields.filter((field) => field !== "length") : fields;
+}
 
 interface Bound {
   readonly min: number;

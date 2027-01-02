@@ -26,6 +26,8 @@ export interface Piece {
   /** Per-piece output curve resolution; omitted pieces keep the shared legacy sampler. */
   readonly curveSamplingSegments?: number;
   readonly dart?: Dart; // optional: a piece may carry one marked dart
+  /** Darts added by a pattern edit, beyond the recipe's own `dart`. Older data has none; read every dart with pieceDarts. */
+  readonly extraDarts?: readonly Dart[];
   /** Construction data inside the outline: never part of seam allowance. */
   readonly marks?: readonly PatternMark[];
 }

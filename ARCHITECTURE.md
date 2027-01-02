@@ -8,11 +8,13 @@ C4-P is not closed. Its status records are kept outside this repository.
 
 **Startup.** `src/main.ts` opens and mounts through `ui/startup-recovery.ts`. A failure shows a retry screen with text-only technical details, and a mount failure closes the opened workflow first. The screen offers no temporary editing mode and does not clear stored data.
 
-**Review notes.** `ui/review-notes*.ts` keep notes in their own version-1 IndexedDB database, `infinidrip-review-notes`, apart from project storage. A note names a project, style and saved-revision content digest and carries its own content hash. The exchange file (`infinidrip-review-notes`, schema version 1) is canonical JSON with a digest, at most 500 notes and 1 MiB; larger collections export in parts. Import is previewed, conflicts need an explicit choice, and a note missing from a file is never deleted. Writes are refused if the stored notes changed since they were verified. The last 20 change receipts per project are kept for undo. Desktop and phone share one controller. Garment-part targets are not yet offered (`ui/review-notes-context.ts`).
+**Pattern editing and artwork.** Native text history, semantic pattern history and design history are routed once by focus. The screen picker separates handles in CSS pixels and links each displaced mark back to its centimetre coordinate. Figure hem marks and the Measure/Style readout use the drawn sewing geometry and the existing Tech Pack measurement methods. The packaged placement pages use the same measured ink coordinate system as the pattern editor. The document SVG declares physical dimensions.
+
+**Review notes.** `ui/review-notes*.ts` keep notes in their own version-1 IndexedDB database, `infinidrip-review-notes`, apart from project storage. A note names a project, style and saved-revision content digest and carries its own content hash. The exchange file (`infinidrip-review-notes`, schema version 1) is canonical JSON with a digest, at most 500 notes and 1 MiB; larger collections export in parts. Imports accept up to 32 files and 16 MiB per batch. Import is previewed, conflicts need an explicit choice, and a note missing from a file is never deleted. Writes are refused if the stored notes changed since they were verified. The last 20 change receipts per project are kept for undo. Desktop and phone share one controller. Garment-part targets are not yet offered (`ui/review-notes-context.ts`).
 
 **Professional fields.** `ui/professional-fields.ts` renders and edits the existing POM and construction-operation JSON drafts; the strict record parsers remain the only validation authority. Text remembered per origin is held beside one unsaved draft, never stored in it.
 
-**Guided readings.** On an open guided route, exports are held while the route is incomplete or the design does not use its selected readings. Production-pack files and share freeze also require the saved design to hold them. Start review and Approve are refused while a selected reading differs from the live or saved design. Routes for other styles and garments are kept in memory for the visit only, and choosing another garment does not lift the review and file holds on a saved style whose guided readings are unresolved. During certain asynchronous operations an action hold refuses changes instead of queueing them.
+**Guided readings.** On an open guided route, exports are held while the route is incomplete or the design does not use its selected readings. Production-pack files and share freeze also require the saved design to hold them. Start review and Approve are refused while a selected reading differs from the live or saved design. Routes for other styles and garments are kept in memory for the visit only, and choosing another garment does not lift the review and file holds on a saved style whose guided readings are unresolved. During certain asynchronous operations an action hold refuses changes instead of queueing them. Pending writes have a 15-second navigation wait. A late write still belongs to its original style. If storage commits a new custom style but the editor cannot reload it, the editor requires reload before accepting more edits or saves.
 
 **Merged print and grain behaviour (provisional until the owner confirms).** The app's print-at-home and frozen selected-size tiled PDFs use `export/print.ts`: page-local tiles with a tile map, every piece labelled, and grain and notches drawn from the recipe's notch table, plus the recipe's guide-label layout, label anchors and box-pleat key. `exportPdf` remains for registered A0 tiling and its byte contract. SVG, Projector, preview and A0 grain chevrons follow the declared grain axis by default. `chevronsFollowGrainline` now matters only to the segment writers (CAD-exchange DXF, K08 DXF marks, Tech Pack overview) and to zero-length rules. Where the dated handoffs below describe the earlier tiled-PDF route or legacy chevrons, this paragraph is current.
 
@@ -301,6 +303,20 @@ artwork hashes, exact identity and verified local history. No-op imports make
 no candidate. Stale imports remain read-only; edited imports require caller
 semantic validation and reset any review state to DRAFT before a candidate is
 returned. This API never writes a revision, artwork or storage.
+
+Load and Projects confirmations share one top-layer dialog. Cancellation keeps
+the editor or approval open. Project switches and reloads list the affected
+drafts once, and a conflicting backup import requires a named copy action.
+Saved guided capture is named as a resumable route for its own style and garment.
+For custom grading, the Export reader points to the size plan until all
+sizes can be read and uses that plan's measured base when showing artwork.
+
+The production PDF groups saved facts by material, measurement, sample and operation.
+The exchange JSON preserves full provenance and technical IDs. For a non-Tee
+saved placement, the app reconstructs eligible size geometry from the bound
+revision and uses the same placement page writer as the all-sizes Tech Pack.
+The original local asset bytes stay in the archive. Missing geometry and
+unavailable pictures are stated on the placement pages.
 
 The focused S775 suite passes 22/22 with 100% statement, branch, function and
 line coverage for the new module. TypeScript/Vite build, protected export

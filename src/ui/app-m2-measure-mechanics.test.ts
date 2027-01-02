@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // M2 mechanics, asserted on state hooks only (attributes, ids, focus, enabled state), never on prose.
+import { commitField } from "../../test-support/maker-field";
 import { webcrypto } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +32,7 @@ async function tankAt(withProject: boolean): Promise<HTMLElement> {
   document.body.append(root);
   mountApp(root, withProject ? { projectWorkflow: workflow! } : undefined);
   roots.push(root);
+  root.querySelector<HTMLElement>("#welcome-skip")?.click();
   click(root, "#garment-tank");
   click(root, "#journey-step-measure");
   return root;
@@ -65,31 +67,35 @@ describe("M2 marks and pending state (state hooks)", () => {
 
   it("outside-range fields carry data-outside-range while refused fields keep it too; Continue is off and the action targets the first field", async () => {
     const root = await tankAt(false);
-    edit(field(root, "length"), "40");
-    edit(field(root, "armholeDepth"), "30");
-    expect(field(root, "length").hasAttribute("data-outside-range")).toBe(true);
+    commitField(root, field(root, "length"), "40");
+    commitField(root, field(root, "chest"), "141");
+    expect(field(root, "length").hasAttribute("data-outside-range")).toBe(false);
+    commitField(root, field(root, "armholeDepth"), "30");
+    expect(field(root, "chest").hasAttribute("data-outside-range")).toBe(true);
     expect(field(root, "armholeDepth").hasAttribute("data-outside-range")).toBe(false);
     expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(true);
-    expect(get(root, "#journey-correction").dataset.correctionField).toBe("length");
+    expect(get(root, "#journey-correction").dataset.correctionField).toBe("chest");
     expect(root.querySelector("p[data-paused]")).toBeNull();
-    edit(field(root, "armholeDepth"), "40");
+    commitField(root, field(root, "armholeDepth"), "40");
     expect(field(root, "armholeDepth").getAttribute("aria-invalid")).toBe("true");
-    expect(field(root, "length").hasAttribute("data-outside-range")).toBe(true);
+    expect(field(root, "chest").hasAttribute("data-outside-range")).toBe(true);
+    click(root, "#view-body");
     expect(root.querySelector("p[data-paused]")).not.toBeNull();
-    edit(field(root, "armholeDepth"), "30");
-    edit(field(root, "length"), "60");
-    expect(field(root, "length").hasAttribute("data-outside-range")).toBe(false);
+    commitField(root, field(root, "armholeDepth"), "30");
+    commitField(root, field(root, "length"), "60");
+    commitField(root, field(root, "chest"), "104");
+    expect(field(root, "chest").hasAttribute("data-outside-range")).toBe(false);
     expect(get<HTMLButtonElement>(root, "#journey-next").disabled).toBe(false);
   });
 
   it("does not rewrite an unchanged placeholder node on a redraw", async () => {
     const root = await tankAt(false);
-    edit(field(root, "length"), "40");
-    edit(field(root, "armholeDepth"), "40");
+    commitField(root, field(root, "length"), "40");
+    commitField(root, field(root, "armholeDepth"), "40");
+    click(root, "#view-body");
     const first = root.querySelector("p[data-paused]");
     expect(first).not.toBeNull();
-    click(root, "#journey-step-measure");
-    edit(field(root, "chest"), "101");
+    commitField(root, field(root, "chest"), "101");
     expect(root.querySelector("p[data-paused]")).toBe(first);
   });
 });
@@ -146,7 +152,10 @@ describe("M2 Save truth (state hooks)", () => {
     click(root, "#garment-tee");
     expect(get(root, "#switch-confirm").hidden).toBe(false);
     click(root, "#switch-confirm-discard");
-    await settle();
+    await vi.waitFor(() => {
+      expect(root.querySelector("#garment-tee")?.getAttribute("aria-pressed")).toBe("true");
+      expect(header(root)).toBe("unsaved");
+    }, { timeout: 10_000 });
     expect(get(root, "#persist-status").hasAttribute("data-save-failure")).toBe(false);
     // The draft is now the other garment, which is not the stored record: never "saved".
     expect(header(root)).toBe("unsaved");

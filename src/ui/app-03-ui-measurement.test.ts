@@ -8,6 +8,7 @@ import { mountApp, unmountApp } from "./app";
 import { TANK } from "../drafting";
 
 import { TANK_RACERBACK_BACK_CUT_IN_OPTION_ID, TANK_RACERBACK_ENTRY_ID } from "../drafting/tank";
+import { openPatternEdit } from "./pattern-edit.test-support";
 
 function mount(options: Parameters<typeof mountApp>[1] = {}): HTMLDivElement {
   const root = document.createElement("div");
@@ -146,8 +147,8 @@ describe("body-view measurement linking", () => {
       clickIfPresent(root, "welcome-start");
       clickId(root, `starter-${TANK_RACERBACK_ENTRY_ID}`);
       mutableTank.options = undefined;
-      clickId(root, "view-edit");
-      expect(root.querySelector("#editor-role")).not.toBeNull();
+      openPatternEdit(root, "back");
+      expect(root.querySelector("#pattern-edit-panel")).not.toBeNull();
       expect(root.querySelector("#canvas-host svg")).not.toBeNull();
     } finally {
       mutableTank.options = originalTankOptions;
@@ -540,7 +541,7 @@ describe("body-view measurement linking", () => {
     expect(root.querySelector('#canvas-host svg[data-croquis-view="side"]')).not.toBeNull();
     root.querySelector<HTMLButtonElement>("#body-front-back")!.dispatchEvent(new Event("click"));
 
-    for (const view of ["nest", "spec", "fabric", "check", "edit"] as const) {
+    for (const view of ["nest", "spec", "fabric", "check"] as const) {
       root.querySelector<HTMLButtonElement>(`#view-${view}`)!.dispatchEvent(new Event("click"));
       expect(root.querySelector("#canvas-host")!.innerHTML.length).toBeGreaterThan(0);
     }

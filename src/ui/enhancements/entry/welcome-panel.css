@@ -1,10 +1,10 @@
 /* First-run entry framing (R7 warm paper). Every rule is scoped to its own root. */
 .uiq-entry {
-  --uiq-entry-bg: var(--ui-raised, #fbf8f3);
-  --uiq-entry-ink: var(--ui-ink, #221b18);
-  --uiq-entry-muted: var(--ui-ink-2, #4f4540);
-  --uiq-entry-accent: var(--ui-wine, #7b1e2c);
-  --uiq-entry-line: var(--ui-rule, #d8ccbd);
+  --uiq-entry-bg: var(--ui-raised, #ffffff);
+  --uiq-entry-ink: var(--ui-ink, #18222b);
+  --uiq-entry-muted: var(--ui-ink-2, #4d5c66);
+  --uiq-entry-accent: var(--ui-accent, #006c72);
+  --uiq-entry-line: var(--ui-rule, #d7dee3);
   display: block;
   box-sizing: border-box;
   width: 100%;

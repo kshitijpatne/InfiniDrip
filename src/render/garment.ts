@@ -187,7 +187,7 @@ function fabricLuminance(hex: string): number {
 /** Contrast-safe band-collar seam colour: Blueprint keeps line, screen picks by fabric luminance. */
 function bandCollarDetailColor(T: CanvasPalette, fabric: string): string {
   if (T === BLUEPRINT || !/^#[0-9a-f]{6}$/i.test(fabric)) return T.line;
-  return fabricLuminance(fabric) > 0.2 ? "#221b18" : "#fbf8f3";
+  return fabricLuminance(fabric) > 0.2 ? "#18222b" : "#ffffff";
 }
 
 /** Flat finished details use the same collar contract on both Polo V2 views. */

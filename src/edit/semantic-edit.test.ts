@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GARMENTS, STANDARD_M, TEE, gradeRun, type GarmentRecipe, type Measurements } from "../drafting";
 import { point } from "../geometry";
 import type { Block } from "../drafting/block";
+import type { Piece } from "../drafting/piece";
 import {
   appendSemanticEditOperations,
   createAnchorMoveOperation,
@@ -19,6 +20,7 @@ import {
   semanticAnchorCatalog,
   semanticEditSourceFingerprint,
   undoSemanticEdit,
+  type MoveAnchorsOperation,
   type SemanticEditOperation,
 } from "./semantic-edit";
 
@@ -50,7 +52,7 @@ function moveOperation(
   anchorId: string,
   dx: number,
   dy: number,
-): SemanticEditOperation {
+): MoveAnchorsOperation {
   return createAnchorMoveOperation(recipe.name, fingerprint, block, id, anchorId, { x: dx, y: dy });
 }
 
@@ -244,6 +246,10 @@ describe("semantic edit source and operations", () => {
     const crossing = createAnchorMoveOperation(squareRecipe.name, fingerprint, square, "cross", corner.id, { x: -20, y: 5 });
     const crossed = evaluateSemanticEditDocument(squareRecipe, STANDARD_M, {}, appendSemanticEditOperations(document, [crossing]), fingerprint);
     expect(crossed.issues.some((issue) => issue.code === "piece-self-intersection")).toBe(true);
+    // A refusal names the piece the way the pattern does, not its internal role key.
+    const refusal = crossed.issues.find((issue) => issue.code === "piece-self-intersection")!;
+    expect(refusal.message).toContain(crossed.sizes[0]!.block.roles[refusal.roleId!]!.name + ":");
+    expect(refusal.message).not.toContain(refusal.roleId! + ":");
 
     const collapsed: Block = { ...square, roles: { front: { ...square.roles.front, edges: square.roles.front.edges.map((edge) => ({ kind: "line" as const, name: edge.name, start: point(0, 0), end: point(0, 0) })) } } };
     const collapsedRecipe: GarmentRecipe = { ...squareRecipe, name: "collapsed", draft: () => collapsed };
@@ -498,7 +504,7 @@ describe("semantic edit source and operations", () => {
     const rebased = rebaseSemanticEditDocument(edited, recipe, nextBlock, nextFingerprint);
     expect(rebased.ok).toBe(true);
     expect(rebased.document.sourceFingerprint).toBe(nextFingerprint);
-    expect(rebased.document.operations[0].moves[0].deltaCm).toEqual({ x: 0.2, y: 0.1 });
+    expect((rebased.document.operations[0] as MoveAnchorsOperation).moves[0].deltaCm).toEqual({ x: 0.2, y: 0.1 });
     expect(evaluateSemanticEditDocument(recipe, changedMeasurements, optionsFor(recipe), rebased.document, nextFingerprint).status).toBe("ready");
   });
 
@@ -622,5 +628,44 @@ describe("semantic edit conflict resolution", () => {
     expect(mergeConcurrentEditOperations([local], [{ ...distinctRemote, recipeId: "other-recipe" }]).issues[0].code).toBe("source-conflict");
     expect(mergeConcurrentEditOperations([local], [{ ...distinctRemote, schemaVersion: 1 as never }]).issues[0].code).toBe("source-conflict");
     expect(mergeConcurrentEditOperations([], []).ok).toBe(true);
+  });
+});
+
+describe("reusing the drafted size run between edits", () => {
+  const roleOf = (block: Block): Piece => Object.values(block.roles)[0]!;
+
+  it("drafts each size once while the design is unchanged, and never shows a stale draft", async () => {
+    const { fingerprint, document } = await emptyDocument(TEE);
+    const run = (measurements: Measurements) => evaluateSemanticEditDocument(TEE, measurements, optionsFor(TEE), document, fingerprint);
+    const first = run(STANDARD_M);
+    const again = run(STANDARD_M);
+    // Same inputs: the drafted pieces are the very same objects, so nothing was drafted twice.
+    expect(roleOf(again.sizes[0]!.block)).toBe(roleOf(first.sizes[0]!.block));
+    // A changed measurement drafts again, and the new pieces are exactly what a fresh draft gives.
+    const wider = { ...STANDARD_M, chest: STANDARD_M.chest + 6 };
+    const changed = run(wider);
+    expect(roleOf(changed.sizes[0]!.block)).not.toBe(roleOf(first.sizes[0]!.block));
+    expect(JSON.stringify(changed.sizes.map((size) => size.block)))
+      .toBe(JSON.stringify(gradeRun(wider, TEE.grade, TEE.sizes, TEE.draft, optionsFor(TEE), TEE.resolveOptionsForSize).map((size) => size.block)));
+  });
+
+  it("keeps edits independent of the held run: an edit never changes the source draft it replays on", async () => {
+    const { fingerprint, document } = await emptyDocument(TEE);
+    const base = sourceBlock(TEE);
+    const anchor = semanticAnchorCatalog(TEE.name, base)[0]!;
+    const edited = appendSemanticEditOperations(document, [moveOperation(TEE, base, fingerprint, "reuse-1", anchor.id, 0.5, 0.5)]);
+    const before = JSON.stringify(evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), document, fingerprint).sizes.map((size) => size.block));
+    const withEdit = evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), edited, fingerprint);
+    expect(JSON.stringify(withEdit.sizes.map((size) => size.block))).not.toBe(before);
+    expect(JSON.stringify(evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), document, fingerprint).sizes.map((size) => size.block))).toBe(before);
+  });
+
+  it("does not hold a design with a non-finite measurement", async () => {
+    const { fingerprint, document } = await emptyDocument(TEE);
+    const broken = { ...STANDARD_M, chest: Number.NaN };
+    const result = evaluateSemanticEditDocument(TEE, broken, optionsFor(TEE), document, fingerprint);
+    expect(result.issues.some((issue) => issue.code === "measurement-non-finite")).toBe(true);
+    const fine = evaluateSemanticEditDocument(TEE, STANDARD_M, optionsFor(TEE), document, fingerprint);
+    expect(fine.issues).toEqual([]);
   });
 });

@@ -2147,6 +2147,11 @@ describe("portable local project package", () => {
     });
   });
 
+  it("calls a tiny non-ZIP file an unusable backup, not an oversized one", async () => {
+    const tiny = new Blob(["this is not a zip\n"], { type: "application/zip" });
+    await expect(readProjectPackage(tiny, { crypto })).rejects.toMatchObject({ code: "invalid-package" });
+  });
+
   it("rejects truncated, ZIP64, duplicate-path, unsafe-path, and unsupported-compression archives", async () => {
     const source = await createSourcePackage();
     const original = new Uint8Array(await source.blob.arrayBuffer());
@@ -2710,6 +2715,38 @@ describe("portable local project package", () => {
       .rejects.toMatchObject({ code: "invalid-package" });
   }, 30_000);
 
+  it.each([false, true])("confirms before storing or activating a verified backup (collision: %s)", async (collision) => {
+    const source = await createSourcePackage();
+    const archive = await readProjectPackage(source.blob, { crypto });
+    const target = await repository();
+    const originalId = collision ? PROJECT_ID : SECOND_PROJECT_ID;
+    await target.initializeFirstRun(originalId, collision ? STYLE_ID : SECOND_STYLE_ID, TIME);
+    const original = await target.loadProject(originalId);
+    const assets = memoryAssets();
+    const options = { crypto, inspectAsset: inspector, now: () => TIME };
+    const decline = vi.fn(() => false);
+    await expect(importProjectPackage(target, assets, archive, decline, options))
+      .resolves.toEqual({ status: "canceled" });
+    expect(decline).toHaveBeenCalledTimes(1);
+    expect(decline).toHaveBeenCalledWith(collision ? expect.stringContaining("source IDs") : null);
+    expect((await target.readActiveProject())?.project.id).toBe(originalId);
+    expect(await target.readProjectImportReceipt(archive.packageSha256)).toBeNull();
+    expect(await target.loadProject(originalId)).toEqual(original);
+    expect(assets.records.size).toBe(0);
+
+    const accept = vi.fn(() => true);
+    const result = await importProjectPackage(target, assets, archive, accept, options);
+    expect(result).toMatchObject({ status: "imported", importedAsCopy: collision });
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect((await target.readActiveProject())?.project.id).not.toBe(originalId);
+    expect(await target.loadProject(originalId)).toEqual(original);
+    expect(assets.records.size).toBe(1);
+    const duplicate = vi.fn(() => true);
+    await expect(importProjectPackage(target, assets, archive, duplicate, options))
+      .resolves.toMatchObject({ status: "already-imported" });
+    expect(duplicate).not.toHaveBeenCalled();
+  });
+
   it("validates artwork checksums and safe-image output before touching project storage", async () => {
     const source = await createSourcePackage();
     const archive = await readProjectPackage(source.blob, { crypto });
@@ -2730,8 +2767,10 @@ describe("portable local project package", () => {
     ]), { crypto });
     const target = await repository();
     const assets = memoryAssets();
-    await expect(importProjectPackage(target, assets, changedArchive, false, { crypto, inspectAsset: inspector }))
+    const confirm = vi.fn(() => true);
+    await expect(importProjectPackage(target, assets, changedArchive, confirm, { crypto, inspectAsset: inspector }))
       .rejects.toMatchObject({ code: "invalid-package" });
+    expect(confirm).not.toHaveBeenCalled();
     expect(await target.readActiveProject()).toBeNull();
     expect(assets.records.size).toBe(0);
 

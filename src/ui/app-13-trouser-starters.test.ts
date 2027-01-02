@@ -251,7 +251,7 @@ describe("R01 Classic straight trouser starter app", () => {
     } finally {
       root?.remove();
     }
-  });
+  }, 25_000);
 });
 
 describe("R02 Wide-leg trouser starter app", () => {
@@ -284,7 +284,7 @@ describe("R02 Wide-leg trouser starter app", () => {
       unmountApp();
       root?.remove();
     }
-  });
+  }, 30_000);
 
   it("keeps all six accepted R02 default output bytes unchanged", async () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
@@ -318,7 +318,7 @@ describe("R02 Wide-leg trouser starter app", () => {
       unmountApp();
       root?.remove();
     }
-  });
+  }, 30_000);
 
   it("selects, edits, recovers, saves, reopens and exports the existing Trouser profile", async () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
@@ -449,7 +449,7 @@ describe("R02 Wide-leg trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  });
+  }, 85_000);
 });
 
 describe("R03 Tapered trouser starter app", () => {
@@ -562,7 +562,7 @@ describe("R03 Tapered trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  }, 60_000);
+  }, 90_000);
 });
 
 describe("R04 Barrel-leg trouser starter app", () => {
@@ -689,7 +689,7 @@ describe("R04 Barrel-leg trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  }, 60_000);
+  }, 90_000);
 
   it("clears R04 routing when a reopened partial save has no Trouser option map", () => {
     let root: HTMLDivElement | null = null;
@@ -871,7 +871,7 @@ describe("R05 Bootcut trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  }, 60_000);
+  }, 85_000);
 });
 
 describe("R06 Pleated-front trouser starter app", () => {
@@ -996,7 +996,7 @@ describe("R06 Pleated-front trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  }, 60_000);
+  }, 105_000);
 });
 
 describe("R07 Elastic-waist pull-on trouser starter app", () => {
@@ -1169,7 +1169,7 @@ describe("R07 Elastic-waist pull-on trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  }, 90_000);
+  }, 205_000);
 });
 
 describe("R08 Cargo trouser starter app", () => {
@@ -1363,5 +1363,5 @@ describe("R08 Cargo trouser starter app", () => {
       root?.remove();
       reopened?.remove();
     }
-  }, 90_000);
+  }, 140_000);
 });

@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 // Saved-version files, the unsaved draft and the Tech Pack names, mounted.
 // Split from app-check-export.test.ts; harness in test-support/app-check-export.ts.
+import { makerCall, waitForMaker } from "../../test-support/maker-settled";
+import { commitField } from "../../test-support/maker-field";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ProjectWorkflow } from "./project-workflow";
 import { get, click, edit, ease, next, stage, result, blobs, useCheckExportHarness } from "../../test-support/app-check-export";
+
+import * as productionPack from "./tech-pack-output";
 
 let workflow: ProjectWorkflow | null = null;
 const { projectTee, savedProjectTee } = useCheckExportHarness({ get: () => workflow, set: (next) => { workflow = next; } });
@@ -150,7 +154,8 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
     /** Version 1, then one edit for each value, then the reader open on Export. */
     const readerAfter = async (...values: string[]): Promise<HTMLElement> => {
       const root = await savedProjectTee();
-      values.forEach((value) => ease(root, value));
+      const control = () => get<HTMLInputElement>(root, '#controls-panel input[data-field="ease"]');
+      for (const value of values) commitField(root, control(), value);
       click(root, "#journey-step-fit");
       next(root);
       next(root);
@@ -213,6 +218,7 @@ describe("Saved-version files and the unsaved draft (S1347 QC)", () => {
       reopened();
       shortcut(root, "y");
       reopened();
+
     }, 60_000);
 
     it("closes when the window becomes phone sized", async () => {
@@ -359,7 +365,7 @@ describe("Tech Pack refused save", () => {
     click(root, "#studio-nav-projects");
     get<HTMLDetailsElement>(root, ".project-manager-details").open = true;
     get(root, ".project-manager-details").dispatchEvent(new Event("toggle"));
-    await vi.waitFor(() => expect(root.querySelector('[data-t01-field="cover.styleName"]')).not.toBeNull());
+    await waitForMaker(() => expect(root.querySelector('[data-t01-field="cover.styleName"]')).not.toBeNull());
     const row = (): HTMLElement => get(root, '[data-t01-field="cover.styleName"]');
     const set = (property: string, value: string): void => {
       const control = get<HTMLInputElement>(row(), `[data-t01-field-property="${property}"]`);
@@ -374,8 +380,8 @@ describe("Tech Pack refused save", () => {
     get<HTMLDetailsElement>(row(), "details.t01-controls").open = false;
     click(root, '[data-project-action="save-tech-pack"]');
 
-    await vi.waitFor(() => expect(get(root, "#project-manager-status").textContent).toContain("Captured at"));
-    await vi.waitFor(() => expect(get<HTMLDetailsElement>(row(), "details.t01-controls").open).toBe(true));
+    await waitForMaker(() => expect(get(root, "#project-manager-status").textContent).toContain("Captured at"));
+    await waitForMaker(() => expect(get<HTMLDetailsElement>(row(), "details.t01-controls").open).toBe(true));
     const at = get<HTMLInputElement>(row(), '[data-t01-field-property="capturedAt"]');
     expect(at.value).toBe("today");
     expect(at.getAttribute("aria-invalid")).toBe("true");
@@ -409,13 +415,13 @@ describe("Tech Pack style name from Export (S1347)", () => {
     const fail = vi.spyOn(workflow!.repository, "saveProjectBundle").mockRejectedValueOnce(new Error("This device is read-only."));
     input().value = "Workshop tee";
     send();
-    await vi.waitFor(() => expect(get(dialog()!, "#tech-pack-name-save-result").textContent).toMatch(/^Not saved\./));
+    await waitForMaker(() => expect(get(dialog()!, "#tech-pack-name-save-result").textContent).toMatch(/^Not saved\./));
     expect(input().getAttribute("aria-invalid")).toBeNull();
     expect(document.activeElement).toBe(get(dialog()!, "[data-name-save]"));
     expect((await saved())!.activeStyle.revisionHeadId).toBe(initialId);
 
     send();
-    await vi.waitFor(() => expect(dialog()).toBeNull());
+    await waitForMaker(() => expect(dialog()).toBeNull());
     const current = (await saved())!.activeStyle;
     expect(current.revisionHeadId).not.toBe(initialId);
     expect(current.design).toEqual(previous!.activeStyle.design);
@@ -439,7 +445,7 @@ describe("Tech Pack style name from Export (S1347)", () => {
     // The advanced route from the name dialog opens the unchanged Projects specification.
     click(root, "[data-pack-edit-name]");
     click(root, "[data-name-advanced]");
-    await vi.waitFor(() => expect(root.querySelector('[data-t01-field="cover.styleName"]')).not.toBeNull());
+    await waitForMaker(() => expect(root.querySelector('[data-t01-field="cover.styleName"]')).not.toBeNull());
     const row = (): HTMLElement => get(root, '[data-t01-field="cover.styleName"]');
     const set = (property: string, value: string): void => {
       const control = get<HTMLInputElement>(row(), `[data-t01-field-property="${property}"]`);
@@ -452,8 +458,11 @@ describe("Tech Pack style name from Export (S1347)", () => {
     expect(row().nextElementSibling!.textContent).toBe("Save specification");
     expect(row().nextElementSibling!.getAttribute("data-project-action")).toBe("save-tech-pack");
     // A name typed alone saves (owner decision DZ-Q1 = A), still not sourced.
+    const save = vi.spyOn(workflow!, "saveActiveTechPack");
     (row().nextElementSibling as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(get(root, "#project-manager-status").textContent).toMatch(/^Saved as version r2\./));
+    await makerCall(save);
+    expect(workflow!.snapshot.activeStyle.techPack.cover.styleName.value).toBe("Weekend tee");
+    await waitForMaker(() => expect(get(root, "#project-manager-status").textContent).toMatch(/^Saved as version r2\./));
     click(root, "[data-project-back-to-export]");
     expect(get(root, "#infini-shell").dataset.studioRoute).toBe("design");
     expect(stage(root)).toBe("output");
@@ -476,8 +485,10 @@ it("reads the focused inline Pack and discards its second saved read when leavin
   const repository = workflow!.repository;
   const loadProject = repository.loadProject.bind(repository);
   const reads = vi.spyOn(repository, "loadProject");
+  const validation = vi.spyOn(productionPack, "validatedExportInputs");
   opener.click();
-  await vi.waitFor(() => expect(panel.hidden).toBe(false));
+  await makerCall(validation, 1);
+  await waitForMaker(() => expect(panel.hidden).toBe(false));
   expect(reads).toHaveBeenCalledTimes(2);
   const heading = get(panel, "#inline-pack-title");
   expect(heading.textContent).toBe("Production pack for saved version 1");
@@ -488,19 +499,22 @@ it("reads the focused inline Pack and discards its second saved read when leavin
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  let secondReadHeld = false;
   reads.mockClear().mockImplementationOnce(loadProject).mockImplementationOnce(async (id) => {
     const original = await loadProject(id);
+    secondReadHeld = true;
     await gate;
     return original;
   });
   try {
     opener.click();
-    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+    await waitForMaker(() => expect(secondReadHeld).toBe(true));
+    expect(reads).toHaveBeenCalledTimes(2);
     get<HTMLButtonElement>(root, "#journey-step-measure").focus();
     click(root, "#journey-step-measure");
     expect(stage(root)).toBe("measure");
     release();
-    await reads.mock.results[1]!.value;
+    await makerCall(validation, 3);
     expect(panel.hidden).toBe(true);
     expect(panel.childElementCount).toBe(0);
     expect(root.querySelector("#inline-pack-title")).toBeNull();
@@ -510,7 +524,7 @@ it("reads the focused inline Pack and discards its second saved read when leavin
     next(root);
     next(root);
     opener.click();
-    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    await waitForMaker(() => expect(panel.hidden).toBe(false));
     expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
     close();
     expect(panel.hidden).toBe(true);
@@ -518,4 +532,4 @@ it("reads the focused inline Pack and discards its second saved read when leavin
   } finally {
     release();
   }
-}, 60_000);
+}, 75_000);

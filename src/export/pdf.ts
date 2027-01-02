@@ -239,11 +239,19 @@ export function tileStream(
 
 // ── PDF assembly ──────────────────────────────────────────────────────────────
 
+/** A picture already encoded as PDF objects: the colour image (its /SMask written as PDF_IMAGE_MASK) and its alpha mask. */
+export interface PdfImagePair {
+  readonly rgb: string;
+  readonly mask: string;
+}
+/** Stands in for the mask's object number until the document knows it. */
+export const PDF_IMAGE_MASK = "@SMASK@";
+
 /**
  * Assemble a valid minimal PDF-1.4 document from an array of content streams,
  * one per page.  Uses only the standard Helvetica font (no embedding needed).
  */
-export function assemblePdf(streams: string[], page: PageSize): string {
+export function assemblePdf(streams: string[], page: PageSize, images: readonly PdfImagePair[] = []): string {
   const W = Math.round(pt(page.width));
   const H = Math.round(pt(page.height));
 
@@ -265,6 +273,15 @@ export function assemblePdf(streams: string[], page: PageSize): string {
     `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")} ] /Count ${pageCount} >>`
   );
   obj(3, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>`);
+  // Pictures follow the pages: picture k is object imageBase + 2k, its transparency mask the next one. A document
+  // without pictures is written exactly as before.
+  const imageBase = 4 + streams.length * 2;
+  images.forEach((image, k) => {
+    obj(imageBase + 2 * k, image.rgb.replace(PDF_IMAGE_MASK, `${imageBase + 2 * k + 1}`));
+    obj(imageBase + 2 * k + 1, image.mask);
+  });
+  const xobjects = images.length === 0 ? ""
+    : ` /XObject << ${images.map((_, k) => `/Im${k} ${imageBase + 2 * k} 0 R`).join(" ")} >>`;
 
   for (let i = 0; i < streams.length; i++) {
     const pid = pageIds[i];
@@ -274,7 +291,7 @@ export function assemblePdf(streams: string[], page: PageSize): string {
     obj(
       pid,
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] ` +
-        `/Contents ${cid} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`
+        `/Contents ${cid} 0 R /Resources << /Font << /F1 3 0 R >>${xobjects} >> >>`
     );
     obj(cid, `<< /Length ${len} >>\nstream\n${stream}\nendstream`);
   }

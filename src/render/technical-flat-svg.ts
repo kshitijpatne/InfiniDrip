@@ -120,7 +120,7 @@ function primitiveBounds(primitive: TechnicalFlatPrimitive): Bounds | null {
   }
 }
 
-function pathData(commands: readonly FlatPathCommand[]): string {
+export function technicalFlatPathData(commands: readonly FlatPathCommand[]): string {
   return commands.map((command) => {
     if (command.op === "close") return "Z";
     if (command.op === "move") return `M${fmt(command.point.x)} ${fmt(command.point.y)}`;
@@ -400,7 +400,7 @@ function styleFor(primitive: TechnicalFlatPrimitive, positions: ReadonlyMap<stri
         : `view-clip-${clipKey.replace(/[^a-zA-Z0-9_-]/gu, "-")}`;
       const mask = clipId ? ` mask="url(#${escapeXml(clipId)})" data-view-clip="${escapeXml(primitive.viewClip!.decisionId)}"` : "";
       const dash = primitive.patternMark?.kind === "foldLine" ? ` stroke-dasharray="0.18 0.1"` : "";
-      return `<path ${shared} data-layer="${primitive.layer}" d="${pathData(primitive.commands)}" fill="none" stroke="#19222b" stroke-width="${EDGE_STROKE_CM}" stroke-linecap="round" stroke-linejoin="round"${dash}${mask}/>`;
+      return `<path ${shared} data-layer="${primitive.layer}" d="${technicalFlatPathData(primitive.commands)}" fill="none" stroke="#19222b" stroke-width="${EDGE_STROKE_CM}" stroke-linecap="round" stroke-linejoin="round"${dash}${mask}/>`;
     }
     case "circle": return `<circle ${shared} data-layer="${primitive.layer}" cx="${fmt(primitive.center.x)}" cy="${fmt(primitive.center.y)}" r="${fmt(primitive.radius)}" fill="none" stroke="#19222b" stroke-width="${EDGE_STROKE_CM}"/>`;
     case "mark": {

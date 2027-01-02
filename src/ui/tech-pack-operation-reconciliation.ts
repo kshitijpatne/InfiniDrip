@@ -1,5 +1,6 @@
 /** Code-derived T03 component/seam inventory and read-only T01/T03 reconciliation. */
 import type { Block } from "../drafting/block";
+import { plainPatternName } from "../edit/plain-names";
 import type { GarmentRecipe } from "../drafting/recipe";
 import type { InterfaceRef, Stitch } from "../drafting/stitch";
 import type { GarmentOptions, Measurements } from "../drafting";
@@ -55,6 +56,11 @@ export interface TechPackReferenceReconciliation {
 }
 
 const STABLE_ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
+
+/** How a piece is named to the maker: its pattern name, or its key in words when it has none. */
+export function pieceDisplayName(component: Pick<TechPackPatternComponent, "role" | "pieceName">): string {
+  return component.pieceName || plainPatternName(component.role);
+}
 
 function stableSlug(value: string): string {
   return value
@@ -172,7 +178,7 @@ export function deriveTechPackPatternInventory(
       "MALFORMED_COMPONENT_ID",
       "INVALID",
       `pattern.components.${role}`,
-      `Pattern piece "${role}" cannot be given an ID.`,
+      `Pattern piece "${isRecord(piece) && typeof piece.name === "string" && piece.name ? piece.name : plainPatternName(role)}" cannot be given an ID.`,
       "This is a pattern fault; report it.",
     ));
     return { id, role, pieceName: isRecord(piece) && typeof piece.name === "string" ? piece.name : "", valid };
@@ -321,7 +327,7 @@ function mapBomRow(
       "BOM_COMPONENT_MATCHED",
       "MATCHED",
       path,
-      `This matches pattern piece "${resolution.component.role}" (${resolution.component.id}).`,
+      `This matches the pattern piece "${pieceDisplayName(resolution.component)}".`,
       "No change needed.",
     ));
     return;
@@ -415,12 +421,12 @@ function reconcileOperationComponents(
       }
       if (!mappedComponents.has(resolution.component.id)) {
         findings.push(finding("OPERATION_COMPONENT_BOM_MISSING", "MISSING", path,
-          `Piece "${resolution.component.role}" is in the pattern, but no BOM row lists it.`,
+          `Piece "${pieceDisplayName(resolution.component)}" is in the pattern, but no BOM row lists it.`,
           "Add this piece to a BOM row."));
         return;
       }
       findings.push(finding("OPERATION_COMPONENT_MATCHED", "MATCHED", path,
-        `This matches piece "${resolution.component.role}" and its BOM row.`,
+        `This matches piece "${pieceDisplayName(resolution.component)}" and its BOM row.`,
         "No change needed."));
     });
   }
@@ -465,7 +471,7 @@ function reconcileOperationSeams(
         return;
       }
       findings.push(finding("OPERATION_SEAM_MATCHED", "MATCHED", path,
-        `This matches seam "${matches[0]!.label}" (${matches[0]!.id}).`,
+        `This matches seam "${matches[0]!.label}".`,
         "No change needed."));
     });
   }

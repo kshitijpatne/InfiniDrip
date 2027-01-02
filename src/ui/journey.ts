@@ -38,7 +38,7 @@ export const COACHED_STEPS: readonly StepInfo[] = [
   },
 ];
 
-export type ViewName = "pattern" | "body" | "nest" | "spec" | "fabric" | "check" | "edit" | "flat";
+export type ViewName = "pattern" | "body" | "nest" | "spec" | "fabric" | "check" | "flat";
 
 /** The controls and views relevant to one stage. */
 export interface Disclosure {
@@ -52,7 +52,7 @@ export interface Disclosure {
 }
 
 const ALL_VIEWS: readonly ViewName[] = [
-  "pattern", "body", "nest", "spec", "fabric", "check", "edit", "flat",
+  "pattern", "body", "nest", "spec", "fabric", "check", "flat",
 ];
 
 export function disclosureFor(step: JourneyStep): Disclosure {
@@ -204,6 +204,8 @@ export interface JourneyBarOptions {
   readonly tutorialActive?: boolean;
   /** A one-click fix the host offers beside the blocker it belongs to. */
   readonly blockerAction?: { readonly id: string; readonly label: string };
+  /** How many checks wait for review: shown as a count on the Check stage, never as colour alone. */
+  readonly checkCount?: number;
 }
 
 const STEP_IDS: readonly JourneyStep[] = [
@@ -252,12 +254,14 @@ export function journeyBarMarkup(
       : marked[index] ? "complete" : "pending";
     const current = index === currentIndex ? ' aria-current="step"' : "";
     const disabled = info.id === "output" && !exportReady ? " disabled" : "";
-    const status = state === "complete"
+    const counted = info.id === "refine" && (options.checkCount ?? 0) > 0 ? options.checkCount! : 0;
+    const status = (state === "complete"
       ? " — complete"
-      : state === "active" ? " — current stage" : "";
+      : state === "active" ? " — current stage" : "") + (counted > 0 ? ` — ${counted} to review` : "");
+    const badge = counted > 0 ? `<span class="journey-stage-count" data-check-count="${counted}" aria-hidden="true">${counted}</span>` : "";
     return `<button class="journey-stage" id="journey-step-${info.id}" type="button"` +
       `${current} aria-label="${escapeHtml(info.label + status)}"` +
-      ` data-stage-state="${state}"${disabled}>${info.label}</button>`;
+      ` data-stage-state="${state}"${disabled}>${info.label}${badge}</button>`;
   }).join("");
 
   const info = COACHED_STEPS[currentIndex];

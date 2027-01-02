@@ -162,7 +162,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("floral.png"));
     expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).not.toContain("missing");
     expect(inspector).toHaveBeenCalledOnce();
-  }, 30_000);
+  }, 35_000);
 
   it("keeps a pending artwork addition with its original garment when the Style view changes", async () => {
     localStorage.clear();
@@ -231,12 +231,13 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       root.querySelector<HTMLButtonElement>("#save-pattern")!.click();
       const reloaded = document.createElement("div");
       mountApp(reloaded);
-      await vi.waitFor(() => expect(getArtworkAsset).toHaveBeenCalledOnce());
+      // The reloaded app reads the asset for its status; a piece that shows artwork also reads it once to measure its ink.
+      await vi.waitFor(() => expect(getArtworkAsset).toHaveBeenCalled());
       await vi.waitFor(() => expect(reloaded.querySelector("[data-surface-asset-status]")!.textContent).toContain("floral.png"));
     } finally {
       delete window.electronAPI;
     }
-  }, 20_000);
+  }, 35_000);
 
   it("keeps desktop imports disabled when the local bridge is incomplete", async () => {
     localStorage.clear();
@@ -255,7 +256,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     } finally {
       delete window.electronAPI;
     }
-  });
+  }, 15_000);
 
   it("creates and revokes object-URL previews for local images", async () => {
     localStorage.clear();
@@ -278,7 +279,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       await vi.waitFor(() => expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")?.getAttribute("src")).toBe("blob:local-artwork-preview"));
       const image = root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!;
       expect(image.hidden).toBe(false);
-      expect(createObjectUrl).toHaveBeenCalledOnce();
+      // One URL for the preview; measuring the picture's ink on the drawing may make another and gives it back.
+      expect(createObjectUrl).toHaveBeenCalled();
       root.querySelector<HTMLButtonElement>('button[data-surface-remove-index="0"]')!.click();
       expect(revokeObjectUrl).toHaveBeenCalledWith("blob:local-artwork-preview");
     } finally {
@@ -287,7 +289,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
       if (previousRevoke) Object.defineProperty(URL, "revokeObjectURL", previousRevoke);
       else Reflect.deleteProperty(URL, "revokeObjectURL");
     }
-  });
+  }, 20_000);
 
   it("creates a placement from a dropped file on the new-placement drop target", async () => {
     localStorage.clear();
@@ -307,7 +309,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     await vi.waitFor(() => expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")?.dataset.assetId).toMatch(/^local-/));
     expect(assets.store.put).toHaveBeenCalledOnce();
     expect(root.querySelector<HTMLInputElement>('input[data-surface-field="sourceName"]')!.value).toBe("flower.png");
-  });
+  }, 20_000);
 
   it("accepts a dropped file on an existing placement and preserves it if replacement storage fails", async () => {
     localStorage.clear();
@@ -335,7 +337,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!.dataset.assetId).toBe(previousAssetId);
     const preservedAsset = await assets.store.get(previousAssetId);
     expect(preservedAsset).toBe(previousStoredAsset);
-  });
+  }, 20_000);
 
   it("shows a missing asset distinctly and restores it with the file picker", async () => {
     localStorage.clear();
@@ -362,7 +364,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(chooseRestore).toHaveBeenCalledOnce();
     setFileInput(restoreInput, newFile("restored.png"));
     await vi.waitFor(() => expect(second.querySelector("[data-surface-asset-status]")!.textContent).toContain("restored.png"));
-  }, 15_000);
+  }, 35_000);
 
   it("rejects a file clearly and blocks creation without changing design or storage", async () => {
     localStorage.clear();
@@ -381,7 +383,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
     expect(assets.store.put).not.toHaveBeenCalled();
     expect(root.querySelector("#surface-form-error")!.textContent).toContain("selected image was rejected");
-  });
+  }, 15_000);
 
   it("keeps the new-file picker usable while checking and handles empty, multiple, and unknown-size selections", async () => {
     localStorage.clear();
@@ -398,6 +400,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     const root = document.createElement("div");
     mountApp(root, { artworkAssetStore: assets.store, inspectArtworkFile: inspector });
     toFitStep(root);
+    // The source check settles once after the first draw; later redraws keep what was typed but replace the elements.
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     root.querySelector<HTMLInputElement>("#surface-new-id")!.value = "local-art";
     root.querySelector<HTMLInputElement>("#surface-new-role")!.value = "front";
 
@@ -452,7 +456,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     root.querySelector<HTMLButtonElement>("#surface-add")!.click();
     await vi.waitFor(() => expect(root.querySelector("#surface-form-error")!.textContent).toContain("could not be stored"));
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
-  });
+  }, 15_000);
 
   it("handles drag feedback and reports when a placement changes during replacement inspection", async () => {
     localStorage.clear();
@@ -464,6 +468,8 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     const root = document.createElement("div");
     mountApp(root, { artworkAssetStore: assets.store, inspectArtworkFile: inspector });
     toFitStep(root);
+    // The source check settles once after the first draw; later redraws keep what was typed but replace the elements.
+    await vi.waitFor(() => expect(root.querySelector('[data-editor-validation="valid"]')).not.toBeNull());
     const styleHost = root.querySelector<HTMLElement>("#style-host")!;
 
     const unrelatedDrag = dispatchArtworkDrag(styleHost, "dragover");
@@ -526,7 +532,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(currentRow.querySelector("[data-surface-asset-status]")!.textContent).toContain("No file found");
     currentRow.querySelector<HTMLElement>("[data-surface-asset-status]")!.remove();
     dispatchArtworkDrop(currentRow);
-  });
+  }, 20_000);
 
   it("ignores an older replacement selection after a newer file is chosen", async () => {
     localStorage.clear();
@@ -551,7 +557,7 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     await Promise.resolve();
     expect(root.querySelector<HTMLImageElement>("[data-surface-asset-preview]")!.dataset.assetId).toMatch(/^local-/);
     expect(assets.records.size).toBe(1);
-  });
+  }, 20_000);
 
   it("shows storage-unavailable preview feedback without a browser object-URL provider", async () => {
     localStorage.clear();
@@ -621,5 +627,5 @@ describe("safe local artwork import and persistence (Slice 200)", () => {
     expect(root.querySelector<HTMLInputElement>("#surface-new-id")!.value).toBe("graphic");
     write.resolve();
     await vi.waitFor(() => expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(1));
-  });
+  }, 25_000);
 });

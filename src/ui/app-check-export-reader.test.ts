@@ -1,15 +1,40 @@
 // @vitest-environment jsdom
 // The saved Pack reader and its recovery paths, mounted.
 // Split from app-check-export.test.ts; harness in test-support/app-check-export.ts.
+import { makerCall, waitForMaker } from "../../test-support/maker-settled";
 import { describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { GARMENTS } from "../drafting";
+import * as productionPack from "./tech-pack-output";
 import { PROJECT_STORES } from "./project-repository";
 import { jcsSha256Hex } from "./style-revisions";
 import { type ProjectWorkflow } from "./project-workflow";
 import { mount, get, click, edit, next, stage, openTeeWorkflow, useCheckExportHarness } from "../../test-support/app-check-export";
 
+import { commitField } from "../../test-support/maker-field";
+
+const lengthField = '#controls-panel input[data-field="length"]';
+function editLengthAndReview(root: HTMLElement, value: string): void {
+  commitField(root, get<HTMLInputElement>(root, lengthField), value);
+  click(root, "#journey-step-fit");
+  next(root);
+  next(root);
+  expect(stage(root)).toBe("output");
+}
+
 let workflow: ProjectWorkflow | null = null;
+async function saveEditedLength(root: HTMLElement, length: number, version: number): Promise<void> {
+  const save = vi.spyOn(workflow!, "saveActiveDesign");
+  try {
+    click(root, "#tech-pack-card [data-pack-save]");
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 20_000 });
+    await save.mock.results[0]!.value;
+    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version " + version), { timeout: 20_000 });
+    expect(workflow!.snapshot.activeStyle.design.measurements.length).toBe(length);
+  } finally {
+    save.mockRestore();
+  }
+}
 const { savedProjectTee } = useCheckExportHarness({ get: () => workflow, set: (next) => { workflow = next; } });
 
 describe("Saved Pack reader recovery", () => {
@@ -30,9 +55,10 @@ describe("Saved Pack reader recovery", () => {
         await gate;
         return loaded;
       });
+    const validate = vi.spyOn(productionPack, "validatedExportInputs");
     try {
       opener.click();
-      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+      await waitForMaker(() => expect(reads).toHaveBeenCalledTimes(2));
       click(root, "#tech-pack-open");
       const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
       const preset = () => get<HTMLSelectElement>(root, "#production-pack-preset");
@@ -44,13 +70,13 @@ describe("Saved Pack reader recovery", () => {
       expect(preset().value).toBe(replacement);
       click(reader, '[data-tech-pack-reader="close"]');
       release();
-      await reads.mock.results[1]!.value;
-      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent).toBe(""));
+      await makerCall(validate, 1);
+      expect(get(root, "[data-inline-pack-status]").textContent).toBe("");
       expect(panel.hidden).toBe(true);
       expect(panel.childElementCount).toBe(0);
 
       opener.click();
-      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      await waitForMaker(() => expect(panel.hidden).toBe(false));
       expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
     } finally {
       release();
@@ -100,22 +126,23 @@ describe("Saved Pack reader recovery", () => {
       await gate;
       return loaded;
     });
+    const validate = vi.spyOn(productionPack, "validatedExportInputs");
     try {
       opener.click();
-      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+      await waitForMaker(() => expect(reads).toHaveBeenCalledTimes(1));
       expect(panel.hidden).toBe(true);
       click(root, "#journey-step-fit");
       expect(stage(root)).toBe("fit");
       release();
-      await reads.mock.results[0]!.value;
-      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent).toBe(""));
+      await makerCall(validate, 1);
+      expect(get(root, "[data-inline-pack-status]").textContent).toBe("");
       expect(panel.hidden).toBe(true);
       expect(panel.childElementCount).toBe(0);
       next(root);
       next(root);
       expect(stage(root)).toBe("output");
       opener.click();
-      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      await waitForMaker(() => expect(panel.hidden).toBe(false));
       expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
     } finally {
       release();
@@ -142,19 +169,19 @@ describe("Saved Pack reader recovery", () => {
       });
     try {
       opener.click();
-      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+      await waitForMaker(() => expect(reads).toHaveBeenCalledTimes(2));
       expect(panel.hidden).toBe(true);
       rects.mockReturnValue([] as unknown as DOMRectList);
       release();
       await reads.mock.results[1]!.value;
-      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent)
+      await waitForMaker(() => expect(get(root, "[data-inline-pack-status]").textContent)
         .toBe("The saved version could not be matched. Reload the project, then try again."));
       expect(panel.hidden).toBe(true);
       expect(panel.childElementCount).toBe(0);
 
       rects.mockReturnValue(shown);
       opener.click();
-      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      await waitForMaker(() => expect(panel.hidden).toBe(false));
       expect(get(root, "[data-inline-pack-status]").textContent).toBe("");
       expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
     } finally {
@@ -164,11 +191,8 @@ describe("Saved Pack reader recovery", () => {
 
   it("opens nothing when the saved version a button names is not in the active style", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
-    edit(root, '#controls-panel input[data-field="length"]', "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, "73");
+    await saveEditedLength(root, 73, 2);
     const opener = get<HTMLButtonElement>(root, "#tech-pack-open");
     expect(opener.dataset.packOpenVersion).toBe("2");
     const first = workflow!.snapshot.activeStyle;
@@ -182,11 +206,8 @@ describe("Saved Pack reader recovery", () => {
 
   it("moves focus to the new Open button when the earlier version it was on belongs to a style no longer active", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
-    edit(root, '#controls-panel input[data-field="length"]', "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, "73");
+    await saveEditedLength(root, 73, 2);
     const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
     earlier.open = true;
     earlier.dispatchEvent(new Event("toggle"));
@@ -223,20 +244,21 @@ describe("Saved Pack reader recovery", () => {
       await gate;
       return loaded;
     });
+    const validate = vi.spyOn(productionPack, "validatedExportInputs");
     try {
       opener.click();
-      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+      await waitForMaker(() => expect(reads).toHaveBeenCalledTimes(1));
       expect(panel.hidden).toBe(true);
       resize(760);
       expect(stage(root)).toBe("output");
       release();
-      await reads.mock.results[0]!.value;
-      await vi.waitFor(() => expect(get(root, "[data-inline-pack-status]").textContent).toBe(""));
+      await makerCall(validate, 1);
+      expect(get(root, "[data-inline-pack-status]").textContent).toBe("");
       expect(panel.hidden).toBe(true);
       expect(panel.childElementCount).toBe(0);
       resize(1024);
       opener.click();
-      await vi.waitFor(() => expect(panel.hidden).toBe(false));
+      await waitForMaker(() => expect(panel.hidden).toBe(false));
       expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
     } finally {
       release();
@@ -255,16 +277,16 @@ describe("Saved Pack reader recovery", () => {
     const repository = workflow!.repository;
     const loadProject = repository.loadProject.bind(repository);
     const reads = vi.spyOn(repository, "loadProject");
+    const validate = vi.spyOn(productionPack, "validatedExportInputs");
     opener.click();
-    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    await waitForMaker(() => expect(panel.hidden).toBe(false));
     const heading = get(panel, "#inline-pack-title");
     const opened = reads.mock.calls.length;
 
     // A recheck that finds the same saved version leaves the reader exactly as it was.
     window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(opened));
-    await Promise.all(reads.mock.results.map((read) => read.value));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForMaker(() => expect(reads.mock.calls.length).toBeGreaterThan(opened));
+    await makerCall(validate, 2);
     expect(panel.hidden).toBe(false);
     expect(get(panel, "#inline-pack-title")).toBe(heading);
     expect(status.textContent).toBe("");
@@ -279,7 +301,7 @@ describe("Saved Pack reader recovery", () => {
     });
     try {
       window.dispatchEvent(new Event("focus"));
-      await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(opened + 1));
+      await waitForMaker(() => expect(reads.mock.calls.length).toBeGreaterThan(opened + 1));
       const preset = get<HTMLSelectElement>(root, "#production-pack-preset");
       preset.value = [...preset.options].find((item) => item.value !== preset.value)!.value;
       preset.dispatchEvent(new Event("change", { bubbles: true }));
@@ -288,38 +310,56 @@ describe("Saved Pack reader recovery", () => {
     } finally {
       release();
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await makerCall(validate, 3);
     expect(panel.hidden).toBe(true);
     expect(status.textContent).toBe("");
     opener.click();
-    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    await waitForMaker(() => expect(panel.hidden).toBe(false));
     expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1");
   }, 60_000);
 
   it("preserves earlier-version focus on redraw and returns focus from the reader", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
-    const length = '#controls-panel input[data-field="length"]';
-    edit(root, length, "73");
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, "73");
+    await saveEditedLength(root, 73, 2);
 
     const earlier = () => get<HTMLDetailsElement>(root, ".tech-pack-older");
     const summary = () => get<HTMLElement>(earlier(), "summary");
     const first = () => get<HTMLButtonElement>(earlier(), '[data-pack-open-version="1"]');
+    editLengthAndReview(root, "74");
     earlier().open = true;
     earlier().dispatchEvent(new Event("toggle"));
-    summary().focus();
-    edit(root, length, "74");
+    const redraw = (): void => {
+      const original = window.innerWidth;
+      const svg = get(root, "#analysis-host svg");
+      try {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: original <= 760 ? 1024 : 760 });
+        window.dispatchEvent(new Event("resize"));
+      } finally {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
+        window.dispatchEvent(new Event("resize"));
+      }
+      expect(svg.isConnected).toBe(false);
+      expect(get(root, "#analysis-host svg")).not.toBeNull();
+    };
+    const previousSummary = summary();
+    previousSummary.focus();
+    redraw();
+    expect(previousSummary.isConnected).toBe(false);
     expect(document.activeElement).toBe(summary());
     expect(earlier().open).toBe(true);
     expect(get(root, "#tech-pack-card").textContent).toContain("Pattern changed");
 
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 3"));
-    first().focus();
-    edit(root, length, "75");
+    await saveEditedLength(root, 74, 3);
+    earlier().open = false;
+    earlier().dispatchEvent(new Event("toggle"));
+    editLengthAndReview(root, "75");
+    earlier().open = true;
+    earlier().dispatchEvent(new Event("toggle"));
+    const previousRow = first();
+    previousRow.focus();
+    redraw();
+    expect(previousRow.isConnected).toBe(false);
     expect(document.activeElement).toBe(first());
     const opener = first();
     opener.click();
@@ -329,7 +369,7 @@ describe("Saved Pack reader recovery", () => {
     click(reader, '[data-tech-pack-reader="close"]');
     expect(nativeClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(opener);
-  }, 60_000);
+  }, 90_000);
 
   it("opens a stored legacy Pack head using its bound cover and saved pattern", async () => {
     workflow = await openTeeWorkflow();
@@ -408,13 +448,10 @@ describe("Saved Pack reader recovery", () => {
 
   it("shows the earlier version's measurements and returns to the latest files", async () => {
     const root = await savedProjectTee();
-    next(root);
-    next(root);
     const reader = get<HTMLDialogElement>(root, "#tech-pack-reader");
     const first = workflow!.snapshot.activeStyle.design.measurements.length;
-    edit(root, '#controls-panel input[data-field="length"]', String(first + 2));
-    click(root, "#tech-pack-card [data-pack-save]");
-    await vi.waitFor(() => expect(get(root, "#tech-pack-version-id").textContent).toContain("Version 2"));
+    editLengthAndReview(root, String(first + 2));
+    await saveEditedLength(root, first + 2, 2);
 
     const earlier = get<HTMLDetailsElement>(root, ".tech-pack-older");
     earlier.open = true;
@@ -472,12 +509,12 @@ describe("Saved Pack reader recovery", () => {
     const layout = vi.spyOn(opener, "getClientRects").mockReturnValue(shown);
     vi.spyOn(title, "getClientRects").mockReturnValue(shown);
     opener.click();
-    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    await waitForMaker(() => expect(panel.hidden).toBe(false));
     expect(document.activeElement).toBe(get(panel, "#inline-pack-title"));
 
     layout.mockReturnValue([] as unknown as DOMRectList);
     opener.hidden = true;
-    await vi.waitFor(() => expect(panel.hidden).toBe(true));
+    await waitForMaker(() => expect(panel.hidden).toBe(true));
     expect(document.activeElement).toBe(title);
     expect(panel.childElementCount).toBe(0);
   }, 60_000);
@@ -492,27 +529,27 @@ describe("Saved Pack reader recovery", () => {
     vi.spyOn(opener, "getClientRects").mockReturnValue([new DOMRect(20, 20, 100, 32)] as unknown as DOMRectList);
     const reads = vi.spyOn(workflow!.repository, "loadProject");
     opener.click();
-    await vi.waitFor(() => expect(panel.hidden).toBe(false));
+    await waitForMaker(() => expect(panel.hidden).toBe(false));
     const heading = get<HTMLElement>(panel, "#inline-pack-title");
 
     window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThanOrEqual(3));
+    await waitForMaker(() => expect(reads.mock.calls.length).toBeGreaterThanOrEqual(3));
     expect(get(panel, "#inline-pack-title")).toBe(heading);
 
     reads.mockRejectedValueOnce(new Error("Device could not read the saved project"));
     window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => expect(status.textContent).toContain("Reload the project, then try again."));
+    await waitForMaker(() => expect(status.textContent).toContain("Reload the project, then try again."));
     expect(panel.hidden).toBe(true);
     expect(panel.childElementCount).toBe(0);
     expect(document.activeElement).toBe(opener);
 
     reads.mockRejectedValueOnce(new Error("Device is still unavailable"));
     opener.click();
-    await vi.waitFor(() => expect(status.textContent).toContain("Reload the project, then try again."));
+    await waitForMaker(() => expect(status.textContent).toContain("Reload the project, then try again."));
     expect(panel.hidden).toBe(true);
 
     opener.click();
-    await vi.waitFor(() => expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1"));
+    await waitForMaker(() => expect(get(panel, "#inline-pack-title").textContent).toBe("Production pack for saved version 1"));
     expect(status.textContent).toBe("");
   }, 60_000);
 });

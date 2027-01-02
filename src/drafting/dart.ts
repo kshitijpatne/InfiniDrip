@@ -27,6 +27,11 @@ export function dartOf(piece: Piece): ResolvedDart | null {
   return { apex: edgeEnd(upper), mouth: [edgeStart(upper), edgeEnd(lower)] };
 }
 
+/** Every dart a piece carries: the recipe's own first, then any added by an edit. Old one-dart data reads unchanged. */
+export function pieceDarts(piece: Piece): readonly { readonly legs: readonly [string, string] }[] {
+  return [...(piece.dart ? [piece.dart] : []), ...(piece.extraDarts ?? [])];
+}
+
 /** The take-up (intake) of a dart: the straight gap across its mouth, in cm. */
 export function dartIntake(piece: Piece): number {
   const d = dartOf(piece);

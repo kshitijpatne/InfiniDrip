@@ -11,6 +11,8 @@ export interface Note {
   readonly text: string;
   /** Optional stable control key for field-level guidance affordances. */
   readonly field?: string;
+  /** Exact wording behind a summarising note, shown on request rather than as separate rows. */
+  readonly detail?: readonly string[];
 }
 
 /** Severity as an ICON, not colour alone — so the signal survives colour-blindness

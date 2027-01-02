@@ -4,6 +4,8 @@
 // slice-1347-check-export/correction/integrate/COVER-STATES.md from the save rules in
 // tech-pack-records.ts parseField.
 
+import { isMakerCoverField } from "./tech-pack-records";
+
 /** The reason and next action a new record stores on every empty cover field. */
 export const EMPTY_COVER_REASON = "No sourced T01 cover value exists in the source style record.";
 export const EMPTY_COVER_ACTION = "Review and enter this cover value in the tech-pack editor.";
@@ -117,7 +119,8 @@ function coverSteps(field: CoverFieldState): CoverStep[] {
     if (missing.length > 0) {
       const reason = `${capital(it)} still needs its ${listed(missing.map((key) => DETAIL_CONTROLS[key]))}.`;
       // For your own entry, Method sits beside the value; everything else is in the details.
-      const beside = provenance === "USER_CAPTURED" || provenance === "USER_SELECTED" ? missing.filter((key) => key === "method") : [] as SourceDetailKey[];
+      const beside: SourceDetailKey[] = !isMakerCoverField(field.fieldId) && (provenance === "USER_CAPTURED" || provenance === "USER_SELECTED")
+        ? missing.filter((key) => key === "method") : [];
       const inDetails = missing.filter((key) => !beside.includes(key));
       if (beside.length > 0) steps.push({ reason, cover: "say how you got it in Method", elsewhere: "say how you got it in Method", inDetails: false });
       if (inDetails.length > 0) {

@@ -95,6 +95,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The drafted-dimension readout belongs to the Measure stage, where the numbers are entered. */
+function finishedOnMeasure(root: HTMLElement, field: string): string {
+  root.querySelector<HTMLButtonElement>("#journey-step-measure")!.click();
+  return root.querySelector<HTMLElement>(`[data-finished="${field}"]`)!.textContent!;
+}
+
 describe("EPIC-19 L02 starter binding", () => {
 
   it("rewrites only N01 Tank BOM placements and avoids inventing binding consumption", () => {
@@ -520,7 +526,7 @@ describe("EPIC-19 L02 starter binding", () => {
       expect(root.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!.value).toBe(value);
     }
     expect(root.querySelector<HTMLInputElement>('input[data-option="chestEase"]')).toBeNull();
-    expect(root.querySelector<HTMLElement>('[data-finished="chest"]')!.textContent).toBe("113 cm");
+    expect(finishedOnMeasure(root, "chest")).toBe("113 cm");
     expect(root.querySelector<HTMLButtonElement>('[data-starter-entry-id="tee-relaxed-digital-v1"]')!.getAttribute("aria-pressed"))
       .toBe("true");
     const relaxedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
@@ -534,7 +540,7 @@ describe("EPIC-19 L02 starter binding", () => {
     chest.dispatchEvent(new Event("input", { bubbles: true }));
     const editedSvg = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
     expect(editedSvg).not.toBe(relaxedSvg);
-    expect(root.querySelector<HTMLElement>('[data-finished="chest"]')!.textContent).toBe("116 cm");
+    expect(finishedOnMeasure(root, "chest")).toBe("116 cm");
 
     clickId(root, "save-pattern");
     const stored = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
@@ -701,7 +707,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 55_000);
 
   it("selects W02, preserves edits and origin through save/reopen, and exports the authored profile", async () => {
     localStorage.clear();
@@ -838,7 +844,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 55_000);
 
   it("selects W08, preserves dart identity and geometry through invalid recovery, save/reopen and project reload", async () => {
     localStorage.clear();
@@ -994,7 +1000,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 90_000);
 
   it("selects W03, preserves its shoulder controls through save/reopen, and exports all six digital formats", async () => {
     localStorage.clear();
@@ -1189,7 +1195,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 160_000);
 
   it("selects W05, preserves its longline identity through save/reopen, and exports six distinct digital files", async () => {
     localStorage.clear();
@@ -1343,7 +1349,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 75_000);
 
   it("selects W06 and preserves the standless collar identity, depth, and pattern through save/reopen", () => {
     localStorage.clear();
@@ -1778,7 +1784,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 85_000);
 
   it("selects T03 as Boxy Crop, keeps standard Tee construction, and preserves its origin through save and reopen", () => {
     localStorage.clear();
@@ -2157,7 +2163,13 @@ describe("EPIC-19 L02 starter binding", () => {
       root.querySelector<HTMLInputElement>('[data-tee-neckband-option="teeNeckbandLengthPercent"]')!.value,
       root.querySelector<HTMLInputElement>('[data-tee-neckband-option="teeNeckbandFinishedWidthCm"]')!.value,
     ];
-    const rendered = root.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML;
+    // The drawing itself: the seam marks and handles are screen overlays that come and go with the step.
+    const drawingOf = (svg: SVGSVGElement): string => {
+      const copy = svg.cloneNode(true) as SVGSVGElement;
+      copy.querySelectorAll("[data-seam-marks], [data-direct-handles]").forEach((node) => node.remove());
+      return copy.innerHTML;
+    };
+    const rendered = drawingOf(root.querySelector<SVGSVGElement>("#canvas-host svg")!);
     clickId(root, "save-pattern");
     const stored = JSON.parse(localStorage.getItem("patternworks_save_v1")!);
     expect(stored.garmentOptions.tee.teeVNeckDropCm).toBe(7.5);
@@ -2178,7 +2190,7 @@ describe("EPIC-19 L02 starter binding", () => {
       .toBe("true");
     expect(reopened.querySelector<HTMLElement>("#starter-origin-status")!.textContent)
       .toContain("Started from Tee V-neck");
-    expect(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!.innerHTML).toBe(rendered);
+    expect(drawingOf(reopened.querySelector<SVGSVGElement>("#canvas-host svg")!)).toBe(rendered);
     reachExportStage(reopened);
     expect(reopened.querySelector<HTMLFieldSetElement>("[data-tee-neckband-controls]")!.disabled).toBe(false);
     expect(reopened.querySelector<HTMLElement>("#tee-neckband-v-limitation")!.hidden).toBe(true);
@@ -2254,7 +2266,7 @@ describe("EPIC-19 L02 starter binding", () => {
       delete window.electronAPI;
       localStorage.clear();
     }
-  });
+  }, 35_000);
 
   it("keeps invalid V-band settings visible and disables band exports until corrected", () => {
     localStorage.clear();

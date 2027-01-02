@@ -25,6 +25,8 @@ export interface PhoneReviewOptions {
   readonly notesHost?: HTMLElement;
   readonly onImport: () => void;
   readonly onDownload: (id: string) => void;
+  /** The person moved to another tab: what the last operation said belongs to where it happened. */
+  readonly onSectionChange?: () => void;
 }
 
 export interface PhoneReviewHandle {
@@ -244,7 +246,11 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
   };
   const onTabClick = (event: MouseEvent): void => {
     const tab = (event.target as Element).closest<HTMLButtonElement>("[role=tab]");
-    if (tab) select(tab.dataset.section as PhoneReviewSection, false);
+    if (!tab) return;
+    const section = tab.dataset.section as PhoneReviewSection;
+    const changed = section !== selected;
+    select(section, false);
+    if (changed) options.onSectionChange?.();
   };
   const onTabKey = (event: KeyboardEvent): void => {
     const index = sections.indexOf(selected);
@@ -256,7 +262,9 @@ export function mountPhoneReview(host: HTMLElement, model: PhoneReviewModel, opt
             : -1;
     if (next < 0) return;
     event.preventDefault();
+    const changed = sections[next] !== selected;
     select(sections[next], true);
+    if (changed) options.onSectionChange?.();
   };
   const onFileClick = (event: MouseEvent): void => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button[data-file-id]");

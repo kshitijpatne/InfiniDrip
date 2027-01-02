@@ -35,19 +35,19 @@ describe("controlsMarkup", () => {
     expect(html).not.toContain("Sleeve length (cap to hem target)");
   });
 
-  it("labels the Tee chest calculation as modeled, with no routine caveat", () => {
+  // Since M35 the finished chest is read on the Measure step beside the drawing (covered by the mounted
+  // Tee and trouser journeys), so the controls panel no longer carries a chest summary of its own.
+  it("keeps the chest summary out of the controls panel for the Tee", () => {
     const html = controlsMarkup(STANDARD_M, TEE.fields, [], {}, "tee");
     expect(html).toContain("Ease");
-    expect(html).toContain("Modeled chest circumference:");
-    expect(html).not.toMatch(/sewn sample/);
-    expect(html).toContain("110 cm");
+    expect(html).not.toContain("Modeled chest circumference:");
     expect(html).not.toContain("Finished chest:");
+    expect(html).not.toMatch(/sewn sample/);
   });
 
-  it("preserves the chest summary wording for non-Tee recipes", () => {
+  it("keeps the chest summary out of the controls panel for other recipes", () => {
     const html = controlsMarkup(STANDARD_M, ["chest", "ease"], [], {}, "woven-shirt");
-    expect(html).toContain("Finished chest:");
-    expect(html).toContain("110 cm");
+    expect(html).not.toContain("Finished chest:");
     expect(html).not.toContain("Modeled chest circumference");
   });
 
@@ -396,9 +396,9 @@ describe("viewToggleMarkup", () => {
   it("keeps all seven unique and puts secondary views in native disclosure", () => {
     const html = viewToggleMarkup("spec");
     const ids = [
-      "view-pattern", "view-body", "view-nest", "view-spec", "view-fabric", "view-check", "view-edit", "view-flat",
+      "view-pattern", "view-body", "view-nest", "view-spec", "view-fabric", "view-check", "view-flat",
     ];
-    const advancedIds = ["view-nest", "view-spec", "view-fabric", "view-check", "view-edit", "view-flat"];
+    const advancedIds = ["view-nest", "view-spec", "view-fabric", "view-check", "view-flat"];
     const detailsStart = html.indexOf('<details id="advanced-views">');
     const menuStart = html.indexOf('<div class="advanced-view-menu">', detailsStart);
     const menuEnd = html.indexOf("</div></details>", menuStart);
@@ -409,7 +409,7 @@ describe("viewToggleMarkup", () => {
     expect(menuStart).toBeGreaterThan(detailsStart);
     expect(menuEnd).toBeGreaterThan(menuStart);
     expect((html.match(/aria-pressed="true"/g) ?? [])).toHaveLength(1);
-    expect((html.match(/aria-pressed="false"/g) ?? [])).toHaveLength(7);
+    expect((html.match(/aria-pressed="false"/g) ?? [])).toHaveLength(6);
 
     for (const id of ids) {
       expect((html.match(new RegExp(`id="${id}"`, "g")) ?? [])).toHaveLength(1);
@@ -426,10 +426,8 @@ describe("viewToggleMarkup", () => {
     expect(html).toContain(">Check<");
   });
 
-  it("offers an Edit view", () => {
-    const html = viewToggleMarkup("edit");
-    expect(html).toContain('id="view-edit"');
-    expect(html).toContain(">Edit<");
+  it("has no separate Edit view: editing happens on Pattern", () => {
+    expect(viewToggleMarkup("pattern")).not.toContain("view-edit");
   });
 
   it("offers an accessible front/back technical-flat face selector", () => {
@@ -581,31 +579,29 @@ describe("editorHintMarkup", () => {
 describe("semanticEditorHintMarkup", () => {
   it("renders every source and edit validation state with escaped details", () => {
     const common = {
-      roles: ["front", "front", "backSide"],
       canUndo: true,
       canRedo: true,
       canRebase: true,
       hasEdits: true,
       feedback: "Review <pattern>",
     } as const;
-    const checking = semanticEditorHintMarkup([], "front", { ...common, status: "checking" });
+    const checking = semanticEditorHintMarkup([], { ...common, status: "checking" });
     expect(checking).toContain("data-editor-state>Checking<");
     expect(checking).toContain('data-editor-validation="checking"');
-    expect(checking).toContain('<option value="front" selected>front</option>');
+    expect(checking).not.toContain("editor-role");
 
     const failed = semanticEditorHintMarkup([{
       code: "invalid-source", message: "Source <hash> failed.", sizeLabel: "M",
-    }], "missing-role", { ...common, status: "failed" });
+    }], { ...common, status: "failed" });
     expect(failed).toContain("data-editor-state>Pattern unavailable<");
     expect(failed).toContain('data-editor-validation="failed"');
     expect(failed).toContain('data-editor-size="M"');
     expect(failed).toContain("M: Source &lt;hash&gt; failed.");
-    expect(failed).toContain('<option value="backSide">back Side</option>');
     expect(failed).toContain("Review &lt;pattern&gt;");
 
     const rebase = semanticEditorHintMarkup([{
       code: "rebase-required", message: "Source changed.",
-    }], "front", { ...common, status: "rebase-required", feedback: undefined });
+    }], { ...common, status: "rebase-required", feedback: undefined });
     expect(rebase).toContain("data-editor-state>Review your edits<");
     expect(rebase).toContain('data-editor-validation="rebase-required"');
     expect(rebase).not.toContain("data-editor-feedback");
@@ -613,7 +609,7 @@ describe("semanticEditorHintMarkup", () => {
     const blocked = semanticEditorHintMarkup([
       { code: "stitch-invalid", message: "Seam mismatch.", sizeLabel: "S" },
       { code: "anchor-changed", message: "Anchor moved." },
-    ], "front", { ...common, status: "blocked" });
+    ], { ...common, status: "blocked" });
     expect(blocked).toContain("data-editor-state>Edit needs a fix<");
     expect(blocked).toContain('data-editor-validation="invalid"');
     expect(blocked).toContain("S: Seam mismatch.");
@@ -621,7 +617,7 @@ describe("semanticEditorHintMarkup", () => {
     expect(blocked).toContain('id="editor-undo" type="button">Undo edit</button>');
     expect(blocked).toContain('id="editor-redo" type="button">Redo edit</button>');
     expect(blocked).toContain('id="editor-rebase" type="button">Update edits</button>');
-    const ready = semanticEditorHintMarkup([], "front", {
+    const ready = semanticEditorHintMarkup([], {
       ...common, status: "ready", canUndo: false, canRedo: false, canRebase: false, hasEdits: false, feedback: undefined,
     });
     expect(ready).toContain("Ready for editing");
@@ -641,6 +637,10 @@ describe("editorHandleControlsMarkup", () => {
     expect((html.match(/data-editor-coordinate/g) || [])).toHaveLength(handles.length * 2);
     expect(html).toContain('data-editor-handle-id="v0"');
     expect(html).toContain('aria-label="Corner 1 X coordinate"');
+    const tipHtml = editorHandleControlsMarkup(handles, new Set([handles[0]!.id]));
+    expect(tipHtml).toContain('aria-label="Dart tip 1 X coordinate"');
+    expect(tipHtml).not.toContain('aria-label="Corner 1 X coordinate"');
+    expect((tipHtml.match(/data-editor-coordinate/g) || [])).toHaveLength(handles.length * 2);
     expect(html).toContain('data-step-direction="-1"');
     expect(html).toContain('data-step-direction="1"');
     expect(html).toContain(">−∞<");
@@ -655,6 +655,22 @@ describe("checkMarkup", () => {
     expect(html).toContain("✓");
     expect(html).toContain("Seam");
     expect(html).toContain("agree");
+  });
+
+  it("heads the base size and lists the other sizes' problems beneath it, and names a lone size list plainly", () => {
+    const groups = [{ title: "Side seam", sizes: ["L", "XL"], rows: [{ size: "L", text: "off by 0.4 cm" }, { size: "XL", text: "off by 0.9 cm" }] }];
+    const passing = buildReport([present("Seam", true, "agree")]);
+    const withBase = checkMarkup(passing, true, [], false, false, true, false, null, false, { baseLabel: "M", groups });
+    expect(withBase).toContain("Base size M \u2014 all checks pass");
+    expect(withBase).toContain("Other sizes \u2014 2 issues");
+    expect(withBase).toContain("Fix the sizes listed below before making files.");
+    const failingBase = checkMarkup(buildReport([present("Seam", false, "off by 3 cm")]), true, [], false, false, true, false, null, false, { baseLabel: "M", groups });
+    expect(failingBase).toContain("Base size M</h3>");
+    expect(failingBase).not.toContain("all checks pass");
+    const noBase = checkMarkup(passing, true, [], false, false, true, false, null, false, { baseLabel: null, groups });
+    expect(noBase).not.toContain("data-check-base-size");
+    expect(noBase).toContain("Sizes to fix \u2014 2 issues");
+    expect(noBase).not.toContain("Other sizes");
   });
 
   it("shows a not-ready banner and a cross when a check fails", () => {
@@ -687,7 +703,8 @@ describe("fabricStretchMarkup on screen (S1347 FIX3)", () => {
     const html = fabricStretchMarkup(stored);
     expect(html).toContain(`<option value="${stored}" selected>Stable sweatshirt knit</option>`);
     expect(html).toContain(`data-material-option="${stored}"`);
-    expect(html).toContain("aria-label=\"Choose Stable sweatshirt knit\"");
+    expect(html).not.toContain("aria-label=\"Choose Stable sweatshirt knit\"");
+    expect(html).toMatch(/data-material-option="[^"]*" aria-pressed="(true|false)"><span class="material-card-name">Stable sweatshirt knit<\/span> /);
     expect(html).toContain("<span class=\"material-card-name\">Stable sweatshirt knit</span>");
     expect(html.replace(/(value|data-material-option)="[^"]*"/g, "")).not.toContain("width seed");
   });
@@ -1001,7 +1018,7 @@ describe("garmentToggleMarkup", () => {
     expect(html).toContain("12 drafting blocks");
     expect(html).toContain("Straight-leg trouser");
     expect(html).toContain('id="garment-jeans"');
-    expect(html).toContain('data-garment-region="Lower body" aria-pressed="false" aria-label="Choose Jeans"');
+    expect(html).toContain('data-garment-region="Lower body" aria-pressed="false">');
     expect(html).toContain("Rigid-woven jeans draft");
     expect(html).toContain("Rise, yoke, fly, waistband and pocket controls");
     expect(html).toContain("Stable woven shorts");
@@ -1156,8 +1173,8 @@ describe("fabricWidthMarkup — nest scope toggle", () => {
     expect(html).toContain('id="nest-marker"');
     expect(html).toContain(">Single size<");
     expect(html).toContain(">Graded marker<");
-    expect(html).toContain('aria-label="Nest the selected size only"');
-    expect(html).toContain('aria-label="Nest every graded size"');
+    expect(html).toContain('aria-label="Single size: nest the selected size only"');
+    expect(html).toContain('aria-label="Graded marker: nest every graded size"');
     expect(html).toContain("Single size uses");
     expect(html).toContain("Graded marker includes every graded size");
   });

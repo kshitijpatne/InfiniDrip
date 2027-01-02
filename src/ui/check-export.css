@@ -3,7 +3,7 @@
 #output-panel { display: grid; gap: 8px; min-width: 0; color: var(--ui-ink); font-size: 14px; line-height: 1.4; }
 #output-panel[hidden] { display: none; }
 #output-panel h2 { margin: 0; font-size: 22px; }
-#output-panel h2:focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+#output-panel h2:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
 #output-panel h3 { margin: 0; font-size: 14px; }
 #output-verdict {
   margin: 0; padding: 8px 10px; border: 2px solid var(--ui-rule-strong); border-radius: 8px;
@@ -28,7 +28,7 @@
   min-height: 32px; padding: 4px 10px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
   background: var(--ui-raised); color: var(--ui-ink); font: inherit; font-size: 14px; cursor: pointer;
 }
-#infini-shell #output-panel [data-output-blocker] { border-color: var(--ui-wine); color: var(--ui-wine); font-weight: 700; }
+#infini-shell #output-panel [data-output-blocker] { border-color: var(--ui-accent); color: var(--ui-accent); font-weight: 700; }
 
 /* The panel replaces the repeated lists. */
 #infini-shell[data-tee-output] :is(#readiness-details, #guidance-details) { display: none; }
@@ -43,11 +43,11 @@
 .tee-export-primary, #export-notes, #tee-export > section { display: grid; gap: 6px; min-width: 0; }
 #export-notes:empty { display: none; }
 #infini-shell #tee-export :is(#export-pdf, #output-fix) {
-  box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--ui-wine);
-  border-radius: 8px; background: var(--ui-wine); color: var(--ui-on-accent); font: inherit; font-size: 17px;
+  box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--ui-accent);
+  border-radius: 8px; background: var(--ui-accent); color: var(--ui-on-accent); font: inherit; font-size: 17px;
   font-weight: 700; text-align: center; cursor: pointer;
 }
-#infini-shell #tee-export :is(#export-pdf, #output-fix):hover { background: var(--ui-wine-pressed); }
+#infini-shell #tee-export :is(#export-pdf, #output-fix):hover { background: var(--ui-accent-pressed); }
 #export-blocked-reason { margin: 0; font-weight: 700; color: var(--ui-error); overflow-wrap: anywhere; }
 #export-blocked-reason:empty { position: absolute; }
 #export-other-note, #export-notes p { margin: 0; color: var(--ui-ink-2); }
@@ -129,20 +129,20 @@
   background: var(--ui-raised); color: var(--ui-ink); cursor: pointer;
 }
 #infini-shell #tee-export .tech-pack-card .tech-pack-open {
-  justify-self: start; min-height: 40px; border: 2px solid var(--ui-wine); color: var(--ui-wine); font-weight: 700;
+  justify-self: start; min-height: 40px; border: 2px solid var(--ui-accent); color: var(--ui-accent); font-weight: 700;
 }
-#infini-shell #tee-export .tech-pack-card [data-pack-save] { border-color: var(--ui-wine); color: var(--ui-wine); font-weight: 700; }
+#infini-shell #tee-export .tech-pack-card [data-pack-save] { border-color: var(--ui-accent); color: var(--ui-accent); font-weight: 700; }
 .tech-pack-link {
-  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ui-wine); font: inherit;
+  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ui-accent); font: inherit;
   text-decoration: underline; cursor: pointer;
 }
 #infini-shell #tee-export .tech-pack-links #output-freeze-link {
-  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ui-wine); text-decoration: underline;
+  min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--ui-accent); text-decoration: underline;
 }
 .tech-pack-older ol { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .tech-pack-older li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 #tee-export .tech-pack-import { min-width: 0; }
-#tee-export :is(.tech-pack-card, .tech-pack-version-reader) :focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+#tee-export :is(.tech-pack-card, .tech-pack-version-reader) :focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
 
 /* --- The reader: version first, then the measurements; files in the footer (DZ-05) --- */
 .tech-pack-version-reader { max-width: 980px; }
@@ -156,7 +156,7 @@
 .tech-pack-kv { border-collapse: collapse; min-width: min(100%, 420px); }
 .tech-pack-kv :is(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--ui-rule); text-align: left; vertical-align: top; }
 .tech-pack-kv td { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.tech-pack-kv tr[data-pack-changed] { background: var(--ui-wine-tint); }
+.tech-pack-kv tr[data-pack-changed] { background: var(--ui-accent-tint); }
 .tech-pack-reader-footer {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: start; padding: 12px 20px;
   border-top: 1px solid var(--ui-rule); background: var(--ui-field); max-height: 40vh; overflow-y: auto;
@@ -173,8 +173,8 @@
   min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
   background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
 }
-.tech-pack-reader-footer #export-tee-selected-techpack { border: 2px solid var(--ui-wine); background: var(--ui-wine); color: var(--ui-on-accent); font-weight: 700; }
-.tech-pack-version-reader :focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+.tech-pack-reader-footer #export-tee-selected-techpack { border: 2px solid var(--ui-accent); background: var(--ui-accent); color: var(--ui-on-accent); font-weight: 700; }
+.tech-pack-version-reader :focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
 
 /* --- Edit name: the Style name field only (DZ-07) --- */
 .tech-pack-name-dialog {
@@ -197,8 +197,21 @@
   min-height: 40px; padding: 6px 14px; border: 1px solid var(--ui-rule-strong); border-radius: 6px;
   background: var(--ui-raised); color: var(--ui-ink); font: inherit; cursor: pointer;
 }
-.tech-pack-name-actions [data-name-save] { border-color: var(--ui-wine); background: var(--ui-wine); color: var(--ui-on-accent); font-weight: 700; }
-.tech-pack-name-dialog :focus-visible { outline: 3px solid var(--ui-wine); outline-offset: 2px; }
+.tech-pack-name-actions [data-name-save] { border-color: var(--ui-accent); background: var(--ui-accent); color: var(--ui-on-accent); font-weight: 700; }
+.tech-pack-name-dialog :focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
 .tech-pack-reader-footer [hidden] { display: none !important; }
-.tech-pack-version-reader .tech-pack-reader__document .tech-pack-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ui-wine); }
+.tech-pack-version-reader .tech-pack-reader__document .tech-pack-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ui-accent); }
 #tee-export .tech-pack-links { display: flex; flex-wrap: wrap; gap: 0 4px; align-items: center; }
+
+/* The Tech Pack read on the Export screen (every garment but the Tee). */
+.export-reader { margin: 6px 0; min-width: 0; max-width: 100%; }
+.export-reader > summary { min-height: 36px; padding: 6px 0; cursor: pointer; font-weight: 700; }
+.export-reader__body { max-height: 46vh; min-width: 0; overflow: auto; padding: 0 2px 8px; }
+.export-reader__table--sizes tbody th { position: sticky; left: 0; background: var(--ui-raised, Canvas); min-width: 96px; }
+.export-reader__body h4 { margin: 10px 0 4px; font-size: 15px; }
+.export-reader__table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.export-reader__table :is(th, td) { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--ui-rule); text-align: left; vertical-align: top; }
+.export-reader__table td { font-variant-numeric: tabular-nums; }
+.export-reader__table--sizes :is(td, thead th:not(:first-child)) { white-space: nowrap; }
+.export-reader__note { margin: 4px 0; font-size: 13px; color: var(--ui-muted, inherit); }
+.export-reader__body ol { margin: 4px 0; padding-left: 22px; }

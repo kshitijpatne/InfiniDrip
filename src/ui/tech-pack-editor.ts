@@ -32,6 +32,7 @@ import type {
   TechPackMaterial,
   TechPackRecord,
 } from "./tech-pack-records";
+import { isMakerCoverField } from "./tech-pack-records";
 import { coverActionText, coverFieldText, coverReasonText, EMPTY_COVER_ACTION, EMPTY_COVER_REASON, SOURCE_DETAILS_BY_SOURCE } from "./tech-pack-screen-text";
 
 export interface TechPackEditorModel {
@@ -226,7 +227,7 @@ function fieldMeta(field: TechPackField<TechPackFieldValue>): string {
     `${unit}${source}${method}${capturedBy}${capturedAt}${inputs}${rule}${evidence}${inherited}</p>`;
 }
 
-const EMPTY_COVER_NOTE = "No cover values are recorded for this style yet. Add the details you have; each field keeps its own status.";
+const EMPTY_COVER_NOTE = "No cover values are recorded for this style yet. Enter your cover details. Source and evidence controls are available with each field.";
 
 function emptyCoverValue(value: unknown): boolean {
   return value === null || (typeof value === "string" && value.trim().length === 0);
@@ -252,7 +253,7 @@ function unknownBlock(field: TechPackField<TechPackFieldValue>): string {
   const emptyStatus = field.fieldId.startsWith("cover.") && emptyCoverValue(field.value)
     ? '<p class="t01-meta" data-t01-cover-value-status="not-set">Not set</p>'
     : "";
-  if (isDefaultEmptyCoverField(field)) return emptyStatus;
+  if (isDefaultEmptyCoverField(field)) return isMakerCoverField(field.fieldId) ? "" : emptyStatus;
   if (field.unresolvedReason === EMPTY_COVER_REASON && field.nextAction === EMPTY_COVER_ACTION) {
     const guide = guidedCoverNote(field);
     if (!guide) return emptyStatus;
@@ -374,7 +375,7 @@ function requirementNote(field: TechPackField<TechPackFieldValue>, missing: read
     return `<p class="t01-needs" role="note" data-t01-needs="value">Enter a value, or set the source to Not yet sourced.</p>`;
   }
   if (missing.length === 0) return "";
-  const beside = missing.filter((key) => (key === "unit" && numeric) || (key === "method" && isUserOrigin(field.provenance)));
+  const beside = missing.filter((key) => (key === "unit" && numeric) || (key === "method" && !isMakerCoverField(field.fieldId) && isUserOrigin(field.provenance)));
   const inDetails = missing.filter((key) => !beside.includes(key));
   const names = (keys: readonly MetadataKey[]): string => keys.map((key) => METADATA_LABELS[key]).join(", ");
   const pronoun = missing.length === 1 ? "it" : "them";
@@ -403,19 +404,20 @@ function valueEntry(
     TECH_PACK_PROVENANCE_OPTIONS.map((option) => `<option value="${option}"${option === field.provenance ? " selected" : ""}>${escapeHtml(optionLabel(option))}</option>`).join("") +
     `</select></label>`;
   // A user origin has no automatic method, so its entry sits beside the value instead of in the details.
-  const userOrigin = isUserOrigin(field.provenance);
-  const method = userOrigin
+  const makerField = isMakerCoverField(field.fieldId);
+  const inlineMethod = !makerField && isUserOrigin(field.provenance);
+  const method = inlineMethod
     ? `<label class="t01-method-entry"><span class="t01-label">Method</span>` +
       `<input type="text" data-t01-input="true" data-t01-field-id="${escapeHtml(field.fieldId)}" data-t01-field-property="method" maxlength="240" value="${escapeHtml(field.method ?? "")}"${disabledSuffix}></label>`
     : "";
   const missing = missingMetadata(field, numeric);
-  return `<div class="t01-entry"><label><span class="t01-label">${escapeHtml(label)}</span>${control}</label>${unit}${source}${method}</div>` +
-    `${requirementNote(field, missing, numeric)}${fieldControls(field, disabledSuffix, numeric, userOrigin, missing.length > 0)}`;
+  return `<div class="t01-entry"><label><span class="t01-label">${escapeHtml(label)}</span>${control}</label>${unit}${makerField ? "" : source}${method}</div>` +
+    `${requirementNote(field, missing, numeric)}${fieldControls(field, disabledSuffix, numeric, inlineMethod, missing.length > 0, makerField ? source : "")}`;
 }
 
-function fieldControls(field: TechPackField<TechPackFieldValue>, disabledSuffix: string, inlineUnit: boolean, inlineMethod: boolean, open: boolean): string {
+function fieldControls(field: TechPackField<TechPackFieldValue>, disabledSuffix: string, inlineUnit: boolean, inlineMethod: boolean, open: boolean, source: string): string {
   return `<details class="t01-controls" data-t01-controls="${escapeHtml(field.fieldId)}"${open ? " open" : ""}>` +
-    `<summary>Source, evidence and validation details</summary><div class="t01-controls-fields">${fieldMeta(field)}` +
+    `<summary>Source, evidence and validation details</summary><div class="t01-controls-fields">${fieldMeta(field)}${source}` +
     (inlineUnit ? "" : textPropertyRow("Unit", field, "unit", field.unit, disabledSuffix)) +
     enumPropertyRow("Evidence status", field, "evidenceStatus", field.evidenceStatus, TECH_PACK_EVIDENCE_OPTIONS, disabledSuffix) +
     enumPropertyRow("Validation status", field, "validationStatus", field.validationStatus, TECH_PACK_VALIDATION_OPTIONS, disabledSuffix) +
@@ -490,7 +492,7 @@ function coverSection(record: TechPackRecord, disabledSuffix: string): string {
   const emptyNote = rows.every(([, field]) => emptyCoverValue(field.value))
     ? '<p class="t01-meta" data-t01-cover-empty-note="true">' + EMPTY_COVER_NOTE + "</p>"
     : "";
-  return '<fieldset class="t01-cover" data-t01-cover="true"><legend>Cover — six style fields</legend>' +
+  return '<fieldset class="t01-cover" data-t01-cover="true"><legend>Cover</legend>' +
     emptyNote +
     rows.map(([label, field]) => textFieldRow(label, field, "cover", disabledSuffix)).join("") +
     "</fieldset>";
@@ -508,6 +510,7 @@ function materialBlock(material: TechPackMaterial, index: number, disabledSuffix
     `${categoryOptions(material.category)}</select></label></div>` +
     `${textFieldRow("Name", material.name, scope, disabledSuffix)}` +
     `${textFieldRow("Supplier", material.supplier, scope, disabledSuffix)}` +
+    `<details class="t01-material-specs" data-t01-material-specs="${escapeHtml(material.id)}"><summary>Material specifications and costs</summary>` +
     `${textFieldRow("Article ID", material.articleId, scope, disabledSuffix)}` +
     `${textFieldRow("Lot ID", material.lotId, scope, disabledSuffix)}` +
     `${textFieldRow("Composition", material.composition, scope, disabledSuffix)}` +
@@ -519,12 +522,12 @@ function materialBlock(material: TechPackMaterial, index: number, disabledSuffix
     `${textFieldRow("Directional behavior", material.directionalBehavior, scope, disabledSuffix)}` +
     `${numberFieldRow("Unit cost", material.unitCost, scope, disabledSuffix)}` +
     `${textFieldRow("Currency", material.currency, scope, disabledSuffix)}` +
-    `${textFieldRow("Cost basis", material.costBasis, scope, disabledSuffix)}</article>`;
+    `${textFieldRow("Cost basis", material.costBasis, scope, disabledSuffix)}</details></article>`;
 }
 
 function materialsSection(record: TechPackRecord, disabledSuffix: string): string {
   return `<section class="t01-materials" data-t01-materials="true" aria-label="Materials">` +
-    `<h3>Materials</h3><div class="t01-actions" aria-label="Add material">` +
+    `<h3>Materials</h3><p>Use the bill of materials to record where each material is used and how much is needed.</p><div class="t01-actions" aria-label="Add material">` +
     `${actionButton("add-fabric", "Add fabric", "", disabledSuffix)}` +
     `${actionButton("add-trim", "Add trim", "", disabledSuffix)}</div>` +
     `${record.materials.map((material, index) => materialBlock(material, index, disabledSuffix)).join("")}</section>`;

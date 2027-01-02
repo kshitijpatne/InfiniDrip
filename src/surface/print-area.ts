@@ -55,7 +55,7 @@ export type ClearanceResult =
 
 const seamOf = (name: string): Seam => name.startsWith("neckline") ? "neck seam"
   : name === "shoulder" ? "shoulder seam" : name === "armhole" ? "armhole seam"
-    : name === "raglan" ? "raglan seam" : name === "side" ? "side seam" : name === "hem" ? "hem" : "seam";
+    : name === "raglan" ? "raglan seam" : name === "side" ? "side seam" : /hem|cuff/i.test(name) ? "hem" : "seam";
 
 const cubicPoints = (curve: CubicBezier): readonly Pt[] => [curve.start, curve.control1, curve.control2, curve.end];
 
@@ -95,6 +95,37 @@ export function teePrintArea(front: Piece): PrintArea {
   const hemFold = shift(fold.start.y > fold.end.y ? fold.start : fold.end);
   const outline = [...half, hemFold, ...half.map((p) => ({ x: -p.x, y: p.y })).reverse()];
   return { elements, outline, neckY };
+}
+
+/** The print area of ANY piece, in the piece's own drafting-plane centimetres (the plane placements are measured in).
+ * Every sewn edge keeps its clearance (1 cm from a seam, 3 cm from a hem or cuff); a fold is not a limit, and the
+ * other half of a piece cut on the fold counts too. The same judgement the Tee front gets, for every garment. */
+export function piecePrintArea(piece: Piece, isFold: (name: string) => boolean): PrintArea {
+  const edges = piece.edges;
+  const foldAt = piece.onFold ? edges.findIndex((edge) => isFold(edge.name) && edge.kind === "line") : -1;
+  const fold = foldAt >= 0 ? edges[foldAt]! : null;
+  const foldX = fold && fold.kind === "line" ? fold.start.x : 0;
+  const mirror = (p: Pt): Pt => ({ x: 2 * foldX - p.x, y: p.y });
+  // Walk the outline starting just after the fold so the fold point closes the shape.
+  const ordered = fold ? [...edges.slice(foldAt + 1), ...edges.slice(0, foldAt)] : [...edges];
+  const elements: Element[] = [];
+  const walk: Pt[] = [];
+  for (const edge of ordered) {
+    const points = edge.kind === "line" ? [edge.start, edge.end] : cubicPoints(edge.curve);
+    const seam = seamOf(edge.name);
+    const clearance = seam === "hem" ? HEM_CLEARANCE_CM : SEAM_CLEARANCE_CM;
+    const sided = fold !== null && seam !== "neck seam" && seam !== "hem";
+    elements.push({ seam, side: sided ? "wearer's left" : "", clearance, points });
+    if (fold) elements.push({ seam, side: sided ? "wearer's right" : "", clearance, points: points.map(mirror) });
+    if (points.length === 2) walk.push(points[0]!);
+    else for (let i = 0; i < 256; i++) walk.push(bezierAt(points, i / 256));
+  }
+  const last = ordered[ordered.length - 1];
+  const closing = last ? (last.kind === "line" ? last.end : last.curve.end) : null;
+  const outline = fold && closing
+    ? [...walk, closing, ...walk.map(mirror).reverse()]
+    : walk;
+  return { elements, outline, neckY: 0 };
 }
 
 /* ── Exact distances between a convex mark and one seam ─────────────────── */
@@ -291,6 +322,18 @@ export function clearanceText(result: ClearanceResult): string {
   const rule = result.seam === "neck seam" ? `keep ${SEAM_CLEARANCE_CM} cm below the neck seam`
     : `keep ${SEAM_CLEARANCE_CM} cm away`;
   return `Too close to the ${result.seam === "neck seam" ? "neckband" : where}: ${rule} (short by ${cm1(Math.max(0.1, result.shortBy))} cm).`;
+}
+
+/** The same verdict in words for artwork on any piece, named by its piece role. */
+export function pieceClearanceText(result: ClearanceResult, name: string, role: string): string {
+  if (result.ok) return "";
+  const shortBy = cm1(Math.max(0.1, result.shortBy));
+  if (result.outside) return `Part of artwork "${name}" is off the ${role} piece. Move it onto the piece.`;
+  if (result.seam === "hem") {
+    return `Artwork "${name}" is too close to the hem: keep ${HEM_CLEARANCE_CM} cm clear of the edge (short by ${shortBy} cm).`;
+  }
+  const where = result.side ? `${result.seam} (${result.side})` : result.seam;
+  return `Artwork "${name}" is too close to the ${where}: keep ${SEAM_CLEARANCE_CM} cm away (short by ${shortBy} cm).`;
 }
 
 const tenth = (value: number): number => Math.round(value * 10) / 10;

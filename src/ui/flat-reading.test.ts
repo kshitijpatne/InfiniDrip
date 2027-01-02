@@ -43,6 +43,33 @@ const primitives: TechnicalFlatPrimitive[] = [
   { kind: "circle", id: "circle-1", layer: "CONSTRUCTION", feature: "pocket", source: src("circle:1"), center: point, radius: 1 },
 ];
 
+describe("repeated marks read as one row", () => {
+  const mk = (id: string, sourceId: string, label: string): TechnicalFlatPrimitive => ({
+    kind: "mark", id, layer: "CLOSURE", feature: "closure", source: src(sourceId), markKind: "button", markName: id, at: point, label });
+  const items: TechnicalFlatPrimitive[] = [
+    mk("b1", "mark:b1", "Button"), mk("b2", "mark:b2", "Button"), mk("b3", "mark:b3", "BUTTON"),
+    mk("pocket", "mark:pocket", "Pocket placement"), mk("pocket:reflection", "mark:pocket", "Pocket placement"),
+    callout("c1", "Body length", "a"), callout("c2", "Body length", "b"),
+  ];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g data-entity-id="b1"></g><g data-entity-id="b2"></g><g data-entity-id="b3"></g>
+    <g data-entity-id="pocket"></g><g data-entity-id="pocket:reflection"></g></svg>`;
+
+  it("lists a repeated or mirrored mark once, keeps measurement rows apart", () => {
+    const { root } = mount(flatReadingMarkup(view(items)), svg);
+    const labels = [...root.querySelectorAll(".flat-reading__row")].map((row) => row.textContent);
+    expect(labels).toEqual(["Button (3 places)", "Pocket placement (2 places)", "Body length", "Body length"]);
+  });
+
+  it("selecting the merged row marks every copy in the drawing", () => {
+    const { root } = mount(flatReadingMarkup(view(items)), svg);
+    rowFor(root, "b1").click();
+    expect(marked(root, "flat-reading-target")).toEqual(["b1", "b2", "b3"]);
+    expect(statusOf(root)).toBe("Selected: Button");
+    rowFor(root, "pocket").click();
+    expect(marked(root, "flat-reading-target")).toEqual(["pocket", "pocket:reflection"]);
+  });
+});
+
 const view = (items: readonly TechnicalFlatPrimitive[] = primitives): TechnicalFlatView => ({
   schemaVersion: TECHNICAL_FLAT_SCHEMA_VERSION, viewId: "fixture-front", revisionId, recipeId: "tee",
   kind: "FRONT_FLAT", units: "cm", primitives: items, notices: [{ id: "n1", feature: "pom", reason: "HIDDEN_BY_VIEW", message: "Back notice" }],
@@ -299,4 +326,14 @@ describe("flat reading with an actual compiled technical flat", () => {
     expect(root.querySelector("svg")!.outerHTML).toBe(svgBefore);
     expect(JSON.stringify(actual)).toBe(before);
   });
+});
+
+it.each(["{broken", '{"first":"hem"}'])("leaves the selected measurement usable with stale merged-target data %s", (value) => {
+  const { root } = mount(flatReadingMarkup(view()), fixtureSvg());
+  const row = rowFor(root, "c-hem");
+  row.setAttribute("data-flat-reading-entities", value);
+  row.click();
+  expect(statusOf(root)).toBe("Selected: Hem width");
+  expect(marked(root, "flat-reading-target")).toEqual(["c-hem", "c-hem"]);
+  expect(marked(root, "flat-reading-target")).not.toContain("fold");
 });

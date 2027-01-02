@@ -510,6 +510,58 @@ describe("surface artwork panel (Slice 126)", () => {
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
   });
 
+  it("keeps what is typed in the add form, and where the caret was, when the page is redrawn for another reason", () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.append(root);
+    toFitStep(root);
+    const typed = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+    typed.value = "hem-print";
+    typed.focus();
+    typed.setSelectionRange(2, 4);
+    const styles = root.querySelector<HTMLSelectElement>("#style-target")!;
+    styles.selectedIndex = (styles.selectedIndex + 1) % styles.options.length;
+    styles.dispatchEvent(new Event("change", { bubbles: true }));
+    const redrawn = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+    expect(redrawn).not.toBe(typed);
+    expect(redrawn.value).toBe("hem-print");
+    expect(document.activeElement).toBe(redrawn);
+    expect([redrawn.selectionStart, redrawn.selectionEnd]).toEqual([2, 4]);
+    const width = root.querySelector<HTMLInputElement>("#surface-new-width")!;
+    width.value = "7";
+    width.focus();
+    expect(width.selectionStart).toBeNull();
+    const style = root.querySelector<HTMLSelectElement>("#style-target")!;
+    style.selectedIndex = (style.selectedIndex + 1) % style.options.length;
+    style.dispatchEvent(new Event("change", { bubbles: true }));
+    const nextWidth = root.querySelector<HTMLInputElement>("#surface-new-width")!;
+    expect(nextWidth).not.toBe(width);
+    expect(nextWidth.value).toBe("7");
+    expect(document.activeElement).toBe(nextWidth);
+    expect(nextWidth.selectionStart).toBeNull();
+
+    const text = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+    text.value = "1234";
+    text.focus();
+    text.setSelectionRange(1, 3);
+    const changeType = (event: FocusEvent): void => {
+      const next = event.target;
+      if (next instanceof HTMLInputElement && next.id === text.id && next !== text) next.type = "number";
+    };
+    root.addEventListener("focusin", changeType);
+    try {
+      root.querySelector<HTMLButtonElement>("#view-pattern")!.click();
+      const replacement = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+      expect(replacement).not.toBe(text);
+      expect(replacement.type).toBe("number");
+      expect(replacement.value).toBe("1234");
+      expect(document.activeElement).toBe(replacement);
+      expect(replacement.selectionStart).toBeNull();
+    } finally {
+      root.removeEventListener("focusin", changeType);
+    }
+  });
+
   it("survives a hostile save and recovers through explicit edits", () => {
     localStorage.clear();
     const root = mount();
@@ -586,7 +638,7 @@ describe("surface output (Slice 127)", () => {
     expect(created).toEqual(["fitted-surface-sheet.svg"]);
   });
 
-  it("downloads the tech pack with the artwork section for the current style", () => {
+  it("downloads the tech pack with the artwork section for the current style", async () => {
     localStorage.clear();
     const root = mount();
     const created = captureDownloads();
@@ -594,8 +646,9 @@ describe("surface output (Slice 127)", () => {
     addArtwork(root, "chest-print");
     reachExportStage(root);
     root.querySelector<HTMLButtonElement>("#export-techpack")!.dispatchEvent(new Event("click"));
-    expect(created).toEqual(["fitted-techpack.pdf"]);
-  });
+    // Placed artwork adds placement pages, which are read before the file is made.
+    await vi.waitFor(() => expect(created).toEqual(["fitted-techpack.pdf"]), { timeout: 5000 });
+  }, 90_000);
 
   it("leaves export filenames stable when the style is empty", () => {
     localStorage.clear();

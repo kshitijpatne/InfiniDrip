@@ -89,7 +89,7 @@ describe("app theme", () => {
     // The same nodes, selection and search survive the refresh.
     expect(root.querySelector("#garment-fitted")).toBe(card);
     expect(card.getAttribute("aria-pressed")).toBe("true");
-    expect(card.style.background).toBe("var(--ui-wine-tint)");
+    expect(card.style.background).toBe("var(--ui-accent-tint)");
     expect(root.querySelector<HTMLInputElement>("#starter-catalog-search")!.value).toBe("tank");
     card.click();
     expect(card.getAttribute("aria-pressed")).toBe("true");
@@ -202,7 +202,6 @@ describe("app theme", () => {
         : "var(--ui-on-accent)").toBe("var(--ui-on-accent)");
       clickId(root, "nest-single");
       expect(root.querySelector<HTMLButtonElement>("#nest-single")!.style.color).toBe("var(--ui-on-accent)");
-      clickId(root, "view-edit"); check("edit", false);
       clickId(root, "view-pattern");
       clickId(root, "assembled-preview-toggle"); check("assembled");
       clickId(root, "assembled-preview-toggle");

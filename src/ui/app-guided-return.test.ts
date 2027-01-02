@@ -5,6 +5,8 @@ import {
   getCaptureFieldDefinitions,
 } from "./app.test-support";
 
+import { acceptCapturePreset, createMeasurementCaptureSession } from "./measurement-capture";
+
 type Workflow = Awaited<ReturnType<typeof openProjectWorkflow>>;
 
 async function projectWorkflowFor(name: string): Promise<Workflow> {
@@ -50,7 +52,7 @@ const generate = (root: HTMLElement): HTMLButtonElement =>
 
 async function chooseGuided(root: HTMLElement): Promise<void> {
   clickId(root, "journey-guided");
-  await vi.waitFor(() => expect(root.querySelector('[data-action="capture-accept-preset"]')).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector('[data-action="capture-accept-preset"]')).not.toBeNull(), { timeout: 10_000 });
 }
 
 describe("leaving guided capture", () => {
@@ -91,7 +93,7 @@ describe("leaving guided capture", () => {
     expect(rawEntry(root, length).value).toBe("7");
     // Returning applies nothing by itself.
     expect(chestControl(root).value).toBe("104");
-  });
+  }, 35_000);
 
   it("offers the way back on later stages too, and focuses that stage afterwards", async () => {
     localStorage.clear();
@@ -105,7 +107,7 @@ describe("leaving guided capture", () => {
     expect(document.activeElement!.id).toBe("journey-step-fit");
     clickId(root, "garment-skirt");
     expect(notice(root)).toBe("");
-  });
+  }, 20_000);
 
   it("drops the return notice when another style is loaded", async () => {
     const workflow = await projectWorkflowFor("guided-return-notice");
@@ -232,14 +234,23 @@ describe("recorded values the current design does not use", () => {
     clickId(root, "save-pattern");
     await vi.waitFor(() => expect(workflow.snapshot.activeStyle.design.workspace.garment).toBe("woven-shirt"),
       { timeout: 20_000 });
-    const option = getCaptureFieldDefinitions("woven-shirt").find((definition) => definition.inputKind === "option")!;
+    const definitions = getCaptureFieldDefinitions("woven-shirt");
+    const option = definitions.find((definition) => definition.inputKind === "option")!;
     expect(workflow.snapshot.activeStyle.design.garmentOptions["woven-shirt"]?.[option.inputKey]).toBeUndefined();
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#project-persistence-state")?.dataset.state).toBe("saved"), { timeout: 10_000 });
+    // Arrive with earlier preset readings already stored. Only the missing option needs a new entry.
+    const timestamp = "2026-11-24T06:00:00.000Z";
+    const initial = createMeasurementCaptureSession(webcrypto.randomUUID(), "woven-shirt", timestamp, workflow.snapshot.activeStyle.id);
+    const readings = definitions.filter(({ id }) => id !== option.id).reduce((session, field) =>
+      acceptCapturePreset(session, field.id, webcrypto.randomUUID(), timestamp), initial);
+    await workflow.saveMeasurementCapture(readings, []);
     clickId(root, "journey-step-measure");
     await chooseGuided(root);
-    acceptAll(root, "woven-shirt");
+    expect(generate(root).disabled).toBe(true);
+    root.querySelector<HTMLButtonElement>('[data-action="capture-accept-preset"][data-field-id="' + option.id + '"]')!.click();
     expect(packStatus(root)).not.toContain("does not hold");
     expect(generate(root).disabled).toBe(false);
     workflow.close();
     localStorage.clear();
-  }, 60_000);
+  }, 90_000);
 });

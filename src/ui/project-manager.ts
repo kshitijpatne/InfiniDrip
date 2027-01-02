@@ -24,7 +24,7 @@ import {
 } from "./style-revisions";
 import type { GradePlanRecord } from "./grade-plan";
 import type { FieldEvidenceStatus, FieldProvenance, FieldValidationStatus } from "./field-provenance";
-import { TECH_PACK_T02_RECORD_VERSION, TECH_PACK_T03_RECORD_VERSION, locateTechPackRecordProblem, parseTechPackRecord } from "./tech-pack-records";
+import { TECH_PACK_T02_RECORD_VERSION, TECH_PACK_T03_RECORD_VERSION, isMakerCoverField, locateTechPackRecordProblem, parseTechPackRecord } from "./tech-pack-records";
 import type {
   TechPackBomRow,
   TechPackColorway,
@@ -36,6 +36,7 @@ import type {
   TechPackRecordProblem,
   TechPackSemanticKind,
 } from "./tech-pack-records";
+import { EMPTY_COVER_ACTION, EMPTY_COVER_REASON } from "./tech-pack-screen-text";
 import { isUserOrigin, missingSourceDetails, renderTechPackEditor, techPackLinkLabels } from "./tech-pack-editor";
 import { renderTechPackT02Editor, type TechPackT02EditorModel } from "./tech-pack-t02-editor";
 import { evaluateTechPackT02 } from "./tech-pack-t02-validation";
@@ -161,7 +162,7 @@ export interface ProjectManagerOptions {
   /** Why unresolved guided readings hold this stage right now, or null. */
   readonly getGuidedBlocker?: (stage: "review" | "share") => string | null;
   readonly saveFrozenArtifact?: (filename: string, bytes: Blob, mediaType: string) => Promise<boolean>;
-  readonly confirm?: (message: string) => boolean;
+  readonly confirm?: (message: string, accept?: string) => boolean | Promise<boolean>;
   readonly packageOptions?: Pick<ProjectPackageOptions, "idFactory" | "now">;
   readonly initialStatusMessage?: string;
   readonly techPackIdFactory?: () => string;
@@ -210,7 +211,12 @@ function errorMessage(error: unknown): string {
 }
 
 function styleLabel(style: StyleRecord): string {
-  return `${style.name} · ${style.recipeId} · ${style.recipePresetId}`;
+  return `${style.name} · ${style.recipePresetId}`;
+}
+
+/** The garment's own name for a stored recipe id, so screens never show "woven-shirt". */
+function garmentNameFor(recipeId: string): string {
+  return GARMENTS.find((item) => item.name === recipeId)?.label ?? recipeId;
 }
 
 function recordTime(iso: string): string {
@@ -256,6 +262,9 @@ function projectPackageFilename(name: string): string {
   return `${safe}.infinidrip.zip`;
 }
 
+const EMPTY_SPEC_REASON = "No sourced value has been entered.";
+const EMPTY_SPEC_ACTION = "Enter a value with its source, or record why it remains unknown and the next action.";
+
 function unresolvedTechPackField<T extends TechPackFieldValue>(
   fieldId: string,
   semanticKind: TechPackSemanticKind,
@@ -276,8 +285,8 @@ function unresolvedTechPackField<T extends TechPackFieldValue>(
     ruleId: null,
     ruleVersion: null,
     inheritedFrom: null,
-    unresolvedReason: "No sourced value has been entered.",
-    nextAction: "Enter a value with its source, or record why it remains unknown and the next action.",
+    unresolvedReason: EMPTY_SPEC_REASON,
+    nextAction: EMPTY_SPEC_ACTION,
     evidenceRefs: [],
     confidence: "NOT_ASSESSED",
   };
@@ -562,7 +571,7 @@ export class ProjectManager {
   private compareRightId = "";
   private techPackDraft: TechPackRecord | null = null;
   /** Actor and time this editor filled in for a user origin and may still withdraw, by field ID. */
-  private readonly automaticAttribution = new Map<string, Partial<Record<"capturedBy" | "capturedAt", string>>>();
+  private readonly automaticAttribution = new Map<string, Partial<Record<"capturedBy" | "capturedAt" | "method", string>>>();
   private techPackDefinitionsJsonDraft: string | null = null;
   private techPackOperationsJsonDraft: string | null = null;
   private readonly professionalOrigins: ProfessionalOriginMemory = new Map();
@@ -820,13 +829,7 @@ export class ProjectManager {
       if (!(target instanceof HTMLInputElement) || target.id !== "project-package-file") return;
       const file = target.files?.[0] ?? null;
       target.value = "";
-      if (file) {
-        if (this.options.flushPendingFieldObservations
-          && this.options.hasPendingFieldObservations?.() !== false) {
-          void this.runAfterFieldHistory(() => this.importPackage(file));
-        }
-        else void this.importPackage(file);
-      }
+      if (file && !this.busy) void this.importPackage(file);
     });
     this.render();
     const repository = options.workflow.repository as ProjectWorkflow["repository"] | undefined;
@@ -842,8 +845,19 @@ export class ProjectManager {
     this.render();
   }
 
+  /** The outcome of the last operation (a refused import, a restore) is said where it happened and is not carried
+   * to other screens. Messages that still need the person's action (unsaved edits, a draft) stay. */
+  forgetOutcome(): void {
+    if (this.busy || this.techPackDraft !== null || this.options.hasUnsavedChanges()) return;
+    this.message = this.options.initialStatusMessage ?? "Saved project is ready on this device.";
+    const status = this.options.host.querySelector<HTMLElement>("#project-manager-status");
+    if (status) status.textContent = this.message;
+  }
+
   syncDesignSaveState(): void {
     this.updateTechPackStatus(this.message);
+    const scope = this.options.host.querySelector("[data-project-specification-scope]");
+    if (scope) scope.textContent = this.specificationScope(this.options.workflow.snapshot);
   }
 
   private currentTechPackRecord(): TechPackRecord | null {
@@ -977,10 +991,11 @@ export class ProjectManager {
     }
     const scenario = this.scenarioDrafts.find((item) => item.id.toLowerCase() === scenarioId.toLowerCase())!;
     if (action === "delete") {
-      if (this.confirm(`Delete scenario “${scenario.name || "Untitled scenario"}” from this draft? Saved scenario data remains until you save this change.`)) {
+      this.whenConfirmed(`Delete scenario “${scenario.name || "Untitled scenario"}” from this draft? Saved scenario data remains until you save this change.`, () => {
         this.scenarioDrafts = reduceScenarioDrafts(this.scenarioDrafts, { type: "delete", scenarioId });
         this.render();
-      }
+        this.options.host.querySelector<HTMLButtonElement>("[data-scenario-action='create']")?.focus();
+      });
       return;
     }
     if (action === "add-moq" || action === "add-capacity-delivery") {
@@ -1122,14 +1137,12 @@ export class ProjectManager {
     if (action === "delete-collection" && collectionId) {
       const collection = this.collectionDrafts.find((item) => item.id === collectionId)!;
       const variants = collection.skus.reduce((count, sku) => count + sku.variants.length, 0);
-      const confirmed = this.confirm(
-        `Delete collection “${collection.name || "Unnamed collection"}”? This removes ${collection.skus.length} SKU row(s), ${variants} nested variant(s), and ${collection.sharedMaterialGroups.length} shared-material group(s) from the draft. Linked source styles remain unchanged.`,
-      );
       const next = neighbor(this.collectionDrafts.map((item) => item.id), collectionId);
-      if (confirmed) {
-        update({ type: "delete-collection", collectionId }, next
-          ? firstField("collection", (control) => control.dataset.ceCollectionId === next) : addButton("add-collection"));
-      }
+      this.whenConfirmed(
+        `Delete collection “${collection.name || "Unnamed collection"}”? This removes ${collection.skus.length} SKU row(s), ${variants} nested variant(s), and ${collection.sharedMaterialGroups.length} shared-material group(s) from the draft. Linked source styles remain unchanged.`,
+        () => update({ type: "delete-collection", collectionId }, next
+          ? firstField("collection", (control) => control.dataset.ceCollectionId === next) : addButton("add-collection")),
+      );
       return;
     }
     if (action === "add-sku" && collectionId) {
@@ -1140,14 +1153,12 @@ export class ProjectManager {
     if (action === "delete-sku" && collectionId && skuId) {
       const collection = this.collectionDrafts.find((item) => item.id === collectionId)!;
       const sku = collection.skus.find((item) => item.id === skuId)!;
-      const confirmed = this.confirm(
-        `Delete SKU “${sku.code || sku.name || sku.id.slice(0, 8)}”? This removes ${sku.variants.length} nested variant(s). Shared-material member references will remain in the draft and need deliberate repair before saving.`,
-      );
       const next = neighbor(collection.skus.map((item) => item.id), skuId);
-      if (confirmed) {
-        update({ type: "delete-sku", collectionId, skuId }, next
-          ? firstField("sku", (control) => control.dataset.ceSkuId === next) : addButton("add-sku", collectionId));
-      }
+      this.whenConfirmed(
+        `Delete SKU “${sku.code || sku.name || sku.id.slice(0, 8)}”? This removes ${sku.variants.length} nested variant(s). Shared-material member references will remain in the draft and need deliberate repair before saving.`,
+        () => update({ type: "delete-sku", collectionId, skuId }, next
+          ? firstField("sku", (control) => control.dataset.ceSkuId === next) : addButton("add-sku", collectionId)),
+      );
       return;
     }
     if (action === "add-colorway" && collectionId && skuId) {
@@ -1618,8 +1629,9 @@ export class ProjectManager {
         this.updateTechPackStatus(this.techPackInputError);
         return;
       }
+      if (property === "value" && isMakerCoverField(fieldId)) updated = this.recordMakerCoverValue(updated, fieldId);
       if (property === "provenance") updated = this.attributeUserOrigin(updated, fieldId);
-      else if (property === "capturedBy" || property === "capturedAt") delete this.automaticAttribution.get(fieldId)?.[property];
+      else if (property === "capturedBy" || property === "capturedAt" || property === "method") delete this.automaticAttribution.get(fieldId)?.[property];
     } else if (target.dataset.t01MaterialField === "category" && target.dataset.t01MaterialId) {
       if (target.value !== "fabric" && target.value !== "trim") {
         this.techPackInputError = "Choose Fabric or Trim for this material.";
@@ -1730,7 +1742,7 @@ export class ProjectManager {
   private syncTechPackFieldNotes(record: TechPackRecord, fieldId: string): void {
     const live = this.techPackFieldRow(this.options.host, fieldId);
     const template = document.createElement("template");
-    template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    template.innerHTML = renderTechPackEditor({ record, recipeLabel: garmentNameFor(record.recipeId) });
     // The same editor draws both rows, so the one that exists on screen exists in the fresh copy.
     const fresh = this.techPackFieldRow(template.content, fieldId);
     for (const name of ["data-t01-provenance", "data-t01-evidence-status", "data-t01-validation-status"]) {
@@ -1759,6 +1771,13 @@ export class ProjectManager {
     });
     sync(":scope > .t01-unknown", (node) => live.append(node));
     sync(".t01-controls-fields > .t01-meta:first-child", () => undefined);
+    if (isMakerCoverField(fieldId)) {
+      for (const property of ["provenance", "validationStatus", "capturedBy", "capturedAt", "method", "unresolvedReason", "nextAction"]) {
+        const selector = `[data-t01-field-property="${property}"]`;
+        const control = live.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+        if (control !== document.activeElement) control.value = fresh.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!.value;
+      }
+    }
   }
 
   /** Says a field's new note once, through one quiet live region, only when it changed. */
@@ -1770,7 +1789,23 @@ export class ProjectManager {
     announcer.textContent = after ? `${label}: ${after}` : `${label}: nothing more is needed here.`;
   }
 
-  /** Fills empty actor and time for a user origin; withdraws only what it filled when the origin leaves. */
+  private recordMakerCoverValue(record: TechPackRecord, fieldId: string): TechPackRecord {
+    const field = techPackFields(record).find((candidate) => candidate.fieldId === fieldId)!;
+    if (field.provenance === "UNRESOLVED" && typeof field.value === "string" && field.value.trim() !== "") {
+      const entered = updateTechPackField(record, fieldId, "provenance", "USER_SELECTED")!;
+      return this.attributeUserOrigin(updateTechPackField(entered, fieldId, "validationStatus", "VALID")!, fieldId);
+    }
+    if (field.provenance === "USER_SELECTED" && field.value === null && field.evidenceStatus === "UNCONFIRMED") {
+      let cleared = updateTechPackField(record, fieldId, "provenance", "UNRESOLVED")!;
+      cleared = updateTechPackField(cleared, fieldId, "validationStatus", "INVALID")!;
+      cleared = updateTechPackField(cleared, fieldId, "unresolvedReason", field.unresolvedReason ?? EMPTY_COVER_REASON)!;
+      cleared = updateTechPackField(cleared, fieldId, "nextAction", field.nextAction ?? EMPTY_COVER_ACTION)!;
+      return this.attributeUserOrigin(cleared, fieldId);
+    }
+    return field.provenance === "USER_SELECTED" ? this.attributeUserOrigin(record, fieldId) : record;
+  }
+
+  /** Records the local editor attribution and withdraws automatic values when the source changes. */
   private attributeUserOrigin(record: TechPackRecord, fieldId: string): TechPackRecord {
     const field = techPackFields(record).find((candidate) => candidate.fieldId === fieldId)!;
     const userOrigin = isUserOrigin(field.provenance);
@@ -1785,8 +1820,34 @@ export class ProjectManager {
         delete filled[property];
       }
     }
+    const authoredInCover = field.provenance === "USER_SELECTED" && isMakerCoverField(fieldId) && field.value !== null;
+    if (authoredInCover && field.method === null) {
+      // This is the action that actually supplied the value. It carries no supplier or sample evidence.
+      const method = "Entered in Cover and materials";
+      next = updateTechPackField(next, fieldId, "method", method)!;
+      filled.method = method;
+    } else if (!authoredInCover && filled.method !== undefined) {
+      next = updateTechPackField(next, fieldId, "method", null)!;
+      delete filled.method;
+    }
     this.automaticAttribution.set(fieldId, filled);
     return next;
+  }
+
+  /** Retire placeholder warnings for complete entries. The strict save parser still checks values and sources. */
+  private finalizeSpecEntries(draft: TechPackRecord): TechPackRecord {
+    let completed = draft;
+    for (const field of techPackFields(draft)) {
+      if (field.value === null || field.provenance === "UNRESOLVED" || field.evidenceStatus === "CONFLICT") continue;
+      const seededSpec = field.unresolvedReason === EMPTY_SPEC_REASON && field.nextAction === EMPTY_SPEC_ACTION;
+      const seededCover = isMakerCoverField(field.fieldId) && field.validationStatus === "VALID"
+        && field.unresolvedReason === EMPTY_COVER_REASON && field.nextAction === EMPTY_COVER_ACTION;
+      if (!seededSpec && !seededCover) continue;
+      completed = updateTechPackField(completed, field.fieldId, "validationStatus", "VALID")!;
+      completed = updateTechPackField(completed, field.fieldId, "unresolvedReason", null)!;
+      completed = updateTechPackField(completed, field.fieldId, "nextAction", null)!;
+    }
+    return completed;
   }
 
   private techPackFieldRow(root: ParentNode, fieldId: string): HTMLElement {
@@ -1797,7 +1858,7 @@ export class ProjectManager {
   private refreshTechPackFieldRow(record: TechPackRecord, fieldId: string, control: HTMLElement): void {
     const live = this.techPackFieldRow(this.options.host, fieldId);
     const template = document.createElement("template");
-    template.innerHTML = renderTechPackEditor({ record, recipeLabel: record.recipeId });
+    template.innerHTML = renderTechPackEditor({ record, recipeLabel: garmentNameFor(record.recipeId) });
     const fresh = this.techPackFieldRow(template.content, fieldId);
     const focused = document.activeElement === control;
     fresh.querySelector("details")!.open = live.querySelector("details")!.open;
@@ -2047,6 +2108,8 @@ export class ProjectManager {
     validation.innerHTML = renderTechPackOperationValidation(
       data ? evaluateTechPackOperationRecordSet(data) : null,
       error,
+      data,
+      this.renderedTechPackRecord(),
     );
     this.restoreCheckDisclosures();
   }
@@ -2531,7 +2594,7 @@ export class ProjectManager {
     }
   }
 
-  private confirmTechPackDraftDiscard(): boolean {
+  private confirmTechPackDraftDiscard(): boolean | Promise<boolean> {
     if (!this.techPackDraft) return true;
     return this.confirm("Discard your unsaved technical specification changes? The saved version stays.");
   }
@@ -2647,7 +2710,7 @@ export class ProjectManager {
     const rightId = revisions.some((revision) => revision.revisionId === this.compareRightId)
       ? this.compareRightId : revisions[1]?.revisionId ?? revisions[0]?.revisionId ?? "";
     const revisionOptions = (selectedId: string): string => revisions.map((revision) =>
-      `<option value="${escapeHtml(revision.revisionId)}"${revision.revisionId === selectedId ? " selected" : ""}>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)} · ${revision.revisionContentDigest.slice(0, 12)}</option>`).join("");
+      `<option value="${escapeHtml(revision.revisionId)}"${revision.revisionId === selectedId ? " selected" : ""}>Version ${revision.revisionNumber} · ${escapeHtml(recordTime(revision.createdAt))}</option>`).join("");
     const hasUnsavedChanges = this.options.hasUnsavedChanges();
     const frozenRow = (manifest: (typeof manifests)[number]): string => {
       const sourceRevision = revisions.find((revision) => revision.revisionId === manifest.revisionId);
@@ -2676,7 +2739,7 @@ export class ProjectManager {
         const current = revision.revisionId === loaded.activeStyle.revisionHeadId;
         return `<li class="project-timeline-entry" data-timeline-kind="saved"${current ? " aria-current=\"true\"" : ""}>` +
           `<span class="project-timeline-kind">Saved version r${revision.revisionNumber}${current ? " · current" : ""}</span>` +
-          `<span>r${revision.revisionNumber} · ${escapeHtml(revision.createdAt)}${revision.parentRevisionId ? "" : " · first version"}` +
+          `<span><time datetime="${escapeHtml(revision.createdAt)}">${escapeHtml(recordTime(revision.createdAt))}</time>${revision.parentRevisionId ? "" : " · first version"}` +
           `</span><details><summary>Saved content verification</summary><code>${escapeHtml(revision.revisionContentDigest)}</code> · SHA-256 verified</details>` +
           `<button type="button" data-project-action="restore-revision" data-revision-id="${escapeHtml(revision.revisionId)}"` +
           `${this.busy || current ? " disabled" : ""}>Restore as new version</button>${frozenFor(revision.revisionId)}</li>`;
@@ -3063,6 +3126,15 @@ export class ProjectManager {
     }
   }
 
+  private specificationScope(loaded: LoadedProject): string {
+    const garment = garmentNameFor(loaded.activeStyle.recipeId);
+    const saved = `Specification for ${garment}, version ${loaded.activeStyle.techPack.revisionNumber}.`;
+    if (!this.options.hasUnsavedChanges()) return saved;
+    const workingGarment = this.options.getCurrentDesign()?.workspace.garment;
+    const name = workingGarment ? garmentNameFor(workingGarment) : garment;
+    return `${saved} Design has unsaved changes to ${name}. Save the design to bring those changes into a new version.`;
+  }
+
   private render(): void {
     const loaded = this.options.workflow.snapshot;
     const open = this.options.host.querySelector<HTMLDetailsElement>(".project-manager-details")?.open ?? false;
@@ -3076,22 +3148,26 @@ export class ProjectManager {
     const techPackEditor = techPackModels
       ? `<section class="project-tech-pack" aria-labelledby="project-tech-pack-title">` +
         `<h3 id="project-tech-pack-title">Technical specification</h3>` +
-        `<p>Details for your maker. Changes stay here until you save or discard them.</p>` +
+        `<p data-project-specification-scope>${escapeHtml(this.specificationScope(loaded))}</p>` +
+`<p>Save your specification here. Use Review and share to select the details for your maker.</p>` +
         `<p id="t01-note-announcer" class="studio-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>` +
         `<div class="project-tech-pack-actions">` +
         `<button type="button" data-project-action="save-tech-pack"${this.busy || !this.techPackDraft || this.techPackInputError ? " disabled" : ""}>Save specification</button>` +
         `<button type="button" data-project-action="discard-tech-pack"${this.busy || !this.techPackDraft ? " disabled" : ""}>Discard specification edits</button></div>` +
         `${this.renderTechPackShareControls(techPackModels.t02.record, loaded)}` +
         projectDestination("project-destination-cover", "Cover and materials",
-          renderTechPackEditor({ record: techPackModels.t02.record, recipeLabel: loaded.activeStyle.recipeId, disabled: this.busy })) +
+          renderTechPackEditor({ record: techPackModels.t02.record, recipeLabel: garmentNameFor(loaded.activeStyle.recipeId), disabled: this.busy })) +
         projectDestination("project-destination-pom", "Measurements", renderTechPackT02Editor(techPackModels.t02)) +
         projectDestination("project-destination-construction", "Construction", renderTechPackOperationEditor(techPackModels.t03)) +
         `</section>`
       : "";
     const labels = this.projectLabels(loaded);
     // A field's source details opened by the person stay open when the panel is redrawn.
-    const openFieldDetails = new Set([...this.options.host.querySelectorAll<HTMLDetailsElement>("details[data-t01-controls][open]")]
-      .map((details) => details.dataset.t01Controls));
+    const sourceDisclosures = "details[data-t01-controls], details[data-t01-material-specs]";
+    const disclosureKey = (details: HTMLDetailsElement): string => details.dataset.t01Controls
+      ?? "material:" + details.dataset.t01MaterialSpecs;
+    const openSourceDetails = new Set([...this.options.host.querySelectorAll<HTMLDetailsElement>(sourceDisclosures)]
+      .filter((details) => details.open).map(disclosureKey));
     this.rememberCheckDisclosures();
     this.options.host.innerHTML = `<details class="project-manager-details"${open ? " open" : ""}>` +
       `<summary>Project & styles · ${escapeHtml(loaded.activeStyle.name)}</summary>` +
@@ -3126,8 +3202,8 @@ export class ProjectManager {
         : "") +
       this.renderTaskPanel("specification", techPackEditor) + `</div></details>`;
     this.restoreCheckDisclosures();
-    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>("details[data-t01-controls]")) {
-      if (openFieldDetails.has(details.dataset.t01Controls)) details.open = true;
+    for (const details of this.options.host.querySelectorAll<HTMLDetailsElement>(sourceDisclosures)) {
+      if (openSourceDetails.has(disclosureKey(details))) details.open = true;
     }
     this.cancelPortal.hidden = !(this.busy && this.controller);
     if (this.busy && this.controller) {
@@ -3210,8 +3286,8 @@ export class ProjectManager {
     }
     this.savedSpecification = false;
     if (action === "save-tech-pack") {
-      const candidate = this.techPackDraft;
-      if (!candidate) {
+      const draft = this.techPackDraft;
+      if (!draft) {
         this.message = "Nothing to save.";
         this.render();
         return;
@@ -3221,6 +3297,7 @@ export class ProjectManager {
         this.render();
         return;
       }
+      const candidate = this.finalizeSpecEntries(draft);
       let refused: TechPackRecordProblem | null = null;
       await this.run(async () => {
         const loaded = await this.options.workflow.saveActiveTechPack(candidate).catch((error: unknown) => {
@@ -3255,9 +3332,8 @@ export class ProjectManager {
       this.render();
       return;
     }
-    const mayLeaveT01Draft = action === "import-package" || action === "switch-project" || action === "create"
-      || action === "duplicate" || action === "reload" || action === "switch" || action === "restore-revision";
-    if (this.techPackDraft && mayLeaveT01Draft && !this.confirmTechPackDraftDiscard()) return;
+    const replacesStyle = action === "create" || action === "duplicate" || action === "switch";
+    if (this.techPackDraft && replacesStyle && !await this.confirmTechPackDraftDiscard()) return;
     if (action === "export-package") return this.exportPackage();
     if (action === "import-package") {
       this.options.host.querySelector<HTMLInputElement>("#project-package-file")?.click();
@@ -3284,7 +3360,9 @@ export class ProjectManager {
         this.render();
         return;
       }
-      if (this.options.hasUnsavedChanges() && !this.confirm("Restore this saved version as a new one? Your unsaved changes will be replaced.")) return;
+      if (!await this.confirmDraftReplacement("Restore this saved version as a new one?", [
+        this.options.hasUnsavedChanges() && "Design",
+      ])) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.restoreStyleRevision(revisionId);
         this.options.onStyleLoaded(loaded, loaded.activeRecovery?.payload ?? null);
@@ -3317,15 +3395,11 @@ export class ProjectManager {
         this.render();
         return;
       }
-      if (this.collectionDraftIsDirty() && !this.confirm(
-        "Switching projects will discard unsaved collection edits from this draft. The saved collection graph remains unchanged. Continue?")) return;
-      if (this.scenarioDraftIsDirty() && !this.confirm(
-        "Switching projects will discard only unsaved scenario editor edits. Saved scenario records remain unchanged. Continue?")) return;
-      if (this.options.hasUnsavedChanges() && !this.confirm(
-        "This design has unsaved edits. Switch projects and keep the current project's last saved version?")) return;
+      if (!await this.confirmDraftReplacement("Open this local project?", this.projectDrafts())) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.switchProject(selectedId);
         this.options.onStyleLoaded(loaded, recoveryPayloadOrNull(loaded));
+        this.syncBrandProfileProject(true);
         this.syncCollectionProject(true);
         this.syncScenarioProject(true);
         this.discardTechPackDraft();
@@ -3368,13 +3442,8 @@ export class ProjectManager {
       });
     }
     if (action === "reload") {
-      if (this.collectionDraftIsDirty() && !this.confirm(
-        "Reloading the project will discard unsaved collection edits from this draft. The saved collection graph remains unchanged. Continue?")) return;
-      if (this.scenarioDraftIsDirty() && !this.confirm(
-        "Reloading the project will discard only unsaved scenario editor edits. Saved scenario records remain unchanged. Continue?")) return;
-      if (this.brandProfileIsDirty() && !this.confirm(
-        "Reloading the project will discard unsaved Brand Profile edits and staged artwork files. Continue?")) return;
       const hadUnsaved = this.options.hasUnsavedChanges();
+      if (!await this.confirmDraftReplacement("Reload this project?", this.projectDrafts(hadUnsaved))) return;
       return this.runReplacingEditor(async () => {
         const loaded = await this.options.workflow.reload();
         this.syncBrandProfileProject(true);
@@ -3543,7 +3612,7 @@ export class ProjectManager {
       return;
     }
     const actor = this.options.host.querySelector<HTMLInputElement>("#tech-pack-share-actor")?.value ?? "";
-    return this.run(async () => {
+    await this.run(async () => {
       const output = await callback(revisionId);
       if (!output || output.revisionId !== revisionId) {
         throw new Error("The Tech Pack files do not match the saved version. Reload and try again.");
@@ -3554,7 +3623,7 @@ export class ProjectManager {
         `Pack sections: ${output.selectedSections.join(", ")}\n` +
         `Files: ${artifacts}\n\n` +
         `The ZIP and PDF are saved on this device.`;
-      if (!this.confirm(prompt)) {
+      if (!await this.confirm(prompt, "Keep copy")) {
         this.message = "Canceled. No copy was kept; the approval stays.";
         return;
       }
@@ -3563,6 +3632,7 @@ export class ProjectManager {
       this.options.onStyleLoaded(latest, recoveryPayloadOrNull(latest));
       this.message = `Copy kept: ${manifest.artifacts.length} files.`;
     }, "Keeping a copy to share…");
+    this.restoreProjectActionFocus("freeze-tech-pack-share");
   }
 
   private async downloadFrozenArtifact(manifestId: string, artifactId: string): Promise<void> {
@@ -3626,31 +3696,27 @@ export class ProjectManager {
       this.render();
       return;
     }
-    return this.runReplacingEditor(async () => {
+    await this.runReplacingEditor(async () => {
       const controller = new AbortController();
       this.controller = controller;
       this.progressPaintedBytes = 0;
       this.render();
       if (file.size > 256 * 1024 * 1024) throw new ProjectPackageError("limit-exceeded", "Project backup must be no larger than 256 MiB.");
       const archive = await readProjectPackage(file, this.packageOptions(controller.signal));
-      const options = this.packageOptions(controller.signal);
-      const initialResult = await importProjectPackage(
-        this.options.workflow.repository, artworkStore, archive, false, options,
+      const result = await importProjectPackage(
+        this.options.workflow.repository, artworkStore, archive, async (copyReason) => {
+          const existing = this.projectLabels(this.options.workflow.snapshot).get(archive.manifest.project.id);
+          const existingContext = existing ? "\n\nAlready on this device: " + existing + "." : "";
+          const message = copyReason ? copyReason + existingContext + "\n\nImport this backup as a separate copy?"
+            : "Import and open this project backup?";
+          if (!await this.confirmDraftReplacement(message, this.projectDrafts(), copyReason ? "Import separate copy" : undefined)) return false;
+          if (this.options.hasPendingFieldObservations?.() !== false) await this.options.flushPendingFieldObservations?.();
+          return true;
+        }, this.packageOptions(controller.signal),
       );
-      let result: Exclude<typeof initialResult, { readonly status: "copy-required" }>;
-      if (initialResult.status === "copy-required") {
-        const confirmCopy = (message: string): boolean => this.confirm(message);
-        const existing = this.projectLabels(this.options.workflow.snapshot).get(archive.manifest.project.id);
-        const existingContext = existing ? `\n\nAlready on this device: ${existing}.` : "";
-        if (!confirmCopy(initialResult.reason + existingContext + "\n\nImport this backup as a separate copy?")) {
-          this.message = "Project backup import canceled; local data was unchanged.";
-          return;
-        }
-        result = await importProjectPackage(
-          this.options.workflow.repository, artworkStore, archive, true, options,
-        );
-      } else {
-        result = initialResult;
+      if (result.status === "canceled") {
+        this.message = "Project backup import canceled; local data was unchanged.";
+        return;
       }
       if (result.status === "already-imported") {
         this.message = `This project backup was already imported on ${new Date(result.receipt.importedAt).toLocaleString()}.`;
@@ -3666,6 +3732,7 @@ export class ProjectManager {
         ? `Imported a separate copy: ${label}.`
         : `Imported project: ${label}.`;
     }, "Checking project backup…");
+    this.restoreProjectActionFocus("import-package");
   }
 
   private async downloadPackage(filename: string, blob: Blob): Promise<boolean> {
@@ -3684,7 +3751,38 @@ export class ProjectManager {
     }
   }
 
-  private confirm(message: string): boolean {
-    return this.options.confirm ? this.options.confirm(message) : window.confirm(message);
+  private projectDrafts(hasUnsavedDesign = this.options.hasUnsavedChanges()): readonly (string | false)[] {
+    return [
+      hasUnsavedDesign && "Design",
+      this.collectionDraftIsDirty() && "Collections",
+      this.scenarioDraftIsDirty() && "Scenarios",
+      this.brandProfileIsDirty() && "Brand profile and staged artwork",
+    ];
+  }
+
+  private confirmDraftReplacement(message: string, drafts: readonly (string | false)[], accept?: string): boolean | Promise<boolean> {
+    const areas = [...drafts, this.techPackDraft !== null && "Specification"].filter(Boolean);
+    if (areas.length === 0) return accept === undefined || this.confirm(message, accept);
+    return this.confirm(message + "\n\nUnsaved changes to discard: " + areas.join(", ")
+      + ". Cancel keeps your drafts open. Your saved versions stay available.", accept);
+  }
+
+  private whenConfirmed(message: string, proceed: () => void): void {
+    const result = this.confirm(message);
+    if (typeof result === "boolean") { if (result) proceed(); }
+    else void result.then((accepted) => { if (accepted) proceed(); });
+  }
+
+  private restoreProjectActionFocus(action: ProjectAction): void {
+    // The operation ran with the workspace inert and replaced its original trigger.
+    const target = this.options.host.querySelector<HTMLButtonElement>('[data-project-action="' + action + '"]');
+    if (!target || target.disabled) return;
+    openEnclosingDetails(target);
+    target.focus({ preventScroll: true });
+  }
+
+  private confirm(message: string, accept?: string): boolean | Promise<boolean> {
+    if (!this.options.confirm) return false;
+    return accept ? this.options.confirm(message, accept) : this.options.confirm(message);
   }
 }

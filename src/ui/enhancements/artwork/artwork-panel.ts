@@ -430,8 +430,7 @@ export function mountArtworkCatalog(
     chooseButton.type = "button";
     chooseButton.className = "uiq-artwork-choose";
     chooseButton.setAttribute("data-asset-id", record.assetId);
-    chooseButton.title = `Choose ${record.title} (${record.assetId})`;
-    chooseButton.setAttribute("aria-label", `Choose ${record.title} (${record.assetId})`);
+    // The visible words are the name ("Choose X", "Selected: Choose X"); the pressed state says which is in use.
     updateChooseButton(chooseButton, record, isSelected);
     chooseButtons.push({ button: chooseButton, record });
     chooseButton.addEventListener("click", () => {
