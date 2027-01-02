@@ -150,7 +150,7 @@ export function planSeamMatch(
       const moved = moveHandle(piece, handle, { x: moving.x + direction.x * t, y: moving.y + direction.y * t });
       return edgeLength(moved.edges[edgeIndex]!);
     };
-    const found = nearestRoot((t) => lengthAt(t) - wanted, Math.max(8, wanted));
+    const found = nearestSeamRoot((t) => lengthAt(t) - wanted, Math.max(8, wanted));
     if (found === null) { blocked = `The ${plain(candidate.ref.edge)} edge cannot reach that length by moving one corner.`; continue; }
     const delta = { x: direction.x * found, y: direction.y * found };
     if (Math.hypot(delta.x, delta.y) < 1e-9) continue;
@@ -171,28 +171,39 @@ export function planSeamMatch(
   return { ok: false, reason: blocked };
 }
 
-/** The root of `f` nearest zero within ±`span`, by a scan for a sign change and then bisection. */
-function nearestRoot(f: (t: number) => number, span: number): number | null {
+/** Finds the nearest matching displacement without bridging a discontinuity in the measured length. */
+export function nearestSeamRoot(residual: (t: number) => number, span: number): number | null {
+  if (!Number.isFinite(span)) return null;
+  const probe = (t: number): number => {
+    try {
+      return residual(t);
+    } catch {
+      // A speculative move can produce geometry that cannot be measured.
+      return NaN;
+    }
+  };
   const step = Math.max(0.05, span / 400);
   let best: number | null = null;
-  const consider = (lo: number, hi: number): void => {
+  const consider = (lo: number, hi: number, left: number): void => {
     let a = lo;
     let b = hi;
-    let fa = f(a);
+    let fa = left;
     for (let i = 0; i < 48; i++) {
       const mid = (a + b) / 2;
-      const fm = f(mid);
+      const fm = probe(mid);
+      if (!Number.isFinite(fm)) return;
       if (Math.sign(fm) === Math.sign(fa)) { a = mid; fa = fm; } else b = mid;
     }
     const root = (a + b) / 2;
+    if (!(Math.abs(probe(root)) <= SEAM_MATCH_TOLERANCE_CM / 4)) return;
     if (best === null || Math.abs(root) < Math.abs(best)) best = root;
   };
   let previousT = -span;
-  let previous = f(previousT);
+  let previous = probe(previousT);
   for (let t = -span + step; t <= span + 1e-9; t += step) {
-    const value = f(t);
+    const value = probe(t);
     if (Number.isFinite(previous) && Number.isFinite(value) && (previous === 0 || Math.sign(previous) !== Math.sign(value))) {
-      consider(previousT, t);
+      consider(previousT, t, previous);
     }
     previousT = t;
     previous = value;

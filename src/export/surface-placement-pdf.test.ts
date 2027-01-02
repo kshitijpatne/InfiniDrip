@@ -1,6 +1,7 @@
 // The artwork placement pages, read back with a real PDF parser: one page per piece that carries artwork, a picture
 // embedded for each distinct image, and the numbers a maker needs in the page's own text.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as encoder from "./placement-pdf";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { exportSurfacePlacementPdf, placementPagesForPack, type SurfacePlacementMark, type SurfacePlacementPiece } from "./surface-placement-pdf";
 
@@ -107,4 +108,65 @@ it("makes a page of sentences alone when no piece carries artwork but some artwo
   expect(text(doc)).toContain("Artwork on collar: piece missing from this size.");
   expect(await exportSurfacePlacementPdf({ ...reference([piece("front", [])]), notes: [] })).toBeNull();
   expect((await placementPagesForPack([{ ...reference([]), notes }], { width: 21, height: 29.7 }))!.streams).toHaveLength(1);
+});
+
+it("keeps the requested artwork and resource names while the image encoder is suspended", async () => {
+  const packPage = { width: 21, height: 29.7 };
+  const requested = () => ({ ...reference([piece("front", [mark()])]), notes: ["Keep this placement note."] });
+  const expected = requested();
+  const stableFile = await exportSurfacePlacementPdf(expected);
+  const stablePack = await placementPagesForPack([expected], packPage);
+  const marks = [mark()];
+  const data = { ...reference([piece("front", marks)]), notes: [...expected.notes] };
+  let release!: () => void;
+  const suspended = new Promise<void>((resolve) => { release = resolve; });
+  const encode = encoder.imageObject;
+  const spy = vi.spyOn(encoder, "imageObject").mockImplementation(async (...args) => {
+    await suspended;
+    return encode(...args);
+  });
+  try {
+    const file = exportSurfacePlacementPdf(data);
+    const pack = placementPagesForPack([data], packPage);
+    expect(spy).toHaveBeenCalledTimes(2);
+    marks[0] = mark({ id: "replacement", image: { ...picture } });
+    data.pieces.push(piece("back", [marks[0]!]));
+    data.notes[0] = "A note from the next draft.";
+    release();
+    const pdf = (await file)!;
+    expect(pdf).toBe(stableFile);
+    expect(await pack).toEqual(stablePack);
+    const doc = await load(pdf);
+    expect(images(doc)).toBe(2);
+    expect(text(doc)).toContain("/Im0 Do");
+    expect(text(doc)).toContain("Keep this placement note.");
+    expect(text(doc)).not.toContain("replacement");
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
+it("refuses invalid drawing coordinates in either placement file", async () => {
+  const placed = piece("front", [mark()]);
+  const packPage = { width: 21, height: 29.7 };
+  await expect(exportSurfacePlacementPdf(reference([{ ...placed, cut: [{ x: Infinity, y: 0 }] }])))
+    .rejects.toThrow("invalid drawing coordinates");
+  await expect(placementPagesForPack([reference([{ ...placed, sew: [{ x: 0, y: NaN }] }])], packPage))
+    .rejects.toThrow("invalid drawing coordinates");
+});
+
+it("prints the ink dimensions and signed centre offsets from a placed picture, including its separate canvas frame", async () => {
+  const cut = [{ x: 0, y: 0 }, { x: 18, y: 0 }, { x: 18, y: 21 }, { x: 0, y: 21 }];
+  const placed = mark({ fileName: "", cx: 8, cy: 9, visible: {
+    centre: { x: 11, y: 12 }, corners: [{ x: 10, y: 11 }, { x: 12, y: 11 }, { x: 12, y: 13 }, { x: 10, y: 13 }],
+    widthCm: 2, heightCm: 2, dx: -1.04, dy: 2.04,
+  } });
+  const doc = await load((await exportSurfacePlacementPdf(reference([{ ...piece("front", [placed]), cut, sew: cut }])))!);
+  const content = text(doc);
+  expect(content).toContain("Visible mark 2.0 x 2.0 cm");
+  expect(content).toContain("12.0 x 8.0 cm");
+  expect(content).toContain("1.0 cm left, 2.0 cm down");
+  expect(content).toContain("q [2 2] 0 d");
+  expect(content).toContain("/Im0 Do");
 });

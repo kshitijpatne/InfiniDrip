@@ -6,6 +6,7 @@ import {
   getCaptureFieldDefinitions, createMeasurementCaptureSession, addCaptureReadingForField, productionPackOutput,
   unmountApp,
 } from "./app.test-support";
+import { mountApp } from "./app";
 
 type Workflow = Awaited<ReturnType<typeof openProjectWorkflow>>;
 const MISMATCH = "Your pattern is not using your reading";
@@ -1497,3 +1498,45 @@ describe("actions are refused while a capture operation is pending", () => {
       });
     }, 180_000);
 });
+
+it("does not clear a new mount's busy state when an older custom style save fails", async () => {
+  await withApp("guided-replaced-during-create", seedReadings, async (root, workflow) => {
+    await chooseGuided(root);
+    const next = () => root.querySelector<HTMLButtonElement>("#journey-next")!;
+    const original = workflow.snapshot.activeStyle.id;
+    const start = async (pending: ReturnType<typeof stall>): Promise<void> => {
+      if (blocker(root).includes(MISMATCH)) clickId(root, "journey-use-recorded");
+      expect(next().disabled, blocker(root)).toBe(false);
+      next().click();
+      await waitForMaker(() => expect(pending.held()).toBeDefined());
+    };
+    const stale = stall(workflow, "createCustomSizeStyle");
+    onTestFinished(() => { stale.finish(new Error("Obsolete save")); stale.restore(); });
+    await start(stale);
+    stale.restore();
+    const rejected = expect(stale.held()).rejects.toThrow("Obsolete save");
+
+    unmountApp();
+    mountApp(root, { projectWorkflow: workflow });
+    await chooseGuided(root);
+    const fresh = stall(workflow, "createCustomSizeStyle");
+    onTestFinished(() => { fresh.finish(new Error("Test ended")); fresh.restore(); });
+    await start(fresh);
+    const newStatus = persisted(root).textContent;
+    const newFocus = document.activeElement;
+    stale.finish(new Error("Obsolete save"));
+    await rejected;
+    // The old catch and its finally jobs run before the next task.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(next().disabled).toBe(true);
+    expect(next().getAttribute("aria-busy")).toBe("true");
+    expect(persisted(root).textContent).toBe(newStatus);
+    expect(document.activeElement).toBe(newFocus);
+    expect(workflow.snapshot.activeStyle.id).toBe(original);
+    expect(workflow.snapshot.styles).toHaveLength(1);
+    fresh.finish();
+    await waitForMaker(() => expect(persisted(root).textContent).toContain("Custom one-size style saved"));
+    expect(workflow.snapshot.styles).toHaveLength(2);
+    expect(workflow.snapshot.activeStyle.id).not.toBe(original);
+  });
+}, 120_000);

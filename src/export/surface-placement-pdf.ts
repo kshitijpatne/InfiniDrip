@@ -134,7 +134,12 @@ function piecePages(data: SurfacePlacementReference, piece: SurfacePlacementPiec
   const header = heading(title, context, sheet);
   const left = (sheet.width - width * scale) / 2;
   const drawingTop = header.y + 0.62;
-  const on = (p: Point): Point => ({ x: left + (p.x - minX) * scale, y: drawingTop + (p.y - minY) * scale });
+  const on = (p: Point): Point => {
+    const x = left + (p.x - minX) * scale;
+    const y = drawingTop + (p.y - minY) * scale;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("The artwork placement has invalid drawing coordinates.");
+    return { x, y };
+  };
   const instruction = scale === 1 ? "True size. Print at 100 %."
     : "Drawn at 1:" + (1 / scale).toFixed(2) + ". Dimensions below are full size.";
   const ops = [
@@ -180,43 +185,57 @@ function piecePages(data: SurfacePlacementReference, piece: SurfacePlacementPiec
   return printRows(ops, drawingTop + height * scale + 1.3, "Artwork placement notes: " + piece.name, context, sheet, rows);
 }
 
-/** Encode each distinct picture once (colour + alpha mask), in the order the pages first use it. */
-async function encodePictures(pieces: readonly SurfacePlacementPiece[], known: Map<PlacementImage, number>,
-  encoded: { rgb: string; mask: string }[], maskRef: (k: number) => string):
-  Promise<{ order: Map<PlacementImage, number>; encoded: { rgb: string; mask: string }[] }> {
-  for (const piece of pieces) {
-    for (const mark of piece.marks) {
-      const picture = mark.image;
-      if (picture === null || known.has(picture)) continue;
-      const { width, height, rgba } = picture;
-      const rgb = new Uint8Array(width * height * 3);
-      const alpha = new Uint8Array(width * height);
-      for (let i = 0; i < width * height; i++) {
-        rgb[i * 3] = rgba[i * 4]!;
-        rgb[i * 3 + 1] = rgba[i * 4 + 1]!;
-        rgb[i * 3 + 2] = rgba[i * 4 + 2]!;
-        alpha[i] = rgba[i * 4 + 3]!;
-      }
-      const k = known.size;
-      encoded.push({
-        rgb: await imageObject(width, height, rgb, "DeviceRGB", ` /SMask ${maskRef(k)} 0 R`),
-        mask: await imageObject(width, height, alpha, "DeviceGray", ""),
-      });
-      known.set(picture, k);
+/** Assign resource names as the page streams are written, before encoding can suspend. */
+function placementPictures() {
+  const order = new Map<PlacementImage, number>();
+  const imageOf = ({ image }: SurfacePlacementMark): number | null => {
+    if (image === null) return null;
+    const known = order.get(image);
+    if (known !== undefined) return known;
+    const index = order.size;
+    order.set(image, index);
+    return index;
+  };
+  return { imageOf, order };
+}
+
+/** Encode each distinct picture once (colour + alpha mask), in the order its resource was assigned. */
+async function encodePictures(order: ReadonlyMap<PlacementImage, number>, maskRef: (k: number) => string): Promise<PdfImagePair[]> {
+  const encoded: PdfImagePair[] = [];
+  for (const [{ width, height, rgba }, k] of order) {
+    const rgb = new Uint8Array(width * height * 3);
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < width * height; i++) {
+      rgb[i * 3] = rgba[i * 4]!;
+      rgb[i * 3 + 1] = rgba[i * 4 + 1]!;
+      rgb[i * 3 + 2] = rgba[i * 4 + 2]!;
+      alpha[i] = rgba[i * 4 + 3]!;
     }
+    encoded.push({
+      rgb: await imageObject(width, height, rgb, "DeviceRGB", " /SMask " + maskRef(k) + " 0 R"),
+      mask: await imageObject(width, height, alpha, "DeviceGray", ""),
+    });
   }
-  return { order: known, encoded };
+  return encoded;
 }
 
 /** Draws the pieces that carry artwork and reports any marks that could not be placed. */
 export async function exportSurfacePlacementPdf(data: SurfacePlacementReference): Promise<string | null> {
-  const pieces = data.pieces.filter((piece) => piece.marks.length > 0);
-  if (pieces.length === 0 && !data.notes?.length) return null;
+  const { imageOf, order } = placementPictures();
+  const pages = pagesForReference(data, imageOf);
+  if (pages.length === 0) return null;
   // This file puts its pictures first: picture k is object 4 + 2k and its mask the next one.
-  const { order, encoded } = await encodePictures(pieces, new Map(), [], (k) => `${4 + k * 2 + 1}`);
-  const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image)!;
-  const pages = pieces.flatMap((piece) => piecePages({ ...data, garment: pdfAscii(data.garment) }, piece, imageOf));
-  return assemble([...pages, ...notPlacedPages(data, A4)], encoded.flatMap((pair) => [pair.rgb, pair.mask]));
+  const encoded = await encodePictures(order, (k) => String(4 + k * 2 + 1));
+  return assemble(pages, encoded.flatMap((pair) => [pair.rgb, pair.mask]));
+}
+
+function pagesForReference(ref: SurfacePlacementReference, imageOf: (mark: SurfacePlacementMark) => number | null,
+  fixed?: Sheet): Page[] {
+  const labeled = { ...ref, garment: pdfAscii(ref.garment) };
+  return [
+    ...ref.pieces.filter((piece) => piece.marks.length > 0).flatMap((piece) => piecePages(labeled, piece, imageOf, fixed)),
+    ...notPlacedPages(ref, fixed ?? A4),
+  ];
 }
 
 function notPlacedPages(ref: SurfacePlacementReference, sheet: Sheet): Page[] {
@@ -238,17 +257,8 @@ export interface PlacementPages {
  * A picture shared by several sizes is embedded once. Null when nothing is placed at any size.
  */
 export async function placementPagesForPack(refs: readonly SurfacePlacementReference[], page: Sheet): Promise<PlacementPages | null> {
-  const all = refs.flatMap((ref) => ref.pieces.filter((piece) => piece.marks.length > 0));
-  const noted = refs.filter((ref) => (ref.notes?.length ?? 0) > 0);
-  if (all.length === 0 && noted.length === 0) return null;
-  const { order, encoded } = await encodePictures(all, new Map(), [], () => PDF_IMAGE_MASK);
-  const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image)!;
-  const streams: string[] = [];
-  for (const ref of refs) {
-    for (const piece of ref.pieces.filter((candidate) => candidate.marks.length > 0)) {
-      streams.push(...piecePages({ ...ref, garment: pdfAscii(ref.garment) }, piece, imageOf, page).map(({ stream }) => stream));
-    }
-    streams.push(...notPlacedPages(ref, page).map(({ stream }) => stream));
-  }
-  return { streams, images: encoded };
+  const { imageOf, order } = placementPictures();
+  const streams = refs.flatMap((ref) => pagesForReference(ref, imageOf, page).map(({ stream }) => stream));
+  if (streams.length === 0) return null;
+  return { streams, images: await encodePictures(order, () => PDF_IMAGE_MASK) };
 }

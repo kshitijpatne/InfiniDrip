@@ -34,6 +34,7 @@ import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legen
 import { plainPatternName } from "../edit/plain-names";
 import { editIssueDetails, editIssueSummary, groupEditIssues, withoutInternalSize } from "../edit/issue-groups";
 import { latestMemo } from "./latest-memo";
+import { draftSemanticSource, type SemanticSourceRuntime } from "./semantic-source";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -935,15 +936,6 @@ export function semanticEditorHandles(recipeId: string, source: Block, roleId: s
     });
 }
 
-interface SemanticSourceRuntime {
-  readonly key: string;
-  readonly sourceInputs: SemanticEditSourceInputs;
-  readonly baseBlock: Block | null;
-  status: "checking" | "ready" | "failed";
-  fingerprint?: string;
-  error?: string;
-}
-
 export function defaultArtworkAssetStore(): ArtworkAssetStore {
   const desktop = window.electronAPI;
   if (!desktop) return createIndexedDbArtworkStore(globalThis.indexedDB);
@@ -1248,7 +1240,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       for (const placement of placements) if (typeof placement.assetId === "string") wantInk(placement.assetId);
       const artwork = placements.length === 0 ? null : placementReference({
         garment: garmentScreenName(), sizeLabel: customBase?.label ?? base.label,
-        block: customBase ? customBase.block : semanticSizeReady(base.step) ? semanticSizeBlock(base.step) : null,
+        block: customBase ? customBase.block : readySemanticSizeBlock(base.step),
         allowances: customBase?.options ? allowancesForOptions(customBase.options) : currentAllowances(),
         placements, pictures: new Map(), ink: inkOf,
       });
@@ -3079,29 +3071,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const inputKey = JSON.stringify({ measurements, options: recipeOptions(), sourceInputs: currentSemanticSourceInputs() });
     const memo = semanticSourceInputMemo;
     if (memo && memo.recipe === recipe && memo.key === inputKey && semanticSourceCache === memo.runtime) return memo.runtime;
-    const runtime = draftSemanticSource();
+    const runtime = refreshSemanticSource();
     semanticSourceInputMemo = { recipe, key: inputKey, runtime };
     return runtime;
   };
-  const draftSemanticSource = (): SemanticSourceRuntime => {
+  const refreshSemanticSource = (): SemanticSourceRuntime => {
     const sourceInputs = currentSemanticSourceInputs();
-    let baseBlock: Block;
-    try {
-      baseBlock = recipe.draft(measurements, recipeOptions());
-    } catch (error) {
-      const key = JSON.stringify({ recipeId: recipe.name, sourceInputs, error: String(error) });
-      if (semanticSourceCache?.key !== key) {
-        semanticSourceCache = {
-          key, sourceInputs, baseBlock: null, status: "failed",
-          error: error instanceof Error ? error.message : "This garment could not be opened. Choose it again from the garment catalog.",
-        };
-      }
-      return semanticSourceCache;
-    }
-    const key = JSON.stringify({ recipeId: recipe.name, sourceInputs, baseBlock });
-    if (semanticSourceCache?.key === key) return semanticSourceCache;
-    const runtime: SemanticSourceRuntime = { key, sourceInputs, baseBlock, status: "checking" };
+    const runtime = draftSemanticSource(recipe, measurements, recipeOptions(), sourceInputs, semanticSourceCache);
+    if (semanticSourceCache === runtime) return runtime;
     semanticSourceCache = runtime;
+    const { baseBlock } = runtime;
+    if (baseBlock === null) return runtime;
     void semanticEditSourceFingerprint(recipe.name, baseBlock, globalThis.crypto, sourceInputs).then((fingerprint) => {
       if (semanticSourceCache !== runtime) return;
       runtime.fingerprint = fingerprint;
@@ -3185,6 +3165,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     return currentSemanticState()?.evaluation?.sizes.find((size) => size.step === step)?.block ?? null;
   };
+  const readySemanticSizeBlock = (step: number): Block | null => semanticSizeReady(step) ? semanticSizeBlock(step) : null;
   const semanticMeasurementKey = (value: Measurements): string =>
     FIELDS.map((field) => String(value[field.id])).join("|");
   const recipeForCurrentOutputs = (): GarmentRecipe => {
@@ -3478,9 +3459,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     readonly promise: Promise<StoredArtworkAsset | null>;
     objectUrl?: string;
   }>();
-  /** The URL an artwork image can be drawn from, when it is already loaded; loading starts the first time it is asked for. */
-  const artworkUrl = (assetId: string): string | null => {
-    if (assetId.startsWith("builtin-")) return ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl ?? null;
+  // The Style preview and pattern drawing share one local read and one object URL per asset.
+  const artworkAssetState = (assetId: string) => {
     let state = assetPreviewCache.get(assetId);
     if (!state) {
       const created = { promise: loadArtworkAsset(assetId, artworkAssetStore) } as { promise: Promise<StoredArtworkAsset | null>; objectUrl?: string };
@@ -3492,8 +3472,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         fillArtworkImages();
       }).catch(() => undefined);
     }
-    return state.objectUrl ?? null;
+    return state;
   };
+  /** The URL an artwork image can be drawn from, starting a local read on first use. */
+  const artworkUrl = (assetId: string): string | null => assetId.startsWith("builtin-")
+    ? ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl ?? null
+    : artworkAssetState(assetId).objectUrl ?? null;
   /** Images drawn before their bytes were read get their address as soon as it exists. */
   const fillArtworkImages = (): void => {
     root.querySelectorAll<SVGImageElement>("image[data-artwork-asset]:not([href])").forEach((image) => {
@@ -3615,7 +3599,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         allowances: allowancesForOptions(size.options ?? recipeOptions()), placements, pictures,
       }))
       : recipe.sizes.map((size) => placementReference({
-        garment, sizeLabel: size.label, block: semanticSizeReady(size.step) ? semanticSizeBlock(size.step) : null,
+        garment, sizeLabel: size.label, block: readySemanticSizeBlock(size.step),
         allowances: currentAllowances(), placements, pictures,
       }));
     return placementPagesForPack(refs, PAGE_A4);
@@ -3687,7 +3671,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** The artwork on the pieces at true scale, in the Surface panel. Empty when there is nothing to draw it on. */
   /** New artwork starts where the piece's real shape has room for it, not at the box centre of a shaped piece. */
   const startingOffset = (role: string, widthCm: number, heightCm: number): { dx?: number; dy?: number } => {
-    const block = recipe.name === "tee" || !semanticSizeReady(0) ? null : semanticSizeBlock(0);
+    const block = recipe.name === "tee" ? null : readySemanticSizeBlock(0);
     if (!block) return {};
     const frames = pieceFrames(block, currentAllowances());
     const frame = resolvePieceFrame(frames, role);
@@ -3709,11 +3693,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const mountArtworkLayers = (svg: SVGSVGElement): void => {
     svg.querySelectorAll(":scope > [data-artwork-layer]").forEach((layer) => layer.remove());
     if (!drawnBlock || recipe.name === "tee" || surfacePlacementsNow().length === 0) return;
-    const groups = svg.querySelectorAll<SVGGElement>(PIECE_GROUPS);
     const pieces = drawnPieces();
     for (const role of Object.keys(drawnBlock.roles)) {
       const drawn = artworkDrawItems(drawnBlock, role);
-      const transform = drawn ? groups[pieces.findIndex((candidate) => candidate.name === drawn.piece.name)]?.getAttribute("transform") : null;
+      const transform = drawn ? patternGroup(svg, pieces.findIndex((candidate) => candidate.name === drawn.piece.name))?.getAttribute("transform") : null;
       if (drawn && transform) svg.insertAdjacentHTML("beforeend", artworkLayerMarkup(transform, drawn.items, role, journey.step !== "output"));
     }
   };
@@ -3790,12 +3773,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         status.textContent = `${record.title} · built-in image · ${record.source.rightsLabel}`;
         return;
       }
-      let state = assetPreviewCache.get(assetId);
-      if (!state) {
-        state = { promise: loadArtworkAsset(assetId, artworkAssetStore) };
-        assetPreviewCache.set(assetId, state);
-      }
-      const currentState = state;
+      const currentState = artworkAssetState(assetId);
       void currentState.promise.then((asset) => {
         if (!styleHost.contains(image) || !styleHost.contains(status)) return;
         if (!asset) {
@@ -5395,6 +5373,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   // handles drawn in that piece's own cm space. A finished gesture is one semantic operation (one Undo step).
   /** The drawn pieces' own groups, apart from the screen overlays that sit beside them. */
   const PIECE_GROUPS = ":scope > g[transform]:not([data-direct-handles]):not([data-seam-marks]):not([data-artwork-layer])";
+  const patternGroup = (svg: SVGSVGElement, index: number): SVGGElement | null =>
+    svg.querySelector(`:scope > g[data-pattern-piece-index="${index}"]`);
   /** The seams of one piece of the drawn block, and for each plain seam that differs the one repair (or why none). */
   const seamsOf = (roleId: string): { pairs: SeamPair[]; refusals: Map<number, string> } => {
     const pairs = seamPairsForPiece(drawnBlock!, roleId); // only asked for the piece of a drawn block
@@ -5411,10 +5391,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** The selected piece of the drawing on Pattern, whether or not it can be edited right now. */
   const directPieceTarget = (): { readonly roleId: string; readonly piece: Piece; readonly index: number } | null => {
     if (view !== "pattern" || previewActive || journey.step === "start" || !drawnBlock || inputErrors().size > 0) return null;
-    const roles = drawnBlock.roles;
-    const roleId = Object.keys(roles).find((id) => roles[id]!.name === selectedPieceName);
-    const index = drawnPieces().findIndex((piece) => piece.name === selectedPieceName);
-    return roleId && index >= 0 ? { roleId, piece: roles[roleId]!, index } : null;
+    const roles = Object.entries(drawnBlock.roles);
+    const index = roles.findIndex(([, piece]) => piece.name === selectedPieceName);
+    if (index < 0) return null;
+    const [roleId, piece] = roles[index]!;
+    return { roleId, piece, index };
   };
   /** The same piece, only while its edits can be taken (the source is checked and nothing is waiting on review). */
   const directHandleTarget = (): ReturnType<typeof directPieceTarget> => semanticEditCanMutate() ? directPieceTarget() : null;
@@ -5471,7 +5452,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     });
     const seamSet = target ? seamsOf(target.roleId) : null;
     const seams = seamSet ? seamLegendMarkup(seamSet.pairs, {
-      canEdit: mutable, refusals: seamSet.refusals, pieceName: (roleId) => drawnBlock?.roles[roleId]?.name ?? plainPatternName(roleId),
+      canEdit: mutable, refusals: seamSet.refusals, pieceName: (roleId) => drawnBlock!.roles[roleId]!.name,
     }) : "";
     const curved = target ? target.piece.edges.flatMap((edge, index) => edge.kind === "curve"
       ? [{ index, name: edge.name, flat: straightenEdgeMoves(target.piece, directHandlesFor(target), index).length === 0 }] : []) : [];
@@ -5496,16 +5477,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (journey.step === "output") return;
     const piece = directPieceTarget();
     const target = piece && directHandleTarget();
-    const transform = svg.querySelectorAll(PIECE_GROUPS)[target?.index ?? -1]?.getAttribute("transform");
+    const transform = target ? patternGroup(svg, target.index)?.getAttribute("transform") : null;
     if (piece && drawnBlock) {
       // The numbered, colour-matched seam marks of the selected piece, on both of each seam's sides.
-      const groups = svg.querySelectorAll<SVGGElement>(PIECE_GROUPS);
       const byRole = new Map<string, { transform: string; marks: { number: number; slot: number; d: string; at: Point }[] }>();
       for (const pair of seamsOf(piece.roleId).pairs) {
         for (const side of [pair.mine, pair.partner]) {
           for (const { roleId, edge } of seamSideEdges(drawnBlock, side)) {
             const pieceOfEdge = drawnBlock.roles[roleId]!;
-            const group = groups[drawnPieces().findIndex((candidate) => candidate.name === pieceOfEdge.name)];
+            const group = patternGroup(svg, drawnPieces().findIndex((candidate) => candidate.name === pieceOfEdge.name));
             const placed = group?.getAttribute("transform");
             if (!placed) continue;
             const at = edgeMiddle(pieceOfEdge, pieceOfEdge.edges.indexOf(edge)).at;
@@ -5558,9 +5538,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         : "Pattern pieces. Activate a piece to open its related measurements.");
       const keyButtons = [...patternKey.querySelectorAll<HTMLButtonElement>(".pattern-piece-key-select")];
       [...svg.querySelectorAll<SVGGElement>(PIECE_GROUPS)].forEach((group, index) => {
-        const keyButton = keyButtons[index]!;
+        group.dataset.patternPieceIndex ??= String(index);
+        const keyButton = keyButtons[Number(group.dataset.patternPieceIndex)]!;
         const pieceName = keyButton.dataset.patternPieceName!;
-        group.dataset.patternPieceIndex = String(index);
         group.classList.add("pattern-block-control");
         group.setAttribute("tabindex", "0");
         group.setAttribute("role", "button");
@@ -7231,7 +7211,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const NEW_ARTWORK_FIELDS = ["surface-new-id", "surface-new-kind", "surface-new-role", "surface-new-source", "surface-new-width", "surface-new-height"] as const;
   let clearNewArtworkForm = false;
-  const newArtworkDraft = (): { readonly values: ReadonlyMap<string, string>; readonly focus: string | null; readonly selection: [number | null, number | null] } | null => {
+  const newArtworkDraft = (): { readonly values: ReadonlyMap<string, string>; readonly focus: string | null; readonly selection: readonly [number, number] | null } | null => {
     if (clearNewArtworkForm) { clearNewArtworkForm = false; return null; }
     const values = new Map<string, string>();
     for (const id of NEW_ARTWORK_FIELDS) {
@@ -7239,9 +7219,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       if (field) values.set(id, field.value);
     }
     if (values.size === 0) return null;
-    const active = document.activeElement as HTMLInputElement | null;
-    const focus = active && styleHost.contains(active) && NEW_ARTWORK_FIELDS.includes(active.id as never) ? active.id : null;
-    return { values, focus, selection: [active?.selectionStart ?? null, active?.selectionEnd ?? null] };
+    const active = document.activeElement;
+    const focus = active && styleHost.contains(active) && values.has(active.id) ? active.id : null;
+    let selection: readonly [number, number] | null = null;
+    if (focus && active instanceof HTMLInputElement && active.selectionStart !== null) {
+      selection = [active.selectionStart, active.selectionEnd!];
+    }
+    return { values, focus, selection };
   };
   const restoreNewArtworkDraft = (draft: NonNullable<ReturnType<typeof newArtworkDraft>>): void => {
     // Captured and restored inside one synchronous redraw, so the style and garment cannot change in between.
@@ -7249,10 +7233,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const field = styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
       if (field && field.value !== value) field.value = value;
     }
-    const focused = draft.focus ? styleHost.querySelector<HTMLInputElement>(`#${draft.focus}`) : null;
-    if (focused) {
-      focused.focus();
-      if (draft.selection[0] !== null) focused.setSelectionRange(draft.selection[0], draft.selection[1]); // a caret was only captured from a field that keeps one
+    const focused = draft.focus ? styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${draft.focus}`) : null;
+    focused?.focus();
+    // Focus listeners run synchronously and can replace the control or change its input type.
+    if (draft.selection && focused instanceof HTMLInputElement && document.activeElement === focused && focused.selectionStart !== null) {
+      focused.setSelectionRange(...draft.selection);
     }
   };
   const renderStyleHosts = (
@@ -7613,7 +7598,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const checkRecipeReport = sourceCannotDraft ? null : checkRecipe === recipe && recipe.name === "jeans"
       ? jeansAssessment!.report!
       : garmentReportForCurrentStyle(checkRecipe);
-    const failedChecks: Note[] = sourceCannotDraft || checkRecipeReport === null ? [] : checkRecipeReport.checks
+    const failedChecks: Note[] = checkRecipeReport === null ? [] : checkRecipeReport.checks
       .filter((check) => !check.ok).map((check) => ({ field: CHECK_FIELDS[check.name], level: "warn", text: `${check.name}: ${check.detail}` }));
     const materialNote = materialCompatibilityNote();
     // Piece frames for surface bounds/coverage checks, at base size. Built
@@ -7829,12 +7814,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     } else if (view === "body") {
       if (bodyFigureOn) {
         const shown: readonly FigureView[] = bodyCroquisView === "front-back" ? ["front", "back"] : [bodyCroquisView];
-        const baseBlock = bodyGarmentOn && semanticSizeReady(0) ? semanticSizeBlock(0) : null;
+        const baseBlock = bodyGarmentOn ? readySemanticSizeBlock(0) : null;
         const overlays = new Map<FigureView, ReturnType<typeof garmentOverlay>>();
         if (baseBlock) for (const v of shown) overlays.set(v, garmentOverlay(baseBlock, measurements, v, recipe.name, palette));
         canvasContent = renderFigures(measurements, shown, {
           used: recipe.fields, hems: (v) => overlays.get(v)?.hems ?? [], palette,
-          ...(baseBlock ? { overlay: (v: FigureView) => overlays.get(v)?.svg ?? "" } : {}),
+          ...(baseBlock ? { overlay: (v: FigureView) => overlays.get(v)!.svg } : {}),
         });
         if (bodyGarmentOn) {
           canvasContent += `<p class="figure-garment-note" role="status" data-figure-garment-note>${escapeUiText(
@@ -8668,6 +8653,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           flash(message, UI_INLINE.lineActive);
         }).finally(() => {
           release();
+          if (!isCurrentMount()) return;
           const currentNext = root.querySelector<HTMLButtonElement>("#journey-next");
           if (currentNext) {
             currentNext.disabled = actionHold?.recoveryMessage !== undefined;
@@ -9161,15 +9147,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const shift = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)/.exec(transform);
     if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || !(rect.width > 0) || !(rect.height > 0) || !shift) return null;
     const scale = Math.min(rect.width / box[2]!, rect.height / box[3]!);
-    return {
+    if (!(scale > 0)) return null;
+    const point = {
       x: box[0]! + (at.clientX - rect.left - (rect.width - box[2]! * scale) / 2) / scale - Number(shift[1]),
       y: box[1]! + (at.clientY - rect.top - (rect.height - box[3]! * scale) / 2) / scale - Number(shift[2]),
     };
+    return Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null;
   };
   const previewDirectDrag = (drag: DirectDrag): void => {
     const moved = directMoves(drag.target, drag.gesture, drag.delta).reduce((piece, { handle, delta }) =>
       moveHandle(piece, handle, { x: handle.pos.x + delta.x, y: handle.pos.y + delta.y }), drag.target.piece);
-    const group = drag.svg.querySelectorAll(PIECE_GROUPS)[drag.target.index];
+    const group = patternGroup(drag.svg, drag.target.index);
     group?.querySelector("path:not([stroke-dasharray])")?.setAttribute("d", pieceToPath(moved));
     group?.querySelector("path[stroke-dasharray]")?.setAttribute("visibility", "hidden");
     drag.svg.querySelectorAll(":scope > [data-seam-marks]").forEach((marks) => marks.setAttribute("visibility", "hidden"));
@@ -9246,21 +9234,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       result: { placement: context.start, attempted: context.start, ok: true, message: "" },
     };
   });
+  const artworkDragItem = (drag: ArtworkDrag): SVGElement | undefined =>
+    [...drag.svg.querySelectorAll<SVGElement>("[data-artwork-item]")].find((item) => item.dataset.artworkItem === drag.id);
   addMountWindowListener("pointermove", (event) => {
     const drag = canvasDrag;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const at = directPoint(drag.svg, drag.transform, event);
-    if (!at) return;
+    if (!at) { draw(); return; }
     if (drag.kind === "direct") {
       drag.delta = { x: at.x - drag.origin.x, y: at.y - drag.origin.y };
       previewDirectDrag(drag);
       return;
     }
+    const item = artworkDragItem(drag);
+    if (!item) { draw(); return; }
     drag.result = drag.mode === "move"
       ? moveArtwork(drag.start, drag.frame, drag.area, { x: at.x - drag.origin.x, y: at.y - drag.origin.y }, drag.role, drag.ink)
       : resizeArtwork(drag.start, drag.frame, drag.area, at, drag.role, drag.ink);
-    const item = [...drag.svg.querySelectorAll<SVGElement>("[data-artwork-item]")].find((element) => element.dataset.artworkItem === drag.id);
-    if (!item) return;
     item.insertAdjacentHTML("afterend", artworkItemsMarkup(
       [artworkDrawItem(drag.result.attempted, drag.frame, drag.area, drag.result.ok)], true));
     item.remove();
@@ -9276,7 +9266,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     }
     const context = artworkGestureContext(drag.id, drag.role);
     const unchanged = drag.result.ok && drag.result.attempted === drag.start;
-    if (!context || unchanged) { draw(); return; }
+    if (!context || unchanged || !artworkDragItem(drag)) { draw(); return; }
     finishArtworkGesture(context.index, drag.id, drag.result, drag.mode === "move" ? "Moved" : "Resized");
   });
   addMountWindowListener("pointercancel", (event) => {

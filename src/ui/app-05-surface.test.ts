@@ -527,6 +527,39 @@ describe("surface artwork panel (Slice 126)", () => {
     expect(redrawn.value).toBe("hem-print");
     expect(document.activeElement).toBe(redrawn);
     expect([redrawn.selectionStart, redrawn.selectionEnd]).toEqual([2, 4]);
+    const width = root.querySelector<HTMLInputElement>("#surface-new-width")!;
+    width.value = "7";
+    width.focus();
+    expect(width.selectionStart).toBeNull();
+    const style = root.querySelector<HTMLSelectElement>("#style-target")!;
+    style.selectedIndex = (style.selectedIndex + 1) % style.options.length;
+    style.dispatchEvent(new Event("change", { bubbles: true }));
+    const nextWidth = root.querySelector<HTMLInputElement>("#surface-new-width")!;
+    expect(nextWidth).not.toBe(width);
+    expect(nextWidth.value).toBe("7");
+    expect(document.activeElement).toBe(nextWidth);
+    expect(nextWidth.selectionStart).toBeNull();
+
+    const text = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+    text.value = "1234";
+    text.focus();
+    text.setSelectionRange(1, 3);
+    const changeType = (event: FocusEvent): void => {
+      const next = event.target;
+      if (next instanceof HTMLInputElement && next.id === text.id && next !== text) next.type = "number";
+    };
+    root.addEventListener("focusin", changeType);
+    try {
+      root.querySelector<HTMLButtonElement>("#view-pattern")!.click();
+      const replacement = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+      expect(replacement).not.toBe(text);
+      expect(replacement.type).toBe("number");
+      expect(replacement.value).toBe("1234");
+      expect(document.activeElement).toBe(replacement);
+      expect(replacement.selectionStart).toBeNull();
+    } finally {
+      root.removeEventListener("focusin", changeType);
+    }
   });
 
   it("survives a hostile save and recovers through explicit edits", () => {

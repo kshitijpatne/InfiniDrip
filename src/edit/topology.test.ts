@@ -1,12 +1,15 @@
 import { webcrypto } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as drafting from "../drafting";
+import * as topology from "./topology";
 import { GARMENTS, STANDARD_M, edgeEnd, edgeLength, edgeStart, interfaceLength, pieceDarts, stitchChecks, type Edge, type GarmentRecipe, type Piece } from "../drafting";
 import { cubicLength, cubicPoint, type CubicBezier, type Point } from "../geometry";
 import type { Block } from "../drafting/block";
 import {
   appendSemanticEditOperations, blockingGeometryIssue, createAnchorMoveOperation, createTopologyOperation, emptySemanticEditDocument,
   evaluateSemanticEditDocument, inspectSemanticEditCandidate, parseSemanticEditDocument, redoSemanticEdit,
-  mergeConcurrentEditOperations, rebaseSemanticEditDocument, replaySemanticEditsForDrafts, semanticAnchorCatalog, semanticEditSourceFingerprint, undoSemanticEdit, type SemanticEditDocument,
+  mergeConcurrentEditOperations, rebaseSemanticEditDocument, replaySemanticEditsForDrafts, requireSemanticEditSize,
+  semanticAnchorCatalog, semanticEditSourceFingerprint, undoSemanticEdit, type SemanticEditDocument,
 } from "./semantic-edit";
 import { outlinePoints } from "../render/allowance";
 import { resolveNotch } from "../render/notch";
@@ -150,7 +153,17 @@ describe("topology edits in a saved document", () => {
     const undone = undoSemanticEdit(undoSemanticEdit(undoSemanticEdit(document)));
     expect(undone.operations).toEqual([]);
     expect(redoSemanticEdit(undone).operations.map((operation) => operation.id)).toEqual(["t-dart"]);
-    expect(evaluateSemanticEditDocument(recipe, STANDARD_M, options, undone, fingerprint).status).toBe("ready");
+    const ready = evaluateSemanticEditDocument(recipe, STANDARD_M, options, undone, fingerprint);
+    expect(ready.status).toBe("ready");
+    expect(requireSemanticEditSize(ready, 0)).toEqual(block);
+    // A close-dart action names the upper leg, not the original host edge.
+    const close = createTopologyOperation(recipe, fingerprint, afterDart, "t-close", { type: "remove-dart", roleId, upperLeg: "dart-d1-a" });
+    const closed = appendSemanticEditOperations(appendSemanticEditOperations(doc, [dart]), [close]);
+    expect(parseSemanticEditDocument(JSON.parse(JSON.stringify(closed)))).toEqual(closed);
+    for (const action of [{ ...close.action, upperLeg: "" }, { ...close.action, roleId: "" }, { ...curve.action, to: "arc" }]) {
+      const original = action.type === "edge-kind" ? curve : close;
+      expect(parseSemanticEditDocument({ ...doc, operations: [{ ...original, action }] })).toBeNull();
+    }
 
     // The same document is rebased, step by step, onto an unchanged base.
     const rebased = rebaseSemanticEditDocument(document, recipe, block, fingerprint);
@@ -479,4 +492,73 @@ it("says why a shape change cannot be made: an edge already that kind, with no l
     ? { ...candidate, name: "moved-apart" } : candidate) } } };
   expect(() => applyTopologyAction(apart, { type: "remove-dart", roleId, upperLeg: "dart-d1-a" })).toThrow("The dart's two legs are no longer side by side.");
   expect(topologyRefusal(block, "missing-piece", edge)).toBe('This garment has no "missing-piece" piece.');
+});
+
+it("refuses to offer a shape change after an unexpected dart lookup failure", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const [roleId, edge] = hosts(block)[0]!;
+  const before = structuredClone(block);
+  const lookup = vi.spyOn(drafting, "pieceDarts");
+  try {
+    lookup.mockImplementationOnce(() => { throw null; });
+    expect(topologyRefusal(block, roleId, edge)).toBe("This edge cannot be changed.");
+    lookup.mockImplementationOnce(() => { throw "Dart data could not be read"; });
+    expect(() => applyTopologyAction(block, { type: "add-dart", roleId, edge, key: "d1",
+      at: 0.5, widthCm: 1, depthCm: 3, skewCm: 0 })).toThrow("This edge cannot be changed.");
+    expect(block).toEqual(before);
+    expect(topologyRefusal(block, roleId, edge)).toBeNull();
+    expect(topologyRefusal(block, roleId, "lost-edge")).toMatch(/not on this piece/);
+  } finally {
+    lookup.mockRestore();
+  }
+});
+
+it("keeps malformed host geometry out of shape changes", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const [roleId, edge] = hosts(block)[0]!;
+  const curved = applyTopologyAction(block, { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 1 });
+  const piece = curved.roles[roleId]!;
+  const edges = piece.edges.map((part) => part.name === edge && part.kind === "curve" ? {
+    ...part, curve: { ...part.curve, control1: { ...part.curve.control1, x: NaN }, end: { x: Infinity, y: 0 } },
+  } : part);
+  const malformed = { ...curved, roles: { ...curved.roles, [roleId]: { ...piece, edges } } };
+  const before = structuredClone(malformed);
+  expect(() => applyTopologyAction(malformed, { type: "add-dart", roleId, edge, key: "d1",
+    at: 0.5, widthCm: 1, depthCm: 3, skewCm: 0 })).toThrow("cannot be measured for a dart");
+  expect(() => applyTopologyAction(malformed, { type: "edge-kind", roleId, edge, to: "line", bulgeCm: 0 }))
+    .toThrow("cannot be measured to change its shape");
+  expect(malformed).toEqual(before);
+});
+
+it("keeps size replay and saved history intact if applying a genuine shape change throws unexpectedly", async () => {
+  const recipe = GARMENTS.find(({ name }) => name === "tee")!;
+  const block = draft(recipe);
+  const fingerprint = await semanticEditSourceFingerprint(recipe.name, block, webcrypto as unknown as Crypto);
+  const [roleId, edge] = hosts(block)[0]!;
+  const cut = createTopologyOperation(recipe, fingerprint, block, "dart", { type: "add-dart", roleId, edge, key: "d1",
+    at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 });
+  const saved = appendSemanticEditOperations(emptySemanticEditDocument(recipe.name, fingerprint), [cut]);
+  const copy = structuredClone(saved);
+  const apply = vi.spyOn(topology, "applyTopologyAction");
+  try {
+    apply.mockImplementationOnce(() => { throw "Unexpected geometry failure"; });
+    const [result] = replaySemanticEditsForDrafts(recipe, saved, fingerprint, [{ label: "Base", measurements: STANDARD_M, block }]);
+    expect(result!.block).toBe(block);
+    expect(result!.issues).toContainEqual(expect.objectContaining({
+      code: "invalid-operation", operationId: "dart", sizeLabel: "Base", message: "Size Base: A shape change could not be applied.",
+    }));
+    apply.mockImplementationOnce(() => { throw new Error("Unexpected geometry failure"); });
+    const refused = rebaseSemanticEditDocument(saved, recipe, block, fingerprint);
+    expect(refused.ok).toBe(false);
+    expect(refused.issues).toContainEqual(expect.objectContaining({
+      code: "invalid-operation", operationId: "dart", message: "A shape change cannot be applied to the new pattern.",
+    }));
+    expect(refused.document).toBe(saved);
+    expect(saved).toEqual(copy);
+    apply.mockImplementationOnce(() => { throw new TopologyError("There is no room for the dart."); });
+    expect(rebaseSemanticEditDocument(saved, recipe, block, fingerprint).issues[0]?.message).toBe("There is no room for the dart.");
+    expect(rebaseSemanticEditDocument(saved, recipe, block, fingerprint).ok).toBe(true);
+  } finally {
+    apply.mockRestore();
+  }
 });

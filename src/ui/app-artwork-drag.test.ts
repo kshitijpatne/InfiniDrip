@@ -51,15 +51,21 @@ const pixelPerCm = (root: ParentNode): void => {
   const box = svg.getAttribute("viewBox")!.trim().split(/\s+/).map(Number);
   svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: box[2]!, height: box[3]!, right: box[2]!, bottom: box[3]!, x: 0, y: 0, toJSON: () => ({}) });
 };
-const drag = (root: ParentNode, selector: string, from: { x: number; y: number }, to: { x: number; y: number }): void => {
+const beginDrag = (root: ParentNode, selector: string, from: { x: number; y: number }) => {
   const svg = q<SVGSVGElement>(root, "#analysis-host svg");
   const box = svg.getAttribute("viewBox")!.trim().split(/\s+/).map(Number);
   const layer = q(root, "[data-artwork-layer]");
   const [, sx, sy] = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)/.exec(layer.getAttribute("transform")!)!.map(Number) as [number, number, number];
   const at = (p: { x: number; y: number }) => ({ clientX: p.x + sx - box[0]!, clientY: p.y + sy - box[1]! });
   q(root, selector).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, ...at(from) }));
-  window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, ...at(to) }));
-  window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, ...at(to) }));
+  return (type: "pointermove" | "pointerup", to: { x: number; y: number }): void => {
+    window.dispatchEvent(new MouseEvent(type, { bubbles: true, ...at(to) }));
+  };
+};
+const drag = (root: ParentNode, selector: string, from: { x: number; y: number }, to: { x: number; y: number }): void => {
+  const send = beginDrag(root, selector, from);
+  send("pointermove", to);
+  send("pointerup", to);
 };
 
 describe("artwork moved and resized on its piece", () => {
@@ -108,6 +114,41 @@ describe("artwork moved and resized on its piece", () => {
     expect(q(root, "[data-artwork-note]").textContent).toMatch(/too close|off the/);
     expect({ dx: field(root, "dx"), dy: field(root, "dy"), scale: field(root, "scale") }).toEqual(before);
   }, 30_000);
+
+  it("cancels a drag if its drawing disappears or loses its coordinates, and the next drag still saves", async () => {
+    const root = await shirtWithMark();
+    const dx = field(root, "dx");
+    const stored = () => {
+      q(root, "#save-pattern").click();
+      return JSON.parse(localStorage.getItem("patternworks_save_v1")!).surface;
+    };
+    const before = stored();
+    for (const phase of ["pointermove", "pointerup", "invalid coordinates", "invalid scale"] as const) {
+      pixelPerCm(root);
+      const send = beginDrag(root, "[data-artwork-grab]", { x: 0, y: 0 });
+      send("pointermove", { x: 1, y: 0 });
+      if (phase === "invalid coordinates") {
+        const svg = q<SVGSVGElement>(root, "#analysis-host svg");
+        const rect = svg.getBoundingClientRect();
+        svg.getBoundingClientRect = () => ({ ...rect, left: NaN });
+        send("pointermove", { x: 2, y: 0 });
+      } else if (phase === "invalid scale") {
+        q(root, "#analysis-host svg").setAttribute("viewBox", "0 0 -1 -1");
+        send("pointermove", { x: 2, y: 0 });
+      } else {
+        q(root, "#analysis-host [data-artwork-item]").remove();
+        if (phase === "pointermove") send("pointermove", { x: 2, y: 0 });
+      }
+      send("pointerup", { x: 2, y: 0 });
+      expect(q(root, "[data-artwork-grab]")).not.toBeNull();
+      expect(field(root, "dx"), phase).toBe(dx);
+    }
+    expect(stored()).toEqual(before);
+    pixelPerCm(root);
+    drag(root, "[data-artwork-grab]", { x: 0, y: 0 }, { x: 1, y: 0 });
+    expect(field(root, "dx")).toBeCloseTo(dx + 1, 6);
+    expect(stored()).not.toEqual(before);
+  }, 90_000);
 
   it("Export leaves the pattern alone: no grab boxes once the style is confirmed and checked", async () => {
     const root = await shirtWithMark();

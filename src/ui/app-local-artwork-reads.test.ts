@@ -5,6 +5,11 @@ import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { waitForMaker } from "../../test-support/maker-settled";
 import { mountApp, unmountApp } from "./app";
+import * as techPack from "../export/techpack";
+import { STANDARD_M, WOVEN_SHIRT } from "../drafting";
+import { DEFAULT_FABRIC } from "../render";
+import { DEFAULT_WORKSPACE, defaultStretchFabricForGarment, saveToStorage } from "./persist";
+import { surfaceAdd, surfaceKey } from "../surface/store";
 import type { ArtworkAssetStore, StoredArtworkAsset } from "../surface/artwork-store";
 import type { InspectedArtworkFile } from "../surface/artwork-file";
 
@@ -128,3 +133,60 @@ describe("a person's own picture on the Export stage", () => {
     expect(q(later, "[data-surface-asset-status]").textContent).toContain("mine.png");
   }, 60_000);
 });
+
+it("recovers the Export reader after a reading fault and tolerates its optional host disappearing", async () => {
+  const files = savedFiles();
+  const { root } = await shirtWithOwnPicture(goodPixels);
+  const details = q<HTMLDetailsElement>(root, "#export-reader");
+  details.open = true;
+  const reader = () => q(root, "#export-reader-body");
+  expect(reader().querySelector("[data-export-reader-section=artwork]")?.textContent).toContain("mine.png");
+  const read = vi.spyOn(techPack, "techPackReading");
+  try {
+    read.mockImplementationOnce(() => { throw new Error("The measurement table is currently unavailable."); });
+    q(root, "#view-body").click();
+    expect(reader().textContent).toBe("The tech pack cannot be read until the pattern passes Check. Fix the values that fail, then come back.");
+    expect(reader().querySelector("table")).toBeNull();
+    expect(q(root, "#analysis-host svg")).not.toBeNull();
+    expect(files.size).toBe(0);
+    details.remove();
+    q(root, "#view-pattern").click();
+    expect(q(root, "#analysis-host svg")).not.toBeNull();
+    expect(root.querySelector("[data-render-failed]")).toBeNull();
+    q(root, "#export-host").append(details);
+    q(root, "#view-body").click();
+    expect(reader().querySelector("[data-export-reader-section=measurements] table")).not.toBeNull();
+    expect(details.open).toBe(true);
+    expect(reader().textContent).toContain("mine.png");
+    expect(files.size).toBe(0);
+  } finally {
+    read.mockRestore();
+  }
+}, 90_000);
+
+it("previews a saved image even when its pattern no longer contains the assigned role", async () => {
+  const assets = memoryStore();
+  const assetId = "local-3e4a74dc037744028c9a0bb9264795b4-png";
+  const blob = new Blob(["saved picture"], { type: "image/png" });
+  await assets.store.put({ assetId, name: "mine.png", mimeType: "image/png", blob });
+  const create = vi.fn(() => "blob:removed-pocket-picture");
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = create;
+    static revokeObjectURL = vi.fn();
+  });
+  const targetStyle = WOVEN_SHIRT.styles[0]!.name;
+  const surface = surfaceAdd({}, surfaceKey("woven-shirt", targetStyle), targetStyle, {
+    id: "old-pocket-mark", kind: "print", pieceRole: "removed-pocket", widthCm: 4, heightCm: 4, assetId,
+    sourceName: "mine.png", zOrder: 0, transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 },
+  });
+  expect(saveToStorage(STANDARD_M, DEFAULT_FABRIC, {}, { ...DEFAULT_WORKSPACE, garment: "woven-shirt", targetStyle,
+    stretchFabric: defaultStretchFabricForGarment("woven-shirt") }, undefined, surface)).toBe(true);
+  const root = document.body.appendChild(document.createElement("div"));
+  mountApp(root, { artworkAssetStore: assets.store, readArtworkPixels: goodPixels });
+  root.querySelector<HTMLButtonElement>("#welcome-skip")?.click();
+  q(root, "#journey-step-fit").click();
+  await waitForMaker(() => expect(q(root, "[data-surface-asset-status]").textContent).toContain("mine.png"));
+  expect(q<HTMLImageElement>(root, "[data-surface-asset-preview]").getAttribute("src")).toBe("blob:removed-pocket-picture");
+  expect(root.querySelector("#analysis-host [data-artwork-item]")).toBeNull();
+  expect(create.mock.calls).toEqual([[blob]]);
+}, 60_000);

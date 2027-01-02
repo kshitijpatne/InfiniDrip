@@ -4,7 +4,8 @@ import type { Block } from "../drafting/block";
 import { moveHandle, pieceHandles, straightenEdgeMoves } from "./edit";
 import { edgeLength, edgeStart, edgeEnd } from "../drafting";
 import { distance } from "../geometry";
-import { SEAM_MATCH_TOLERANCE_CM, planSeamMatch, seamPairsForPiece, seamSideEdges } from "./seam-link";
+import { draftSkirt } from "../drafting/skirt";
+import { SEAM_MATCH_TOLERANCE_CM, nearestSeamRoot, planSeamMatch, seamPairsForPiece, seamSideEdges } from "./seam-link";
 
 const optionsFor = (recipe: GarmentRecipe): Record<string, number> => Object.fromEntries((recipe.options ?? [])
   .filter((option) => !option.optional && option.appliesToStarterEntryId === undefined)
@@ -154,4 +155,40 @@ it("names the limit that stops one corner matching a seam: too short, out of rea
   // Asking for the length the edge already has leaves nothing to move.
   expect(asks(length)).toEqual({ ok: false, reason: "No corner of the other side can move without leaving the fold line." });
   expect(JSON.stringify(block)).toBe(snapshot);
+});
+
+describe("seam matching only accepts a measurable length", () => {
+  it("finds the nearest root outside speculative moves that cannot be measured", () => {
+    const failBetween = (t: number): number => {
+      if (t < -3) throw "The moved outline cannot be measured";
+      if (t > 3) return Infinity;
+      return (t - 1.25) * (t + 2.5);
+    };
+    expect(nearestSeamRoot(failBetween, 8)).toBeCloseTo(1.25, 7);
+    expect(nearestSeamRoot(failBetween, Infinity)).toBeNull();
+  });
+
+  it("refuses sign changes across a nonfinite interval or a finite discontinuity", () => {
+    const torn = (t: number): number => t < 0.02 ? -1 : t < 0.03 ? NaN : 1;
+    expect(nearestSeamRoot(torn, 8)).toBeNull();
+    expect(nearestSeamRoot((t) => t < 0.025 ? -1 : 1, 8)).toBeNull();
+  });
+});
+
+it("distinguishes a gathered join from an eased seam whose measured lengths miss its band", () => {
+  const skirt = draftSkirt(STANDARD_M, { tierCount: 3, tierGatherRatio: 1.25 });
+  const gather = skirt.stitches.find((stitch) => stitch.gather !== undefined)!;
+  const roleA = gather.a.edges[0]!.piece;
+  const roleB = gather.b.edges[0]!.piece;
+  const pair = (block: Block, role: string) => seamPairsForPiece(block, role).find((seam) => seam.label === gather.label)!;
+  const first = pair(skirt, roleA);
+  expect(first).toMatchObject({ kind: "gathered", status: "matched" });
+  expect(first.partnerLength / first.mineLength).toBeCloseTo(1.25, 5);
+  // Treating those same measured edges as a narrow eased seam would fail on either selected side.
+  const { gather: _, ...edges } = gather;
+  const ungathered = { ...skirt, stitches: [{ ...edges, ease: { lo: -0.1, hi: 0.1 } }] };
+  expect(pair(ungathered, roleA)).toMatchObject({ kind: "eased", status: "differs" });
+  expect(pair(ungathered, roleB)).toMatchObject({ kind: "eased", status: "differs" });
+  const missing = { edges: [{ piece: "removed-tier", edge: "top" }, ...gather.a.edges] };
+  expect(seamSideEdges(skirt, missing)).toEqual(seamSideEdges(skirt, gather.a));
 });

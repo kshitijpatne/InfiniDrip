@@ -4,6 +4,8 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountApp, unmountApp } from "./app";
+import * as seamMatching from "../edit/seam-link";
+import { TEE, type Block, type Piece } from "../drafting";
 import { openPatternEdit } from "./pattern-edit.test-support";
 
 const roots: HTMLElement[] = [];
@@ -30,6 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   unmountApp();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   roots.splice(0).forEach((root) => root.remove());
 });
@@ -147,16 +150,98 @@ it("matches the shoulder of the edited front and undoes the partner change as on
   const shoulder = () => [...root.querySelectorAll<HTMLElement>("[data-seam-legend] li")]
     .find((row) => row.textContent?.includes("Shoulder seam"))!;
   expect(shoulder().dataset.seamState).toBe("differs");
-  const match = shoulder().querySelector<HTMLButtonElement>("[data-seam-match]")!;
-  expect(match.disabled).toBe(false);
-  match.click();
+  const match = () => shoulder().querySelector<HTMLButtonElement>("[data-seam-match]")!;
+  const cut = outline(root);
+  const back = root.querySelector<SVGGElement>("g.pattern-block-control[data-pattern-piece-index='1']")!;
+  const transform = back.getAttribute("transform");
+  const marks = () => [...root.querySelectorAll("#analysis-host [data-seam-marks]")].map((group) => group.getAttribute("transform"));
+  expect(marks()).toContain(transform);
+  back.remove();
+  window.dispatchEvent(new Event("resize"));
+  expect(marks()).not.toContain(transform);
+  expect(marks()).not.toHaveLength(0);
+  root.querySelector<HTMLButtonElement>("#view-pattern")!.click();
+  expect(marks()).toContain(transform);
+  const unaffected = [...root.querySelectorAll("g.pattern-block-control > path:not([stroke-dasharray])")].map((path) => path.getAttribute("d"));
+  const rendered = seamMatching.planSeamMatch;
+  const planner = vi.spyOn(seamMatching, "planSeamMatch");
+  // The displayed plan was enabled. When it is evaluated again on activation, a refusal leaves the edit alone.
+  planner.mockImplementationOnce(rendered).mockReturnValueOnce({ ok: false, reason: "The other seam needs adjustment first." });
+  expect(match().disabled).toBe(false);
+  match().click();
+  expect(feedback(root)).toBe("Not applied. The other seam needs adjustment first.");
+  expect(outline(root)).toBe(cut);
+  expect(shoulder().dataset.seamState).toBe("differs");
+  planner.mockImplementationOnce(rendered).mockImplementationOnce((...args) => {
+    const plan = rendered(...args);
+    if (!plan.ok) throw new Error(plan.reason);
+    return { ...plan, delta: { x: NaN, y: 0 } };
+  });
+  match().click();
+  expect(feedback(root)).toBe("The edit could not be saved.");
+  expect([...root.querySelectorAll("g.pattern-block-control > path:not([stroke-dasharray])")].map((path) => path.getAttribute("d"))).toEqual(unaffected);
+  expect(shoulder().dataset.seamState).toBe("differs");
+  planner.mockRestore();
+  match().click();
   expect(feedback(root)).toMatch(/Moved the shoulder corner .* cm so seam 1 matches/);
   expect(shoulder().dataset.seamState).toBe("matched");
   expect(root.querySelectorAll("[data-remove-dart]")).toHaveLength(1);
   undo(root);
   expect(shoulder().dataset.seamState).toBe("differs");
   expect(root.querySelectorAll("[data-remove-dart]")).toHaveLength(1);
+  const tip = root.querySelector<SVGElement>("[data-dart-tip]")!;
+  tip.focus();
+  expect(document.activeElement).toBe(tip);
   undo(root);
   expect(outline(root)).toBe(before);
   expect(shoulder().dataset.seamState).toBe("matched");
+  expect(document.activeElement?.id).toBe("editor-redo");
+  root.querySelector<HTMLButtonElement>("#editor-redo")!.click();
+  root.querySelector<SVGElement>("[data-dart-tip]")!.focus();
+  // When a host removes history controls during redraw, focus still has an accessible destination.
+  const query = Element.prototype.querySelector;
+  const detached = vi.spyOn(Element.prototype, "querySelector").mockImplementation(function (this: Element, selectors: string) {
+    if (this.id === "canvas-host" && selectors === "#editor-undo:enabled, #editor-redo:enabled") {
+      this.querySelectorAll("#editor-undo, #editor-redo").forEach((button) => button.remove());
+    }
+    return query.call(this, selectors);
+  });
+  undo(root);
+  detached.mockRestore();
+  expect(document.activeElement).toBe(root.querySelector("#pattern-edit-panel"));
+  expect(outline(root)).toBe(before);
+  root.querySelector<SVGElement>("#analysis-host [data-direct-handle]")!.focus();
+  expect(document.activeElement?.hasAttribute("data-direct-handle")).toBe(true);
 }, 55_000);
+
+it("drops edit handles when the selected role disappears between rendering and a resize", async () => {
+  const draft = TEE.draft;
+  const blocks = new Map<string, { block: Block; roles: Record<string, Piece> }>();
+  const model = vi.spyOn(TEE, "draft").mockImplementation((values, options) => {
+    const key = JSON.stringify([values, options]);
+    const found = blocks.get(key);
+    if (found) return found.block;
+    const drafted = draft(values, options);
+    const roles = { ...drafted.roles };
+    const block = { ...drafted, roles };
+    blocks.set(key, { block, roles });
+    return block;
+  });
+  const root = await openTee("front");
+  const originals = [...blocks.values()].map(({ roles }) => ({ roles, front: roles.front! }));
+  expect(root.querySelector("[data-direct-handle]")).not.toBeNull();
+  try {
+    // A refreshed draft loses the selected role while the old Pattern SVG is still mounted.
+    for (const { roles } of originals) delete roles.front;
+    window.dispatchEvent(new Event("resize"));
+    expect(root.querySelector("[data-direct-handle]")).toBeNull();
+    expect(root.querySelector("[data-seam-legend]")).toBeNull();
+    expect(root.querySelector("#pattern-edit-panel")).not.toBeNull();
+  } finally {
+    for (const { roles, front } of originals) roles.front = front;
+    model.mockRestore();
+  }
+  root.querySelector<HTMLButtonElement>("#view-pattern")!.click();
+  expect(root.querySelector("[data-direct-handle]")).not.toBeNull();
+  expect(root.querySelector("[data-seam-legend]")).not.toBeNull();
+}, 30_000);

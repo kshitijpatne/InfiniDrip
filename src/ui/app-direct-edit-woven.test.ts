@@ -4,6 +4,7 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountApp, unmountApp } from "./app";
+import { WOVEN_SHIRT } from "../drafting";
 import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 
 const q = <T extends Element = HTMLElement>(root: ParentNode, selector: string): T => root.querySelector<T>(selector)!;
@@ -141,3 +142,56 @@ describe("Woven shirt pattern edit that is not ready at every size", () => {
     root.remove();
   }, 90_000);
 });
+
+it("pauses an edited pattern on a draft fault, then recovers the same drawing and saved operation", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  mountApp(root);
+  root.querySelector<HTMLElement>("#welcome-skip")?.click();
+  q(root, "#garment-woven-shirt").click();
+  openPatternEdit(root, "woven front");
+  await waitForPatternEdit(root, "valid");
+  const control = q<HTMLInputElement>(root, 'input[data-editor-coordinate][data-editor-axis="x"][data-editor-handle-id*="/control/"]');
+  control.value = String(Number(control.value) + 0.01);
+  control.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
+  const outline = () => q(root, "#analysis-host .pattern-block-control[aria-pressed=true] > path:not([stroke-dasharray])").getAttribute("d");
+  const drawn = outline();
+  q(root, "#save-pattern").click();
+  const savedEdits = () => JSON.parse(localStorage.getItem("patternworks_save_v1")!).semanticEdits;
+  const original = savedEdits();
+  expect(original.operations).toHaveLength(1);
+  const chest = () => q<HTMLInputElement>(root, "input[data-field=chest]");
+  const starting = chest().value;
+  const changed = Number(starting) + 2;
+  const draft = WOVEN_SHIRT.draft;
+  const unreliable = vi.spyOn(WOVEN_SHIRT, "draft").mockImplementation((values, options) => {
+    if (values.chest === changed) throw "The source draft failed";
+    return draft(values, options);
+  });
+  const enter = (text: string): void => {
+    const field = chest();
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    enter(String(changed));
+    expect(root.textContent).toContain("This garment could not be opened. Choose it again from the garment catalog.");
+    expect(root.querySelector("[data-render-failed]")).toBeNull();
+    expect(root.querySelector("[data-direct-handle]")).toBeNull();
+    expect(q<HTMLButtonElement>(root, "#export-svg").disabled).toBe(true);
+    q(root, "#view-check").click();
+    expect(q(root, "[data-semantic-output-paused]").textContent).toContain("pattern edits need review");
+    const check = q(root, "#analysis-host").textContent;
+    expect(check).toContain("This garment could not be opened. Choose it again from the garment catalog.");
+    expect(check).not.toContain("all checks pass");
+    expect(savedEdits()).toEqual(original);
+  } finally {
+    unreliable.mockRestore();
+  }
+  enter(starting);
+  q(root, "#view-pattern").click();
+  await waitForPatternEdit(root, "valid");
+  expect(outline()).toBe(drawn);
+  expect(savedEdits()).toEqual(original);
+  expect(q<HTMLButtonElement>(root, "#editor-undo").disabled).toBe(false);
+}, 90_000);

@@ -135,7 +135,7 @@ export function topologyRefusal(block: Block, roleId: string, edge: string): str
     if (pieceDarts(piece).some((dart) => dart.legs.includes(found.name))) return "This is part of a dart. Remove the dart to change it.";
     return null;
   } catch (error) {
-    return (error as TopologyError).message; // pieceOf and edgeIndex refuse with a TopologyError
+    return error instanceof Error ? error.message : "This edge cannot be changed.";
   }
 }
 
@@ -148,12 +148,13 @@ function edgeKind(block: Block, action: Extract<TopologyAction, { type: "edge-ki
   if (edge.kind === action.to) throw new TopologyError(`The ${plain(edge.name)} edge is already ${action.to === "curve" ? "curved" : "straight"}.`);
   const start = edgeStart(edge);
   const end = edgeEnd(edge);
+  const length = distance(start, end);
+  if (!finite(length)) throw new TopologyError("This edge cannot be measured to change its shape.");
   let next: Edge;
   if (action.to === "line") {
     next = line(edge.name, start, end);
   } else {
     if (!finite(action.bulgeCm)) throw new TopologyError("The curve depth is not a number.");
-    const length = distance(start, end);
     if (length < 1e-6) throw new TopologyError("This edge has no length to curve.");
     const dir = { x: (end.x - start.x) / length, y: (end.y - start.y) / length };
     // A positive depth bows the edge away from the inside of the piece.
@@ -191,6 +192,7 @@ function addDart(block: Block, action: Extract<TopologyAction, { type: "add-dart
   const hostEnd = edgeEnd(host);
   // On a curve the position and width are walked along the edge itself, so they mean the same as on a straight one.
   const length = curved ? cubicLength(curved, CURVE_STEPS) : distance(hostStart, hostEnd);
+  if (!finite(length)) throw new TopologyError("This edge cannot be measured for a dart.");
   const centre = action.at * length;
   const half = action.widthCm / 2;
   if (!(action.at > 0 && action.at < 1) || centre - half < MIN_CLEAR_CM || centre + half > length - MIN_CLEAR_CM) {

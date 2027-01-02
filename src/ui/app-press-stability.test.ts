@@ -98,10 +98,15 @@ describe("pressing a control while a measurement has focus", () => {
   it("has nothing to settle after a press that did not touch the cue, so the cue follows focus again at once", async () => {
     const { root, waist, cue } = withCueShowing();
     await tick(30); // the layout settles after the focus, before anything is pressed; the bar may be drawn again
-    const press = q(root, "#journey-next");
-    fire(press, "pointerdown");
-    fire(press, "pointercancel");
-    await tick(30);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const press = q(root, "#journey-next");
+      fire(press, "pointerdown");
+      fire(press, "pointercancel");
+      vi.advanceTimersByTime(1);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(cue.hidden).toBe(false);
     waist.blur();
     expect(cue.hidden).toBe(true);

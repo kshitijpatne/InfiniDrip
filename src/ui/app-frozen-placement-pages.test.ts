@@ -14,6 +14,9 @@ import { reachExportStage, addCaptureReadingForField, createMeasurementCaptureSe
 import { openPatternEdit, waitForPatternEdit } from "./pattern-edit.test-support";
 import { ARTWORK_CATALOG } from "../surface/artwork-library/catalog";
 import { SIZE_PLAN_SAVE_NOTE } from "./view";
+import * as gradeRun from "./grade-plan-run";
+import { WOVEN_SHIRT, type Block } from "../drafting";
+import { defaultStretchFabricForGarment } from "./persist";
 
 const q = <T extends Element = HTMLElement>(root: ParentNode, selector: string): T => root.querySelector<T>(selector)!;
 const record = ARTWORK_CATALOG[0]!;
@@ -91,22 +94,53 @@ describe("frozen production package placement pages", () => {
   }, 90_000);
 });
 
-async function prepareCustomRun(
-  workflow: Awaited<ReturnType<typeof openProjectWorkflow>>, root: HTMLElement, stopAt: "reviewed" | "approved" = "approved",
-): Promise<void> {
-  const now = "2026-10-01T12:00:00.000Z";
+const planDate = "2026-10-01T12:00:00.000Z";
+async function createCustomRunStyle(workflow: Awaited<ReturnType<typeof openProjectWorkflow>>): Promise<void> {
   const source = workflow.snapshot.activeStyle;
-  let session = createMeasurementCaptureSession(webcrypto.randomUUID(), "woven-shirt", now, source.id);
+  let session = createMeasurementCaptureSession(webcrypto.randomUUID(), "woven-shirt", planDate, source.id);
   for (const definition of getCaptureFieldDefinitions("woven-shirt")) {
     session = addCaptureReadingForField(session, definition.id, {
       id: webcrypto.randomUUID(), rawValue: String(definition.defaultValue), enteredUnit: definition.unit,
       provenance: "PRESET", evidenceStatus: "UNCONFIRMED", sourceLabel: "Digital starting values",
       captureMethod: null, capturedAt: null, measurer: null,
-    }, now);
+    }, planDate);
   }
   await workflow.loadMeasurementCapture("woven-shirt");
   await workflow.saveMeasurementCapture(session, []);
   await workflow.createCustomSizeStyle("Workshop graded shirt", materializeCustomSizeDesign(source.design, session));
+}
+
+async function saveCustomRunPlan(workflow: Awaited<ReturnType<typeof openProjectWorkflow>>, stopAt: "reviewed" | "approved",
+  editedBase?: Block): Promise<void> {
+  const capture = await workflow.loadMeasurementCapture("woven-shirt");
+  const context = await gradePlanContext.createGradePlanContext(workflow.snapshot.project.id, workflow.snapshot.activeStyle, capture!, webcrypto as unknown as Crypto, editedBase);
+  if (!context.ok) throw new Error(context.errors.join(" "));
+  const targets = context.value.targets.map(({ targetId }) => targetId);
+  const created = gradePlan.createGradePlanDraft(context.value.binding, context.value.targets, planDate);
+  if (!created.ok) throw new Error(created.errors.join(" "));
+  await workflow.saveGradePlan(created.value);
+  const drafted = gradePlan.updateGradePlanDraft(created.value, {
+    basis: { kind: "user-authored-digital-rule", decision: "Verify declared output sizes", digitalRange: "Base and Tall" },
+    declaredRange: "Base and Tall", baseSizeLabel: "Base", sizes: [{ label: "Base", position: 0 }, { label: "Tall", position: 1 }],
+    targets: created.value.targets.map((target) => ({ ...target,
+      deltas: [{ sizeLabel: "Base", deltaFromBase: 0 }, { sizeLabel: "Tall", deltaFromBase: 0 }] })), exceptions: [],
+  }, planDate);
+  if (!drafted.ok) throw new Error(drafted.errors.join(" "));
+  await workflow.saveGradePlan(drafted.value);
+  const reviewed = gradePlan.reviewGradePlan(drafted.value, targets, context.value.binding, planDate);
+  if (!reviewed.ok) throw new Error(reviewed.errors.join(" "));
+  await workflow.saveGradePlan(reviewed.value);
+  if (stopAt === "approved") {
+    const approved = gradePlan.approveGradePlan(reviewed.value, targets, context.value.binding, planDate);
+    if (!approved.ok) throw new Error(approved.errors.join(" "));
+    await workflow.saveGradePlan(approved.value);
+  }
+}
+
+async function prepareCustomRun(
+  workflow: Awaited<ReturnType<typeof openProjectWorkflow>>, root: HTMLElement, stopAt: "reviewed" | "approved" = "approved",
+): Promise<void> {
+  await createCustomRunStyle(workflow);
   unmountApp();
   mountApp(root, { projectWorkflow: workflow, readArtworkPixels: pixels });
   openPatternEdit(root);
@@ -126,29 +160,7 @@ async function prepareCustomRun(
   await waitForMaker(() => expect(observed.mock.calls.some((call) => call[4] !== undefined)).toBe(true));
   const editedBase = observed.mock.calls.find((call) => call[4] !== undefined)![4];
   observed.mockRestore();
-  const capture = await workflow.loadMeasurementCapture("woven-shirt");
-  const context = await gradePlanContext.createGradePlanContext(workflow.snapshot.project.id, workflow.snapshot.activeStyle, capture!, webcrypto as unknown as Crypto, editedBase);
-  if (!context.ok) throw new Error(context.errors.join(" "));
-  const targets = context.value.targets.map(({ targetId }) => targetId);
-  const created = gradePlan.createGradePlanDraft(context.value.binding, context.value.targets, now);
-  if (!created.ok) throw new Error(created.errors.join(" "));
-  await workflow.saveGradePlan(created.value);
-  const drafted = gradePlan.updateGradePlanDraft(created.value, {
-    basis: { kind: "user-authored-digital-rule", decision: "Verify declared output sizes", digitalRange: "Base and Tall" },
-    declaredRange: "Base and Tall", baseSizeLabel: "Base", sizes: [{ label: "Base", position: 0 }, { label: "Tall", position: 1 }],
-    targets: created.value.targets.map((target) => ({ ...target,
-      deltas: [{ sizeLabel: "Base", deltaFromBase: 0 }, { sizeLabel: "Tall", deltaFromBase: 0 }] })), exceptions: [],
-  }, now);
-  if (!drafted.ok) throw new Error(drafted.errors.join(" "));
-  await workflow.saveGradePlan(drafted.value);
-  const reviewed = gradePlan.reviewGradePlan(drafted.value, targets, context.value.binding, now);
-  if (!reviewed.ok) throw new Error(reviewed.errors.join(" "));
-  await workflow.saveGradePlan(reviewed.value);
-  if (stopAt === "approved") {
-    const approved = gradePlan.approveGradePlan(reviewed.value, targets, context.value.binding, now);
-    if (!approved.ok) throw new Error(approved.errors.join(" "));
-    await workflow.saveGradePlan(approved.value);
-  }
+  await saveCustomRunPlan(workflow, stopAt, editedBase);
   unmountApp();
   mountApp(root, { projectWorkflow: workflow, readArtworkPixels: pixels });
   await vi.waitFor(() => expect(q(root, ".grade-plan-status").textContent)
@@ -304,6 +316,79 @@ it("downloads the production pack with the artwork from the saved Woven shirt wi
     expect(techPack).toContain("Artwork placement");
     expect(techPack).toContain("Tall");
     expect((techPack.match(/\/Subtype \/Image/g) ?? [])).toHaveLength(2);
+  } finally {
+    unmountApp();
+    workflow.close();
+    vi.restoreAllMocks();
+  }
+}, 240_000);
+
+it("keeps an approved grade reader and all-size files held when Tall fails, then recovers the saved run", async () => {
+  const workflow = await openProjectWorkflow({
+    repositoryOptions: { name: "approved-reader-recovery", factory: new IDBFactory(), crypto: webcrypto as unknown as Crypto },
+    storage: localStorage, idFactory: () => webcrypto.randomUUID(), now: () => "2026-09-27T12:00:00.000Z",
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  const standard = gradeRun.evaluateGradePlanRun;
+  let mode: "detailed" | "generic" | null = "detailed";
+  const evaluate = vi.spyOn(gradeRun, "evaluateGradePlanRun").mockImplementation((recipe, measurements, options, plan, context, adjust) => {
+    if (plan?.status !== "approved" || mode === null) return standard(recipe, measurements, options, plan, context, adjust);
+    const checked = standard(recipe, measurements, options, plan, context, (size, _values, _sizeOptions, block) => {
+      if (size.label === "Tall") throw new Error("The sleeve cannot be drafted at these measurements.");
+      return { block, issues: [] };
+    });
+    return mode === "detailed" ? checked : { ...checked, issues: [] };
+  });
+  try {
+    const seed = workflow.snapshot.activeStyle.design;
+    await workflow.saveActiveDesign({ ...seed, workspace: {
+      ...seed.workspace, garment: "woven-shirt", targetStyle: WOVEN_SHIRT.styles[0]!.name,
+      stretchFabric: defaultStretchFabricForGarment("woven-shirt"),
+    } });
+    await createCustomRunStyle(workflow);
+    await saveCustomRunPlan(workflow, "approved");
+    const head = workflow.snapshot.activeStyle.revisionHeadId;
+    const show = async (): Promise<void> => {
+      unmountApp();
+      mountApp(root, { projectWorkflow: workflow, readArtworkPixels: pixels });
+      await waitForMaker(() => expect(q(root, ".grade-plan-status").textContent).toBe("Approved size plan"));
+      reachExportStage(root);
+      expect(q(root, "[data-stage-state=active]").id, root.querySelector("#journey-blocker")?.textContent ?? undefined).toBe("journey-step-output");
+    };
+    const chooseTall = (): void => {
+      const size = q<HTMLSelectElement>(root, "#export-size");
+      expect([...size.options].map((option) => option.text)).toEqual(["One size", "Base", "Tall"]);
+      size.value = "Tall";
+      size.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(size.value).toBe("Tall");
+    };
+    for (const [fault, message] of [
+      ["detailed", "Tall: The sleeve cannot be drafted at these measurements."],
+      ["generic", "Check each size before reading the all-sizes Tech Pack."],
+    ] as const) {
+      mode = fault;
+      await show();
+      expect(q(root, "[data-reader-size-plan-status]").textContent).toBe(message);
+      expect(q<HTMLButtonElement>(root, "#export-techpack").disabled).toBe(true);
+      expect(root.querySelector("#export-reader table")).toBeNull();
+      if (fault === "detailed") {
+        q<HTMLDetailsElement>(root, "#export-reader").open = true;
+        chooseTall();
+        expect(q<HTMLButtonElement>(root, "#export-svg").disabled).toBe(true);
+        expect(q(root, "[data-reader-size-plan-status]").textContent).toBe(message);
+      }
+      expect(download).not.toHaveBeenCalled();
+      q(root, "[data-reader-size-plan]").click();
+      expect(document.activeElement?.id).toBe("grade-plan-title");
+    }
+    evaluate.mockRestore();
+    await show();
+    expect(q(root, "#export-reader").textContent).toContain("The file prints 2 sizes: Base, Tall.");
+    expect(q<HTMLButtonElement>(root, "#export-techpack").disabled).toBe(false);
+    chooseTall();
+    expect(q<HTMLButtonElement>(root, "#export-svg").disabled).toBe(false);
+    expect(workflow.snapshot.activeStyle.revisionHeadId).toBe(head);
   } finally {
     unmountApp();
     workflow.close();

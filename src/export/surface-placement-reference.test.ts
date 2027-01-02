@@ -171,3 +171,17 @@ it("does not claim printable ink for a fully transparent saved picture", () => {
   expect(printed.problem).toBe("The picture contains no visible ink.");
   expect(printed.widthCm).toBe(4);
 });
+
+it("uses measured ink for a reader frame while an asset is still unavailable", () => {
+  const placed = mark({ widthCm: 20, heightCm: 10 });
+  const frameOnly = { ...placed, id: "unpictured", assetId: undefined };
+  const input = { garment: "Woven shirt", sizeLabel: "M", block: blockFor(0), allowances: shirt.allowances,
+    placements: [placed, frameOnly], pictures: new Map(),
+  };
+  const ref = placementReference({ ...input, ink: (entry) => entry === placed ? { x: 0.4, y: 0.4, w: 0.2, h: 0.2 } : null });
+  const [pictureFrame, plainFrame] = ref.pieces.find((piece) => piece.role === "front")!.marks;
+  expect(pictureFrame).toMatchObject({ image: null, expectsPicture: true, widthCm: 20, visible: { widthCm: 4, heightCm: 2 } });
+  expect(plainFrame).toMatchObject({ image: null, expectsPicture: false });
+  expect(plainFrame!.visible).toBeUndefined();
+  expect(placementReference(input).pieces.find((piece) => piece.role === "front")!.marks[0]!.visible).toBeUndefined();
+});
