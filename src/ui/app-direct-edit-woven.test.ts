@@ -156,6 +156,12 @@ it("pauses an edited pattern on a draft fault, then recovers the same drawing an
   expect(q(root, "[data-editor-feedback]").textContent).toBe("Edit saved.");
   const outline = () => q(root, "#analysis-host .pattern-block-control[aria-pressed=true] > path:not([stroke-dasharray])").getAttribute("d");
   const drawn = outline();
+  const digest = vi.spyOn(webcrypto.subtle, "digest");
+  try {
+    q(root, "#view-pattern").click();
+    expect(outline()).toBe(drawn);
+    expect(digest).not.toHaveBeenCalled();
+  } finally { digest.mockRestore(); }
   q(root, "#save-pattern").click();
   const savedEdits = () => JSON.parse(localStorage.getItem("patternworks_save_v1")!).semanticEdits;
   const original = savedEdits();

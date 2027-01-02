@@ -1,6 +1,7 @@
 import type { Block } from "../drafting/block";
 import type { Measurements } from "../drafting";
 import { edgeEnd, edgeStart } from "../drafting/piece";
+import type { Piece } from "../drafting/piece";
 import type { CanvasPalette } from "./canvas";
 import { figureLandmarks, type FigureHemLandmark, type FigureView } from "./figure";
 import { pieceToPath } from "./shape";
@@ -122,9 +123,7 @@ export function garmentOverlay(
   const face = assembly[view];
   const shapes: string[] = [];
   const placed: string[] = [];
-  const add = (role: string, transform: string, mirror: boolean, projected?: string): void => {
-    const piece = block.roles[role];
-    if (!piece) return;
+  const add = (role: string, piece: Piece, transform: string, mirror: boolean, projected?: string): void => {
     const d = projected ?? pieceToPath(piece);
     const first = '<path d="' + d + '" data-garment-piece="' + role + '" transform="' + transform
       + '" vector-effect="non-scaling-stroke"' + (projected ? ' fill="none"' : "") + "/>";
@@ -140,7 +139,7 @@ export function garmentOverlay(
     const asymmetricSkirt = recipeId === "skirt" && Boolean(block.roles.frontUnderlap);
     if (asymmetricSkirt && view === "front") continue;
     const mirror = face.mirror === true && (piece.onFold || role === "frontSide" || recipeId === "polo" || recipeId === "woven-shirt");
-    add(role, "", mirror);
+    add(role, piece, "", mirror);
   }
   if (face.attached?.some((role) => block.roles[role])) {
     const kind = view === "front" ? "FRONT_FLAT" : "BACK_FLAT";
@@ -149,14 +148,15 @@ export function garmentOverlay(
     const source = compileTechnicalFlatSourceGeometry(recipeId, block, "figure-reference", kind, projection);
     // Only reuse a role the established seam graph could place. The source sleeve remains at full pattern scale.
     for (const role of face.attached) {
+      const piece = block.roles[role];
       const pose = sewn.transforms[role];
-      if (!pose || sewn.issues.some((issue) => issue.sourceId === role)) continue;
+      if (!piece || !pose || sewn.issues.some((issue) => issue.sourceId === role)) continue;
       const outline = source.primitives.find((item) => item.kind === "path"
         && item.source.sourceId === "pattern:" + recipeId + ":role:" + role);
       if (outline?.kind !== "path") continue;
       const transform = "translate(" + round(pose.offset.x) + " " + round(pose.offset.y) + ") rotate("
         + round(pose.rotationDegrees) + ")" + (pose.mirrorX ? " scale(-1 1)" : "");
-      add(role, transform, role !== "pocket", technicalFlatPathData(outline.commands));
+      add(role, piece, transform, role !== "pocket", technicalFlatPathData(outline.commands));
     }
   }
   const unplaced = omitted.filter((name) => !placed.includes(name));

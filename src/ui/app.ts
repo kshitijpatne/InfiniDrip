@@ -34,7 +34,7 @@ import { edgeShapesMarkup, seamColourSlot, seamLegendMarkup } from "./seam-legen
 import { plainPatternName } from "../edit/plain-names";
 import { editIssueDetails, editIssueSummary, groupEditIssues, withoutInternalSize } from "../edit/issue-groups";
 import { latestMemo } from "./latest-memo";
-import { draftSemanticSource, type SemanticSourceRuntime } from "./semantic-source";
+import { createSemanticSourceResolver, type SemanticSourceRuntime } from "./semantic-source";
 import { renderBlueprint, renderGarment, renderCrewneckFigure, renderNest, renderFabricNest, renderDirectHandles, renderBody, renderBodyPair, renderSkirtGarment, renderSkirtBody, renderTrouserGarment, renderTrouserBody, renderTrouserBodyPair, renderTrouserSide, renderShortsGarment, renderShortsBody, renderShortsBodyPair, renderShortsSide, renderJoggerGarment, renderJoggerBody, renderJoggerBodyPair, renderSideCroquis, renderFigures, garmentOverlay, overlayNote, artworkLayerMarkup, artworkItemsMarkup, piecePreviewSvg, DEFAULT_FABRIC, type FigureView, type ArtworkDrawItem } from "../render";
 import { renderHoodieBody, renderHoodieBodyPair, renderHoodieGarment } from "../render";
 import { renderJeansBody, renderJeansBodyPair, renderJeansAssembled } from "../render";
@@ -2432,9 +2432,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   /** The garment's own pattern pieces over the Figure; it needs the Figure, so it turns that on. */
   let bodyGarmentOn = false;
   let selectedId: string | null = null; // handle highlighted in the editor
-  let semanticSourceCache: SemanticSourceRuntime | null = null;
-  /** The drafting inputs that produced semanticSourceCache, so an unchanged design is not drafted again on every draw. */
-  let semanticSourceInputMemo: { readonly recipe: GarmentRecipe; readonly key: string; readonly runtime: SemanticSourceRuntime } | null = null;
+  const semanticSource = createSemanticSourceResolver(isCurrentMount, () => draw());
   let semanticEvaluationCache: {
     readonly sourceKey: string;
     readonly document: SemanticEditDocument;
@@ -3064,36 +3062,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       options: optionValues,
     };
   };
-  const currentSemanticSourceInputs = (): SemanticEditSourceInputs =>
-    semanticSourceInputsFor(recipe, measurements, recipeOptions(), starterOrigin);
-  // The base block is a pure function of the recipe, measurements and options, so the same inputs keep the same source.
   const resolveSemanticSource = (): SemanticSourceRuntime => {
-    const inputKey = JSON.stringify({ measurements, options: recipeOptions(), sourceInputs: currentSemanticSourceInputs() });
-    const memo = semanticSourceInputMemo;
-    if (memo && memo.recipe === recipe && memo.key === inputKey && semanticSourceCache === memo.runtime) return memo.runtime;
-    const runtime = refreshSemanticSource();
-    semanticSourceInputMemo = { recipe, key: inputKey, runtime };
-    return runtime;
-  };
-  const refreshSemanticSource = (): SemanticSourceRuntime => {
-    const sourceInputs = currentSemanticSourceInputs();
-    const runtime = draftSemanticSource(recipe, measurements, recipeOptions(), sourceInputs, semanticSourceCache);
-    if (semanticSourceCache === runtime) return runtime;
-    semanticSourceCache = runtime;
-    const { baseBlock } = runtime;
-    if (baseBlock === null) return runtime;
-    void semanticEditSourceFingerprint(recipe.name, baseBlock, globalThis.crypto, sourceInputs).then((fingerprint) => {
-      if (semanticSourceCache !== runtime) return;
-      runtime.fingerprint = fingerprint;
-      runtime.status = "ready";
-      draw();
-    }).catch((error: unknown) => {
-      if (semanticSourceCache !== runtime) return;
-      runtime.error = error instanceof Error ? error.message : "Your edits could not be checked on this device.";
-      runtime.status = "failed";
-      draw();
-    });
-    return runtime;
+    const options = recipeOptions();
+    return semanticSource.resolve(recipe, measurements, options, semanticSourceInputsFor(recipe, measurements, options, starterOrigin));
   };
   const evaluateSemanticDocument = (
     document: SemanticEditDocument, fingerprint: string, sourceInputs: SemanticSourceRuntime["sourceInputs"],
@@ -3455,25 +3426,32 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       pendingAssetMessage: pendingArtworkMessage,
     });
   };
-  const assetPreviewCache = new Map<string, {
-    readonly promise: Promise<StoredArtworkAsset | null>;
-    objectUrl?: string;
-  }>();
-  // The Style preview and pattern drawing share one local read and one object URL per asset.
-  const artworkAssetState = (assetId: string) => {
-    let state = assetPreviewCache.get(assetId);
-    if (!state) {
-      const created = { promise: loadArtworkAsset(assetId, artworkAssetStore) } as { promise: Promise<StoredArtworkAsset | null>; objectUrl?: string };
-      assetPreviewCache.set(assetId, created);
-      state = created;
-      void created.promise.then((asset) => {
-        if (!asset || created.objectUrl || typeof URL.createObjectURL !== "function") return;
-        created.objectUrl = URL.createObjectURL(asset.blob);
+  type ArtworkAssetState = { promise: Promise<StoredArtworkAsset | null>; objectUrl?: string };
+  const assetPreviewCache = new Map<string, ArtworkAssetState>();
+  const ownsArtworkAsset = (id: string, state: ArtworkAssetState): boolean =>
+    isCurrentMount() && assetPreviewCache.get(id) === state;
+  const evictArtworkAsset = (id: string): void => {
+    const url = assetPreviewCache.get(id)?.objectUrl;
+    assetPreviewCache.delete(id);
+    if (url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+  };
+  registerMountCleanup(() => assetPreviewCache.forEach((_, id) => evictArtworkAsset(id)));
+  // Drawing and Style previews share the same read and URL lifetime.
+  const rememberArtworkAsset = (id: string, read: Promise<StoredArtworkAsset | null>): ArtworkAssetState => {
+    evictArtworkAsset(id);
+    const state: ArtworkAssetState = { promise: read.then((asset) => {
+      if (asset && ownsArtworkAsset(id, state) && typeof URL.createObjectURL === "function") {
+        state.objectUrl = URL.createObjectURL(asset.blob);
         fillArtworkImages();
-      }).catch(() => undefined);
-    }
+      }
+      return asset;
+    }) };
+    assetPreviewCache.set(id, state);
+    void state.promise.catch(() => undefined);
     return state;
   };
+  const artworkAssetState = (assetId: string): ArtworkAssetState =>
+    assetPreviewCache.get(assetId) ?? rememberArtworkAsset(assetId, loadArtworkAsset(assetId, artworkAssetStore));
   /** The URL an artwork image can be drawn from, starting a local read on first use. */
   const artworkUrl = (assetId: string): string | null => assetId.startsWith("builtin-")
     ? ARTWORK_CATALOG.find((item) => item.assetId === assetId)?.image.localImageUrl ?? null
@@ -3739,10 +3717,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         }
       }
     }
-    for (const [assetId, state] of assetPreviewCache) {
+    for (const assetId of assetPreviewCache.keys()) {
       if (referenced.has(assetId)) continue;
-      if (state.objectUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(state.objectUrl);
-      assetPreviewCache.delete(assetId);
+      evictArtworkAsset(assetId);
     }
     styleHost.querySelectorAll<HTMLImageElement>("[data-surface-asset-preview]").forEach((image) => {
       // surfaceAssetMarkup always provides both the stable-id attribute and
@@ -3774,25 +3751,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         return;
       }
       const currentState = artworkAssetState(assetId);
+      const liveRow = (): boolean => ownsArtworkAsset(assetId, currentState) && styleHost.contains(image) && styleHost.contains(status);
       void currentState.promise.then((asset) => {
-        if (!styleHost.contains(image) || !styleHost.contains(status)) return;
+        if (!liveRow()) return;
         if (!asset) {
           image.hidden = true;
           status.textContent = "Image missing: add it again.";
           return;
         }
-        if (typeof URL.createObjectURL !== "function") {
+        if (!currentState.objectUrl) {
           status.textContent = `${asset.name}: this browser cannot show a preview.`;
           return;
         }
-        if (!currentState.objectUrl) currentState.objectUrl = URL.createObjectURL(asset.blob);
-        fillArtworkImages();
         image.src = currentState.objectUrl;
         image.alt = `Artwork image preview: ${asset.name}`;
         image.hidden = false;
         status.textContent = `${asset.name} (${Math.ceil(asset.blob.size / 1024)} KB)`;
       }).catch(() => {
-        if (!styleHost.contains(image) || !styleHost.contains(status)) return;
+        if (!liveRow()) return;
         image.hidden = true;
         status.textContent = "Artwork storage is unavailable. Restart the app, or choose the image again.";
       });
@@ -9513,7 +9489,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     syncGarmentCards();
     semanticEdits = previousConstruction === teeConstruction && semanticEdits?.recipeId === recipe.name
       ? semanticEdits : null;
-    semanticSourceCache = null;
+    semanticSource.reset();
     semanticEvaluationCache = null;
     selectedId = null;
     // Re-render the measurement panel to this garment's fields (a skirt shows
@@ -10494,9 +10470,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         sourcePxHeight: inspected.heightPx,
       };
       surfaceBook = surfaceSetAt(surfaceBook, key, index, replacement);
-      assetPreviewCache.set(assetId, { promise: Promise.resolve({
+      rememberArtworkAsset(assetId, Promise.resolve({
         assetId, name: inspected.name, mimeType: inspected.mimeType, blob: inspected.blob,
-      }) });
+      }));
       markOutputDirty(false, true);
       draw();
       flash("Artwork image stored locally and attached. Save the design to retain its reference.", UI_INLINE.ok);
@@ -10594,9 +10570,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
       const placement: ArtworkPlacement = assetId ? { ...basePlacement, assetId } : basePlacement;
       surfaceBook = surfaceAdd(surfaceBook, key, styleName, placement);
       if (pending && assetId) {
-        assetPreviewCache.set(assetId, { promise: Promise.resolve({
+        rememberArtworkAsset(assetId, Promise.resolve({
           assetId, name: pending.name, mimeType: pending.mimeType, blob: pending.blob,
-        }) });
+        }));
         pendingArtwork = null;
         pendingArtworkRejected = false;
         pendingArtworkMessage = "Image optional.";
@@ -11021,7 +10997,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     fabric = loaded.fabric;
     garmentOptions = loaded.garmentOptions;
     semanticEdits = loaded.semanticEdits;
-    semanticSourceCache = null;
+    semanticSource.reset();
     semanticEvaluationCache = null;
     const previousRecipe = recipe.name;
     teeConstruction = loaded.workspace.teeConstruction!;
@@ -11726,7 +11702,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     nestAvailableRaw = file.rawNestingIntelligence.available;
     nestNap = file.rawNestingIntelligence.napAware;
     semanticEdits = file.semanticEdits ?? null;
-    semanticSourceCache = null;
+    semanticSource.reset();
     semanticEvaluationCache = null;
     const previousRecipe = recipe.name;
     teeConstruction = file.workspace.teeConstruction!;

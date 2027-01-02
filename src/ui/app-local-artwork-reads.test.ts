@@ -170,9 +170,10 @@ it("previews a saved image even when its pattern no longer contains the assigned
   const blob = new Blob(["saved picture"], { type: "image/png" });
   await assets.store.put({ assetId, name: "mine.png", mimeType: "image/png", blob });
   const create = vi.fn(() => "blob:removed-pocket-picture");
+  const revoke = vi.fn();
   vi.stubGlobal("URL", class extends URL {
     static createObjectURL = create;
-    static revokeObjectURL = vi.fn();
+    static revokeObjectURL = revoke;
   });
   const targetStyle = WOVEN_SHIRT.styles[0]!.name;
   const surface = surfaceAdd({}, surfaceKey("woven-shirt", targetStyle), targetStyle, {
@@ -182,11 +183,40 @@ it("previews a saved image even when its pattern no longer contains the assigned
   expect(saveToStorage(STANDARD_M, DEFAULT_FABRIC, {}, { ...DEFAULT_WORKSPACE, garment: "woven-shirt", targetStyle,
     stretchFabric: defaultStretchFabricForGarment("woven-shirt") }, undefined, surface)).toBe(true);
   const root = document.body.appendChild(document.createElement("div"));
-  mountApp(root, { artworkAssetStore: assets.store, readArtworkPixels: goodPixels });
-  root.querySelector<HTMLButtonElement>("#welcome-skip")?.click();
-  q(root, "#journey-step-fit").click();
+  const open = (): void => {
+    mountApp(root, { artworkAssetStore: assets.store, readArtworkPixels: goodPixels });
+    root.querySelector<HTMLButtonElement>("#welcome-skip")?.click();
+    q(root, "#journey-step-fit").click();
+  };
+  let release!: (asset: StoredArtworkAsset) => void;
+  const held = new Promise<StoredArtworkAsset>((resolve) => { release = resolve; });
+  const get = vi.spyOn(assets.store, "get").mockReturnValueOnce(held);
+  open();
+  expect(get).toHaveBeenCalledWith(assetId);
+  const obsolete = q<HTMLImageElement>(root, "[data-surface-asset-preview]");
+  q(root, "button[data-surface-remove-index]").click();
+  release(assets.records.get(assetId)!);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(create).not.toHaveBeenCalled();
+  expect(obsolete.getAttribute("src")).toBeNull();
+  expect(root.querySelector("[data-surface-asset-preview]")).toBeNull();
+  unmountApp();
+
+  let finishOldMount!: (asset: StoredArtworkAsset) => void;
+  get.mockReturnValueOnce(new Promise((resolve) => { finishOldMount = resolve; }));
+  open();
+  const oldMountPreview = q<HTMLImageElement>(root, "[data-surface-asset-preview]");
+  unmountApp();
+  finishOldMount(assets.records.get(assetId)!);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(create).not.toHaveBeenCalled();
+  expect(oldMountPreview.getAttribute("src")).toBeNull();
+  open();
   await waitForMaker(() => expect(q(root, "[data-surface-asset-status]").textContent).toContain("mine.png"));
   expect(q<HTMLImageElement>(root, "[data-surface-asset-preview]").getAttribute("src")).toBe("blob:removed-pocket-picture");
   expect(root.querySelector("#analysis-host [data-artwork-item]")).toBeNull();
   expect(create.mock.calls).toEqual([[blob]]);
-}, 60_000);
+  unmountApp();
+  expect(revoke.mock.calls).toEqual([["blob:removed-pocket-picture"]]);
+  get.mockRestore();
+}, 100_000);

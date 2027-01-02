@@ -179,3 +179,17 @@ describe("overlays for patterns the figure cannot fully assemble", () => {
     expect(wearing(hemless, "tee")).toMatchObject({ placed: ["front"], hems: [] });
   });
 });
+
+it("keeps the Woven body when a mapped attached role is absent", () => {
+  const shirt = WOVEN_SHIRT.draft(STANDARD_M, {});
+  const roles = { ...shirt.roles };
+  expect(roles.sleeve).toBeDefined();
+  expect(roles.pocket).toBeDefined();
+  delete roles.sleeve;
+  const overlay = garmentOverlay({ ...shirt, roles }, STANDARD_M, "front", "woven-shirt", BLUEPRINT);
+  expect(overlay.placed).toEqual([roles.front!.name]);
+  expect(overlay.omitted).toContain(roles.pocket!.name);
+  expect(overlay.svg).toContain('data-garment-piece="front"');
+  expect(overlay.svg).not.toMatch(/data-garment-piece="(?:sleeve|pocket)"/);
+  expect(overlayNote([overlay])).toContain("Outside this projection:");
+});
