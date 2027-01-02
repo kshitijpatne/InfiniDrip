@@ -97,6 +97,20 @@ describe("edge shapes and darts on the edit panel", () => {
     root.querySelector<HTMLButtonElement>("#dart-add")!.click();
     expect(root.querySelector<HTMLDetailsElement>("details[data-topology-panel]")!.open).toBe(true);
   }, 20_000);
+
+  it("keeps the section of further ways to shape the piece open, or closed, across a change", async () => {
+    const root = await openTee("front");
+    const more = (): HTMLDetailsElement => root.querySelector<HTMLDetailsElement>("details[data-edit-more]")!;
+    expect(more().open).toBe(false);
+    more().open = true;
+    more().dispatchEvent(new Event("toggle"));
+    root.querySelector<HTMLButtonElement>("#dart-add")!.click();
+    expect(more().open).toBe(true);
+    more().open = false;
+    more().dispatchEvent(new Event("toggle"));
+    undo(root);
+    expect(more().open).toBe(false);
+  }, 30_000);
 });
 
 describe("a dart's tip on the drawing", () => {
@@ -120,3 +134,29 @@ describe("a dart's tip on the drawing", () => {
     expect(root.querySelector("[data-dart-readout]")!.textContent).toBe(before);
   }, 25_000);
 });
+
+it("matches the shoulder of the edited front and undoes the partner change as one action", async () => {
+  const root = await openTee("front");
+  const before = outline(root);
+  root.querySelector<HTMLSelectElement>("#dart-edge")!.value = "shoulder";
+  root.querySelector<HTMLInputElement>("#dart-width")!.value = "0.6";
+  root.querySelector<HTMLInputElement>("#dart-depth")!.value = "3";
+  root.querySelector<HTMLButtonElement>("#dart-add")!.click();
+  expect(feedback(root)).toBe("Dart cut into the shoulder edge. Check the seam it shortens.");
+  expect(outline(root)).not.toBe(before);
+  const shoulder = () => [...root.querySelectorAll<HTMLElement>("[data-seam-legend] li")]
+    .find((row) => row.textContent?.includes("Shoulder seam"))!;
+  expect(shoulder().dataset.seamState).toBe("differs");
+  const match = shoulder().querySelector<HTMLButtonElement>("[data-seam-match]")!;
+  expect(match.disabled).toBe(false);
+  match.click();
+  expect(feedback(root)).toMatch(/Moved the shoulder corner .* cm so seam 1 matches/);
+  expect(shoulder().dataset.seamState).toBe("matched");
+  expect(root.querySelectorAll("[data-remove-dart]")).toHaveLength(1);
+  undo(root);
+  expect(shoulder().dataset.seamState).toBe("differs");
+  expect(root.querySelectorAll("[data-remove-dart]")).toHaveLength(1);
+  undo(root);
+  expect(outline(root)).toBe(before);
+  expect(shoulder().dataset.seamState).toBe("matched");
+}, 55_000);

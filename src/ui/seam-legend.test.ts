@@ -31,3 +31,7 @@ describe("seam legend names", () => {
     expect(html).not.toContain("crotchCurve");
   });
 });
+
+it("omits the seam legend for an unsewn piece", () => {
+  expect(seamLegendMarkup([], { canEdit: true, refusals: new Map(), pieceName: (name) => name })).toBe("");
+});

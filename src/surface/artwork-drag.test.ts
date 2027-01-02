@@ -113,3 +113,15 @@ describe("moving and resizing artwork on a piece", () => {
     expect(artworkReadout(mark("front", 0, 0, 10, 8), null)).toBe("Printed 10.0 × 8.0 cm, at the piece centre");
   });
 });
+
+it("leaves artwork with no printable width exactly as it was, whether it is resized by pointer or by key", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const frames = pieceFrames(block, GARMENTS.find(({ name }) => name === "tee")!.allowances);
+  const frame = frames.frames.get("front")!;
+  const area = frames.area!("front")!;
+  const empty = mark("front", 0, 0, 0, 0);
+  expect(resizeArtwork(empty, frame, area, { x: 5, y: 5 }, "front")).toEqual({ placement: empty, attempted: empty, ok: true, message: "" });
+  expect(resizeArtworkBy(empty, frame, area, 1, "front")).toEqual({ placement: empty, attempted: empty, ok: true, message: "" });
+  const flat = mark("front", 0, 0, 0, 4);
+  expect(resizeArtwork(flat, frame, area, { x: 5, y: 5 }, "front")).toEqual({ placement: flat, attempted: flat, ok: true, message: "" });
+});

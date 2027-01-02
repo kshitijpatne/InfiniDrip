@@ -85,3 +85,26 @@ describe("artwork placement pages for every garment but the Tee", () => {
     expect(text(await load(pdf))).toMatch(/Drawn at 1:\d+\.\d\d/);
   });
 });
+
+it("uses a true-size sheet when available and keeps an unavailable picture as a frame in a whole-run pack", async () => {
+  const small = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 9 }, { x: 0, y: 9 }];
+  const data = reference([{ ...piece("front", [mark({ image: null, cx: 4, cy: 4, widthCm: 4, heightCm: 3 })]), cut: small, sew: small }]);
+  const file = await load((await exportSurfacePlacementPdf(data))!);
+  expect(file.getPageCount()).toBe(1);
+  expect(text(file)).toContain("True size. Print at 100 %");
+  expect(images(file)).toBe(0);
+  const pages = await placementPagesForPack([data], { width: 21, height: 29.7 });
+  expect(pages!.images).toEqual([]);
+  expect(pages!.streams.join("\n")).toContain("only its frame is drawn");
+  expect(await placementPagesForPack([reference([])], { width: 21, height: 29.7 })).toBeNull();
+});
+
+it("makes a page of sentences alone when no piece carries artwork but some artwork could not be placed", async () => {
+  const notes = ["Artwork on collar: piece missing from this size."];
+  const doc = await load((await exportSurfacePlacementPdf({ ...reference([piece("front", [])]), notes }))!);
+  expect(doc.getPageCount()).toBe(1);
+  expect(text(doc)).toContain("Artwork not placed: M");
+  expect(text(doc)).toContain("Artwork on collar: piece missing from this size.");
+  expect(await exportSurfacePlacementPdf({ ...reference([piece("front", [])]), notes: [] })).toBeNull();
+  expect((await placementPagesForPack([{ ...reference([]), notes }], { width: 21, height: 29.7 }))!.streams).toHaveLength(1);
+});

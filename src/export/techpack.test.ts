@@ -4,6 +4,8 @@ import { FITTED, JOGGER, SKIRT, STANDARD_M, TANK, TEE, POLO, TROUSER, WOVEN_SHIR
 import { PAGE_A4, PAGE_LETTER, pt } from "./pdf";
 import { exportTechPack, exportTechPackV2, exportTechPackV2ForGradePlan, exportTechPackV2ForSelectedSize, pdfString, techPackReadingForGradePlan } from "./techpack";
 import type { ArtworkPlacement } from "../surface/placement";
+import { placementPagesForPack } from "./surface-placement-pdf";
+import { placementReference } from "./surface-placement-reference";
 
 // ── pdfString ─────────────────────────────────────────────────────────────────
 
@@ -1026,4 +1028,22 @@ describe("Fit Record status-note wrapping", () => {
       expect(shortNoteFabric.y).toBeLessThan(shortNoteLine.y);
     }
   });
+});
+
+it("adds the artwork placement pages, and the pictures they draw, to an all-sizes pack from a size plan", async () => {
+  const block = TEE.draft(STANDARD_M, {});
+  const size = { label: "M", measurements: STANDARD_M, options: {}, block };
+  const placement: ArtworkPlacement = {
+    id: "chest", kind: "print", pieceRole: "front", widthCm: 6, heightCm: 6, zOrder: 1, sourceName: "chest.png", assetId: `local-${"a".repeat(32)}-png`,
+    transform: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 },
+  };
+  const pictures = new Map([[`local-${"a".repeat(32)}-png`, { width: 2, height: 2, rgba: new Uint8Array(16).fill(255) }]]);
+  const reference = placementReference({ garment: "Tee", sizeLabel: "M", block, allowances: TEE.allowances, placements: [placement], pictures });
+  const pages = (await placementPagesForPack([reference], PAGE_A4))!;
+  const plain = exportTechPackV2ForGradePlan(TEE, [size], undefined, undefined, [placement], "Style", "M");
+  const placed = exportTechPackV2ForGradePlan(TEE, [size], undefined, undefined, [placement], "Style", "M", [], undefined, true, undefined, pages);
+  expect(plain).not.toMatch(/Artwork placement: /);
+  expect(placed).toMatch(/Artwork placement: /);
+  expect(plain.match(/\/Subtype \/Image/g) ?? []).toHaveLength(0);
+  expect(placed.match(/\/Subtype \/Image/g)).toHaveLength(2);
 });

@@ -1242,7 +1242,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
           stretchFabric, gradePlanState!.plan!.baseSizeLabel!, pomExceptionRows(own))
         : techPackReading(techPackRecipe, measurements, stretchFabric, recipeOptions());
       const placements = surfacePlacementsNow();
-      const base = recipe.sizes.find((size) => size.step === 0) ?? recipe.sizes[0]!;
+      const base = recipe.sizes.find((size) => size.step === 0)!;
       const customBase = own?.find((size) => gradePlanLabelKey(size.label) === gradePlanLabelKey(gradePlanState!.plan!.baseSizeLabel!));
       // Each picture's visible ink is measured once from its file; the reader judges what prints, as the file does.
       for (const placement of placements) if (typeof placement.assetId === "string") wantInk(placement.assetId);
@@ -5397,7 +5397,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
   const PIECE_GROUPS = ":scope > g[transform]:not([data-direct-handles]):not([data-seam-marks]):not([data-artwork-layer])";
   /** The seams of one piece of the drawn block, and for each plain seam that differs the one repair (or why none). */
   const seamsOf = (roleId: string): { pairs: SeamPair[]; refusals: Map<number, string> } => {
-    const pairs = drawnBlock ? seamPairsForPiece(drawnBlock, roleId) : [];
+    const pairs = seamPairsForPiece(drawnBlock!, roleId); // only asked for the piece of a drawn block
     const refusals = new Map<number, string>();
     for (const pair of pairs) {
       if (pair.kind !== "plain" || pair.status !== "differs") continue;
@@ -7231,7 +7231,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
 
   const NEW_ARTWORK_FIELDS = ["surface-new-id", "surface-new-kind", "surface-new-role", "surface-new-source", "surface-new-width", "surface-new-height"] as const;
   let clearNewArtworkForm = false;
-  const newArtworkDraft = (): { readonly key: string; readonly values: ReadonlyMap<string, string>; readonly focus: string | null; readonly selection: [number | null, number | null] } | null => {
+  const newArtworkDraft = (): { readonly values: ReadonlyMap<string, string>; readonly focus: string | null; readonly selection: [number | null, number | null] } | null => {
     if (clearNewArtworkForm) { clearNewArtworkForm = false; return null; }
     const values = new Map<string, string>();
     for (const id of NEW_ARTWORK_FIELDS) {
@@ -7241,10 +7241,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     if (values.size === 0) return null;
     const active = document.activeElement as HTMLInputElement | null;
     const focus = active && styleHost.contains(active) && NEW_ARTWORK_FIELDS.includes(active.id as never) ? active.id : null;
-    return { key: surfaceKeyNow(), values, focus, selection: [active?.selectionStart ?? null, active?.selectionEnd ?? null] };
+    return { values, focus, selection: [active?.selectionStart ?? null, active?.selectionEnd ?? null] };
   };
   const restoreNewArtworkDraft = (draft: NonNullable<ReturnType<typeof newArtworkDraft>>): void => {
-    if (draft.key !== surfaceKeyNow()) return;
+    // Captured and restored inside one synchronous redraw, so the style and garment cannot change in between.
     for (const [id, value] of draft.values) {
       const field = styleHost.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
       if (field && field.value !== value) field.value = value;
@@ -7252,7 +7252,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
     const focused = draft.focus ? styleHost.querySelector<HTMLInputElement>(`#${draft.focus}`) : null;
     if (focused) {
       focused.focus();
-      try { if (draft.selection[0] !== null) focused.setSelectionRange(draft.selection[0], draft.selection[1]); } catch { /* not a text field */ }
+      if (draft.selection[0] !== null) focused.setSelectionRange(draft.selection[0], draft.selection[1]); // a caret was only captured from a field that keeps one
     }
   };
   const renderStyleHosts = (
@@ -7760,7 +7760,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): void
         ? checkMarkup(currentCheckReport(), valid, dismissedGuidance,
           customOneSizeStyle(), gradePlanApproved(), gradePlanOutputBaseIsSaved(), !!gradePlanState?.plan,
           stop?.text ?? null, stop?.selectedSize,
-          semanticEdits === null ? null : { baseLabel: recipe.sizes.find((size) => size.step === 0)?.label ?? "M", groups: groupEditIssues(editIssues) })
+          semanticEdits === null ? null : { baseLabel: recipe.sizes.find((size) => size.step === 0)!.label, groups: groupEditIssues(editIssues) })
           + (customOneSizeStyle() ? sizeRunMarkup() : "")
         : `<p role="status" data-semantic-output-paused>${EDITS_PAUSE_CHECKS_NOTE}</p>`
           + (editIssues.length === 0 ? "" : editIssueListMarkup(groupEditIssues(editIssues), "Sizes to fix"));

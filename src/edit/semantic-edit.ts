@@ -423,12 +423,9 @@ export function createTopologyOperation(
   };
 }
 
+/** The anchors one edit moves. A merge refuses shape changes before it asks for targets, so only moves arrive here. */
 function operationTarget(operation: SemanticEditOperation): string {
-  if (isTopologyOperation(operation)) {
-    const action = operation.action;
-    return `topology:${action.roleId}:${action.type === "remove-dart" ? action.upperLeg : action.edge}`;
-  }
-  return operation.moves.map((move) => move.anchorId).sort().join("|");
+  return (operation as MoveAnchorsOperation).moves.map((move) => move.anchorId).sort().join("|");
 }
 
 function sameOperation(a: SemanticEditOperation, b: SemanticEditOperation): boolean {

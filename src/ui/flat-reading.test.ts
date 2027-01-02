@@ -327,3 +327,13 @@ describe("flat reading with an actual compiled technical flat", () => {
     expect(JSON.stringify(actual)).toBe(before);
   });
 });
+
+it.each(["{broken", '{"first":"hem"}'])("leaves the selected measurement usable with stale merged-target data %s", (value) => {
+  const { root } = mount(flatReadingMarkup(view()), fixtureSvg());
+  const row = rowFor(root, "c-hem");
+  row.setAttribute("data-flat-reading-entities", value);
+  row.click();
+  expect(statusOf(root)).toBe("Selected: Hem width");
+  expect(marked(root, "flat-reading-target")).toEqual(["c-hem", "c-hem"]);
+  expect(marked(root, "flat-reading-target")).not.toContain("fold");
+});

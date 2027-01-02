@@ -510,6 +510,25 @@ describe("surface artwork panel (Slice 126)", () => {
     expect(root.querySelectorAll("[data-surface-row]")).toHaveLength(0);
   });
 
+  it("keeps what is typed in the add form, and where the caret was, when the page is redrawn for another reason", () => {
+    localStorage.clear();
+    const root = mount();
+    document.body.append(root);
+    toFitStep(root);
+    const typed = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+    typed.value = "hem-print";
+    typed.focus();
+    typed.setSelectionRange(2, 4);
+    const styles = root.querySelector<HTMLSelectElement>("#style-target")!;
+    styles.selectedIndex = (styles.selectedIndex + 1) % styles.options.length;
+    styles.dispatchEvent(new Event("change", { bubbles: true }));
+    const redrawn = root.querySelector<HTMLInputElement>("#surface-new-id")!;
+    expect(redrawn).not.toBe(typed);
+    expect(redrawn.value).toBe("hem-print");
+    expect(document.activeElement).toBe(redrawn);
+    expect([redrawn.selectionStart, redrawn.selectionEnd]).toEqual([2, 4]);
+  });
+
   it("survives a hostile save and recovers through explicit edits", () => {
     localStorage.clear();
     const root = mount();

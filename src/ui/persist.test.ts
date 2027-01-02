@@ -1084,3 +1084,10 @@ it("reports empty, inaccessible, and unreadable saved work accurately", () => {
   if (unsupported.ok) throw Error("Expected a version refusal");
   expect(loadErrorText(unsupported.error)).toBe("This saved file cannot be opened. It may be damaged or from another version.");
 });
+
+it("reopens the historical edit view as Pattern while retaining the workspace garment", () => {
+  const input = JSON.parse(serialize(STANDARD_M, FABRIC));
+  input.workspace.view = "edit";
+  const reopened = deserialize(JSON.stringify(input));
+  expect(reopened).toMatchObject({ ok: true, workspace: { garment: input.workspace.garment, view: "pattern" } });
+});

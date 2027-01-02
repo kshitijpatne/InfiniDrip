@@ -2167,6 +2167,48 @@ describe("G03 capture persistence through the project workflow", () => {
     expect(await reopened.loadMeasurementCapture("tee")).toEqual(originalCapture);
   });
 
+  it("reopens the committed custom style when the first post-commit read fails", async () => {
+    const settings = {
+      ...repositoryOptions(),
+      storage: storage(),
+      idFactory: ids(PROJECT_ID, STYLE_ID, STYLE_TWO_ID, SESSION_TWO),
+      now: () => NEXT_TIME,
+    };
+    const workflow = await openProjectWorkflow(settings);
+    workflows.push(workflow);
+    await workflow.loadMeasurementCapture("tee");
+    let session = createMeasurementCaptureSession(SESSION_ONE, "tee", TIME, STYLE_ID);
+    getCaptureFieldDefinitions("tee").forEach((definition, index) => {
+      const isBody = definition.semanticKind === "BODY_MEASURE";
+      session = addCaptureReadingForField(session, definition.id, {
+        id: `00000000-0000-4000-8000-${String(index + 201).padStart(12, "0")}`,
+        rawValue: String(definition.defaultValue),
+        enteredUnit: definition.unit,
+        provenance: isBody ? "USER_CAPTURED" : "USER_SELECTED",
+        evidenceStatus: "UNCONFIRMED",
+        sourceLabel: isBody ? "User reading; method remains unqualified." : "Digital construction target or setting.",
+        captureMethod: isBody ? "Tape; technique unqualified" : null,
+        capturedAt: isBody ? "2026-09-24T00:00:00.000Z" : null,
+        measurer: isBody ? "HELPER" : null,
+      }, NEXT_TIME);
+    });
+    const originalCapture = await workflow.saveMeasurementCapture(session, []);
+    const design = materializeCustomSizeDesign(workflow.snapshot.activeStyle.design, session);
+    const transient = new Error("Could not read the project after committing the size.");
+    const load = vi.spyOn(workflow.repository, "loadProject").mockRejectedValueOnce(transient);
+    await expect(workflow.createCustomSizeStyle("Custom Tee", design)).rejects.toMatchObject({
+      message: "The custom style was saved. Reload before editing or saving.", cause: transient,
+    });
+    expect(load).toHaveBeenCalledWith(PROJECT_ID);
+    load.mockRestore();
+    expect(workflow.snapshot.activeStyle.id).toBe(STYLE_ID);
+    const reopened = await workflow.reload();
+    expect(reopened.styles.map(({ id }) => id).sort()).toEqual([STYLE_ID, STYLE_TWO_ID].sort());
+    expect(reopened.activeStyle.id).toBe(STYLE_TWO_ID);
+    expect((await workflow.loadMeasurementCapture("tee"))?.session).toMatchObject({ styleId: STYLE_TWO_ID, fields: originalCapture.session.fields });
+    expect(await workflow.repository.readMeasurementCapture(STYLE_ID, "tee")).toEqual(originalCapture);
+  });
+
   it("loads and saves grade plans through the active style with compare-and-swap", async () => {
     const base = repositoryOptions();
     const settings = {

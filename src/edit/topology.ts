@@ -56,14 +56,15 @@ const CURVE_STEPS = 256;
 function parameterAtLength(c: CubicBezier, along: number): number {
   let travelled = 0;
   let previous = c.start;
-  for (let i = 1; i <= CURVE_STEPS; i++) {
+  for (let i = 1; i < CURVE_STEPS; i++) {
     const next = cubicPoint(c, i / CURVE_STEPS);
     const step = distance(previous, next);
-    if (travelled + step >= along) return (i - 1 + (step === 0 ? 0 : (along - travelled) / step)) / CURVE_STEPS;
+    if (travelled + step >= along) return (i - 1 + (along - travelled) / step) / CURVE_STEPS;
     travelled += step;
     previous = next;
   }
-  return 1;
+  // A walk that is still short of `along` is on the last segment, which the caller's clearance keeps it inside.
+  return (CURVE_STEPS - 1 + (along - travelled) / distance(previous, c.end)) / CURVE_STEPS;
 }
 
 function unit(from: Point, to: Point): Point | null {
@@ -134,7 +135,7 @@ export function topologyRefusal(block: Block, roleId: string, edge: string): str
     if (pieceDarts(piece).some((dart) => dart.legs.includes(found.name))) return "This is part of a dart. Remove the dart to change it.";
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : "This edge cannot be changed.";
+    return (error as TopologyError).message; // pieceOf and edgeIndex refuse with a TopologyError
   }
 }
 

@@ -74,11 +74,14 @@ function partAt(parts: readonly Edge[], t: number): { readonly edge: Edge; reado
   const lengths = parts.map((part) => edgeLength(part));
   const total = lengths.reduce((sum, length) => sum + length, 0);
   let remaining = Math.min(Math.max(t, 0), 1) * total;
-  for (let index = 0; index < parts.length; index++) {
-    if (remaining <= lengths[index]! || index === parts.length - 1) return { edge: parts[index]!, t: lengths[index]! > 0 ? Math.min(remaining / lengths[index]!, 1) : 0 };
+  const within = (index: number): { readonly edge: Edge; readonly t: number } =>
+    ({ edge: parts[index]!, t: lengths[index]! > 0 ? Math.min(remaining / lengths[index]!, 1) : 0 });
+  const last = parts.length - 1;
+  for (let index = 0; index < last; index++) {
+    if (remaining <= lengths[index]!) return within(index);
     remaining -= lengths[index]!;
   }
-  return { edge: parts[0]!, t };
+  return within(last);
 }
 
 /** Resolve a rule against a live piece into a concrete notch. */

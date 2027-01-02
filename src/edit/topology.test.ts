@@ -1,13 +1,14 @@
 import { webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { GARMENTS, STANDARD_M, edgeEnd, edgeLength, edgeStart, interfaceLength, pieceDarts, stitchChecks, type Edge, type GarmentRecipe } from "../drafting";
-import { cubicPoint } from "../geometry";
+import { GARMENTS, STANDARD_M, edgeEnd, edgeLength, edgeStart, interfaceLength, pieceDarts, stitchChecks, type Edge, type GarmentRecipe, type Piece } from "../drafting";
+import { cubicLength, cubicPoint, type CubicBezier, type Point } from "../geometry";
 import type { Block } from "../drafting/block";
 import {
   appendSemanticEditOperations, blockingGeometryIssue, createAnchorMoveOperation, createTopologyOperation, emptySemanticEditDocument,
   evaluateSemanticEditDocument, inspectSemanticEditCandidate, parseSemanticEditDocument, redoSemanticEdit,
-  rebaseSemanticEditDocument, semanticAnchorCatalog, semanticEditSourceFingerprint, undoSemanticEdit, type SemanticEditDocument,
+  mergeConcurrentEditOperations, rebaseSemanticEditDocument, replaySemanticEditsForDrafts, semanticAnchorCatalog, semanticEditSourceFingerprint, undoSemanticEdit, type SemanticEditDocument,
 } from "./semantic-edit";
+import { outlinePoints } from "../render/allowance";
 import { resolveNotch } from "../render/notch";
 import { TopologyError, applyTopologyAction, topologyRefusal } from "./topology";
 
@@ -264,4 +265,218 @@ describe("a dart's tip in a saved document", () => {
       expect(edgeStart(legB)).toEqual(after);
     });
   });
+});
+
+it("refuses stale or invalid shape requests without changing the drafted block", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const [roleId, edge] = hosts(block)[0]!;
+  const bend = { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 1 } as const;
+  const cut = { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 1, depthCm: 3, skewCm: 0 } as const;
+  const baseline = JSON.stringify(block);
+  expect(topologyRefusal(block, roleId, "missing-edge")).toMatch(/not on this piece/);
+  expect(() => applyTopologyAction(block, { ...bend, roleId: "missing-piece" })).toThrow(/no "missing-piece" piece/);
+  expect(() => applyTopologyAction(block, { ...bend, to: "line" })).toThrow(/already straight/);
+  expect(() => applyTopologyAction(block, { ...bend, bulgeCm: NaN })).toThrow(/not a number/);
+  expect(() => applyTopologyAction(block, { ...cut, key: "D1" })).toThrow(/lower-case key/);
+  expect(() => applyTopologyAction(block, { ...cut, skewCm: Infinity })).toThrow(/not numbers/);
+  expect(() => applyTopologyAction(block, { ...cut, depthCm: 0.5 })).toThrow(/depth of at least 1/);
+  expect(() => applyTopologyAction(block, { ...cut, widthCm: 0 })).toThrow(/width above 0/);
+  expect(() => applyTopologyAction(block, { ...cut, at: 1 })).toThrow(/does not fit/);
+  expect(() => applyTopologyAction(block, { type: "remove-dart", roleId, upperLeg: "unavailable" })).toThrow(/not on this piece/);
+  expect(JSON.stringify(block)).toBe(baseline);
+});
+
+it("retains the new base and the saved edits when a curved host changes or a dart cannot fit another size", async () => {
+  const recipe = GARMENTS.find(({ name }) => name === "tee")!;
+  const block = draft(recipe);
+  const fingerprint = await semanticEditSourceFingerprint(recipe.name, block, webcrypto as unknown as Crypto);
+  const [roleId, edge] = hosts(block)[0]!;
+  const action = { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 } as const;
+  const empty = emptySemanticEditDocument(recipe.name, fingerprint);
+  const cut = createTopologyOperation(recipe, fingerprint, block, "dart", action);
+  const bent = applyTopologyAction(block, { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 1 });
+  const shortHost = block.roles[roleId]!;
+  const scale = (point: { x: number; y: number }) => ({ x: point.x * 0.01, y: point.y * 0.01 });
+  const shorter: Block = { ...block, roles: { ...block.roles, [roleId]: { ...shortHost, edges: shortHost.edges.map((part) =>
+    part.kind === "line" ? { ...part, start: scale(part.start), end: scale(part.end) }
+      : { ...part, curve: { start: scale(part.curve.start), end: scale(part.curve.end),
+        control1: scale(part.curve.control1), control2: scale(part.curve.control2) } }) } } };
+  const saved = appendSemanticEditOperations(empty, [cut]);
+  const digest = JSON.stringify(saved);
+  expect(() => appendSemanticEditOperations(saved, [cut])).toThrow(/conflicts with the current source/);
+  expect(() => createTopologyOperation(recipe, fingerprint, block, "", action)).toThrow(/stable ID/);
+  expect(() => createTopologyOperation(recipe, "", block, "new", action)).toThrow(/source fingerprint/);
+  expect(mergeConcurrentEditOperations([cut], []).issues).toEqual([expect.objectContaining({ code: "target-conflict" })]);
+  for (const [input, code, label] of [[bent, "anchor-changed", "Curve"], [shorter, "invalid-operation", "Small"]] as const) {
+    const [result] = replaySemanticEditsForDrafts(recipe, saved, fingerprint, [{ label, measurements: STANDARD_M, block: input }]);
+    expect(result!.block).toBe(input);
+    expect(result!.issues).toContainEqual(expect.objectContaining({ code, sizeLabel: label, operationId: "dart" }));
+    const rebase = rebaseSemanticEditDocument(saved, recipe, input, fingerprint);
+    expect(rebase.ok).toBe(false);
+    expect(rebase.document).toBe(saved);
+    expect(rebase.issues).toContainEqual(expect.objectContaining({ code, operationId: "dart" }));
+  }
+  const malformed = { ...saved, operations: [{ ...cut, sourceFingerprint: "different" }] };
+  const [bad] = replaySemanticEditsForDrafts(recipe, malformed, fingerprint, [{ label: "Base", measurements: STANDARD_M, block }]);
+  expect(bad!.block).toBe(block);
+  expect(bad!.issues).toContainEqual(expect.objectContaining({ code: "invalid-operation", sizeLabel: "Base" }));
+  expect(JSON.stringify(saved)).toBe(digest);
+});
+
+it("closes a native dart with a straight edge unless its curved neighbours can continue smoothly", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "fitted")!);
+  const action = { type: "remove-dart", roleId: "front", upperLeg: "bustDartUpper" } as const;
+  const piece = block.roles.front!;
+  const count = piece.edges.length;
+  const upper = piece.edges.findIndex((edge) => edge.name === "bustDartUpper");
+  const beforeAt = (upper - 1 + count) % count;
+  const afterAt = (upper + 2) % count;
+  const mouth1 = edgeStart(piece.edges[upper]!);
+  const mouth2 = edgeEnd(piece.edges[(upper + 1) % count]!);
+  const closedEdge = (after: Block): Edge => applyTopologyAction(after, action).roles.front!.edges.find((edge) => edge.name === "closed-bustDartUpper")!;
+  const straight = closedEdge(block);
+  expect(straight.kind).toBe("line");
+  expect([edgeStart(straight), edgeEnd(straight)]).toEqual([mouth1, mouth2]);
+  const along = (edge: Edge, fraction: number): Point => ({
+    x: edgeStart(edge).x + (edgeEnd(edge).x - edgeStart(edge).x) * fraction, y: edgeStart(edge).y + (edgeEnd(edge).y - edgeStart(edge).y) * fraction,
+  });
+  const curved = (edge: Edge, control1: Point, control2: Point): Edge => ({ kind: "curve", name: edge.name, curve: { start: edgeStart(edge), end: edgeEnd(edge), control1, control2 } });
+  const around = (leaving: Point): Block => ({ ...block, roles: { ...block.roles, front: { ...piece, edges: piece.edges.map((edge, index) =>
+    index === beforeAt ? curved(edge, along(edge, 0.3), leaving)
+      : index === afterAt ? curved(edge, along(edge, 0.3), along(edge, 0.7)) : edge) } } });
+  // A tangent handle sitting on the mouth gives no direction to continue, so the mouth closes with a straight edge.
+  expect(closedEdge(around(mouth1)).kind).toBe("line");
+  const smooth = closedEdge(around(along(piece.edges[beforeAt]!, 0.7)));
+  expect(smooth.kind).toBe("curve");
+  expect([edgeStart(smooth), edgeEnd(smooth)]).toEqual([mouth1, mouth2]);
+});
+
+it("bows an edge of a clockwise piece outward, not into the piece", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "trouser")!);
+  const area = (piece: Piece): number => Math.abs(outlinePoints(piece).reduce((sum, a, index, all) => {
+    const b = all[(index + 1) % all.length]!;
+    return sum + (a.x * b.y - b.x * a.y);
+  }, 0) / 2);
+  const piece = block.roles.frontRight!;
+  const edges = hosts(block).filter(([roleId]) => roleId === "frontRight");
+  expect(edges.length).toBeGreaterThan(0);
+  for (const [roleId, edge] of edges) {
+    const bent = applyTopologyAction(block, { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 1 });
+    expect(area(bent.roles[roleId]!)).toBeGreaterThan(area(piece) + 1);
+  }
+});
+
+it("removes one of several darts and keeps the others, in the order they were cut", () => {
+  let block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const roleId = hosts(block)[0]![0];
+  for (const key of ["d1", "d2", "d3"]) {
+    const edge = hosts(block).find(([role]) => role === roleId)![1];
+    block = applyTopologyAction(block, { type: "add-dart", roleId, edge, key, at: 0.5, widthCm: 1, depthCm: 3, skewCm: 0 });
+  }
+  expect(pieceDarts(block.roles[roleId]!).map((dart) => dart.legs[0])).toEqual(["dart-d1-a", "dart-d2-a", "dart-d3-a"]);
+  const fewer = applyTopologyAction(block, { type: "remove-dart", roleId, upperLeg: "dart-d1-a" });
+  expect(pieceDarts(fewer.roles[roleId]!).map((dart) => dart.legs[0])).toEqual(["dart-d2-a", "dart-d3-a"]);
+  expect(fewer.roles[roleId]!.extraDarts).toHaveLength(1);
+  const last = applyTopologyAction(fewer, { type: "remove-dart", roleId, upperLeg: "dart-d2-a" });
+  expect(pieceDarts(last.roles[roleId]!).map((dart) => dart.legs[0])).toEqual(["dart-d3-a"]);
+  expect(last.roles[roleId]!.extraDarts).toBeUndefined();
+});
+
+describe("a dart on an unusual curved edge", () => {
+  const recipe = GARMENTS.find(({ name }) => name === "skirt")!;
+  const hostWith = (curve: CubicBezier): { block: Block; roleId: string } => {
+    const block = draft(recipe);
+    const roleId = "front";
+    const piece = block.roles[roleId]!;
+    const edges = piece.edges.map((edge): Edge => edge.name === "hem" ? { kind: "curve", name: "hem", curve } : edge);
+    return { block: { ...block, roles: { ...block.roles, [roleId]: { ...piece, edges } } }, roleId };
+  };
+
+  it("sits a dart at the very far end of an edge longer than a metre, inside the last stretch of its walk", () => {
+    const long: CubicBezier = { start: { x: 0, y: 0 }, control1: { x: 100, y: 5 }, control2: { x: 200, y: -5 }, end: { x: 300, y: 0 } };
+    const { block, roleId } = hostWith(long);
+    const darted = applyTopologyAction(block, { type: "add-dart", roleId, edge: "hem", key: "d1", at: 0.9975, widthCm: 0.2, depthCm: 2, skewCm: 0 });
+    const names = darted.roles[roleId]!.edges.map((edge) => edge.name);
+    expect(names.slice(names.indexOf("hem"), names.indexOf("hem") + 4)).toEqual(["hem", "dart-d1-a", "dart-d1-b", "hem~d1"]);
+    const [toMouth, , , fromMouth] = darted.roles[roleId]!.edges.slice(names.indexOf("hem"), names.indexOf("hem") + 4);
+    const whole = cubicLength(long, 256);
+    expect(edgeLength(toMouth!)).toBeCloseTo(0.9975 * whole - 0.1, 1);
+    expect(edgeLength(fromMouth!)).toBeCloseTo(whole - (0.9975 * whole + 0.1), 1);
+    expect(fromMouth!.kind).toBe("curve");
+  });
+
+  it("keeps a dart finite where the curve doubles back on itself, so its direction is undefined", () => {
+    const { block, roleId } = hostWith({ start: { x: 0, y: 0 }, control1: { x: 10, y: 10 }, control2: { x: 10, y: 10 }, end: { x: 0, y: 0 } });
+    const darted = applyTopologyAction(block, { type: "add-dart", roleId, edge: "hem", key: "d1", at: 0.5, widthCm: 1, depthCm: 2, skewCm: 1 });
+    const points = darted.roles[roleId]!.edges.flatMap((edge) => [edgeStart(edge), edgeEnd(edge)]);
+    expect(points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
+    expect(pieceDarts(darted.roles[roleId]!).map((dart) => dart.legs[0])).toEqual(["dart-d1-a"]);
+  });
+});
+
+it("reports a saved shape change whose piece or edge is gone from the new pattern, and one that sits beside a moved point", async () => {
+  const recipe = GARMENTS.find(({ name }) => name === "tee")!;
+  const block = draft(recipe);
+  const fingerprint = await semanticEditSourceFingerprint(recipe.name, block, webcrypto as unknown as Crypto);
+  const [roleId, edge] = hosts(block)[0]!;
+  const cut = createTopologyOperation(recipe, fingerprint, block, "dart", { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 });
+  const saved = appendSemanticEditOperations(emptySemanticEditDocument(recipe.name, fingerprint), [cut]);
+  const piece = block.roles[roleId]!;
+  const withoutPiece: Block = { ...block, roles: Object.fromEntries(Object.entries(block.roles).filter(([id]) => id !== roleId)) };
+  const withoutEdge: Block = { ...block, roles: { ...block.roles, [roleId]: { ...piece, edges: piece.edges.map((part) => part.name === edge ? { ...part, name: "renamed" } : part) } } };
+  for (const changed of [withoutPiece, withoutEdge]) {
+    const [result] = replaySemanticEditsForDrafts(recipe, saved, fingerprint, [{ label: "Base", measurements: STANDARD_M, block: changed }]);
+    expect(result!.block).toBe(changed);
+    expect(result!.issues).toContainEqual(expect.objectContaining({ code: "anchor-changed", operationId: "dart", sizeLabel: "Base" }));
+  }
+  // A dart and the move of its tip rebase together, step by step, onto an unchanged base.
+  const darted = applyTopologyAction(block, cut.action);
+  const tip = semanticAnchorCatalog(recipe.name, darted).find((anchor) => anchor.id.endsWith("/dart-d1-a/dart-d1-b"))!;
+  const moved = appendSemanticEditOperations(saved, [createAnchorMoveOperation(recipe.name, fingerprint, darted, "tip", tip.id, { x: 0.4, y: 1 })]);
+  const rebased = rebaseSemanticEditDocument(moved, recipe, block, fingerprint);
+  expect(rebased.issues).toEqual([]);
+  expect(rebased.ok).toBe(true);
+  expect(rebased.document.operations.map((operation) => operation.id)).toEqual(["dart", "tip"]);
+});
+
+it("reports a moved point that is gone, or means something else, in the new pattern after a shape change it follows", async () => {
+  const recipe = GARMENTS.find(({ name }) => name === "tee")!;
+  const block = draft(recipe);
+  const fingerprint = await semanticEditSourceFingerprint(recipe.name, block, webcrypto as unknown as Crypto);
+  const [roleId, edge] = hosts(block).find(([role]) => role !== "sleeve")!;
+  const cut = createTopologyOperation(recipe, fingerprint, block, "dart", { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 });
+  const darted = applyTopologyAction(block, cut.action);
+  const sleeveAnchor = semanticAnchorCatalog(recipe.name, darted).find((anchor) => anchor.roleId === "sleeve")!;
+  const saved = appendSemanticEditOperations(appendSemanticEditOperations(emptySemanticEditDocument(recipe.name, fingerprint), [cut]),
+    [createAnchorMoveOperation(recipe.name, fingerprint, darted, "sleeve-move", sleeveAnchor.id, { x: 0.2, y: 0 })]);
+  const withoutSleeve: Block = { ...block, roles: Object.fromEntries(Object.entries(block.roles).filter(([id]) => id !== "sleeve")) };
+  const missing = rebaseSemanticEditDocument(saved, recipe, withoutSleeve, fingerprint);
+  expect(missing.ok).toBe(false);
+  expect(missing.issues).toContainEqual(expect.objectContaining({ code: "anchor-missing", operationId: "sleeve-move", anchorId: sleeveAnchor.id }));
+  const renamed: Block = { ...block, roles: { ...block.roles, sleeve: { ...block.roles.sleeve!, name: "renamed sleeve" } } };
+  const changed = rebaseSemanticEditDocument(saved, recipe, renamed, fingerprint);
+  expect(changed.ok).toBe(false);
+  expect(changed.issues).toContainEqual(expect.objectContaining({ code: "anchor-changed", operationId: "sleeve-move", anchorId: sleeveAnchor.id }));
+  expect(changed.document).toBe(saved);
+});
+
+it("says why a shape change cannot be made: an edge already that kind, with no length, or a dart whose legs have come apart", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const [roleId, edge] = hosts(block)[0]!;
+  expect(() => applyTopologyAction(block, { type: "edge-kind", roleId, edge, to: "line", bulgeCm: 0 }))
+    .toThrow(new TopologyError(`The ${edge.replace(/([A-Z])/g, " $1").toLowerCase()} edge is already straight.`));
+  const curved = applyTopologyAction(block, { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 1 });
+  expect(() => applyTopologyAction(curved, { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 2 })).toThrow(/edge is already curved\.$/);
+  const piece = block.roles[roleId]!;
+  const found = piece.edges.find((candidate) => candidate.name === edge)!;
+  const flat: Block = { ...block, roles: { ...block.roles, [roleId]: { ...piece, edges: piece.edges.map((candidate) => candidate === found
+    ? { kind: "line" as const, name: candidate.name, start: edgeStart(candidate), end: edgeStart(candidate) } : candidate) } } };
+  expect(() => applyTopologyAction(flat, { type: "edge-kind", roleId, edge, to: "curve", bulgeCm: 1 })).toThrow("This edge has no length to curve.");
+  const darted = applyTopologyAction(block, { type: "add-dart", roleId, edge, key: "d1", at: 0.5, widthCm: 1.2, depthCm: 3, skewCm: 0 });
+  const cut = darted.roles[roleId]!;
+  const upper = cut.edges.findIndex((candidate) => candidate.name === "dart-d1-a");
+  const apart: Block = { ...darted, roles: { ...darted.roles, [roleId]: { ...cut, edges: cut.edges.map((candidate, index) => index === (upper + 1) % cut.edges.length
+    ? { ...candidate, name: "moved-apart" } : candidate) } } };
+  expect(() => applyTopologyAction(apart, { type: "remove-dart", roleId, upperLeg: "dart-d1-a" })).toThrow("The dart's two legs are no longer side by side.");
+  expect(topologyRefusal(block, "missing-piece", edge)).toBe('This garment has no "missing-piece" piece.');
 });

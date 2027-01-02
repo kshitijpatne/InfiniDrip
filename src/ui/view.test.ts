@@ -657,6 +657,22 @@ describe("checkMarkup", () => {
     expect(html).toContain("agree");
   });
 
+  it("heads the base size and lists the other sizes' problems beneath it, and names a lone size list plainly", () => {
+    const groups = [{ title: "Side seam", sizes: ["L", "XL"], rows: [{ size: "L", text: "off by 0.4 cm" }, { size: "XL", text: "off by 0.9 cm" }] }];
+    const passing = buildReport([present("Seam", true, "agree")]);
+    const withBase = checkMarkup(passing, true, [], false, false, true, false, null, false, { baseLabel: "M", groups });
+    expect(withBase).toContain("Base size M \u2014 all checks pass");
+    expect(withBase).toContain("Other sizes \u2014 2 issues");
+    expect(withBase).toContain("Fix the sizes listed below before making files.");
+    const failingBase = checkMarkup(buildReport([present("Seam", false, "off by 3 cm")]), true, [], false, false, true, false, null, false, { baseLabel: "M", groups });
+    expect(failingBase).toContain("Base size M</h3>");
+    expect(failingBase).not.toContain("all checks pass");
+    const noBase = checkMarkup(passing, true, [], false, false, true, false, null, false, { baseLabel: null, groups });
+    expect(noBase).not.toContain("data-check-base-size");
+    expect(noBase).toContain("Sizes to fix \u2014 2 issues");
+    expect(noBase).not.toContain("Other sizes");
+  });
+
   it("shows a not-ready banner and a cross when a check fails", () => {
     const html = checkMarkup(buildReport([present("Seam", false, "off by 3 cm")]), true);
     expect(html).toContain("data-check-banner");

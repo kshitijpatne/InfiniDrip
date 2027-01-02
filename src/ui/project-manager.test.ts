@@ -34,6 +34,7 @@ import {
   unresolvedTechPackOperation,
 } from "./tech-pack-operation-records";
 import { TECH_PACK_SHARE_ARTIFACTS } from "./tech-pack-sharing";
+import { EMPTY_COVER_ACTION, EMPTY_COVER_REASON } from "./tech-pack-screen-text";
 import { bindTechPackToRevision, createEmptyTechPackRecord, type TechPackRecord } from "./tech-pack-records";
 import type { CollectionRecord } from "./collection-records";
 import { createBlankScenarioRecord, type ScenarioRecord } from "./scenario-records";
@@ -52,7 +53,7 @@ afterEach(() => {
 
 async function techPackHarness(options: {
   readonly techPackIdFactory?: () => string;
-  readonly confirm?: (message: string) => boolean;
+  readonly confirm?: (message: string) => boolean | Promise<boolean>;
   readonly canFreezeOutputs?: () => boolean;
   readonly hasPendingDesignSave?: () => boolean;
   readonly getFreezeBlocker?: () => string | null;
@@ -79,7 +80,7 @@ async function techPackHarness(options: {
   if (options.initialBrandProfile) await workflow.saveBrandProfile(options.initialBrandProfile);
   const host = document.createElement("div");
   document.body.append(host);
-  let currentDesign = workflow.snapshot.activeStyle.design;
+  let currentDesign: SavedDesign | null = workflow.snapshot.activeStyle.design;
   let unsavedChanges = false;
   const onStyleLoaded = vi.fn();
   const setBusy = vi.fn<(busy: boolean) => void>();
@@ -112,7 +113,7 @@ async function techPackHarness(options: {
     manager,
     onStyleLoaded,
     setBusy,
-    setCurrentDesign: (design: SavedDesign) => { currentDesign = design; },
+    setCurrentDesign: (design: SavedDesign | null) => { currentDesign = design; },
     setUnsavedChanges: (value: boolean) => { unsavedChanges = value; },
     close: () => {
       workflow.close();
@@ -1462,6 +1463,34 @@ describe("accessible project and style manager", () => {
     }
   }, 60_000);
 
+  it("returns a cover field to unresolved, with its reason and next step, when the maker empties what they typed, unless they confirmed it", async () => {
+    const state = await techPackHarness();
+    try {
+      const { host } = state;
+      const control = (property: string): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+        host.querySelector(`[data-t01-field-id="cover.styleCode"][data-t01-field-property="${property}"]`)!;
+      editT01Field(host, "cover.styleCode", "value", "TS-767");
+      expect(control("provenance").value).toBe("USER_SELECTED");
+      expect(control("validationStatus").value).toBe("VALID");
+      editT01Field(host, "cover.styleCode", "value", "");
+      expect(control("provenance").value).toBe("UNRESOLVED");
+      expect(control("validationStatus").value).toBe("INVALID");
+      expect(control("unresolvedReason").value).toBe(EMPTY_COVER_REASON);
+      expect(control("nextAction").value).toBe(EMPTY_COVER_ACTION);
+      // Blank text in a field nobody has filled in leaves it unresolved.
+      editT01Field(host, "cover.ownerLabel", "value", "   ");
+      expect(host.querySelector<HTMLSelectElement>('[data-t01-field-id="cover.ownerLabel"][data-t01-field-property="provenance"]')!.value).toBe("UNRESOLVED");
+      // Once the maker has confirmed the evidence, emptying the value does not quietly withdraw their decision.
+      editT01Field(host, "cover.styleCode", "value", "TS-768");
+      editT01Field(host, "cover.styleCode", "evidenceStatus", "USER_CONFIRMED");
+      editT01Field(host, "cover.styleCode", "value", "");
+      expect(control("provenance").value).toBe("USER_SELECTED");
+      expect(control("evidenceStatus").value).toBe("USER_CONFIRMED");
+    } finally {
+      state.close();
+    }
+  }, 30_000);
+
   it("discards T01 drafts and blocks backup or freezing until the draft is resolved", async () => {
     const state = await techPackHarness();
     try {
@@ -2435,6 +2464,44 @@ describe("accessible project and style manager", () => {
       document.querySelector("#project-operation-cancel")?.remove();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("forgets the last outcome once nothing is waiting, and keeps it while edits are unsaved", async () => {
+    const { host, manager, setUnsavedChanges } = harness();
+    const status = (): string | null => host.querySelector("#project-manager-status")!.textContent;
+    setUnsavedChanges(false);
+    await clickAndSettle(host, "[data-project-action='create']");
+    const outcome = status();
+    expect(outcome).not.toBe("Saved project is ready on this device.");
+    setUnsavedChanges(true);
+    manager.forgetOutcome();
+    expect(status()).toBe(outcome);
+    setUnsavedChanges(false);
+    manager.forgetOutcome();
+    expect(status()).toBe("Saved project is ready on this device.");
+  });
+
+  it("says which garment the saved specification and the unsaved design are for, and shows a retired garment by its stored name", () => {
+    const { host, manager, setUnsavedChanges, setCurrentDesign, setSnapshot } = harness();
+    const details = host.querySelector<HTMLDetailsElement>(".project-manager-details")!;
+    details.open = true;
+    details.dispatchEvent(new Event("toggle", { bubbles: true }));
+    const scope = (): string => host.querySelector("[data-project-specification-scope]")!.textContent!;
+    const tee = GARMENTS.find((garment) => garment.name === "tee")!.label;
+    const shirt = GARMENTS.find((garment) => garment.name === "woven-shirt")!.label;
+    const design = loadedProject().activeStyle.design;
+    setUnsavedChanges(true);
+    setCurrentDesign(null);
+    manager.syncDesignSaveState();
+    expect(scope()).toMatch(new RegExp(`^Specification for ${tee}, version \\d+\\. Design has unsaved changes to ${tee}\\. Save the design`));
+    setCurrentDesign({ ...design, workspace: { ...design.workspace, garment: "woven-shirt" } });
+    manager.syncDesignSaveState();
+    expect(scope()).toMatch(new RegExp(`^Specification for ${tee}, version \\d+\\. Design has unsaved changes to ${shirt}\\.`));
+    setUnsavedChanges(false);
+    const loaded = loadedProject();
+    setSnapshot({ ...loaded, activeStyle: { ...loaded.activeStyle, recipeId: "retired-garment" } });
+    manager.syncDesignSaveState();
+    expect(scope()).toMatch(/^Specification for retired-garment, version \d+\.$/);
   });
 
   it("creates, duplicates, renames, switches, archives, and restores styles", async () => {
@@ -5528,6 +5595,40 @@ describe("accessible project and style manager", () => {
       await vi.waitFor(() => {
         expect(projectScenarios(workflow.snapshot.project).map((item) => item.id)).toEqual([namedScenario.value.id]);
       });
+    } finally {
+      state.close();
+    }
+  }, 17_000);
+
+  it("waits for an answer that arrives later before it takes a scenario out of the draft", async () => {
+    let answer = false;
+    const confirm = vi.fn(async () => answer);
+    const state = await techPackHarness({ techPackIdFactory: scenarioFixtureId, confirm });
+    try {
+      const { host, workflow } = state;
+      const collection = await saveScenarioFixtureCollection(state);
+      const scenario = createBlankScenarioRecord({
+        id: scenarioFixtureId(), projectId: workflow.snapshot.project.id, collection, name: "Late answer", now: TIME, uuid: scenarioFixtureId,
+      });
+      if (!scenario.ok) throw new Error("Scenario fixture could not be created.");
+      await workflow.saveScenarios([scenario.value]);
+      state.manager.refresh();
+      const savedBaseline = structuredClone(projectScenarios(workflow.snapshot.project));
+      const card = (): Element | null => host.querySelector("[data-scenario-card='" + scenario.value.id + "']");
+      const remove = (): void => host.querySelector<HTMLButtonElement>("[data-scenario-action='delete'][data-se-scenario='" + scenario.value.id + "']")!.click();
+
+      remove();
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Delete scenario \u201cLate answer\u201d"));
+      expect(card()).not.toBeNull();
+      await confirm.mock.results[0]!.value;
+      await Promise.resolve();
+      expect(card()).not.toBeNull();
+
+      answer = true;
+      remove();
+      await vi.waitFor(() => expect(card()).toBeNull());
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(projectScenarios(workflow.snapshot.project)).toEqual(savedBaseline);
     } finally {
       state.close();
     }

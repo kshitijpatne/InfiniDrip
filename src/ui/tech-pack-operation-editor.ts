@@ -130,7 +130,7 @@ function findingWhere(path: string, record: TechPackRecord | null, data: TechPac
 }
 
 function validationRows(validation: TechPackOperationValidation | null | undefined, error: string | null | undefined,
-  where: (finding: TechPackOperationFinding) => string = (finding) => finding.path): string {
+  where: (finding: TechPackOperationFinding) => string): string {
   if (error) return `<p class="t03-validation-error" role="alert">${escapeHtml(error)}</p>`;
   if (!validation) return "<p>Enter a complete construction detail to see its checks.</p>";
   const statusOrder = ["ABSENT", "UNRESOLVED", "CONFLICT", "RECIPE_DEFAULT", "ESTIMATE", "USER_DECISION", "SOURCE_CONFIRMED"] as const;

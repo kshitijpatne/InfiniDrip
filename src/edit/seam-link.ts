@@ -146,7 +146,6 @@ export function planSeamMatch(
     const direction: Point = lock.x
       ? { x: 0, y: 1 }
       : chord > 1e-9 ? { x: (moving.x - fixed.x) / chord, y: (moving.y - fixed.y) / chord } : { x: 1, y: 0 };
-    if (lock.x && lock.y) continue;
     const lengthAt = (t: number): number => {
       const moved = moveHandle(piece, handle, { x: moving.x + direction.x * t, y: moving.y + direction.y * t });
       return edgeLength(moved.edges[edgeIndex]!);
@@ -175,25 +174,23 @@ export function planSeamMatch(
 /** The root of `f` nearest zero within ±`span`, by a scan for a sign change and then bisection. */
 function nearestRoot(f: (t: number) => number, span: number): number | null {
   const step = Math.max(0.05, span / 400);
-  const probe = (t: number): number => { try { return f(t); } catch { return Number.NaN; } };
   let best: number | null = null;
   const consider = (lo: number, hi: number): void => {
     let a = lo;
     let b = hi;
-    let fa = probe(a);
+    let fa = f(a);
     for (let i = 0; i < 48; i++) {
       const mid = (a + b) / 2;
-      const fm = probe(mid);
-      if (!Number.isFinite(fm)) return;
+      const fm = f(mid);
       if (Math.sign(fm) === Math.sign(fa)) { a = mid; fa = fm; } else b = mid;
     }
     const root = (a + b) / 2;
     if (best === null || Math.abs(root) < Math.abs(best)) best = root;
   };
   let previousT = -span;
-  let previous = probe(previousT);
+  let previous = f(previousT);
   for (let t = -span + step; t <= span + 1e-9; t += step) {
-    const value = probe(t);
+    const value = f(t);
     if (Number.isFinite(previous) && Number.isFinite(value) && (previous === 0 || Math.sign(previous) !== Math.sign(value))) {
       consider(previousT, t);
     }

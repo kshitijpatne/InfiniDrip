@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { STANDARD_M, dartOf, draftFittedFront, draftTshirt, draftPolo, rolePiece, lineMark, pointMark } from "../drafting";
 import { point } from "../geometry";
-import { renderBlueprint } from "./canvas";
+import { blueprintFrames, renderBlueprint } from "./canvas";
 import { BLUEPRINT } from "./theme";
 
 const block = draftTshirt(STANDARD_M);
@@ -135,4 +135,20 @@ describe("renderBlueprint with non-tshirt pieces", () => {
     expect(Number(match[1])).toBeLessThan(240);
     expect(Number(match[2])).toBeGreaterThan(86);
   });
+});
+
+
+
+it("reports the same piece frames used by the rendered blueprint", () => {
+  const frames = blueprintFrames(pieces);
+  expect(frames.map(({ name }) => name)).toEqual(pieces.map(({ name }) => name));
+  const plotted = renderBlueprint(pieces);
+  const [, , width, height] = plotted.match(/viewBox="([^"]+)"/)![1]!.split(" ").map(Number);
+  for (const frame of frames) {
+    expect(frame.width).toBeGreaterThan(0);
+    expect(frame.height).toBeGreaterThan(0);
+    expect(frame.x + frame.width).toBeLessThanOrEqual(width!);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(height!);
+  }
+  expect(frames[1]!.x).toBeGreaterThan(frames[0]!.x + frames[0]!.width);
 });

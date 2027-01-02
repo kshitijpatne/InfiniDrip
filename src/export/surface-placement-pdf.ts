@@ -122,8 +122,8 @@ function markCanvas(mark: SurfacePlacementMark): Point[] {
 
 function piecePages(data: SurfacePlacementReference, piece: SurfacePlacementPiece, imageOf: (mark: SurfacePlacementMark) => number | null,
   fixed?: Sheet): Page[] {
-  const bounds = boundingBox([...piece.cut, ...piece.marks.flatMap(markCanvas)]);
-  if (!bounds) return [];
+  // Only a piece that carries artwork is drawn, and every mark has corners, so there is always something to frame.
+  const bounds = boundingBox([...piece.cut, ...piece.marks.flatMap(markCanvas)])!;
   const { minX, minY, maxX, maxY } = bounds;
   const width = maxX - minX;
   const height = maxY - minY;
@@ -181,8 +181,8 @@ function piecePages(data: SurfacePlacementReference, piece: SurfacePlacementPiec
 }
 
 /** Encode each distinct picture once (colour + alpha mask), in the order the pages first use it. */
-async function encodePictures(pieces: readonly SurfacePlacementPiece[], known = new Map<PlacementImage, number>(),
-  encoded: { rgb: string; mask: string }[] = [], maskRef = (k: number) => `${k}`):
+async function encodePictures(pieces: readonly SurfacePlacementPiece[], known: Map<PlacementImage, number>,
+  encoded: { rgb: string; mask: string }[], maskRef: (k: number) => string):
   Promise<{ order: Map<PlacementImage, number>; encoded: { rgb: string; mask: string }[] }> {
   for (const piece of pieces) {
     for (const mark of piece.marks) {
@@ -214,7 +214,7 @@ export async function exportSurfacePlacementPdf(data: SurfacePlacementReference)
   if (pieces.length === 0 && !data.notes?.length) return null;
   // This file puts its pictures first: picture k is object 4 + 2k and its mask the next one.
   const { order, encoded } = await encodePictures(pieces, new Map(), [], (k) => `${4 + k * 2 + 1}`);
-  const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image) ?? null;
+  const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image)!;
   const pages = pieces.flatMap((piece) => piecePages({ ...data, garment: pdfAscii(data.garment) }, piece, imageOf));
   return assemble([...pages, ...notPlacedPages(data, A4)], encoded.flatMap((pair) => [pair.rgb, pair.mask]));
 }
@@ -242,7 +242,7 @@ export async function placementPagesForPack(refs: readonly SurfacePlacementRefer
   const noted = refs.filter((ref) => (ref.notes?.length ?? 0) > 0);
   if (all.length === 0 && noted.length === 0) return null;
   const { order, encoded } = await encodePictures(all, new Map(), [], () => PDF_IMAGE_MASK);
-  const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image) ?? null;
+  const imageOf = (mark: SurfacePlacementMark): number | null => mark.image === null ? null : order.get(mark.image)!;
   const streams: string[] = [];
   for (const ref of refs) {
     for (const piece of ref.pieces.filter((candidate) => candidate.marks.length > 0)) {

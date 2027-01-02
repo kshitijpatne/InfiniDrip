@@ -4,6 +4,7 @@ import { HOODIE, SHORTS, SKIRT, TEE, TROUSER, WOVEN_SHIRT } from "../drafting/re
 import type { Block } from "../drafting/block";
 import type { Edge, Piece } from "../drafting/piece";
 import { STANDARD_M } from "../drafting";
+import { SKIRT_TIER_COUNT_OPTION_ID, SKIRT_TIER_GATHER_RATIO_OPTION_ID, SKIRT_WRAP_OVERLAP_OPTION_ID } from "../drafting/skirt";
 import { BLUEPRINT } from "./theme";
 import { figureLandmarks, FIGURE_VIEWBOX } from "./figure";
 import { garmentOverlay, overlayNote } from "./garment-on-figure";
@@ -128,5 +129,53 @@ describe("hems of separately edited pieces", () => {
     expect(side.hems).toEqual([]);
     expect(side.note).toMatch(/not the same length/);
     expect(side.note).toContain(tenths(hemLength + 2) + " cm");
+  });
+});
+
+it("explains an unsupported or unprojectable edit without implying an assembled view", () => {
+  const tee = TEE.draft(STANDARD_M, {});
+  const unlabelled = garmentOverlay({ ...tee, roles: {} }, STANDARD_M, "front", "tee", BLUEPRINT);
+  expect(unlabelled.svg).toBe("");
+  expect(unlabelled.placed).toEqual([]);
+  expect(unlabelled.hems).toEqual([]);
+  expect(overlayNote([unlabelled])).toContain("assembled projection");
+});
+
+describe("overlays for patterns the figure cannot fully assemble", () => {
+  const wearing = (block: Block, recipe: string, view: "front" | "back" = "front") => garmentOverlay(block, STANDARD_M, view, recipe, BLUEPRINT);
+  const everyPiece = (block: Block, change: (piece: Piece) => Piece): Block =>
+    ({ ...block, roles: Object.fromEntries(Object.entries(block.roles).map(([role, piece]) => [role, change(piece)])) });
+
+  it("names a pattern that has no figure placement, and lists every piece as left out", () => {
+    const tee = TEE.draft(STANDARD_M, {});
+    const overlay = wearing(tee, "not-a-garment");
+    expect(overlay).toMatchObject({ svg: "", placed: [], hems: [], note: "There is no figure placement for this pattern." });
+    expect(overlay.omitted).toEqual(Object.values(tee.roles).map((piece) => piece.name));
+  });
+
+  it("draws no single hem line for gathered tiers", () => {
+    const tiered = SKIRT.draft(STANDARD_M, { [SKIRT_TIER_COUNT_OPTION_ID]: 3, [SKIRT_TIER_GATHER_RATIO_OPTION_ID]: 1.5 });
+    const overlay = wearing(tiered, "skirt");
+    expect(overlay.placed).toEqual(["front"]);
+    expect(overlay.hems).toEqual([]);
+  });
+
+  it("never mirrors one half of a wrap skirt to invent its overlap on the front view", () => {
+    const wrap = SKIRT.draft(STANDARD_M, { [SKIRT_WRAP_OVERLAP_OPTION_ID]: 20 });
+    expect(wrap.roles.frontUnderlap).toBeDefined();
+    expect(wearing(wrap, "skirt")).toMatchObject({ svg: "", placed: [], note: "This face needs an assembled projection. The figure shows the body and its landmarks." });
+    expect(wearing(wrap, "skirt", "back").placed).toEqual(["back"]);
+  });
+
+  it("leaves out a sleeve the seams cannot place, and reads the hem whichever way its edge runs", () => {
+    const tee = TEE.draft(STANDARD_M, {});
+    const apart = wearing({ ...tee, stitches: [] }, "tee");
+    expect(apart.placed).toEqual(["front"]);
+    expect(apart.omitted).toEqual(["back", "sleeve"]);
+    const reversed = everyPiece(tee, (piece) => ({ ...piece, edges: piece.edges.map((edge) => edge.name === "hem" && edge.kind === "line"
+      ? { ...edge, start: edge.end, end: edge.start } : edge) }));
+    expect(wearing(reversed, "tee").hems[0]!.y).toBeCloseTo(wearing(tee, "tee").hems[0]!.y, 9);
+    const hemless = everyPiece(tee, (piece) => ({ ...piece, edges: piece.edges.map((edge) => edge.name === "hem" ? { ...edge, name: "bottom" } : edge) }));
+    expect(wearing(hemless, "tee")).toMatchObject({ placed: ["front"], hems: [] });
   });
 });

@@ -11,7 +11,6 @@ import { effectiveSize, placementError, type ArtworkPlacement } from "../surface
 import { checkMark, pieceClearanceText } from "../surface/print-area";
 import { inkCentreOffset, inkCornersAt, inkIsSmaller, visibleSize, type InkShare } from "../surface/ink-box";
 import { scanInk } from "../surface/visible-mark";
-import { surfacePlaceable } from "../surface/store";
 import { flattenPiece } from "./layout";
 import type { PlacementImage } from "./placement-pdf";
 import type { SurfacePlacementReference } from "./surface-placement-pdf";
@@ -55,15 +54,15 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
   const notes: string[] = [];
   const frames = pieceFrames(block, allowances);
   const placeable = placements.filter((placement) => {
-    if (surfacePlaceable(placement)) return true;
-    const unplaceable: ArtworkPlacement = placement;
-    notes.push(`Artwork "${String(unplaceable.id)}" is not complete (${placementError(unplaceable) ?? "unreadable"}), so it is not placed.`);
+    const error = placementError(placement);
+    if (error === null) return true;
+    notes.push(`Artwork "${String(placement.id)}" is not complete (${error}), so it is not placed.`);
     return false;
   });
   const drawn = new Set<string>();
   const pieces = Object.entries(block.roles).map(([role, piece]) => {
     const frame = frames.frames.get(role)!;
-    const area = frames.area?.(role) ?? null;
+    const area = frames.area!(role)!; // pieceFrames gives every role of this block its own print area
     const flat = flattenPiece(piece, allowances);
     const marks = placeable.filter((placement) => resolvePieceFrame(frames, placement.pieceRole) === frame).map((placement) => {
       drawn.add(placement.id);
@@ -72,7 +71,7 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
       // What prints is judged: the visible ink when the picture has been read, else the whole box.
       const measured = image ? inkOfPixels(image) : input.ink?.(placement) ?? null;
       const ink = inkIsSmaller(measured) ? measured : null;
-      const verdict = area ? checkMark(area, artworkInPiece(placement, frame, ink)) : null;
+      const verdict = checkMark(area, artworkInPiece(placement, frame, ink));
       const cx = (frame.minX + frame.maxX) / 2 + placement.transform.dx;
       const cy = (frame.minY + frame.maxY) / 2 + placement.transform.dy;
       const shift = ink ? inkCentreOffset(placement, ink) : null;
@@ -90,7 +89,7 @@ export function placementReference(input: PlacementReferenceInput): SurfacePlace
         image,
         expectsPicture: typeof placement.assetId === "string",
         problem: image && measured === null ? "The picture contains no visible ink."
-          : verdict ? pieceClearanceText(verdict, placement.id, role) : "",
+          : pieceClearanceText(verdict, placement.id, role),
       };
     });
     return { role, name: piece.name, cut: flat.cut, sew: flat.sew, marks };

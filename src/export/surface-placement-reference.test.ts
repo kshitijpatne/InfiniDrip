@@ -162,3 +162,12 @@ describe("placement pages inside the all-sizes tech pack", () => {
     expect(pages!.images).toHaveLength(0);
   });
 });
+
+it("does not claim printable ink for a fully transparent saved picture", () => {
+  const ref = placementReference({ garment: "Woven shirt", sizeLabel: "M", block: blockFor(0), allowances: shirt.allowances,
+    placements: [mark()], pictures: new Map([["builtin-test-mark", { width: 2, height: 2, rgba: new Uint8Array(16) }]]) });
+  const printed = ref.pieces.find(({ role }) => role === "front")!.marks[0]!;
+  expect(printed.visible).toBeUndefined();
+  expect(printed.problem).toBe("The picture contains no visible ink.");
+  expect(printed.widthCm).toBe(4);
+});

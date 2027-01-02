@@ -4,7 +4,7 @@ import type { Block } from "../drafting/block";
 import { moveHandle, pieceHandles, straightenEdgeMoves } from "./edit";
 import { edgeLength, edgeStart, edgeEnd } from "../drafting";
 import { distance } from "../geometry";
-import { SEAM_MATCH_TOLERANCE_CM, planSeamMatch, seamPairsForPiece } from "./seam-link";
+import { SEAM_MATCH_TOLERANCE_CM, planSeamMatch, seamPairsForPiece, seamSideEdges } from "./seam-link";
 
 const optionsFor = (recipe: GarmentRecipe): Record<string, number> => Object.fromEntries((recipe.options ?? [])
   .filter((option) => !option.optional && option.appliesToStarterEntryId === undefined)
@@ -92,4 +92,66 @@ describe("seam pairs from the stitch graph", () => {
     const plan = planSeamMatch(sleeve.block, sleeve.pair, (id) => pieceHandles(sleeve.block.roles[id]!));
     expect(plan.ok).toBe(false);
   });
+});
+
+it("keeps measurable seams from an incomplete draft and refuses a missing partner target", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const front = seamPairsForPiece(block, "front");
+  const pair = front.find((entry) => entry.kind === "plain")!;
+  const partner = pair.partnerPieces[0]!;
+  const snapshot = JSON.stringify(block);
+  const damaged: Block = { ...block, roles: Object.fromEntries(Object.entries(block.roles).filter(([role]) => role !== partner)) };
+  expect(seamPairsForPiece(damaged, "front").map(({ number }) => number)).not.toContain(pair.number);
+  expect(seamPairsForPiece(damaged, "front").map(({ number }) => number))
+    .toEqual(front.filter((entry) => !entry.stitch.a.edges.some(({ piece }) => piece === partner) && !entry.stitch.b.edges.some(({ piece }) => piece === partner)).map(({ number }) => number));
+  expect(planSeamMatch(block, pair, () => [])).toEqual({ ok: false, reason: "These two sides already match." });
+  const missing = { ...pair, status: "differs" as const, mineLength: pair.partnerLength + 0.5 };
+  expect(planSeamMatch(block, missing, () => [])).toEqual({ ok: false, reason: "That corner is not one you can move." });
+  expect(planSeamMatch(damaged, missing, () => [])).toMatchObject({ ok: false, reason: expect.stringContaining("No corner") });
+  expect(JSON.stringify(block)).toBe(snapshot);
+});
+
+it("says why a seam cannot be matched by one corner, and leaves the drawing alone", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const snapshot = JSON.stringify(block);
+  const pair = seamPairsForPiece(block, "front").find((entry) => entry.kind === "plain")!;
+  const open = { ...pair, status: "differs" as const, mineLength: pair.partnerLength + 2 };
+  const handles = (roleId: string) => pieceHandles(block.roles[roleId]!);
+  const last = pair.partner.edges[pair.partner.edges.length - 1]! as { piece: string; edge: string };
+  expect(planSeamMatch(block, { ...open, kind: "eased" }, handles)).toEqual({ ok: false, reason: "This seam is meant to differ by a set amount, so there is nothing to match." });
+  expect(planSeamMatch(block, { ...open, kind: "gathered" }, handles)).toEqual({ ok: false, reason: "This seam is gathered on purpose, so its two sides are not meant to match." });
+  const inside = planSeamMatch(block, { ...open, partner: { edges: [] } }, handles);
+  expect(inside).toEqual({ ok: false, reason: "The other side of this seam is an inside line, not an outline edge. Move it by hand." });
+  expect(planSeamMatch(block, { ...open, partner: { edges: [{ piece: last.piece, mark: "slash", side: "left" }] } }, handles)).toEqual(inside);
+  // A partner edge that is no longer on its piece offers no corner at all.
+  expect(planSeamMatch(block, { ...open, partner: { edges: [{ piece: last.piece, edge: "gone" }] } }, handles))
+    .toEqual({ ok: false, reason: "No corner of the other side can move without leaving the fold line." });
+  expect(planSeamMatch(block, open, () => [])).toEqual({ ok: false, reason: "That corner is not one you can move." });
+  expect(seamSideEdges(block, { edges: [{ piece: last.piece, edge: "gone" }, { piece: last.piece, edge: last.edge }] }).map(({ edge }) => edge.name)).toEqual([last.edge]);
+  // An edge folded onto a single point still slides along a fixed direction; the corner may not break another seam.
+  const piece = block.roles[last.piece]!;
+  const flat: Block = { ...block, roles: { ...block.roles, [last.piece]: { ...piece, edges: piece.edges.map((edge) => edge.name === last.edge
+    ? { kind: "line" as const, name: edge.name, start: edgeStart(edge), end: edgeStart(edge) } : edge) } } };
+  const slid = planSeamMatch(flat, open, (roleId) => pieceHandles(flat.roles[roleId]!));
+  expect(slid.ok).toBe(false);
+  expect(slid).toMatchObject({ reason: expect.stringMatching(/would also break seam \d+/) });
+  expect(JSON.stringify(block)).toBe(snapshot);
+});
+
+it("names the limit that stops one corner matching a seam: too short, out of reach, or already the right length", () => {
+  const block = draft(GARMENTS.find(({ name }) => name === "tee")!);
+  const snapshot = JSON.stringify(block);
+  const pair = seamPairsForPiece(block, "front").find((entry) => entry.kind === "plain")!;
+  const neckline = block.roles.front!.edges.find((edge) => edge.name === "neckline")!;
+  const length = edgeLength(neckline);
+  const handles = (roleId: string) => pieceHandles(block.roles[roleId]!);
+  const asks = (mineLength: number) => planSeamMatch(block, {
+    ...pair, status: "differs" as const, partner: { edges: [{ piece: "front", edge: "neckline" }] }, partnerLength: length, mineLength,
+  }, handles);
+  // The fold keeps the corner on its line, so it can only slide up and down: a length under its distance from the fold is out of reach.
+  expect(asks(1)).toEqual({ ok: false, reason: "The neckline edge cannot reach that length by moving one corner." });
+  expect(asks(0)).toEqual({ ok: false, reason: "The other side would have to become shorter than a fingernail." });
+  // Asking for the length the edge already has leaves nothing to move.
+  expect(asks(length)).toEqual({ ok: false, reason: "No corner of the other side can move without leaving the fold line." });
+  expect(JSON.stringify(block)).toBe(snapshot);
 });

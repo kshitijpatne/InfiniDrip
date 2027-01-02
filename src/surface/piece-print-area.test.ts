@@ -100,3 +100,8 @@ describe("print area of any piece", () => {
     expect(notes[0]!.field).toBe("surface-0-dx");
   });
 });
+
+it("has no outline or clearances for a piece with no edges", () => {
+  const empty = { name: "Empty", onFold: false, edges: [] } as unknown as Parameters<typeof piecePrintArea>[0];
+  expect(piecePrintArea(empty, () => false)).toEqual({ elements: [], outline: [], neckY: 0 });
+});

@@ -96,3 +96,8 @@ describe("body figure", () => {
     expect(set).toContain(">Back<");
   });
 });
+
+it("draws a hem that is only part of the width between its own ends", () => {
+  const svg = renderFigure(STANDARD_M, "front", { hems: () => [{ y: 120, label: "Left leg hem", description: "Left leg hem, 70 cm", span: [-14, -3] }] });
+  expect(svg).toMatch(/data-landmark="hem"[^>]*><line x1="-14" y1="120" x2="-3" y2="120"/);
+});

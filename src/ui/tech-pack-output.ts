@@ -1,6 +1,6 @@
 import { Unzip, UnzipInflate, UnzipPassThrough, zipSync, type Zippable } from "fflate";
 import { assemblePdf, PAGE_A4, pt } from "../export/pdf";
-import { wrapHelvetica } from "../export/pdf-text";
+import { pdfAscii, wrapHelvetica } from "../export/pdf-text";
 import type { PlacementPages } from "../export/surface-placement-pdf";
 import { anchoredLogoLines } from "../surface/tee-logo";
 import {
@@ -404,7 +404,7 @@ function materialsLines(record: TechPackRecord): string[] {
   lines.push("", "Bill of materials");
   if (record.bomRows.length === 0) lines.push("No components assigned.");
   for (const row of record.bomRows) {
-    lines.push(display(row.componentRef.value) + " - " + (materials.get(row.materialId) ?? "Material reference unavailable"));
+    lines.push(display(row.componentRef.value) + " - " + materials.get(row.materialId));
     lines.push(...fieldLines([["Placement", row.placement], ["Quantity", row.quantity],
       ["Quantity basis", row.quantityBasis], ["Required", row.requiredness]]));
   }
@@ -414,7 +414,7 @@ function materialsLines(record: TechPackRecord): string[] {
     lines.push("Colorway: " + fieldReading(row.name));
     for (const entry of row.assignments) {
       const component = record.bomRows.find((candidate) => candidate.id === entry.bomRowId)?.componentRef.value;
-      lines.push(...fieldLines([[(component ? component + " / " : "") + (materials.get(entry.materialId) ?? "Material"), entry.color]]));
+      lines.push(...fieldLines([[(component ? component + " / " : "") + materials.get(entry.materialId), entry.color]]));
     }
   }
   return lines;
@@ -452,7 +452,7 @@ function measurementsLines(record: TechPackRecord): string[] {
       "Recorded by " + round.recordedBy + " on " + round.recordedAt);
     if (round.readings.length === 0 && round.qaObservations.length === 0) lines.push("No readings or observations recorded.");
     for (const reading of round.readings) {
-      const label = measurementLabels.get(reading.pomDefinitionId) ?? reading.pomDefinitionId;
+      const label = measurementLabels.get(reading.pomDefinitionId);
       const actual = reading.actualValue === null ? "Unresolved" : reading.actualValue + " " + reading.unit + " observed";
       lines.push(label + ": " + actual);
       if (reading.method) lines.push("  Method: " + reading.method);
@@ -498,18 +498,10 @@ function openItems(value: unknown, path: string, lines: string[]): void {
   }
   for (const [key, entry] of Object.entries(value)) openItems(entry, path + " / " + fieldLabel(key), lines);
 }
+
+/** Printable ASCII with the string delimiters escaped; the folding is the shared pdfAscii. */
 function pdfLiteral(value: string): string {
-  let output = "";
-  for (const character of value) {
-    if (character === "\\" || character === "(" || character === ")") output += `\\${character}`;
-    else if (character === "–" || character === "—") output += "-";
-    else if (character === "×") output += "x";
-    else {
-      const code = character.charCodeAt(0);
-      output += code < 32 || code > 126 ? "?" : character;
-    }
-  }
-  return output;
+  return pdfAscii(value).replace(/[\\()]/g, "\\$&");
 }
 
 function pdfText(xCm: number, yFromTopCm: number, fontSize: number, value: string): string {
